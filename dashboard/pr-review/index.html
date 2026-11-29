@@ -34,6 +34,13 @@
   .flags li small { color:var(--dim); }
   .read { color:var(--dim); font-size:12px; margin:6px 0 2px; }
   .read b { color:var(--text); font-weight:500; }
+  .setup { display:grid; grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); gap:2px 16px; margin:8px 0 4px; font-size:12px; }
+  .setup .mark { display:inline-block; width:1.4em; font-weight:700; }
+  .setup .ok .mark { color:#56d364; }
+  .setup .partial .mark, .setup .empty .mark, .setup .skipped .mark { color:#e3b341; }
+  .setup .missing .mark { color:#ff7b72; }
+  .setup .running .mark { color:var(--dim); }
+  .setup .how { color:var(--dim); font-size:11px; margin-left:1.4em; }
   .bad { color:#ffa198; }
   .good { color:#56d364; }
   .warn { color:#e3b341; }
@@ -115,7 +122,8 @@
 // code, failed test server cases, open Smithy conformance findings, and API changes. It shows those lines
 // and a few around them; GitHub shows the whole diff. The line box opens any other line. A click on a line
 // shows everything about it, and posts a review comment as you. No AI runs here; "Ask an AI" copies a
-// prompt for the library-pr-review skill.
+// prompt for the library-pr-review skill. The Setup list says which pieces of CI ran on the commit, and
+// which ones a repository still has to add.
 
 const QUERY = new URLSearchParams(location.search);
 // The commons branch the API Examples page reads its daily runs from, passed on in links to that page.
@@ -152,9 +160,9 @@ async function send(method, path, body) {
 }
 
 // An artifact never changes, so what the page reads from it is cached by artifact id. tag names the changed
-// files the page kept, because it keeps only those.
+// files the page kept, because it keeps only those. The number after prreview changes with what is kept.
 async function readArtifact(repo, art, tag, parse) {
-  const key = `prreview1:${tag}:${repo}:${art.id}`;
+  const key = `prreview2:${tag}:${repo}:${art.id}`;
   try { const hit = await cacheGet(key); if (hit !== undefined) return hit; } catch (e) { /* no cache in this browser */ }
   const zip = await (await gh(`repos/${repo}/actions/artifacts/${art.id}/zip`)).arrayBuffer();
   const value = await parse(zip, zipEntries(zip));
@@ -178,6 +186,17 @@ function mergeLines(into, from) {
   }
   return into;
 }
+// What some .lcov files tell the Setup list: how many there are, the project folders they measure, and
+// whether they count branches. lines and branches hold every file in them, before the page keeps the changed ones.
+const lcovSetup = (lcovs, lines, branches) => ({ lcovs, folders: [...new Set([...lines.keys()].map(folderOf))], branches: branches.size > 0 });
+// Adds one source of coverage to what the Setup list knows about coverage.
+function addCoverage(s, got, source) {
+  const c = s.data.coverage = s.data.coverage || { lcovs: 0, folders: [], branches: false, sources: [] };
+  c.lcovs += got.lcovs;
+  c.folders = [...new Set([...c.folders, ...got.folders])];
+  c.branches = c.branches || got.branches;
+  if (got.lcovs && !c.sources.includes(source)) c.sources.push(source);
+}
 function mergeTests(into, from) {
   const offset = into.names.length;
   into.names.push(...from.names);
@@ -188,13 +207,15 @@ function mergeTests(into, from) {
   }
 }
 
-// A per-test coverage file: one JSON line per test run, with the lines it ran in each file.
+// A per-test coverage file: one JSON line per test run, with the lines it ran in each file. total counts the
+// runs of this repository's code, kept or not.
 function readPerTest(text, repo, wanted) {
-  const out = { names: [], at: new Map() };
+  const out = { names: [], at: new Map(), total: 0 };
   for (const line of text.split("\n")) {
     if (!line.trim()) continue;
     const t = JSON.parse(line);
     if (t.repository && t.repository !== repo) continue;
+    out.total++;
     let index = null;
     for (const [file, hits] of Object.entries(t.files || {})) {
       if (!wanted.has(file)) continue;
@@ -221,7 +242,7 @@ async function load() {
   const want = parsePR(text, COMMONS);
   if (!want) return problem("That is not a pull request: use a URL, owner/repo#N, or #N for commons.");
   const mine = state = { ...want, pr: null, files: [], texts: {}, tests: {}, errors: [], loading: new Set(["pr"]),
-    data: { checks: [], comments: new Map(), blocks: new Map(), api: {} }, read: {}, ciCommit: null, moved: new Set(),
+    data: { checks: [], comments: new Map(), blocks: new Map(), api: {} }, ciCommit: null, moved: new Set(),
     extra: new Set() };
   const stale = () => state !== mine;
   render();
@@ -308,9 +329,10 @@ async function loadArtifacts(s) {
   }
   const arts = s.arts;
   // A second read, after the reader opens a file the PR does not change, starts over with that file added.
+  // coverage, testRecords, mutation, reachReports and fuzz are what the Setup list needs (setupStatus in review.js).
   Object.assign(s.data, { mutants: null, local: null, server: null, branches: null, tests: null, servers: null, reach: null,
-    conformance: null, findings: null });
-  s.read = {};
+    conformance: null, findings: null, coverage: null, testRecords: null, mutation: null, reachReports: null,
+    fuzz: newestByName(arts, /-test-server-fuzz-reports$/).length || null });
   const wanted = new Set([...s.files.map(f => f.filename), ...s.extra]);
   const tag = hash([...wanted].sort().join("\n"));
   const seen = commit => { if (commit && !s.ciCommit) s.ciCommit = commit; };
@@ -326,7 +348,7 @@ async function loadArtifacts(s) {
       const found = newestByName(arts, /^mutation-results-/);
       if (!found.length) return;
       s.data.mutants = new Map();
-      s.read.mutation = [];
+      s.data.mutation = [];
       for (const art of found) {
         const res = await readArtifact(s.repo, art, tag, async (zip, entries) => {
           const e = entries.find(x => x.name.endsWith("results.json"));
@@ -334,7 +356,8 @@ async function loadArtifacts(s) {
         });
         if (!res) continue;
         seen(res.summary.commit);
-        s.read.mutation.push({ name: res.summary.library || art.name.replace("mutation-results-", ""), mutants: res.mutants.length, scope: res.summary.scope });
+        s.data.mutation.push({ folder: artifactFolder(art.name, "mutation-results-"),
+          mutants: res.mutants.filter(m => m.status !== "not_sampled").length });
         for (const m of res.mutants) {
           if (!wanted.has(m.file) || m.status === "not_sampled") continue;
           const byLine = s.data.mutants.get(m.file) || new Map();
@@ -348,27 +371,33 @@ async function loadArtifacts(s) {
       if (!found.length) return;
       s.data.local = s.data.local || new Map();
       s.data.branches = s.data.branches || new Map();
-      s.read.local = [...new Set(found.map(a => a.name.replace("local-coverage-", "")))];
+      const names = [...new Set(found.map(a => a.name.replace("local-coverage-", "")))];
       for (const art of found) {
         const got = await readArtifact(s.repo, art, tag, async (zip, entries) => {
-          const lines = new Map(), branches = new Map();
-          for (const e of entries.filter(x => x.name.endsWith(".lcov"))) parseLcov(await zipText(zip, e), lines, branches);
-          return { lines: keepFiles(lines, wanted), branches: keepFiles(branches, wanted) };
+          const lines = new Map(), branches = new Map(), lcovs = entries.filter(x => x.name.endsWith(".lcov"));
+          for (const e of lcovs) parseLcov(await zipText(zip, e), lines, branches);
+          return { lines: keepFiles(lines, wanted), branches: keepFiles(branches, wanted), coverage: lcovSetup(lcovs.length, lines, branches) };
         });
         mergeLines(s.data.local, got.lines);
         mergeBranches(s.data.branches, got.branches);
+        addCoverage(s, got.coverage, `local ${names.join(", ")}`);
       }
     }),
     part("local tests", async () => {
       const found = newestByName(arts, /^per-test-coverage-/);
       for (const art of found) {
         const got = await readArtifact(s.repo, art, tag, async (zip, entries) => {
-          const out = { names: [], at: new Map() };
-          for (const e of entries.filter(x => x.name.endsWith(".jsonl"))) mergeTests(out, readPerTest(await zipText(zip, e), s.repo, wanted));
+          const out = { names: [], at: new Map(), total: 0 };
+          for (const e of entries.filter(x => x.name.endsWith(".jsonl"))) {
+            const one = readPerTest(await zipText(zip, e), s.repo, wanted);
+            out.total += one.total;
+            mergeTests(out, one);
+          }
           return out;
         });
         s.data.tests = s.data.tests || { names: [], at: new Map() };
         mergeTests(s.data.tests, got);
+        s.data.testRecords = (s.data.testRecords || 0) + got.total;
       }
     }),
     part("test servers", async () => {
@@ -383,8 +412,10 @@ async function loadArtifacts(s) {
         seen(got.commit);
         mergeLines(s.data.server, got.lines);
         mergeBranches(s.data.branches, got.branches);
+        addCoverage(s, got.coverage, "test servers");
         s.data.tests = s.data.tests || { names: [], at: new Map() };
         mergeTests(s.data.tests, got.tests);
+        if (got.perTest) s.data.testRecords = (s.data.testRecords || 0) + got.tests.total;
         const same = s.data.servers.find(x => x.product === product);
         if (same) {
           same.failed.push(...got.failed);
@@ -398,7 +429,7 @@ async function loadArtifacts(s) {
       const found = newestByName(arts, /^duvet-test-reach-/);
       if (!found.length) return;
       s.data.reach = [];
-      s.read.reach = [];
+      s.data.reachReports = [];
       for (const art of found) {
         const report = await readArtifact(s.repo, art, tag, async (zip, entries) => {
           const e = entries.find(x => x.name.endsWith(".json"));
@@ -406,7 +437,7 @@ async function loadArtifacts(s) {
         });
         if (!report) continue;
         seen(report.commit);
-        s.read.reach.push(`${report.library} (${plural(report.findings.length, "annotation")})`);
+        s.data.reachReports.push({ library: report.library, annotations: report.findings.length });
         // The commons commit the test server tests ran at, so their links open tests that main lacks yet.
         const test = report.findings.map(f => f.test_annotation).find(t => t && t.repository === COMMONS && t.commit);
         if (test) s.data.commonsCommit = test.commit;
@@ -460,9 +491,10 @@ async function loadArtifacts(s) {
 }
 
 // A test server report zip: line and branch coverage of this repository, the lines each test ran, and the
-// JUnit results, kept as totals per language and the failed cases.
+// JUnit results, kept as totals per language and the failed cases. perTest counts its per-test files.
 async function readReports(zip, entries, repo, wanted, product) {
-  const out = { product, lines: new Map(), branches: new Map(), tests: { names: [], at: new Map() }, totals: {}, failed: [], commit: null };
+  const out = { product, lines: new Map(), branches: new Map(), tests: { names: [], at: new Map(), total: 0 }, perTest: 0,
+    coverage: lcovSetup(0, new Map(), new Map()), totals: {}, failed: [], commit: null };
   for (const e of entries.filter(x => /(^|\/)coverage\/[^/]+\.json$/.test(x.name))) {
     const meta = JSON.parse(await zipText(zip, e));
     const lcov = entries.find(x => x.name === e.name.replace(/\.json$/, ".lcov"));
@@ -472,8 +504,16 @@ async function readReports(zip, entries, repo, wanted, product) {
     parseLcov(await zipText(zip, lcov), lines, branches);
     mergeLines(out.lines, keepFiles(lines, wanted));
     mergeBranches(out.branches, keepFiles(branches, wanted));
+    const got = lcovSetup(1, lines, branches);
+    out.coverage = { lcovs: out.coverage.lcovs + 1, folders: [...new Set([...out.coverage.folders, ...got.folders])],
+      branches: out.coverage.branches || got.branches };
   }
-  for (const e of entries.filter(x => /per-test-coverage\/[^/]+\.jsonl$/.test(x.name))) mergeTests(out.tests, readPerTest(await zipText(zip, e), repo, wanted));
+  for (const e of entries.filter(x => /per-test-coverage\/[^/]+\.jsonl$/.test(x.name))) {
+    const one = readPerTest(await zipText(zip, e), repo, wanted);
+    out.perTest++;
+    out.tests.total += one.total;
+    mergeTests(out.tests, one);
+  }
   const cases = new Map();
   for (const e of entries.filter(x => /test-results\/.*TEST-[^/]*\.xml$/.test(x.name))) await scanXml(entryStream(zip, e), cases, null);
   for (const c of cases.values()) {
@@ -507,9 +547,9 @@ function render() {
     $("files").innerHTML = "";
     return;
   }
-  // While artifacts are still loading, missing results are not news yet.
-  s.flags = s.data.findings ? flagsFromFindings(s.data.findings)
-    : findFlags(s.files, s.data).filter(f => !(s.loading.size && (f.id === "no-coverage" || f.id === "no-mutants")));
+  s.flags = s.data.findings ? flagsFromFindings(s.data.findings) : findFlags(s.files, s.data);
+  // While artifacts are still loading, a piece without results may yet get them.
+  s.setup = s.loading.size ? null : setupStatus(s.files, s.data);
   const scrollFiles = $("files").scrollTop, scrollPane = $("detail").scrollTop, typed = $("where") ? $("where").value : "";
   $("top").innerHTML = topHtml(s);
   $("files").innerHTML = filesHtml(s);
@@ -528,28 +568,36 @@ function topHtml(s) {
   const loading = [...s.loading];
   const bad = s.flags.filter(f => f.level === "bad").length;
   if (!s.flags.length) {
-    h += loading.length ? `<div class="verdict wait">Reading ${esc(loading.join(", "))}…</div>` : `<div class="verdict ok">✓ Nothing to look at. ${esc(quietText(s))}</div>`;
+    const gaps = s.setup ? setupGaps(s.setup, s.files) : [];
+    h += loading.length ? `<div class="verdict wait">Reading ${esc(loading.join(", "))}…</div>`
+      : gaps.length ? `<div class="verdict wait">Nothing found, but ${gaps.length === 1 ? "this" : "these"} did not check all of this PR: ${esc(gaps.map(g => g.name).join(", "))}.</div>`
+      : `<div class="verdict ok">✓ Nothing to look at. ${esc(quietText(s))}</div>`;
   } else {
     h += `<div class="verdict ${bad ? "bad" : "wait"}">${plural(s.flags.length, "thing")} to look at${loading.length ? ` <small class="sub">(still reading ${esc(loading.join(", "))})</small>` : ""}</div>`;
     h += `<ul class="flags">${s.flags.map(f => `<li class="${f.level}${focus === f.id ? " on" : ""}" data-flag="${f.id}">
       <b>${esc(f.text)}</b>${flagDetail(s, f)}</li>`).join("")}</ul>`;
   }
-  h += apiHtml(s) + readHtml(s) + errorsHtml(s);
+  h += apiHtml(s) + setupHtml(s) + readHtml(s) + errorsHtml(s);
   if (s.askPr) h += `<div class="sub">Paste this into your agent. The library-pr-review skill reads the same CI artifacts as this page, and the code.</div>
     <textarea readonly id="pr-prompt" rows="6" style="width:100%">${esc(prPrompt(s))}</textarea><button class="tool" data-copy-pr>Copy</button>`;
   return h;
 }
 
-// What a quiet verdict rests on. With no flags, coverage and mutation results exist for any changed library code.
+// What a ✓ rests on. It shows only with no flags and no gaps in the Setup list: then the coverage measures every
+// project the PR changes, and mutation testing made mutants on it.
 function quietText(s) {
-  const code = s.files.some(f => f.code && !f.test && f.rows.some(r => r.kind === "add"));
-  const checks = s.data.checks.length ? "every check passed" : "no checks ran";
-  return code ? `Every changed line runs in a test, every mutant on them makes a test fail, and ${checks}.`
-    : `This PR changes no library code, and ${checks}.`;
+  return libraryFiles(s.files).length ? "Every changed line runs in a test, every mutant on them makes a test fail, and every check passed."
+    : "This PR changes no library code, and every check passed.";
 }
 
-// Whether the PR changes a Rust crate's source, which is when its API can change.
-const changesRustSource = s => s.files.some(f => /\.rs$/.test(f.filename) && /(^|\/)src\//.test(f.filename) && !f.test);
+// The Setup list: each piece of CI, whether it ran on this commit, and what it read. A piece the repository
+// lacks, or whose job uploads nothing the page reads, says what to add.
+const SETUP_MARK = { ok: "✓", partial: "◐", empty: "○", running: "…", skipped: "–", missing: "✗" };
+function setupHtml(s) {
+  if (!s.setup) return "";
+  return `<div class="setup">${s.setup.map(p => `<div class="piece ${p.state}"><span class="mark">${SETUP_MARK[p.state]}</span><b>${esc(p.name)}</b> <span class="sub">${esc(p.text)}</span>${
+    p.add ? `<div class="how">Add ${esc(p.how)}.</div>` : ""}</div>`).join("")}</div>`;
+}
 
 // Where a flag's lines are, as short file:line names, and its items.
 function flagDetail(s, f) {
@@ -571,8 +619,8 @@ function apiHtml(s) {
     for (const api of d.removed) rows.push(`<li class="bad">${esc(api.name)} is gone</li>`);
     return rows.length ? `<div class="read"><b>API at this commit</b> (${typesLink(s, "API Examples")}):</div><ul class="sub">${rows.join("")}</ul>` : "";
   }
-  if (s.loading.size || !changesRustSource(s)) return "";
-  return `<div class="read">API: this commit's CI has no API types yet. Its api-types job reads them.</div>`;
+  // Without API types, the Setup list says so.
+  return "";
 }
 
 // A link to the API Examples page with this pull request's API, at one API when lib and id are given.
@@ -594,26 +642,15 @@ function levels(types, api, option) {
   return ` <small class="sub">(of ${plural(rows.length, "type")} a caller may hold: ${n[0]} as is, ${n[1]} with one call, <span class="${n[2] ? "warn" : ""}">${n[2]} with more</span>, ${n[3]} with no fix)</small>`;
 }
 
+// Where to look next. What the page read is in the Setup list.
 function readHtml(s) {
-  const r = s.read, d = s.data, url = encodeURIComponent(s.pr.html_url);
-  const parts = [];
-  const failedChecks = d.checks.filter(c => FAILED_CHECK.has(c.conclusion)).length, going = d.checks.filter(c => c.status !== "completed").length;
-  parts.push(`<b>${plural(d.checks.length, "check")}</b>${failedChecks ? `, <span class="bad">${failedChecks} failed</span>` : ""}${going ? `, ${going} running` : ""}`);
-  if (r.mutation) parts.push(`<b>mutation</b> ${r.mutation.map(m => `${esc(m.name)} (${plural(m.mutants, "mutant")})`).join(", ")}`);
-  if (r.local) parts.push(`<b>local coverage</b> ${esc(r.local.join(", "))}`);
-  if (d.servers) parts.push(`<b>test servers</b> ${d.servers.map(x => {
-    const langs = Object.keys(x.totals).filter(l => l !== "(none)"), failed = x.failed.length;
-    return `<span title="${esc(langs.join(", "))}">${esc(x.product.toUpperCase())} against ${plural(langs.length, "server")}</span>${failed ? `, <span class="bad">${failed} failed</span>` : ", all passed"}`;
-  }).join("; ")}`);
-  if (d.tests && d.tests.names.length) parts.push(`<b>per-test lines</b> ${plural(d.tests.names.length, "test")}`);
-  if (r.reach) parts.push(`<b>duvet test reach</b> ${esc(r.reach.join(", "))}`);
-  if (d.conformance) parts.push(`<b>Smithy conformance</b> ${d.conformance.map(c => `${esc(c.crate)} ${esc(c.result || "?")}`).join(", ")}`);
+  const d = s.data, url = encodeURIComponent(s.pr.html_url);
   const pages = [["Test server results", "../test-servers/index.html"], ["Line coverage", "../test-servers/coverage.html"],
     ["Mutation testing", "../test-servers/mutation.html"], ["Checks by language", "../test-servers/pr-report.html"]]
     .map(([name, page]) => `<a href="${page}?run=${url}" target="_blank">${name}</a>`);
   const moved = s.moved.size ? `<div class="read warn">${plural(s.moved.size, "changed file")} also change${s.moved.size === 1 ? "s" : ""} in the merge CI ran on, so ${s.moved.size === 1 ? "its" : "their"} marks may be a few lines off: ${esc([...s.moved].map(fileName).join(", "))}.</div>` : "";
   const from = d.findings ? `<div class="read">These are the findings the PR findings job commented on the PR. <a href="#" data-noise>Which findings are not useful?</a></div>` : "";
-  return `${from}<div class="read">Read: ${parts.join(" · ")}</div><div class="read">Open: ${pages.join(" · ")} · <a href="#" data-ask-pr>Ask an AI about this PR</a></div>${moved}${noiseHtml(s)}`;
+  return `${from}<div class="read">Open: ${pages.join(" · ")} · <a href="#" data-ask-pr>Ask an AI about this PR</a></div>${moved}${noiseHtml(s)}`;
 }
 
 function errorsHtml(s) {
