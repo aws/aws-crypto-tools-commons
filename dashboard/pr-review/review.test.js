@@ -154,7 +154,7 @@ test("a mutant that survives, or sits on a line no test runs, is flagged with it
   assert.deepStrictEqual(f.map(x => [x.id, x.text, x.lines]), [["mutants", "2 mutants survive", [{ file: "mpl/src/k.rs", line: 1 }]]]);
 });
 
-test("failed and running checks, missing results, a duvet test that misses its code, test server failures, conformance and API changes are flagged", () => {
+test("failed and running checks, a duvet test that misses its code, test server failures, conformance and API changes are flagged, and missing results are not", () => {
   const d = good();
   d.checks.push({ name: "Mutation", status: "completed", conclusion: "failure" }, { name: "Slow", status: "in_progress", conclusion: null });
   d.local = null;
@@ -167,9 +167,80 @@ test("failed and running checks, missing results, a duvet test that misses its c
   d.conformance = [{ crate: "mpl", result: "FAIL", open: [{ id: "a" }] }];
   d.api = { items: [{ file: "mpl/src/k.rs", line: 1, side: "added", kind: "fn", name: "a", owner: null }] };
   const f = R.findFlags([FILE], d);
-  assert.deepStrictEqual(ids(f), ["checks", "running", "no-coverage", "no-mutants", "reach", "servers", "conformance", "api"]);
+  // Missing coverage and mutation results are in the Setup list instead.
+  assert.deepStrictEqual(ids(f), ["checks", "running", "reach", "servers", "conformance", "api"]);
   assert.strictEqual(f.find(x => x.id === "reach").text, "1 duvet test never runs the code it cites");
   assert.deepStrictEqual(f.find(x => x.id === "api").items, ["a added"]);
+});
+
+// ---------- setup ----------
+const changedFile = (filename, test = false) => ({ filename, code: R.CODE_FILE.test(filename), test, rows: [{ kind: "add", new: 1, text: "x" }] });
+const stateOf = (setup, id) => setup.find(p => p.id === id).state;
+const check = (name, status, conclusion) => ({ name, status, conclusion });
+
+test("with none of the CI, every piece is not set up, and each one that tests code holds back the ✓", () => {
+  const files = [changedFile("mpl/src/k.rs")];
+  const setup = R.setupStatus(files, { checks: [] });
+  assert.deepStrictEqual(setup.map(p => [p.id, p.state]), R.SETUP.map(p => [p.id, "missing"]));
+  assert.deepStrictEqual(R.setupGaps(setup, files).map(p => p.id), ["checks", "lines", "branches", "tests", "mutation", "reach", "servers", "fuzz", "conformance"]);
+});
+
+test("a piece with no results is running, skipped, or ran and left none, by its check runs", () => {
+  const files = [changedFile("mpl/src/k.rs")];
+  const setup = R.setupStatus(files, { checks: [check("Mutation testing (mpl) / mpl mutation testing", "in_progress", null),
+    check("duvet test reach (mpl) / duvet test reach (mpl, rust)", "completed", "skipped"),
+    check("MPL TestServer / test rust against every server", "completed", "success")] });
+  assert.deepStrictEqual(["mutation", "reach", "servers"].map(id => stateOf(setup, id)), ["running", "skipped", "empty"]);
+  // Building the test servers is not running them, and a fuzz run is not a test server run.
+  const builds = R.setupStatus(files, { checks: [check("TestServer builds / mpl-test-server", "completed", "success"),
+    check("ESDK TestServer fuzz / test rust against every server", "completed", "success")] });
+  assert.deepStrictEqual(["servers", "fuzz"].map(id => stateOf(builds, id)), ["missing", "empty"]);
+});
+
+test("coverage that does not measure a changed project is partial, and coverage with no branch counts leaves branches empty", () => {
+  const files = [changedFile("mpl/src/k.rs"), changedFile("build-logic/src/B.kt"), changedFile("mpl/tests/t.rs", true)];
+  const coverage = { lcovs: 1, folders: ["mpl"], branches: false, sources: ["local mpl"] };
+  const setup = R.setupStatus(files, { checks: [], coverage });
+  assert.deepStrictEqual(["lines", "branches"].map(id => setup.find(p => p.id === id)).map(p => [p.state, p.text]),
+    [["partial", "does not measure build-logic"], ["empty", "the coverage has no branch counts"]]);
+  const all = R.setupStatus(files, { checks: [], coverage: { ...coverage, folders: ["mpl", "build-logic"], branches: true } });
+  assert.deepStrictEqual(["lines", "branches"].map(id => stateOf(all, id)), ["ok", "ok"]);
+  // An empty .lcov file measures nothing, not part of the PR.
+  const none = R.setupStatus(files, { checks: [], coverage: { ...coverage, folders: [] } });
+  assert.deepStrictEqual(none.find(p => p.id === "lines").text, "the .lcov files are empty");
+});
+
+test("a piece says what to add when the repository lacks it or its job uploads nothing the page reads, and not when its results are only empty", () => {
+  const files = [changedFile("mpl/src/k.rs")];
+  const setup = R.setupStatus(files, { checks: [check("Mutation testing (mpl)", "completed", "success")],
+    coverage: { lcovs: 1, folders: ["mpl"], branches: false, sources: ["local mpl"] }, reachReports: [{ annotations: 0 }] });
+  assert.deepStrictEqual(["fuzz", "mutation", "branches", "reach"].map(id => [setup.find(p => p.id === id).state, !!setup.find(p => p.id === id).add]),
+    [["missing", true], ["empty", true], ["empty", true], ["empty", false]]);
+});
+
+test("mutation results that miss a changed project are partial, and 0 mutants are empty", () => {
+  const files = [changedFile("mpl/src/k.rs"), changedFile("esdk/shims/aws-esdk-cpp/src/lib.rs")];
+  const mutation = list => stateOf(R.setupStatus(files, { checks: [], mutation: list }), "mutation");
+  const shim = R.artifactFolder("mutation-results-cpp-shim", "mutation-results-");
+  assert.strictEqual(mutation([{ folder: "mpl", mutants: 3 }]), "partial");
+  assert.strictEqual(mutation([{ folder: "mpl", mutants: 0 }, { folder: shim, mutants: 0 }]), "empty");
+  assert.strictEqual(mutation([{ folder: "mpl", mutants: 3 }, { folder: shim, mutants: 0 }]), "ok");
+});
+
+test("a PR that changes no library code needs only its checks, and API types and PR findings never hold back the ✓", () => {
+  const docs = [{ filename: "README.md", code: false, test: false, rows: [{ kind: "add", new: 1, text: "x" }] }];
+  const done = [check("Build", "completed", "success")];
+  assert.deepStrictEqual(R.setupGaps(R.setupStatus(docs, { checks: done }), docs), []);
+  assert.deepStrictEqual(R.setupGaps(R.setupStatus(docs, { checks: [] }), docs).map(p => p.id), ["checks"]);
+  const code = [changedFile("mpl/src/k.rs")];
+  const ran = { checks: done, coverage: { lcovs: 1, folders: ["mpl"], branches: true, sources: ["local mpl"] }, testRecords: 4,
+    mutation: [{ folder: "mpl", mutants: 2 }], reachReports: [{ annotations: 1 }], servers: [{ product: "mpl", totals: { rust: [3, 0, 0, 0, 0] } }],
+    fuzz: 1, conformance: [{ crate: "mpl", result: "PASS" }] };
+  const setup = R.setupStatus(code, ran);
+  assert.deepStrictEqual([stateOf(setup, "api"), stateOf(setup, "findings")], ["missing", "missing"]);
+  assert.deepStrictEqual(R.setupGaps(setup, code), []);
+  // Skipped test server cases did not run.
+  assert.strictEqual(stateOf(R.setupStatus(code, { ...ran, servers: [{ product: "mpl", totals: { rust: [0, 0, 5, 0, 0] } }] }), "servers"), "empty");
 });
 
 test("a line's evidence has its annotation, its reach result and its comments, by side", () => {
@@ -277,12 +348,51 @@ async function open(replies, query = "") {
   return { els, sent, click, clickLine, session, state: globalThis.__page.state };
 }
 
-test("a PR whose changed lines all run and whose mutants are all caught says there is nothing to look at", async () => {
-  const page = await open(github());
+// A stand-in GitHub where every piece of CI that tests code ran on the PR and found nothing wrong.
+function everything(over = {}) {
+  const page1 = "per_page=100&page=1";
+  const perTest = { test: "aws-crypto-mpl::t::checks", source: "local", repository: REPO, status: "passed", files: { "mpl/src/k.rs": [3, 6, 7] } };
+  const reach = { library: "mpl", language: "rust", commit: HEAD, findings: [{ state: "ok", requirement: { target: "spec/k.md#init", quote: "It MUST check." },
+    test_annotation: { repository: REPO, path: "mpl/tests/t.rs", line: 1 }, runs: [], implementations: [{ path: "mpl/src/k.rs", line: 4, region: [6, 6] }] }] };
+  return github({
+    [`repos/${REPO}/actions/runs/50/artifacts?${page1}`]: { artifacts: [art(1, "mutation-results-mpl"), art(2, "local-coverage-mpl"),
+      art(3, "per-test-coverage-mpl"), art(4, "duvet-test-reach-mpl-rust"), art(5, "mpl-test-server-reports"),
+      art(6, "mpl-test-server-fuzz-reports"), art(7, "smithy-conformance-mpl")] },
+    [`repos/${REPO}/actions/artifacts/2/zip`]: zipOf({ "mpl.lcov": lcov({ 3: 4, 6: 4, 7: 4 }).replace("end_of_record", "BRDA:6,0,0,4\nBRDA:6,0,1,4\nend_of_record") }),
+    [`repos/${REPO}/actions/artifacts/3/zip`]: zipOf({ "per-test-coverage/rust.jsonl": JSON.stringify(perTest) + "\n" }),
+    [`repos/${REPO}/actions/artifacts/4/zip`]: zipOf({ "mpl-rust.json": JSON.stringify(reach) }),
+    [`repos/${REPO}/actions/artifacts/5/zip`]: zipOf({ "mpl/test-server/tests/build/test-results/test/TEST-a.b.KTest.xml":
+      '<testsuite><testcase classname="a.b.KTest" name="[k] it builds rust-v1"/></testsuite>' }),
+    [`repos/${REPO}/actions/artifacts/7/zip`]: zipOf({ "report.md": "- result: **PASS**\n", "findings.json": "[]" }),
+    ...over,
+  });
+}
+
+test("a PR whose changed lines all run and whose mutants are all caught, with every piece of CI run, says there is nothing to look at", async () => {
+  const page = await open(everything());
   assert.match(page.els.top.innerHTML, /✓ Nothing to look at\. Every changed line runs in a test/);
   assert.doesNotMatch(page.els.top.innerHTML, /class="flags"/);
+  assert.match(page.els.top.innerHTML, /<div class="piece ok"><span class="mark">✓<\/span><b>Test servers<\/b> <span class="sub">MPL: 1 case<\/span><\/div>/);
   assert.match(page.els.files.innerHTML, /No changed line needs a look\./);
   assert.doesNotMatch(page.els.files.innerHTML, /<tr class="add"/);
+});
+
+test("a repository with none of the CI gets no ✓, and its Setup list says what to add", async () => {
+  const page = await open(github({ [`repos/${REPO}/actions/runs/50/artifacts?per_page=100&page=1`]: { artifacts: [] } }));
+  assert.match(page.els.top.innerHTML, /Nothing found, but these did not check all of this PR: Line coverage, Branch coverage, Per-test coverage, Mutation testing, Duvet test reach, Test servers, Fuzz, Smithy conformance\./);
+  assert.doesNotMatch(page.els.top.innerHTML, /✓ Nothing to look at/);
+  assert.match(page.els.top.innerHTML, /<b>Mutation testing<\/b> <span class="sub">not set up<\/span><div class="how">Add commons mutation-rust-reusable\.yml\.<\/div>/);
+});
+
+test("coverage and mutation testing that miss a changed project get no ✓", async () => {
+  const B = "fun b() = 1";
+  const page = await open(everything({
+    [`${PR}/files?per_page=100&page=1`]: [...github()[`${PR}/files?per_page=100&page=1`],
+      { filename: "build-logic/src/B.kt", status: "added", additions: 1, deletions: 0, patch: added(B) }],
+    [`repos/${REPO}/contents/build-logic/src/B.kt?ref=${HEAD}`]: B,
+  }));
+  assert.match(page.els.top.innerHTML, /Nothing found, but these did not check all of this PR: Line coverage, Mutation testing\./);
+  assert.match(page.els.top.innerHTML, /<b>Line coverage<\/b> <span class="sub">does not measure build-logic<\/span>/);
 });
 
 test("a PR from the link becomes the PR box that the other tabs share", async () => {
@@ -402,13 +512,14 @@ const FINDING = (kind, level, file, line, more = {}) => ({ key: `${kind}:${line}
   title: kind, what: `${kind} here`, why: [], fix: null, rerun: [], patch: null, links: {}, ...more });
 
 test("the findings become one flag per kind, blocking ones first, with no-line findings as items", () => {
+  // What the job had no results of is in the page's Setup list, so it is no flag.
   const flags = R.flagsFromFindings({ missing: ["mutation results"], findings: [
     FINDING("api-new", "warn", "mpl/src/k.rs", 1),
     FINDING("mutant-survived", "block", "mpl/src/k.rs", 4), FINDING("mutant-not-covered", "block", "mpl/src/k.rs", 9),
     FINDING("test-server-case-failed", "block", null, null, { what: "KTest failed" })] });
   assert.deepStrictEqual(flags.map(f => [f.id, f.level, f.text]), [
     ["mutants", "bad", "2 mutants survive"], ["servers", "bad", "1 test server case failed"],
-    ["api", "note", "The public API changes"], ["missing:mutation results", "note", "No mutation results on this commit yet"]]);
+    ["api", "note", "The public API changes"]]);
   assert.deepStrictEqual(flags[0].lines, [{ file: "mpl/src/k.rs", line: 4 }, { file: "mpl/src/k.rs", line: 9 }]);
   assert.deepStrictEqual(flags[1].items, ["KTest failed"]);
 });

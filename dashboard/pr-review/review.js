@@ -242,9 +242,8 @@ function findFlags(files, data) {
     if (notRun.length) add("lines", "bad", `${notRun.length} changed line${notRun.length === 1 ? " has" : "s have"} no test`, notRun);
     const partial = changed.filter(c => c.code && lineRun(coverage, c.file, c.line) === "run" && branchesMissed(data.branches, c.file, c.line).missed);
     if (partial.length) add("branches", "bad", `${partial.length} changed line${partial.length === 1 ? " has an untested branch" : "s have untested branches"}`, partial);
-  } else if (changed.some(c => c.code)) {
-    add("no-coverage", "note", "No line coverage on this commit yet");
   }
+  // Missing coverage and mutation results are in the Setup list, with every other piece that did not run.
 
   if (data.mutants) {
     const bad = [];
@@ -253,8 +252,6 @@ function findFlags(files, data) {
     }
     const n = bad.reduce((t, b) => t + data.mutants.get(b.file).get(b.line).filter(m => BAD_MUTANT.has(m.status)).length, 0);
     if (n) add("mutants", "bad", `${n} mutant${n === 1 ? " survives" : "s survive"}`, bad);
-  } else if (changed.some(c => c.code)) {
-    add("no-mutants", "note", "No mutation results on this commit yet");
   }
 
   // data.reach has one entry per region of code under an implementation annotation; finding numbers the test annotation.
@@ -302,6 +299,123 @@ function lineEvidence(data, file, line, side = "add") {
   };
 }
 
+// ---------- setup ----------
+// Which pieces of CI ran on a pull request, so that a repository new to them shows what to add, and so that
+// the page says nothing is wrong only when every piece checked the code the PR changes.
+
+// The C++ shim has its own coverage and results, but its files are in the ESDK's folder.
+const FOLDERS = { "cpp-shim": "esdk/shims/aws-esdk-cpp" };
+
+// The project folder a file is in: the FOLDERS entry it is under, or else its top folder.
+function folderOf(file) {
+  return Object.values(FOLDERS).find(f => file.startsWith(f + "/")) || file.split("/")[0];
+}
+
+// The project folder a per-project artifact is about: artifactFolder("mutation-results-mpl", "mutation-results-") is "mpl".
+function artifactFolder(name, prefix) {
+  const project = name.slice(prefix.length);
+  return FOLDERS[project] || project;
+}
+
+// The changed files with library code: code that is not a test, an example or test server code, with an added line.
+const libraryFiles = files => files.filter(f => f.code && !f.test && f.rows.some(r => r.kind === "add"));
+
+// The pieces of CI that check a pull request. checks and not match the names of a piece's check runs, which
+// tell a piece that did not run from one that does not exist. how is what a repository without the piece adds.
+// A piece with gates false helps the reviewer but does not test the code, so it does not hold back the ✓.
+const SETUP = [
+  { id: "checks", name: "CI checks", how: "a workflow that runs on pull requests" },
+  { id: "lines", name: "Line coverage", checks: /coverage/i, not: /per-test|branch/i,
+    how: "local-coverage-<project> artifacts of .lcov files, like aws-crypto-tools-rust's library_rust_coverage.yml" },
+  { id: "branches", name: "Branch coverage", checks: /coverage/i, not: /per-test/i, how: "branch counts (BRDA lines) in the .lcov files" },
+  { id: "tests", name: "Per-test coverage", checks: /per-test coverage/i,
+    how: "per-test-coverage-<project> artifacts, like aws-crypto-tools-rust's library_rust_per_test_coverage.yml" },
+  { id: "mutation", name: "Mutation testing", checks: /mutation/i, how: "commons mutation-rust-reusable.yml" },
+  { id: "reach", name: "Duvet test reach", checks: /duvet test reach/i, how: "commons duvet-test-reach-reusable.yml" },
+  { id: "servers", name: "Test servers", checks: /test ?server/i, not: /fuzz|builds|duvet/i, how: "commons <product>-test-server-reusable.yml" },
+  { id: "fuzz", name: "Fuzz", checks: /fuzz/i, how: "the test server workflow with its fuzz input set" },
+  { id: "conformance", name: "Smithy conformance", checks: /conformance/i,
+    how: "smithy-conformance-<crate> artifacts, like aws-crypto-tools-rust's smithy_conformance.yml" },
+  { id: "api", name: "API types", checks: /^api types$/i, how: "an api-types job like the one in aws-crypto-tools-rust's ci.yml (Rust only)", gates: false },
+  { id: "findings", name: "PR findings", checks: /^pr findings\b/i, how: "a pr-findings job like the one in aws-crypto-tools-rust's ci.yml", gates: false },
+];
+
+const countOf = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
+
+// A piece's state from its check runs alone, for a piece the page found no results of. add is set when the
+// repository needs the piece's how: it lacks the piece, or the piece's job does not upload what the page reads.
+function fromChecks(checks, piece) {
+  const mine = checks.filter(c => piece.checks.test(c.name) && !(piece.not && piece.not.test(c.name)));
+  if (!mine.length) return { state: "missing", text: "not set up", add: true };
+  if (mine.some(c => c.status !== "completed")) return { state: "running", text: "still running" };
+  if (mine.every(c => c.conclusion === "skipped")) return { state: "skipped", text: "skipped" };
+  return { state: "empty", text: "ran, but left no results", add: true };
+}
+
+// Each piece of CI on this commit: [{id, name, state, text, how, add, gates}]. state is "ok" when the piece read
+// results that cover every project the PR changes; "partial" when they miss some; "empty" when it ran but
+// read nothing; or "running", "skipped" or "missing" (not set up) from its check runs.
+// data is what the page read: checks; coverage {lcovs, folders, branches, sources}; testRecords;
+// mutation [{folder, mutants}]; reachReports [{annotations}]; servers [{product, totals}]; fuzz (a count of
+// reports); conformance [{crate, result}]; api {diff}; findings.
+function setupStatus(files, data) {
+  const checks = data.checks || [];
+  const changed = [...new Set(libraryFiles(files).map(f => folderOf(f.filename)))];
+  const cov = data.coverage && data.coverage.lcovs ? data.coverage : null;
+  const sum = (list, f) => list.reduce((t, x) => t + f(x), 0);
+  const of = {
+    checks: () => {
+      const going = checks.filter(c => c.status !== "completed").length;
+      return !checks.length ? { state: "missing", text: "none ran on this commit" }
+        : going ? { state: "running", text: `${going} of ${checks.length} still running` } : { state: "ok", text: countOf(checks.length, "check") };
+    },
+    lines: piece => {
+      if (!cov) return fromChecks(checks, piece);
+      if (!cov.folders.length) return { state: "empty", text: "the .lcov files are empty" };
+      const unmeasured = changed.filter(f => !cov.folders.includes(f));
+      return unmeasured.length ? { state: "partial", text: `does not measure ${unmeasured.join(", ")}` } : { state: "ok", text: cov.sources.join("; ") };
+    },
+    branches: piece => (!cov ? fromChecks(checks, piece) : !cov.folders.length ? { state: "empty", text: "the .lcov files are empty" }
+      : cov.branches ? { state: "ok", text: "branch counts read" } : { state: "empty", text: "the coverage has no branch counts", add: true }),
+    tests: piece => (data.testRecords == null ? fromChecks(checks, piece)
+      : data.testRecords ? { state: "ok", text: countOf(data.testRecords, "test run") } : { state: "empty", text: "no .jsonl test records" }),
+    mutation: piece => {
+      const m = data.mutation;
+      if (!m || !m.length) return fromChecks(checks, piece);
+      const missed = changed.filter(f => !m.some(x => x.folder === f));
+      if (missed.length) return { state: "partial", text: `no results for ${missed.join(", ")}` };
+      const n = sum(m, x => x.mutants);
+      return n ? { state: "ok", text: countOf(n, "mutant") } : { state: "empty", text: "0 mutants" };
+    },
+    reach: piece => {
+      const r = data.reachReports;
+      if (!r || !r.length) return fromChecks(checks, piece);
+      const n = sum(r, x => x.annotations);
+      return n ? { state: "ok", text: countOf(n, "annotation") } : { state: "empty", text: "0 annotations" };
+    },
+    servers: piece => {
+      const sv = data.servers;
+      if (!sv || !sv.length) return fromChecks(checks, piece);
+      // A language's totals are [pass, fail, gate skip, partner skip, other skip]; skips are not cases that ran.
+      const n = sum(sv, x => sum(Object.values(x.totals || {}), t => t[0] + t[1]));
+      return n ? { state: "ok", text: `${sv.map(x => x.product.toUpperCase()).join(", ")}: ${countOf(n, "case")}` } : { state: "empty", text: "0 cases ran" };
+    },
+    fuzz: piece => (data.fuzz ? { state: "ok", text: countOf(data.fuzz, "report") } : fromChecks(checks, piece)),
+    conformance: piece => (data.conformance && data.conformance.length
+      ? { state: "ok", text: data.conformance.map(c => `${c.crate} ${c.result || "?"}`).join(", ") } : fromChecks(checks, piece)),
+    api: piece => (data.api && data.api.diff ? { state: "ok", text: "read at the head and the merge base" } : fromChecks(checks, piece)),
+    findings: piece => (data.findings ? { state: "ok", text: "read" } : fromChecks(checks, piece)),
+  };
+  return SETUP.map(piece => ({ id: piece.id, name: piece.name, how: piece.how, gates: piece.gates !== false, ...of[piece.id](piece) }));
+}
+
+// The pieces that leave this PR unchecked: each one that tests code and is not "ok". A PR that changes no
+// library code needs only its checks.
+function setupGaps(setup, files) {
+  const code = libraryFiles(files).length > 0;
+  return setup.filter(p => p.gates && p.state !== "ok" && (code || p.id === "checks"));
+}
+
 // ---------- the PR findings job ----------
 // The PR's CI writes findings.json (test-server-common/tools/pr_findings.py) and comments each finding on its
 // line. When the page has that file, its flags are the same ones the comments show.
@@ -338,7 +452,7 @@ function flagsFromFindings(data) {
     else flag.items.push(f.what);
     if (f.level === "block") flag.level = "bad";
   }
-  for (const m of (data && data.missing) || []) flags.set(`missing:${m}`, { id: `missing:${m}`, level: "note", text: () => `No ${m} on this commit yet`, lines: [], items: [], count: 1 });
+  // The results the job had none of (data.missing) are in the page's own Setup list.
   return [...flags.values()].map(f => ({ ...f, text: f.text(f.count) }))
     .sort((a, b) => (a.level === "bad" ? 0 : 1) - (b.level === "bad" ? 0 : 1));
 }
@@ -371,5 +485,6 @@ function noise(comments) {
 }
 
 const exported = { FAILED_CHECK, FINDING_FLAGS, flagsFromFindings, findingsAt, markerOf, noise, md, CODE_FILE, TEST_FILE, TEST_SERVER_CODE, BAD_MUTANT, parsePR, diffRows, annotations, testFunctions, shortTest,
-  junitId, shortPaths, publicItems, apiDiff, apiAt, lineRun, branchesMissed, findFlags, lineEvidence };
+  junitId, shortPaths, publicItems, apiDiff, apiAt, lineRun, branchesMissed, findFlags, lineEvidence,
+  SETUP, folderOf, artifactFolder, setupStatus, setupGaps };
 if (typeof module !== "undefined") module.exports = exported;
