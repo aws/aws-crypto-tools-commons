@@ -102,7 +102,7 @@ function verdict(combo, s) {
 
 function render() {
   const r = D.run;
-  $("run").innerHTML = runLine(r);
+  $("run").innerHTML = Checks.fromHtml(ui.source || "", { url: r.url, at: r.createdAt, title: runTitle(r) }) + (r.note ? ` · <b class="warn">${escHtml(r.note)}</b>` : "");
   ui.states = new Set();
   const rows = D.combos.filter(c => [...ui.filter].every(f => c.feats.includes(f)))
     .sort((a, b) => sizeOf(b) - sizeOf(a));
