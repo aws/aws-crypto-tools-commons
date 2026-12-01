@@ -1,22 +1,31 @@
 # DB-ESDK TestServer CI (aws-crypto-tools-commons). Called by
-# dbesdk-test-server.yml. Runs the three DB-ESDK servers (java-v3, rust-v1,
-# net-v4), which all live in the public aws-database-encryption-sdk-dynamodb
-# repository and use the published DB-ESDK libraries, so there is no Dafny
-# build.
+# dbesdk-test-server.yml here and by aws-database-encryption-sdk-dynamodb's
+# own workflow. Runs the three DB-ESDK servers (java-v3, rust-v1, net-v4),
+# which live in the public aws-database-encryption-sdk-dynamodb repository.
+# Each server builds on the DB-ESDK library from the same commit: the launch
+# plans transpile DynamoDbEncryption and the MPL submodule it pins from Dafny
+# (4.9.0 for java and net, 4.10.0 for rust, as the DB-ESDK repository's own CI
+# uses) before building the server.
 #
 # Jobs:
-#   plan     identifies the slow-to-compile servers (net, rust) by their source
-#            commit and lists the ones that have no already-built binary saved.
-#   prebuild compiles only those servers, one per runner, and saves each built
-#            binary as a workflow artifact named after its source commit.
+#   plan     keys every server (java, net, rust) on its source commit and lists
+#            the ones that have no already-built output saved.
+#   prebuild transpiles and builds only those, one per runner, and saves each
+#            output as a workflow artifact named after its source commit. The
+#            java output is the transpiled library in the local Maven
+#            repository; the java server itself builds in the test job.
 #   dbesdk-test-server
 #            runs once prebuild has finished (or was skipped because nothing
-#            needed building): it does its own setup, builds the fast java
-#            server, downloads each pre-built binary into its source tree, and runs the tests. A small
-#            build-stamp file saved beside each binary lets a downloaded server
-#            start without being recompiled.
+#            needed building): it does its own setup, downloads each pre-built
+#            output into its source tree, and runs the tests. A small
+#            build-stamp file saved beside each output lets a downloaded server
+#            start without a Dafny transpile, so this job needs no Dafny.
 #
-# Pre-built binaries are kept as workflow artifacts and found by name, first in
+# The .NET and Rust transpile outputs are also cached on the content of their
+# Dafny inputs, so a commit that changes only a test server skips the
+# transpile.
+#
+# Pre-built outputs are kept as workflow artifacts and found by name, first in
 # the calling repository and then in commons. Unlike a cache, an artifact is
 # not evicted when other workflows store their own caches.
 #
@@ -111,14 +120,19 @@ jobs:
       platform: ${{ steps.platform.outputs.platform }}
       matrix: ${{ steps.matrix.outputs.matrix }}
       overlay: ${{ steps.keys.outputs.overlay }}
+      dbe_root: ${{ steps.keys.outputs.dbe_root }}
       net_dir: ${{ steps.keys.outputs.net_dir }}
-      dir_java: ${{ steps.keys.outputs.dir_java }}
-      tip_java: ${{ steps.keys.outputs.tip_java }}
       ws_rust: ${{ steps.keys.outputs.ws_rust }}
+      key_java: ${{ steps.keys.outputs.key_java }}
+      paths_java: ${{ steps.keys.outputs.paths_java }}
       key_net: ${{ steps.keys.outputs.key_net }}
       paths_net: ${{ steps.keys.outputs.paths_net }}
       key_rust: ${{ steps.keys.outputs.key_rust }}
       paths_rust: ${{ steps.keys.outputs.paths_rust }}
+      key_nettranspile: ${{ steps.keys.outputs.key_nettranspile }}
+      paths_nettranspile: ${{ steps.keys.outputs.paths_nettranspile }}
+      key_rusttranspile: ${{ steps.keys.outputs.key_rusttranspile }}
+      paths_rusttranspile: ${{ steps.keys.outputs.paths_rusttranspile }}
     steps:
       - name: Check out aws-crypto-tools-commons
         uses: actions/checkout@v4
@@ -156,6 +170,7 @@ jobs:
         id: keys
         env:
           PLATFORM: ${{ steps.platform.outputs.platform }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           config=dbesdk/test-server/config/server-config.json
@@ -204,19 +219,45 @@ jobs:
             echo "key_$name=${PLATFORM}-out-$name-$paths-$src$key" >> "$GITHUB_OUTPUT"
             { echo "paths_$name<<EOF"; printf '%s\n' "$@"; echo "EOF"; } >> "$GITHUB_OUTPUT"
           }
-          net=$(server net); rust=$(server rust)
+          # Every server and its library live in the one DB-ESDK clone.
+          dbe=$(clone java); net=$(server net); rust=$(server rust)
+          project="$dbe/DynamoDbEncryption"
+          m2=$HOME/.m2/repository/software/amazon/cryptography
+          tip=$(tip java)
+          echo "dbe_root=$dbe" >> "$GITHUB_OUTPUT"
           echo "net_dir=$net" >> "$GITHUB_OUTPUT"
-          emit net net "$(tip net)" \
+          # The transpiled library and its MPL dependencies installed in the
+          # local Maven repository, plus its stamp; the java server itself
+          # builds in the test job.
+          emit java java "$tip-dafny4.9.0" \
+            "$m2" \
+            "$project/.java-library-build-stamp"
+          emit net net "$tip-dafny4.9.0" \
             "$net/bin/Release/net8.0" \
             "$net/.dbesdk-build-stamp"
-          emit rust rust "$(tip rust)-coverage" \
+          emit rust rust "$tip-dafny4.10.0-coverage" \
             "$rust/target/release/dbesdk-test-server" \
             "$rust/.dbesdk-build-stamp"
+          # The Dafny transpile output depends only on these paths' content
+          # (the orchestrator's DafnyProject transpile inputs).
+          if from_checkout java; then
+            dbe_repo=$DBE_REPOSITORY
+          else
+            dbe_repo=$(field java url); dbe_repo=${dbe_repo#git@github.com:}; dbe_repo=${dbe_repo#https://github.com/}; dbe_repo=${dbe_repo%.git}
+          fi
+          transpile=$(gh api "repos/$dbe_repo/git/trees/$tip" --jq \
+            '[.tree[] | select(.path | IN("DynamoDbEncryption", "SharedMakefile.mk", "submodules")) | .sha] | join(" ")' \
+            | sha256sum | cut -c1-16) || transpile="$tip"
+          emit nettranspile net "$transpile-dafny4.9.0" \
+            "$project/runtimes/net/ImplementationFromDafny*" \
+            "$dbe/submodules/MaterialProviders/*/runtimes/net/ImplementationFromDafny*" \
+            "$project/.dbesdk-transpile-build-stamp"
+          emit rusttranspile rust "$transpile-dafny4.10.0" \
+            "$project/runtimes/rust/src" \
+            "$project/.dbesdk-transpile-rust-build-stamp"
           # Cargo workspaces per Rust server, for rust-cache.
           ws() { local name="$1"; shift; { echo "ws_$name<<EOF"; printf '%s -> target\n' "$@"; echo "EOF"; } >> "$GITHUB_OUTPUT"; }
           ws rust "$rust"
-          echo "dir_java=$(clone java)" >> "$GITHUB_OUTPUT"
-          echo "tip_java=$(tip java)" >> "$GITHUB_OUTPUT"
           cat "$GITHUB_OUTPUT"
 
       - name: List the servers to build
@@ -227,6 +268,7 @@ jobs:
         id: matrix
         env:
           RUN_TOKEN: ${{ github.token }}
+          KEY_java: ${{ steps.keys.outputs.key_java }}
           KEY_net: ${{ steps.keys.outputs.key_net }}
           KEY_rust: ${{ steps.keys.outputs.key_rust }}
         run: |
@@ -248,7 +290,7 @@ jobs:
           }
           in_run() { [ -z "$LANGUAGES" ] || [[ ",$LANGUAGES," == *",$1,"* ]]; }
           missing=()
-          for pair in net:net rust:rust; do
+          for pair in java:java net:net rust:rust; do
             k=${pair%%:*}; language=${pair#*:}; key_var="KEY_$k"
             if ! in_run "$language"; then echo "not launched: $language"; continue; fi
             found=$(find "${!key_var}")
@@ -273,8 +315,18 @@ jobs:
       AWS_DEFAULT_REGION: ${{ vars.DBESDK_TEST_SERVER_KMS_REGION || 'us-west-2' }}
       GRADLE_OPTS: -Dorg.gradle.daemon=false
       OVERLAY: ${{ needs.plan.outputs.overlay }}
-      OUT_KEY: ${{ matrix.language == 'net' && needs.plan.outputs.key_net || needs.plan.outputs.key_rust }}
-      OUT_PATHS: ${{ matrix.language == 'net' && needs.plan.outputs.paths_net || needs.plan.outputs.paths_rust }}
+      # smithy-dafny sets `LANG=<language>` as a make variable on
+      # transpile_dependencies_<language>, and make exports it to the
+      # dependency transpiles, so Dafny (.NET) starts with LANG=java and
+      # fails resolving that locale. LC_ALL takes precedence over LANG, and
+      # invariant globalization keeps .NET off the locale entirely.
+      LC_ALL: C.UTF-8
+      DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: "1"
+      # The DB-ESDK repository's CI transpiles Rust with Dafny 4.10.0 and the
+      # other languages with the dafnyVersion in its project.properties.
+      DAFNY_VERSION: ${{ matrix.language == 'rust' && '4.10.0' || '4.9.0' }}
+      OUT_KEY: ${{ matrix.language == 'java' && needs.plan.outputs.key_java || matrix.language == 'net' && needs.plan.outputs.key_net || needs.plan.outputs.key_rust }}
+      OUT_PATHS: ${{ matrix.language == 'java' && needs.plan.outputs.paths_java || matrix.language == 'net' && needs.plan.outputs.paths_net || needs.plan.outputs.paths_rust }}
     steps:
       - name: Keep the server ports out of the ephemeral port range
         # The kernel gives each outgoing connection a source port from
@@ -302,11 +354,38 @@ jobs:
           ref: ${{ inputs.dbe-ref || (env.DBE_REPOSITORY == github.repository && github.sha || '') }}
           path: .dbe-product-repo
 
+      - name: Ignore build outputs in the DB-ESDK checkout
+        # The orchestrator treats a working tree with untracked files as
+        # modified and rebuilds it; the build outputs and stamps are not source.
+        if: env.DBE_REPOSITORY != ''
+        run: |
+          printf '%s\n' '.*-build-stamp' 'target/' 'bin/' 'obj/' 'build/' '.gradle/' \
+            >> .dbe-product-repo/.git/info/exclude
+          # The Dafny builds write inside the submodules (transpile outputs, and
+          # the smithy-dafny Gradle builds' output in nested submodules); those
+          # are not source, and the submodule commits are part of HEAD.
+          git -C .dbe-product-repo config --file .gitmodules --get-regexp '^submodule\..*\.path$' 2>/dev/null \
+            | while read -r key _; do
+                name=${key#submodule.}; name=${name%.path}
+                git -C .dbe-product-repo config "submodule.$name.ignore" all
+              done
+
+      # JDK 17 first (the DB-ESDK Java build and the smithy-dafny codegen),
+      # then JDK 21 last so it owns JAVA_HOME (the orchestrator).
+      - name: Set up JDK 17 (Temurin) for the Dafny builds
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
       - name: Set up JDK 21 (Temurin) for the orchestrator
         uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "21"
+
+      - name: Point the smithy-dafny Gradle steps at JDK 17
+        run: echo "TESTSERVER_CODEGEN_JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
 
       - name: Set up the Rust toolchain
         if: matrix.language == 'rust'
@@ -323,21 +402,27 @@ jobs:
           # Not a Go project, so there is no go.sum for setup-go's cache.
           cache: false
 
-      - name: Set up .NET 8
-        if: matrix.language == 'net'
+      - name: Set up .NET (the Dafny tool; the .NET library build)
         uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: "8.0.x"
+          dotnet-version: |
+            6.0.x
+            8.0.x
 
       - name: Select the .NET 8 SDK
         # The highest installed SDK is not always the one dotnet resolves on
         # every runner image, so pin the 8.0 feature band for everything under
         # the runner workspace.
-        if: matrix.language == 'net'
         run: |
           set -euo pipefail
           printf '{"sdk":{"version":"8.0.100","rollForward":"latestFeature"}}\n' > "$RUNNER_WORKSPACE/global.json"
           dotnet --version
+
+      - name: Install Dafny ${{ env.DAFNY_VERSION }}
+        run: |
+          set -euo pipefail
+          dotnet tool install --global dafny --version "$DAFNY_VERSION"
+          echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
 
       - name: Rewrite the DBE repo SSH URL to public HTTPS
         # config/server-config.json gives the servers' source as SSH URLs and
@@ -368,6 +453,37 @@ jobs:
         # The caches below restore into the clone, so it exists first.
         working-directory: dbesdk/test-server
         run: make orchestrate ORCHESTRATE_ARGS="${OVERLAY//@GITHUB_WORKSPACE@/$GITHUB_WORKSPACE} languages=${{ matrix.language }} stopAfter=materialize"
+
+      - name: Initialize the DB-ESDK submodules + install the smithy-dafny codegen dependencies
+        # The launch plan would initialize the submodules itself; they are
+        # needed first, for the transpile outputs restored into them and for
+        # the codegen artifacts the DB-ESDK repository's own CI installs
+        # (install_smithy_dafny_codegen_dependencies).
+        run: |
+          set -euo pipefail
+          dbe="$GITHUB_WORKSPACE/${{ needs.plan.outputs.dbe_root }}"
+          git -C "$dbe" submodule update --init --recursive --depth 1 --jobs 8 submodules
+          JAVA_HOME="$JAVA_HOME_17_X64" make -C "$dbe/submodules/smithy-dafny" mvn_local_deploy_polymorph_dependencies
+          # The Makefile's --enforce-determinism probe runs the codegen CLI with
+          # `gradlew -q` and splices its stdout into the dafny command line; a
+          # first run's "Downloading gradle-..." progress would land there too.
+          (cd "$dbe/submodules/smithy-dafny/codegen" && JAVA_HOME="$JAVA_HOME_17_X64" ./gradlew --version)
+
+      - name: Restore the .NET transpile outputs
+        id: net-transpile
+        if: matrix.language == 'net'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ needs.plan.outputs.paths_nettranspile }}
+          key: ${{ needs.plan.outputs.key_nettranspile }}
+
+      - name: Restore the Rust transpile outputs
+        id: rust-transpile
+        if: matrix.language == 'rust'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ needs.plan.outputs.paths_rusttranspile }}
+          key: ${{ needs.plan.outputs.key_rusttranspile }}
 
       - name: Turn on line coverage
         # The orchestrator builds and runs each server with coverage on when
@@ -407,12 +523,35 @@ jobs:
           TESTSERVER_READY_TIMEOUT_SECONDS: "900"
         run: make orchestrate ORCHESTRATE_ARGS="${OVERLAY//@GITHUB_WORKSPACE@/$GITHUB_WORKSPACE} languages=${{ matrix.language }} stopAfter=launch"
 
+      - name: Save the .NET transpile outputs
+        if: matrix.language == 'net' && steps.net-transpile.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ needs.plan.outputs.paths_nettranspile }}
+          key: ${{ needs.plan.outputs.key_nettranspile }}
+
+      - name: Save the Rust transpile outputs
+        if: matrix.language == 'rust' && steps.rust-transpile.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ needs.plan.outputs.paths_rusttranspile }}
+          key: ${{ needs.plan.outputs.key_rusttranspile }}
+
       - name: Pack the ${{ matrix.language }} server
+        # -P keeps the absolute ~/.m2 paths of the java output as they are.
+        # The runner's work directory differs between runners (CodeBuild puts
+        # it under a per-build path), so absolute paths under it are stored as
+        # @RUNNER_ROOT@, and the directory is recorded in <language>.root for
+        # the unpack step.
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/prebuilt"
+          root=$(dirname "$RUNNER_WORKSPACE")
+          echo "$root" > "$RUNNER_TEMP/prebuilt/${{ matrix.language }}.root"
           mapfile -t paths < <(printf '%s\n' "$OUT_PATHS" | sed '/^$/d')
-          tar -czf "$RUNNER_TEMP/prebuilt/${{ matrix.language }}.tgz" -- "${paths[@]}"
+          tar -czPf "$RUNNER_TEMP/prebuilt/${{ matrix.language }}.tgz" \
+            --transform "s|^$root/|@RUNNER_ROOT@/|" \
+            -- "${paths[@]}" "$RUNNER_TEMP/prebuilt/${{ matrix.language }}.root"
 
       - name: Publish the ${{ matrix.language }} server
         # Named by its key: later runs here, and runs in other repositories for
@@ -525,6 +664,22 @@ jobs:
           ref: ${{ inputs.dbe-ref || (env.DBE_REPOSITORY == github.repository && github.sha || '') }}
           path: .dbe-product-repo
 
+      - name: Ignore build outputs in the DB-ESDK checkout
+        # The orchestrator treats a working tree with untracked files as
+        # modified and rebuilds it; the build outputs and stamps are not source.
+        if: env.DBE_REPOSITORY != ''
+        run: |
+          printf '%s\n' '.*-build-stamp' 'target/' 'bin/' 'obj/' 'build/' '.gradle/' \
+            >> .dbe-product-repo/.git/info/exclude
+          # The Dafny builds write inside the submodules (transpile outputs, and
+          # the smithy-dafny Gradle builds' output in nested submodules); those
+          # are not source, and the submodule commits are part of HEAD.
+          git -C .dbe-product-repo config --file .gitmodules --get-regexp '^submodule\..*\.path$' 2>/dev/null \
+            | while read -r key _; do
+                name=${key#submodule.}; name=${name%.path}
+                git -C .dbe-product-repo config "submodule.$name.ignore" all
+              done
+
       - name: Set up JDK 21 (Temurin)
         uses: actions/setup-java@v5
         with:
@@ -610,17 +765,6 @@ jobs:
           git config --global \
             url."https://github.com/".insteadOf "git@github.com:"
 
-      - name: Restore the materialized java clone
-        # The clone carries the java server's Gradle outputs, so Gradle finds the
-        # server up to date for the same commit. A dbe-ref run builds from its
-        # checkout instead of a clone.
-        id: sources-java
-        if: env.DBE_REPOSITORY == ''
-        uses: actions/cache/restore@v4
-        with:
-          path: ${{ needs.plan.outputs.dir_java }}
-          key: ${{ needs.plan.outputs.platform }}-dbesdk-sources-v1-java-${{ needs.plan.outputs.tip_java }}
-
       - name: Configure AWS credentials via OIDC
         # Don't fail here; the next step reports a clear reason. The common case is a
         # pull request from a fork, which GitHub denies an OIDC token, so no
@@ -649,23 +793,6 @@ jobs:
         working-directory: dbesdk/test-server
         run: make validate
 
-      - name: Build the java server while the heavy ones build
-        # Its build stamp makes the orchestrated run skip this build.
-        if: inputs.languages == '' || contains(format(',{0},', inputs.languages), ',java,')
-        working-directory: dbesdk/test-server
-        env:
-          TESTSERVER_READY_TIMEOUT_SECONDS: "900"
-        run: make orchestrate ORCHESTRATE_ARGS="${OVERLAY//@GITHUB_WORKSPACE@/$GITHUB_WORKSPACE} languages=java stopAfter=launch"
-
-      - name: Save the materialized java clone
-        # Saved before the heavy servers are fetched into the same clone, so the
-        # entry holds only the sources and the java build.
-        if: env.DBE_REPOSITORY == '' && env.SAVE_CACHES == 'true' && steps.sources-java.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ needs.plan.outputs.dir_java }}
-          key: ${{ needs.plan.outputs.platform }}-dbesdk-sources-v1-java-${{ needs.plan.outputs.tip_java }}
-
       - name: Materialize the sources (clones only)
         # The prebuilt outputs restore into these clones; each server's build
         # stamp then skips its build.
@@ -675,6 +802,7 @@ jobs:
       - name: Fetch the prebuilt servers into their clones
         env:
           RUN_TOKEN: ${{ github.token }}
+          KEY_java: ${{ needs.plan.outputs.key_java }}
           KEY_net: ${{ needs.plan.outputs.key_net }}
           KEY_rust: ${{ needs.plan.outputs.key_rust }}
         run: |
@@ -693,8 +821,24 @@ jobs:
               if [ -n "$id" ]; then echo "$repo $id"; return; fi
             done
           }
+          # unpack <archive> <root file>: extracts under this runner's work
+          # directory and rewrites the packing runner's directory in the
+          # extracted text files.
+          unpack() {
+            local archive="$1" root_file="$2" root old f
+            root=$(dirname "$RUNNER_WORKSPACE")
+            tar -xzPf "$archive" --transform "s|^@RUNNER_ROOT@/|$root/|"
+            old=$(cat "$root_file")
+            [ "$old" != "$root" ] || return 0
+            tar -tzPf "$archive" | sed "s|^@RUNNER_ROOT@/|$root/|" |
+              while IFS= read -r f; do
+                if [ -f "$f" ] && [ ! -L "$f" ] && grep -qIF -- "$old" "$f"; then
+                  sed -i "s|$old|$root|g" "$f"
+                fi
+              done
+          }
           mkdir -p "$RUNNER_TEMP/prebuilt"
-          for pair in net:net rust:rust; do
+          for pair in java:java net:net rust:rust; do
             k=${pair%%:*}; language=${pair#*:}; key_var="KEY_$k"
             found=$(find "${!key_var}")
             [ -n "$found" ] || continue
@@ -702,16 +846,17 @@ jobs:
             echo "$language: $repo artifact $id"
             GH_TOKEN=$(token "$repo") gh api "repos/$repo/actions/artifacts/$id/zip" > "$RUNNER_TEMP/prebuilt/$language.zip"
             unzip -o -q "$RUNNER_TEMP/prebuilt/$language.zip" -d "$RUNNER_TEMP/prebuilt"
-            tar -xzf "$RUNNER_TEMP/prebuilt/$language.tgz"
+            unpack "$RUNNER_TEMP/prebuilt/$language.tgz" "$RUNNER_TEMP/prebuilt/$language.root"
           done
 
       - name: Check every prebuilt server arrived
-        # A server missing here would be built cold inside the test run.
+        # A server missing here would be built cold inside the test run, on a
+        # runner without Dafny.
         run: |
           set -euo pipefail
           in_run() { [ -z "$LANGUAGES" ] || [[ ",$LANGUAGES," == *",$1,"* ]]; }
           missing=""
-          for language in net rust; do
+          for language in java net rust; do
             in_run "$language" || continue
             [ -f "$RUNNER_TEMP/prebuilt/$language.tgz" ] || missing="$missing $language"
           done

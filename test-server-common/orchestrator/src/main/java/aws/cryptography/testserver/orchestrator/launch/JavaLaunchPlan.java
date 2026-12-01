@@ -56,8 +56,8 @@ import java.util.TreeSet;
  *   <li><b>Transpile-and-publish, when the resolved library is a smithy-dafny
  *       {@code runtimes/java} directory</b> ({@link DafnyProject}): in the
  *       clone root, {@code git submodule update --init --recursive} each
- *       present Dafny submodule, then {@code make build_java mvn_local_deploy}
- *       in the library's project directory under the Maven {@code JAVA_HOME},
+ *       present Dafny submodule, then {@link #dafnyBuildCommand()} in the
+ *       library's project directory under the Maven {@code JAVA_HOME},
  *       so the server resolves this build from {@code mavenLocal()}. Dafny
  *       must be on {@code PATH}.</li>
  *   <li><b>Launch.</b> {@code ./gradlew runServer --args=<port>
@@ -217,7 +217,7 @@ public final class JavaLaunchPlan implements Launcher {
                     for (List<String> submodule : DafnyProject.submoduleCommands(repoRoot)) {
                         runBuildStep(language, String.join(" ", submodule), submodule, repoRoot, mavenJavaHome);
                     }
-                    runBuildStep(language, "transpile + publish the library (make build_java mvn_local_deploy)",
+                    runBuildStep(language, "transpile + publish the library (make transpile_java mvn_local_deploy_dependencies mvn_local_deploy)",
                         dafnyBuildCommand(), dafnyProject.get(), mavenJavaHome);
                 }
                 stamp.write(language, library.commit(), library.dirty());
@@ -324,9 +324,14 @@ public final class JavaLaunchPlan implements Launcher {
         return List.of(MVN, "-q", "versions:revert");
     }
 
-    /** {@code make build_java mvn_local_deploy CORES=4} (the smithy-dafny project directory). */
+    /**
+     * {@code make transpile_java mvn_local_deploy_dependencies mvn_local_deploy
+     * CORES=4} (the smithy-dafny project directory). Not {@code build_java}:
+     * its Gradle {@code build} also runs the library's own test suite, which
+     * for DB-ESDK includes integration tests that call AWS.
+     */
     static List<String> dafnyBuildCommand() {
-        return List.of("make", "build_java", "mvn_local_deploy", "CORES=4");
+        return List.of("make", "transpile_java", "mvn_local_deploy_dependencies", "mvn_local_deploy", "CORES=4");
     }
 
     /**
