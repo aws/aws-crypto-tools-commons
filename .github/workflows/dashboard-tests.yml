@@ -22,3 +22,5 @@ jobs:
           node-version: 22
       - name: PR Review page
         run: node --test dashboard/pr-review/review.test.js
+      - name: All checks page
+        run: node --test dashboard/all-checks/facts.test.js

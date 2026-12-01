@@ -178,14 +178,6 @@ function newestByName(arts, pattern) {
 }
 
 const keepFiles = (map, wanted) => new Map([...map].filter(([f]) => wanted.has(f)));
-function mergeLines(into, from) {
-  for (const [f, lines] of from) {
-    const to = into.get(f) || new Map();
-    into.set(f, to);
-    for (const [n, h] of lines) to.set(n, Math.max(to.get(n) || 0, h));
-  }
-  return into;
-}
 // What some .lcov files tell the Setup list: how many there are, the project folders they measure, and
 // whether they count branches. lines and branches hold every file in them, before the page keeps the changed ones.
 const lcovSetup = (lcovs, lines, branches) => ({ lcovs, folders: [...new Set([...lines.keys()].map(folderOf))], branches: branches.size > 0 });
@@ -495,13 +487,9 @@ async function loadArtifacts(s) {
 async function readReports(zip, entries, repo, wanted, product) {
   const out = { product, lines: new Map(), branches: new Map(), tests: { names: [], at: new Map(), total: 0 }, perTest: 0,
     coverage: lcovSetup(0, new Map(), new Map()), totals: {}, failed: [], commit: null };
-  for (const e of entries.filter(x => /(^|\/)coverage\/[^/]+\.json$/.test(x.name))) {
-    const meta = JSON.parse(await zipText(zip, e));
-    const lcov = entries.find(x => x.name === e.name.replace(/\.json$/, ".lcov"));
-    if (meta.repository !== repo || !lcov) continue;
+  for (const { meta, server: lines, serverBranches: branches } of await reportCoverage(zip, entries)) {
+    if (meta.repository !== repo) continue;
     out.commit = out.commit || meta.commit;
-    const lines = new Map(), branches = new Map();
-    parseLcov(await zipText(zip, lcov), lines, branches);
     mergeLines(out.lines, keepFiles(lines, wanted));
     mergeBranches(out.branches, keepFiles(branches, wanted));
     const got = lcovSetup(1, lines, branches);

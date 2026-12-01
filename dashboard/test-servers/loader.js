@@ -409,6 +409,16 @@ function parseLcov(text, into = new Map(), branches = new Map()) {
   return into;
 }
 
+// Adds every file and line of `from` into `into`, keeping the higher count.
+function mergeLines(into, from) {
+  for (const [f, lines] of from) {
+    const to = into.get(f) || new Map();
+    into.set(f, to);
+    for (const [n, h] of lines) to.set(n, Math.max(to.get(n) || 0, h));
+  }
+  return into;
+}
+
 // Adds every file, line and branch of `from` into `into`, keeping the higher count.
 function mergeBranches(into, from) {
   for (const [f, byLine] of from) {
@@ -480,23 +490,28 @@ async function localCoverage(repo, commit, run, progress) {
   return { files, branches, from:from[0], runs:from, artifacts:[...newest.keys()].sort() };
 }
 
+// Each server's coverage in a report zip: [{ meta, server, serverBranches }],
+// where meta is coverage/<language>.json and server and serverBranches are
+// parsed from coverage/<language>.lcov.
+async function reportCoverage(zip, entries) {
+  const out = [];
+  for (const e of entries.filter(e => /(^|\/)coverage\/[^/]+\.json$/.test(e.name))) {
+    const lcov = entries.find(x => x.name === e.name.replace(/\.json$/, ".lcov"));
+    if (!lcov) continue;
+    const serverBranches = new Map();
+    const server = parseLcov(await zipText(zip, lcov), new Map(), serverBranches);
+    out.push({ meta:JSON.parse(await zipText(zip, e)), server, serverBranches });
+  }
+  return out;
+}
+
 // -> [{ language, repository, commit, server: Map, serverBranches: Map, local: {files, branches, from} | null }]
 // update(list), when given, sees the list as it fills in: first with every
 // server's report and local undefined (still loading), then after each local fetch.
 async function fetchCoverage(product, run, progress, update = () => {}) {
   const arts = await reportArtifacts(run.repo, run.databaseId, product);
   if (!arts.length) throw new Error(`run ${run.databaseId} has no ${product}-test-server-reports artifact`);
-  const parts = await Promise.all(arts.map(art => cachedArtifact(run.repo, art, progress, async (zip, entries) => {
-    const out = [];
-    for (const e of entries.filter(e => /(^|\/)coverage\/[^/]+\.json$/.test(e.name))) {
-      const lcov = entries.find(x => x.name === e.name.replace(/\.json$/, ".lcov"));
-      if (!lcov) continue;
-      const serverBranches = new Map();
-      const server = parseLcov(await zipText(zip, lcov), new Map(), serverBranches);
-      out.push({ meta:JSON.parse(await zipText(zip, e)), server, serverBranches });
-    }
-    return out;
-  }, "cov3")));
+  const parts = await Promise.all(arts.map(art => cachedArtifact(run.repo, art, progress, reportCoverage, "cov3")));
   // The newest artifact comes first, so it wins when two report one language.
   const reports = [];
   for (const part of parts) for (const r of part) if (!reports.some(x => x.meta.language === r.meta.language)) reports.push(r);

@@ -48,7 +48,7 @@ class GitHubDashboard {
         // If URL has a hash, switch to that section; otherwise load dashboard
         if (window.location.hash) {
             const section = window.location.hash.slice(1);
-            if (['dashboard', 'pull-requests', 'pr-review', 'issues', 'actions', 'duvet', 'api-examples', 'test-servers', 'settings'].includes(section)) {
+            if (['dashboard', 'all-checks', 'pull-requests', 'pr-review', 'issues', 'actions', 'duvet', 'api-examples', 'test-servers', 'settings'].includes(section)) {
                 this.switchSection(section);
             } else {
                 this.switchSection('dashboard');
@@ -271,6 +271,11 @@ class GitHubDashboard {
 
         if (section === 'duvet') {
             this.loadFrame(document.getElementById('duvetFrame'), 'duvet/index.html');
+            return;
+        }
+
+        if (section === 'all-checks') {
+            this.loadFrame(document.getElementById('allChecksFrame'), 'all-checks/index.html');
             return;
         }
 
