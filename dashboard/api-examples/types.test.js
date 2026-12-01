@@ -7,6 +7,7 @@ const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
 
+const Checks = require("../checks.js");
 const SCRIPT = fs.readFileSync(path.join(__dirname, "types.html"), "utf8").split("<script>")[1].split("</script>")[0];
 const ROOT = path.join(__dirname, "..", "..");
 const committed = name => JSON.parse(fs.readFileSync(path.join(__dirname, name), "utf8"));
@@ -121,7 +122,7 @@ async function open(files = {}, search = "", github = null, sharedPr = null) {
     "proposals.json": null, ...files };
   const els = {};
   const document = {
-    getElementById: id => els[id] || (els[id] = { innerHTML: "", textContent: "", on: {}, classList: { add() {}, remove() {} },
+    getElementById: id => els[id] || (els[id] = { innerHTML: "", textContent: "", value: "", on: {}, classList: { add() {}, remove() {} },
       style: { setProperty() {} }, addEventListener(type, f) { this.on[type] = f; } }),
     querySelectorAll: () => [],
   };
@@ -136,19 +137,32 @@ async function open(files = {}, search = "", github = null, sharedPr = null) {
   };
   const localStorage = { getItem: key => (github && key === "github-dashboard-token" ? "a token" : null), setItem() {}, removeItem() {} };
   const sessionStorage = { getItem: key => (key === "testServerSource" ? sharedPr : null), setItem() {}, removeItem() {} };
-  new Function("document", "fetch", "location", "localStorage", "sessionStorage", SCRIPT)(document, fetch, { search }, localStorage, sessionStorage);
+  // checks.js reads the Library box's pick from the page's URL and the tab's storage.
+  Object.assign(globalThis, { location: { search }, sessionStorage, history: { replaceState() {} } });
+  new Function("document", "fetch", "location", "localStorage", "sessionStorage", "Checks", SCRIPT)(document, fetch, { search }, localStorage, sessionStorage, Checks);
   await new Promise(resolve => setTimeout(resolve, github ? 200 : 20));
   // A click on an element in #id that matches each selector in `matches`, with that selector's dataset.
   const click = (id, matches) => els[id].on.click({ target: { closest: s => (s in matches ? { dataset: matches[s], classList: { add() {} } } : null) } });
+  // Picks a value in one of the bar's boxes.
+  const pick = (id, value) => {
+    els[id].value = value;
+    els[id].on.change();
+  };
+  const NAMES = { esdk: "ESDK", mpl: "MPL", dbesdk: "DB-ESDK" };
   const page = {
     els,
+    pickLib: lib => pick("lib", NAMES[lib]),
     pickApi: key => {
       const [lib, id] = key.split("|");
-      click("libs", { button: { lib } });
-      const index = [...els.apis.innerHTML.matchAll(/data-api="(\d+)" data-id="([^"]+)"/g)].find(m => m[2] === id)[1];
-      click("apis", { button: { api: index } });
+      pick("lib", NAMES[lib]);
+      pick("api", [...els.api.innerHTML.matchAll(/value="(\d+)" data-id="([^"]+)"/g)].find(m => m[2] === id)[1]);
     },
-    pickLang: lang => click("langs", { button: { lang } }),
+    apiIds: () => [...els.api.innerHTML.matchAll(/data-id="([^"]+)"/g)].map(m => m[1]),
+    pickLang: lang => pick("lang", lang),
+    how: () => {
+      els.how.on.click();
+      return els.detail.innerHTML;
+    },
     chip: (key, lang, type) => {
       click("view", { ".chip": { key, lang, type } });
       return els.detail.innerHTML;
@@ -193,15 +207,32 @@ test("each type sits under its number of calls", async () => {
     { "&[u8]": "As is", "[u8; 32]": "As is", String: "One call", PathBuf: ">1 call", char: "No fix found" });
 });
 
-test("a library's tabs list every API that any language has, and say which a language lacks", async () => {
+test("a library's API box lists every API that any language has, and says which a language lacks", async () => {
   const page = await open();
   page.pickApi(RSA);
-  assert.deepStrictEqual([...page.els.apis.innerHTML.matchAll(/data-id="([^"]+)"/g)].map(m => m[1]), ["raw-aes-keyring", "raw-rsa-keyring", "default-cmm"]);
-  assert.match(page.els.view.innerHTML, /Rust doesn't have the Raw RSA keyring yet\./);
+  assert.deepStrictEqual(page.apiIds(), ["raw-aes-keyring", "raw-rsa-keyring", "default-cmm"]);
+  assert.match(page.els.view.innerHTML, /The Raw RSA keyring isn't in rust yet\./);
   page.pickLang("java");
   assert.deepStrictEqual(Object.keys(chips(page.els.view.innerHTML)), ["ByteBuffer"]);
-  page.els.libs.on.click({ target: { closest: () => ({ dataset: { lib: "dbesdk" } }) } });
+  page.pickLib("dbesdk");
   assert.match(page.els.view.innerHTML, /No DB-ESDK data yet/);
+});
+
+test("all libraries lists every library's APIs, grouped by library", async () => {
+  const page = await open();
+  assert.match(page.els.lib.innerHTML, /^<option value="">All libraries<\/option><option>ESDK<\/option><option>MPL<\/option><option>DB-ESDK<\/option>$/);
+  assert.deepStrictEqual(page.apiIds(), ["decrypt", "encrypt", "raw-aes-keyring", "raw-rsa-keyring", "default-cmm"]);
+  assert.match(page.els.api.innerHTML, /^<optgroup label="ESDK · Client">.*<optgroup label="MPL · Keyrings">.*<optgroup label="MPL · CMMs">/);
+});
+
+test("the legend names only the kinds of chips on screen", async () => {
+  const page = await open();
+  page.pickApi(WRAP);
+  assert.strictEqual(page.els.legend.innerHTML,
+    '<div class="legend"><span><i class="b0"></i>as is</span><span><i class="warn"></i>⚠ likely mistake</span></div>');
+  page.pickApi(PLAIN);
+  assert.match(page.els.legend.innerHTML, /as is.*one call.*2\+ calls.*no fix found.*run fails/);
+  assert.doesNotMatch(page.els.legend.innerHTML, /proposal moved/);
 });
 
 test("a rule marks an option that takes refused text as is", async () => {
@@ -307,20 +338,20 @@ test("each language's view counts its own customers, and opens only that languag
   const row = page.els.view.innerHTML.split("<tr>").find(r => r.includes("<b>plaintext</b>"));
   assert.match(row, /data-lang="java"[^>]*>1 source<\/span>/);
   const pane = page.cust(PLAIN, { lang: "java" });
-  assert.match(pane, /Customers who write Java · 1 sources/);
+  assert.match(pane, /Customers who write java · 1 sources/);
   assert.match(pane, /\.getBytes\(\.\.\.\)/);
   assert.doesNotMatch(pane, /\.encode\(\)/);
   page.pickLang("python");
   assert.match(page.els.view.innerHTML.split("<tr>").find(r => r.includes("<b>source</b>")), /data-lang="python"[^>]*>3 sources<\/span>/);
 });
 
-test("the footer says how the customer search ran, and the header says where each part came from", async () => {
+test("How it's made says how the customer search ran, and the bar says where the data came from", async () => {
   const page = await open();
-  assert.match(page.els.foot.textContent, /GitHub code search on 2026-11-25T22:07:40Z, 7 calls\. Skipped: forks; private repos\. Hits in one file count as one source\./);
-  assert.strictEqual(page.els.run.innerHTML, "Rust: committed copy · Others: committed copy · Customers: committed copy");
+  assert.match(page.how(), /GitHub code search on 2026-11-25T22:07:40Z, 7 calls\. Skipped: forks; private repos\. Hits in one file count as one source\./);
+  assert.strictEqual(page.els.from.innerHTML, "main");
   const without = await open({ "usage.json": null });
   without.pickApi(PLAIN);
-  assert.match(without.els.view.innerHTML, /usage\.json didn't load, so customer counts are hidden/);
+  assert.match(without.els.view.innerHTML, /Customer counts didn't load\./);
 });
 
 test("a proposal moves the types it makes cheaper, and the pane says what it was", async () => {
@@ -369,7 +400,7 @@ test("explore this type opens the type explorer in the main view, with its group
   assert.match(page.chip(KEYRING, "rust", "&RawAesKeyring"), /data-x="type" data-lang="rust" data-type="&amp;RawAesKeyring">explore this type →/);
   page.click("detail", { "[data-x], [data-xback], [data-xclose], [data-go]": { x: "type", lang: "rust", type: "RawAesKeyring" } });
   const type = page.els.view.innerHTML;
-  assert.match(type, /<h2>RawAesKeyring <span class="sub">Rust<\/span><\/h2>/);
+  assert.match(type, /<h2>RawAesKeyring <span class="dim">rust<\/span><\/h2>/);
   assert.match(type, /A keyring with a local AES key\./);
   assert.match(type, /<div class="node grp"><a class="go" data-x="group" data-handle="SharedKeyring">Keyrings<\/a><\/div>/);
   const targets = [...type.matchAll(/data-go="chip" data-key="([^"]*)"/g)].map(m => m[1]);
@@ -377,7 +408,7 @@ test("explore this type opens the type explorer in the main view, with its group
   assert.match(type, /Also held as <a class="go" data-x="type" data-lang="rust" data-type="&amp;RawAesKeyring">/);
   page.click("view", { "[data-x], [data-xback], [data-xclose], [data-go]": { x: "group", handle: "SharedKeyring" } });
   const group = page.els.view.innerHTML;
-  assert.match(group, /<h2>Keyrings <span class="sub">Rust<\/span><\/h2>/);
+  assert.match(group, /<h2>Keyrings <span class="dim">rust<\/span><\/h2>/);
   assert.deepStrictEqual([...group.matchAll(/data-go="chip" data-key="([^"]*)"/g)].map(m => m[1]), [CMM_KEYRING, KEYRING],
     "each option that takes a keyring shows once");
   page.click("view", { "[data-x], [data-xback], [data-xclose], [data-go]": { xback: "" } });
@@ -396,10 +427,11 @@ test("every chip on the committed page opens its pane, in every library and lang
     "expectations.json": committed("expectations.json") });
   let opened = 0;
   for (const lib of ["esdk", "mpl"]) {
-    page.els.libs.on.click({ target: { closest: () => ({ dataset: { lib } }) } });
-    const count = [...page.els.apis.innerHTML.matchAll(/data-api="(\d+)"/g)].length;
+    page.pickLib(lib);
+    const count = page.apiIds().length;
     for (let i = 0; i < count; i++) {
-      page.els.apis.on.click({ target: { closest: () => ({ dataset: { api: String(i) } }) } });
+      page.els.api.value = String(i);
+      page.els.api.on.change();
       for (const lang of ["rust", "java", "python", "dotnet", "go", "javascript", "compare"]) {
         page.pickLang(lang);
         for (const m of page.els.view.innerHTML.matchAll(/data-key="([^"]*)" data-lang="([^"]*)" data-type="([^"]*)"/g)) {
@@ -479,31 +511,39 @@ const CI = {
   [`${RUST_REPO}/actions/runs/3/artifacts?per_page=100`]: { artifacts: [] },
 };
 
+// The notes in How it's made start with the note of the Rust data the page shows.
+const NOTES = /<p class="dim" id="notes">Rust main\./;
+
 test("with no pull request the page shows Rust main from the daily run", async () => {
   const page = await open({}, "", CI);
-  assert.match(page.els.foot.textContent, /^Rust main\./);
-  assert.match(page.els.run.innerHTML, /Rust: <a href="https:\/\/example.com\/runs\/1"/);
+  assert.match(page.how(), NOTES);
+  assert.match(page.els.from.innerHTML, /^main · <a href="https:\/\/example.com\/runs\/1" target="_blank">[^<]+<\/a>$/);
 });
 
 test("a pull request in another repository leaves the page on Rust main", async () => {
   const page = await open({}, "", CI, "aws/aws-crypto-tools-commons#94");
-  assert.match(page.els.foot.textContent, /^Rust main\./);
+  assert.match(page.how(), NOTES);
 });
 
 test("a Rust pull request in the shared PR box shows its API from its own CI", async () => {
   const page = await open({}, "", CI, "aws/aws-crypto-tools-rust#7");
-  assert.match(page.els.foot.textContent, /^Rust PR 7\./);
-  assert.match(page.els.run.innerHTML, /Rust: <a href="https:\/\/example.com\/runs\/2" target="_blank">aws-crypto-tools-rust#7's CI<\/a>/);
+  assert.match(page.how(), /<p class="dim" id="notes">Rust PR 7\./);
+  assert.match(page.els.from.innerHTML, /^<a href="https:\/\/github.com\/aws\/aws-crypto-tools-rust\/pull\/7" target="_blank">aws-crypto-tools-rust#7<\/a> · <a href="https:\/\/example.com\/runs\/2" target="_blank">/);
 });
 
 test("a pull request whose CI has no API types yet shows main's and says why", async () => {
   const page = await open({}, "?pr=aws%2Faws-crypto-tools-rust%238", CI);
-  assert.match(page.els.foot.textContent, /^Rust main\./);
-  assert.match(page.els.run.innerHTML, /because aws-crypto-tools-rust#8's CI has no API types yet/);
+  assert.match(page.how(), NOTES);
+  assert.match(page.els.from.innerHTML, /^<a href="https:\/\/github.com\/aws\/aws-crypto-tools-rust\/pull\/8" target="_blank">aws-crypto-tools-rust#8<\/a> · no API types yet, so main · <a href="https:\/\/example.com\/runs\/1"/);
+});
+
+test("?lang= opens that language", async () => {
+  const page = await open({}, "?lang=net");
+  assert.strictEqual(page.els.lang.value, "dotnet");
 });
 
 test("?api= opens that API", async () => {
   const page = await open({}, "?api=mpl|default-cmm");
-  assert.match(page.els.apis.innerHTML, /data-id="default-cmm" class="on"/);
+  assert.strictEqual(page.els.api.value, String(page.apiIds().indexOf("default-cmm")));
   assert.match(page.els.view.innerHTML, /<b>keyring<\/b>/);
 });

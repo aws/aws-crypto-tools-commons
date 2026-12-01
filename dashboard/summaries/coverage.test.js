@@ -1,0 +1,92 @@
+// Run with: node --test dashboard/summaries/coverage.test.js
+// Tests the Coverage summary's counting: mergeFiles and totals on hand-made coverage, and cells on hand-made data.
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert");
+const S = require("./coverage.js");
+
+// Map(file -> Map(line -> hits)) from {file: {line: hits}}.
+const lines = obj => new Map(Object.entries(obj).map(([f, l]) => [f, new Map(Object.entries(l).map(([n, h]) => [+n, h]))]));
+// Map(file -> Map(line -> Map(branch id -> times taken))) from {file: {line: [times, ...]}}.
+const branches = obj => new Map(Object.entries(obj).map(([f, l]) =>
+  [f, new Map(Object.entries(l).map(([n, ts]) => [+n, new Map(ts.map((t, i) => ["0," + i, t]))]))]));
+
+// ESDK rust: the test server ran lines 1 and 2 of esdk/src/a.rs, the local tests lines 2 and 3; line 4 ran in
+// neither. The server's own code and the C++ shim's folder are outside the library.
+const cov = (extra = {}) => {
+  const c = { language: "rust", repository: "aws/aws-crypto-tools-rust", commit: "abcdef1234",
+    server: lines({ "esdk/src/a.rs": { 1: 1, 2: 5, 3: 0, 4: 0 }, "esdk/test-server/main.rs": { 1: 1, 2: 0 },
+      "esdk/shims/aws-esdk-cpp/x.rs": { 1: 0 }, "mpl/src/k.rs": { 1: 1 } }),
+    serverBranches: branches({ "esdk/src/a.rs": { 2: [1, 0] } }),
+    local: { files: lines({ "esdk/src/a.rs": { 2: 1, 3: 2, 4: 0 } }), branches: branches({ "esdk/src/a.rs": { 2: [0, 0], 3: [1, 0] } }),
+      artifacts: ["local-coverage-esdk"], from: "" },
+    ...extra };
+  c.libPath = "esdk";
+  c.files = S.mergeFiles(c, "esdk", ["esdk/shims/aws-esdk-cpp"]);
+  return c;
+};
+const data = (covs, extra = {}) => ({ lib: "ESDK", source: "", phase: "done", servers: ["rust", "rust-cpp", "go"], covs, error: null, ...extra });
+
+test("mergeFiles keeps the library's folder and the test server's own code, and leaves out other folders", () => {
+  const files = cov().files;
+  assert.deepStrictEqual(files.map(x => [x.f, x.code]).sort(), [["esdk/src/a.rs", false], ["esdk/test-server/main.rs", true]]);
+  const t = S.totals(files.filter(x => !x.code));
+  assert.deepStrictEqual(t, { total: 4, s: 2, l: 2, b: 3, bt: 4, bs: 1, bl: 1, bb: 2 });
+});
+
+test("lines count the library lines either side ran, with the split in the title; the server's code is left out", () => {
+  const c = S.cells(data([cov()]), "rust");
+  assert.strictEqual(c.lines.state, "part");
+  assert.strictEqual(c.lines.text, "75%");
+  assert.strictEqual(c.lines.title, "3 of 4 lines\ntest server 50.0% · local tests 50.0%");
+  assert.strictEqual(c.branches.text, "50%");
+  assert.strictEqual(c.branches.title, "2 of 4 branch sides\ntest server 25.0% · local tests 25.0%");
+});
+
+test("coverage with no branch counts has no branches cell, and says why", () => {
+  const c = cov({ language: "go", serverBranches: new Map() });
+  c.local.branches = new Map();
+  c.files = S.mergeFiles(c, "esdk", ["esdk/shims/aws-esdk-cpp"]);
+  const got = S.cells(data([c]), "go");
+  assert.strictEqual(got.lines.text, "75%");
+  assert.strictEqual(got.branches.state, "none");
+  assert.match(got.branches.title, /^no branch counts: Go's coverage counts blocks/);
+});
+
+test("a language with no test server counts its own tests alone", () => {
+  const c = cov({ language: "c", server: new Map(), serverBranches: new Map(), localOnly: true });
+  c.files = S.mergeFiles(c, "", []);
+  const got = S.cells(data([c]), "c");
+  assert.strictEqual(got.lines.title, "2 of 3 lines\nlocal tests only: no test server");
+  assert.strictEqual(got.lines.text, "66%");
+});
+
+test("all lines run is solid green", () => {
+  const c = cov({ server: lines({ "esdk/src/a.rs": { 1: 1 } }), serverBranches: new Map(), local: null });
+  const got = S.cells(data([c]), "rust");
+  assert.strictEqual(got.lines.state, "pass");
+  assert.strictEqual(got.lines.text, "100%");
+  assert.match(got.lines.title, /no local test coverage at abcdef1/);
+});
+
+test("cells while loading, after a failed load, with no run, and with no code", () => {
+  const loading = { lib: "ESDK", source: "", phase: "loading", servers: [], covs: [] };
+  assert.deepStrictEqual(S.cells(loading, "rust").lines, { state: "load", text: "" });
+  assert.deepStrictEqual(S.cells(undefined, "rust").branches, { state: "load", text: "" });
+  const failed = data([], { servers: [], error: "HTTP 500", serverPhase: "error" });
+  assert.deepStrictEqual(S.cells(failed, "rust").lines, { state: "err", text: "couldn't read", title: "HTTP 500" });
+  const norun = data([], { servers: [], error: "no finished run with esdk-test-server-reports", serverPhase: "norun" });
+  assert.strictEqual(S.cells(norun, "rust").branches.title, "no run yet: no finished run with esdk-test-server-reports");
+  // ESDK has no python test server here, and ESDK python is in Checks.IMPLEMENTATIONS; MPL has no c code.
+  assert.strictEqual(S.cells(data([]), "python").lines.state, "none");
+  assert.deepStrictEqual(S.cells({ ...data([]), lib: "MPL", servers: [] }, "c").lines, { state: "empty" });
+  // A server that wrote no coverage.
+  assert.strictEqual(S.cells(data([]), "rust-cpp").lines.title, "not set up: this server wrote no coverage in this run");
+});
+
+test("a run that covered none of the library's files is not set up", () => {
+  const c = cov({ server: lines({ "other/x.rs": { 1: 1 } }), local: null });
+  const got = S.cells(data([c]), "rust");
+  assert.strictEqual(got.lines.state, "none");
+  assert.match(got.lines.title, /covered none of the library's own files/);
+});

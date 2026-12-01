@@ -3,728 +3,148 @@
 <head>
 <meta charset="utf-8">
 <title>All checks · Crypto Tools Dashboard</title>
-<style>
-  :root {
-    --bg:#0f1115; --panel:#171a21; --line:#2a2f3a; --text:#e6e8ee; --dim:#8b93a7;
-    --pass:#2ea043; --part:#d29922; --fail:#da3633; --sel:#388bfd; --info:#58a6ff;
-  }
-  * { box-sizing:border-box; }
-  html, body { height:100%; }
-  body { margin:0; font:14px/1.4 system-ui, sans-serif; background:var(--bg); color:var(--text); display:flex; flex-direction:column; }
-  a { color:var(--sel); cursor:pointer; }
-  header { display:flex; gap:16px; align-items:center; padding:10px 20px; border-bottom:1px solid var(--line); background:var(--panel); flex-wrap:wrap; flex:none; }
-  header h1 { font-size:16px; margin:0 12px 0 0; }
-  input[type=text] { background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:5px 8px; }
-  label { color:var(--dim); display:flex; gap:6px; align-items:center; }
-  .run { color:var(--dim); margin-left:auto; font-size:12px; }
-  #crumbs { padding:8px 20px 0; font-size:13px; color:var(--dim); flex:none; }
-  #crumbs a { margin-right:4px; }
-  #crumbs span { margin:0 6px 0 2px; }
-  main { flex:1; min-height:0; display:grid; grid-template-columns:1fr; }
-  main.open { grid-template-columns:var(--left, 1.6fr) 6px minmax(320px, 1fr); }
-  #body, #detail { overflow:auto; min-height:0; }
-  #body { padding:8px 20px 40px; }
-  #divider { display:none; cursor:col-resize; background:var(--line); }
-  main.open #divider { display:block; }
-  #divider:hover, #divider.drag { background:var(--sel); }
-  body.resizing { cursor:col-resize; user-select:none; }
-  #detail { display:none; background:var(--panel); padding:10px 16px 40px; border-left:1px solid var(--line); }
-  main.open #detail { display:block; }
-  #detail h3 { margin:0 0 6px; font-size:14px; padding-right:24px; }
-  #detail h4 { margin:14px 0 4px; font-size:13px; color:var(--dim); font-weight:600; }
-  #detail ul { margin:2px 0 6px; padding-left:18px; }
-  #detail li { margin:2px 0; font-size:13px; }
-  #detail .close { position:sticky; top:0; float:right; background:none; border:0; color:var(--dim); font-size:20px; cursor:pointer; }
-  .sub, small { color:var(--dim); font-size:12px; }
-  .quiet { color:var(--dim); padding:24px 0; }
-  .errors { color:#e3b341; font-size:12px; margin:6px 0; }
-
-  table.grid { border-collapse:separate; border-spacing:3px; margin:6px 0 10px; }
-  .grid th { text-align:left; font-weight:500; padding:4px 8px; vertical-align:bottom; }
-  .grid thead th { text-align:center; cursor:pointer; }
-  .grid thead th small { display:block; font-weight:400; }
-  .grid tbody th { cursor:pointer; min-width:240px; }
-  .grid tbody th small { display:block; font-weight:400; }
-  .grid thead th:hover, .grid tbody th:hover { color:var(--sel); }
-  .grid td { min-width:92px; text-align:center; padding:6px 8px; border-radius:6px; font-size:12px; cursor:pointer; white-space:nowrap; }
-  .grid td:hover { outline:2px solid var(--sel); outline-offset:-2px; }
-  /* One green, brighter for more done. Nothing done yet is dark, not red. */
-  .c-ok { background:rgba(46,160,67,.75); color:#fff; }
-  .c-some, .c-zero { color:#fff; }
-  .c-empty { background:var(--panel); color:var(--dim); }
-  .c-none { color:var(--dim); background:repeating-linear-gradient(135deg, var(--panel) 0 6px, #1c2029 6px 12px); }
-  .c-loading { background:var(--panel); color:var(--dim); }
-  .c-error { background:rgba(210,153,34,.25); color:#e3b341; }
-  .c-bad { background:rgba(218,54,51,.55); color:#fff; }
-  .legend { display:flex; gap:14px; flex-wrap:wrap; font-size:12px; color:var(--dim); margin:4px 0 10px; }
-  .legend i { display:inline-block; width:14px; height:10px; border-radius:3px; margin-right:4px; vertical-align:middle; }
-  .spin { display:inline-block; width:9px; height:9px; border:2px solid var(--dim); border-right-color:transparent; border-radius:50%; animation:spin .8s linear infinite; margin-right:4px; vertical-align:-1px; }
-  @keyframes spin { to { transform:rotate(360deg); } }
-
-  table.files { border-collapse:collapse; width:100%; font-size:13px; }
-  .files th { text-align:left; color:var(--dim); font-weight:500; padding:4px 8px; border-bottom:1px solid var(--line); cursor:pointer; white-space:nowrap; }
-  .files th.on { color:var(--text); }
-  .files td { padding:3px 8px; border-bottom:1px solid #1c2029; white-space:nowrap; }
-  .files td.path { font-family:ui-monospace, monospace; font-size:12px; white-space:normal; word-break:break-all; }
-  .files tr.row { cursor:pointer; }
-  .files tr.row:hover td { background:rgba(56,139,253,.08); }
-  .files td.n { text-align:right; font-variant-numeric:tabular-nums; }
-  .files td.on { background:rgba(56,139,253,.06); }
-  .bar { display:inline-block; width:44px; height:6px; background:#262b36; border-radius:3px; margin-left:6px; vertical-align:middle; overflow:hidden; }
-  .bar b { display:block; height:100%; background:var(--pass); }
-  .items { list-style:none; margin:6px 0; padding:0; }
-  .items li { padding:5px 10px; border:1px solid var(--line); border-left-width:3px; border-radius:6px; margin:4px 0; background:var(--panel); }
-  .items li.bad { border-left-color:var(--fail); }
-  .items li.ok { border-left-color:var(--pass); }
-  .items li.none { border-left-color:var(--line); }
-
-  table.code { border-collapse:collapse; width:100%; font:12px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; background:var(--bg); }
-  .code td { padding:0 6px; white-space:pre; vertical-align:top; }
-  .code td.ln { color:var(--dim); text-align:right; width:1%; user-select:none; }
-  .code td.mk { width:1%; white-space:nowrap; user-select:none; font-family:system-ui, sans-serif; font-size:11px; }
-  .code td.src { width:100%; }
-  .code tr { cursor:pointer; }
-  .code td.src.run { box-shadow:inset 3px 0 #2ea043; }
-  .code td.src.miss { box-shadow:inset 3px 0 #da3633; }
-  .code tr.changed td.ln { background:rgba(46,160,67,.18); color:var(--text); }
-  .code tr:hover td.src { background-color:rgba(56,139,253,.10); }
-  .code tr.sel td { background-color:rgba(56,139,253,.22) !important; }
-  .mk i { font-style:normal; margin-right:3px; }
-  .m-bad { color:#ff7b72; font-weight:700; }
-  .m-ok { color:#56d364; }
-  .m-br { color:#e3b341; }
-  .m-duvet { color:#a5d6ff; }
-  .m-proof { color:#d2a8ff; }
-  .chips { display:flex; gap:10px; flex-wrap:wrap; margin:6px 0 10px; font-size:12px; }
-  .chips span { border:1px solid var(--line); border-radius:10px; padding:1px 8px; color:var(--dim); }
-  .chips b { color:var(--text); font-weight:500; }
-</style>
+<link rel="stylesheet" href="../checks.css">
 </head>
 <body>
-<header>
+<header class="bar">
   <h1>All checks</h1>
-  <label title="Empty shows each repository's default branch. A pull request shows the lines it changes, with what its own CI found. The test server pages share this box.">PR <input type="text" id="source" size="44" placeholder="empty for main, or paste a pull request"></label>
-  <span class="run" id="run"></span>
+  <label>Library <select id="lib"></select></label>
+  <label>PR <input type="text" id="source" placeholder="main, or paste a PR"></label>
+  <span class="from" id="from"></span>
 </header>
-<nav id="crumbs"></nav>
-<main id="main">
-  <div id="body"></div>
-  <div id="divider" title="Drag to resize. Double-click to reset."></div>
-  <aside id="detail"></aside>
-</main>
+<div class="page" id="body"></div>
 
 <script src="../test-servers/loader.js"></script>
-<script src="../pr-review/review.js"></script>
+<script src="../checks.js"></script>
+<script src="../summaries/tests.js"></script>
+<script src="../summaries/fuzz.js"></script>
+<script src="../summaries/coverage.js"></script>
+<script src="../summaries/mutation.js"></script>
+<script src="../summaries/duvet.js"></script>
+<script src="../summaries/proofs.js"></script>
+<script src="../summaries/conformance.js"></script>
 <script src="facts.js"></script>
 <script>
-// Every layer of checks for every language, on one page.
-//
-// The top view is a grid: one row per layer of checks, one column per language. A language's column reads
-// the newest results that the CI of each of its repositories uploaded on the default branch, and the
-// test server and fuzz results of the newest commons main run. A language and its repositories come from
-// each product's server-config.json on commons main. A pull request in the PR box swaps all of that for
-// what the PR's own CI uploaded, and counts only the lines the PR adds.
-//
-// A click on a cell, a layer or a language opens its files, worst first. A click on a file opens its
-// code with a mark per layer on each line, and a click on a line says everything known about it.
-// facts.js does the counting; this script reads GitHub and draws.
+// Every check, for each library's code in every language, on one page: a block of rows per library, a
+// row per check and a column per language. Each row's cells come from that check's summary in
+// ../summaries/, the same code that draws the check's own page, so the two always show the same cell.
+// A click on a cell opens the check's page for that library and language.
 
-const QUERY = new URLSearchParams(location.search);
 const $ = id => document.getElementById(id);
 const esc = escHtml;
-const plural = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
-const { LAYERS, FILE_LAYERS } = OV;
-const LAYER = Object.fromEntries(LAYERS.map(l => [l.id, l]));
+const F = AllChecks;
 
-// Repositories with checks of their own that no server-config.json names yet.
-const EXTRA_REPOS = { "aws/aws-crypto-tools-java": ["java"] };
+const ui = { lib: Checks.readLibrary(), source: readSource() };
+// What each summary read, by library: datas[lib][summary id]. ci is the PR's CI checks line.
+let datas = {}, ci = null, loadKey = null;
 
-// Where a repository without a layer gets it. Most come from the PR Review page's Setup list.
-const SETUP_ID = { ci: "checks", lines: "lines", branches: "branches", perTest: "tests", mutants: "mutation", reach: "reach",
-  servers: "servers", fuzz: "fuzz", conformance: "conformance", api: "api" };
-const HOW = { spec: "a duvet report artifact (<project>-duvet-report), like commons duvet-reusable.yml",
-  proofs: "docs/verification-status.json, written by `cargo xtask verification-status` (Rust only)",
-  ...Object.fromEntries(Object.entries(SETUP_ID).map(([id, s]) => [id, SETUP.find(p => p.id === s).how])) };
-
-// ui is where the reader is. It is also the URL, so a link opens the same view.
-const ui = { lang: QUERY.get("lang") || "", layer: QUERY.get("layer") || "", file: QUERY.get("file") || "",
-  line: +QUERY.get("line") || null };
-let S = null;          // everything read for the scope on screen: main, or one pull request
-let shown = null;      // the open file: {repo, file, text, tests}
-
-// ---------- GitHub ----------
-async function allPages(path, key, max = 30) {
-  const out = [];
-  for (let page = 1; page <= max; page++) {
-    const j = await ghJson(`${path}${path.includes("?") ? "&" : "?"}per_page=100&page=${page}`);
-    const list = key ? j[key] : j;
-    out.push(...list);
-    if (list.length < 100) break;
-  }
-  return out;
-}
-
-// The newest artifact of each name.
-function newestByName(arts) {
-  const by = new Map();
-  for (const a of arts) if (!a.expired && (!by.has(a.name) || a.created_at > by.get(a.name).created_at)) by.set(a.name, a);
-  return [...by.values()];
-}
-
-// The languages, and the repositories each one is built from, from commons main.
-async function registry() {
-  const repos = new Map(Object.entries(EXTRA_REPOS).map(([r, l]) => [r, new Set(l)]));
-  await Promise.all(Object.values(PRODUCTS).map(async p => {
-    const cfg = JSON.parse(await ghRaw(COMMONS, `${p}/test-server/config/server-config.json`, "main"));
-    for (const e of cfg.entries) {
-      const repo = repoSlug(e.serverLocation.url);
-      (repos.get(repo) || repos.set(repo, new Set()).get(repo)).add(e.language);
-    }
-  }));
-  return repos;
-}
-
-// ---------- loading ----------
-async function load() {
-  const text = $("source").value.trim();
-  writeSource(text);
-  shown = null;
-  if (!token()) return problem("Add a GitHub token on the main dashboard's Settings page.");
-  const pr = text ? parsePR(text, COMMONS) : null;
-  if (text && !pr) return problem("That is not a pull request: use a URL, owner/repo#N, or #N for commons.");
-  const mine = S = { pr, head: null, repos: new Map(), servers: {}, fuzz: {}, loading: new Set(["registry"]), errors: [], changed: new Map() };
-  const stale = () => S !== mine;
+function load() {
+  const key = ui.lib + "|" + ui.source;
+  if (key === loadKey) return;
+  loadKey = key;
+  datas = {};
+  ci = null;
   draw();
-  try {
-    const reg = await registry();
-    for (const [repo, langs] of reg) mine.repos.set(repo, repoState(repo, [...langs]));
-    if (pr) {
-      mine.head = await ghJson(`repos/${pr.repo}/pulls/${pr.n}`);
-      if (!mine.repos.has(pr.repo)) mine.repos.set(pr.repo, repoState(pr.repo, []));
-      // Only the PR's repository has results from the PR's CI.
-      for (const r of [...mine.repos.keys()]) if (r !== pr.repo) mine.repos.delete(r);
+  if (!token()) return;
+  if (ui.source && !Checks.parsePR(ui.source)) return draw();
+  for (const lib of libs()) {
+    datas[lib] = {};
+    for (const id of F.SUMMARIES) {
+      const update = data => { if (loadKey === key) { datas[lib][id] = data; later(); } };
+      Checks.summaries[id].load(lib, ui.source, update).then(update, e => update({ error: e.message || String(e) }));
     }
-    mine.loading.delete("registry");
-    if (stale()) return;
-    draw();
-    const jobs = [...mine.repos.values()].map(r => loadRepo(mine, r));
-    if (!pr) jobs.push(loadCommons(mine));
-    await Promise.all(jobs);
-  } catch (e) {
-    mine.errors.push(e.message || String(e));
   }
-  mine.loading.clear();
-  if (!stale()) {
-    draw();
-    if (ui.file) openFile(ui.file);
-  }
+  if (ui.source) loadCi(key);
 }
 
-const repoState = (repo, langs) => ({ repo, langs, branch: null, commit: null, loading: new Set(["repo"]), errors: [],
-  checks: null, lines: null, branches: null, mutants: null, reach: null, duvet: null, proofs: null, conformance: null,
-  perTest: 0, api: 0, testArts: [] });
-
-function problem(text) {
-  S = null;
-  $("crumbs").innerHTML = "";
-  $("body").innerHTML = `<div class="quiet">${esc(text)}</div>`;
-  $("main").classList.remove("open");
-  $("run").innerHTML = "";
-}
-
-// One part of a repository's results. layer names the layer whose cell says "couldn't read" if it fails.
-async function part(s, r, layer, fn) {
-  r.loading.add(layer);
-  try { await fn(); } catch (e) { r.errors.push({ layer, text: e.message || String(e) }); }
-  r.loading.delete(layer);
-  if (S === s) draw();
-}
-
-async function loadRepo(s, r) {
+// The CI checks on the PR's head, and on each PR its Test-Server-Override line names.
+async function loadCi(key) {
   try {
-    let runs;
-    if (s.pr) {
-      const head = s.head.head.sha;
-      r.branch = s.head.head.ref;
-      r.commit = head;
-      const [files, list] = await Promise.all([allPages(`repos/${r.repo}/pulls/${s.pr.n}/files`),
-        allPages(`repos/${r.repo}/actions/runs?head_sha=${head}`, "workflow_runs")]);
-      // The lines the PR adds, which are the lines its file layers count.
-      for (const f of files) s.changed.set(f.filename, new Set(diffRows(f.patch).filter(x => x.kind === "add").map(x => x.new)));
-      runs = list;
-    } else {
-      r.branch = (await ghJson(`repos/${r.repo}`)).default_branch;
-      r.commit = (await ghJson(`repos/${r.repo}/commits/${encodeURIComponent(r.branch)}`)).sha;
-    }
-    r.loading.delete("repo");
-    if (S === s) draw();
-    const arts = s.pr
-      ? (await Promise.all(runs.map(run => allPages(`repos/${r.repo}/actions/runs/${run.id}/artifacts`, "artifacts")))).flat()
-      : (await allPages(`repos/${r.repo}/actions/artifacts`, "artifacts", 3)).filter(a => a.workflow_run && a.workflow_run.head_branch === r.branch);
-    await readRepo(s, r, newestByName(arts));
+    const prs = await Checks.prsFor(ui.source);
+    const got = await Promise.all(prs.map(async p => {
+      const runs = [];
+      for (let page = 1; page <= 30; page++) {
+        const j = await ghJson(`repos/${p.repo}/commits/${p.pr.head.sha}/check-runs?per_page=100&page=${page}`);
+        runs.push(...j.check_runs);
+        if (j.check_runs.length < 100) break;
+      }
+      return { name: `${p.repo.split("/")[1]}#${p.n}`, url: p.pr.html_url, title: p.pr.title, ci: F.ciOf(runs) };
+    }));
+    if (loadKey === key) { ci = got; draw(); }
   } catch (e) {
-    r.errors.push({ layer: "repo", text: e.message || String(e) });
+    if (loadKey === key) { ci = { error: e.message || String(e) }; draw(); }
   }
-  r.loading.clear();
 }
 
-async function readRepo(s, r, arts) {
-  const named = pattern => arts.filter(a => pattern.test(a.name));
-  const cached = (art, prefix, parse) => cachedArtifact(r.repo, art, () => {}, parse, prefix);
-  const json = suffix => async (zip, entries) => {
-    const e = entries.find(x => x.name.endsWith(suffix));
-    return e ? JSON.parse(await zipText(zip, e)) : null;
-  };
-  // A test server report zip holds its servers' coverage, their JUnit results and their per-test coverage.
-  // It is read once, for every part that needs it.
-  const reports = new Map();
-  const report = art => reports.get(art.id) || reports.set(art.id, cached(art, "ov1-report", async (zip, entries) => {
-    const cases = new Map();
-    for (const e of entries.filter(x => /test-results\/.*TEST-[^/]*\.xml$/.test(x.name))) await scanXml(entryStream(zip, e), cases, null);
-    return { coverage: await reportCoverage(zip, entries), totals: OV.serverTotals([...cases.values()]),
-      perTest: entries.filter(x => /per-test-coverage\/[^/]+\.jsonl$/.test(x.name)).length };
-  })).get(art.id);
-  r.perTest = named(/^per-test-coverage-/).length;
-  r.api = named(/^api-types-rust$/).length;
-  r.testArts = named(/^per-test-coverage-|-test-server-reports$/);
-  await Promise.all([
-    part(s, r, "ci", async () => {
-      const checks = await allPages(`repos/${r.repo}/commits/${r.commit}/check-runs`, "check_runs");
-      // A rerun adds a check run with the same name; the newest one counts.
-      const latest = new Map();
-      for (const c of checks) if (!latest.has(c.name) || c.id > latest.get(c.name).id) latest.set(c.name, c);
-      r.checks = [...latest.values()];
-    }),
-    part(s, r, "lines", async () => {
-      const lines = new Map(), branches = new Map();
-      for (const art of named(/^local-coverage-/)) {
-        const got = await cached(art, "ov1-lcov", async (zip, entries) => {
-          const m = new Map(), b = new Map();
-          for (const e of entries.filter(x => x.name.endsWith(".lcov"))) parseLcov(await zipText(zip, e), m, b);
-          return { m, b };
-        });
-        mergeLines(lines, got.m);
-        mergeBranches(branches, got.b);
-      }
-      for (const art of named(/-test-server-reports$/)) {
-        for (const c of (await report(art)).coverage) {
-          if (c.meta.repository !== r.repo) continue;
-          mergeLines(lines, c.server);
-          mergeBranches(branches, c.serverBranches);
-        }
-      }
-      r.perTest += (await Promise.all(named(/-test-server-reports$/).map(report))).reduce((t, x) => t + x.perTest, 0);
-      if (lines.size) r.lines = lines;
-      if (branches.size) r.branches = branches;
-    }),
-    // A PR's own CI runs the test servers; on main, the commons runs are read instead (loadCommons).
-    s.pr && part(s, r, "servers", async () => {
-      for (const art of named(/-test-server-reports$/)) addTotals(s.servers, (await report(art)).totals);
-    }),
-    s.pr && part(s, r, "fuzz", async () => {
-      for (const art of named(/-test-server-fuzz-reports$/)) addTotals(s.fuzz, await cached(art, "ov1-fuzz", fuzzTotals));
-    }),
-    part(s, r, "mutants", async () => {
-      const found = named(/^mutation-results-/);
-      if (!found.length) return;
-      const mutants = new Map();
-      for (const art of found) OV.mutantsOf(await cached(art, "ov1-json", json("results.json")), mutants);
-      r.mutants = mutants;
-    }),
-    part(s, r, "reach", async () => {
-      const found = named(/^duvet-test-reach-/);
-      if (!found.length) return;
-      r.reach = (await Promise.all(found.map(art => cached(art, "ov1-json", json(".json"))))).flatMap(OV.reachOf);
-    }),
-    part(s, r, "spec", async () => {
-      const found = named(/-duvet-report$|^specification_compliance_report$/);
-      if (!found.length) return;
-      const reports = await Promise.all(found.map(art => cached(art, "ov1-duvet", async (zip, entries) => {
-        const e = entries.find(x => x.name.endsWith(".html"));
-        if (!e) throw new Error(`${art.name} has no HTML report`);
-        return OV.duvetRequirements(await zipText(zip, e), OV.duvetDir(art.name));
-      })));
-      r.duvet = reports.flatMap(rules => OV.tagReport(rules, r.langs));
-    }),
-    part(s, r, "conformance", async () => {
-      const found = named(/^smithy-conformance-/);
-      if (!found.length) return;
-      r.conformance = await Promise.all(found.map(async art => ({ crate: art.name.replace("smithy-conformance-", ""),
-        ...await cached(art, "ov1-conf", async (zip, entries) => {
-          const md = entries.find(x => x.name.endsWith("report.md")), fj = entries.find(x => x.name.endsWith("findings.json"));
-          const text = md ? await zipText(zip, md) : "";
-          const findings = fj ? JSON.parse(await zipText(zip, fj)) : [];
-          return { result: (text.match(/result: \*\*(\w+)\*\*/) || [])[1] || null,
-            open: findings.filter(f => f.status !== "accepted" && f.status !== "deferred").map(f => ({ id: f.id, message: f.message })) };
-        }) })));
-    }),
-    part(s, r, "proofs", async () => {
-      try { r.proofs = JSON.parse(await ghRaw(r.repo, "docs/verification-status.json", r.commit)); }
-      catch (e) { if (!/GitHub 404/.test(e.message)) throw e; }
-    }),
-  ]);
-}
+const libs = () => Checks.LIBRARIES.map(l => l.name).filter(n => !ui.lib || n === ui.lib);
 
-function addTotals(into, from) {
-  for (const [l, t] of Object.entries(from)) into[l] = (into[l] || [0, 0, 0]).map((n, i) => n + t[i]);
-}
-
-// A fuzz report zip -> language -> [passed, failed, skipped] over its random examples. Fuzz puts the
-// example's number and seed in each random example's name, as in "fuzz 12 seed=42: empty ARN part 3".
-async function fuzzTotals(zip, entries) {
-  const out = {};
-  for (const e of entries.filter(x => /test-results\/.*TEST-[^/]*\.xml$/.test(x.name))) {
-    await scanTestcases(entryStream(zip, e), (attrs, body) => {
-      const name = attr(attrs, "name");
-      if (!name || !/\bfuzz \d+ seed=-?\d+:/.test(name)) return;
-      const t = name.match(TARGETS), st = body && /<skipped\b/.test(body) ? 2 : body && /<(failure|error)\b/.test(body) ? 1 : 0;
-      for (const l of new Set((t ? [t[1], t[2]] : []).filter(Boolean).map(langOf))) (out[l] = out[l] || [0, 0, 0])[st]++;
-    });
-  }
-  return out;
-}
-
-// The test server and fuzz results on commons main: the newest passing run of each product's test server,
-// and the newest finished fuzz run.
-async function loadCommons(s) {
-  s.loading.add("servers");
-  s.loading.add("fuzz");
-  await Promise.all([
-    ...Object.values(PRODUCTS).map(async p => {
-      try {
-        const run = await latestGreenRun(p);
-        if (!run) return;
-        const res = await fetchResults(p, run, () => {});
-        const totals = {};
-        for (const c of res.cases) res.langs.forEach((l, i) => {
-          const t = totals[l] = totals[l] || [0, 0, 0], r = c.r[i];
-          t[0] += r[0]; t[1] += r[1]; t[2] += r[2] + r[3] + r[4];
-        });
-        addTotals(s.servers, totals);
-      } catch (e) { s.errors.push(`${p} test server: ${e.message || e}`); }
-      if (S === s) draw();
-    }),
-    (async () => {
-      try {
-        const runs = (await ghJson(`repos/${COMMONS}/actions/workflows/test-server-fuzz.yml/runs?branch=main&status=completed&per_page=1`)).workflow_runs;
-        if (!runs.length) return;
-        s.fuzzRun = runs[0];
-        const arts = (await ghJson(`repos/${COMMONS}/actions/runs/${runs[0].id}/artifacts?per_page=100`)).artifacts
-          .filter(a => /-test-server-fuzz-reports$/.test(a.name) && !a.expired);
-        for (const art of arts) addTotals(s.fuzz, await cachedArtifact(COMMONS, art, () => {}, fuzzTotals, "ov1-fuzz"));
-      } catch (e) { s.errors.push(`fuzz: ${e.message || e}`); }
-    })(),
-  ]);
-  s.loading.delete("servers");
-  s.loading.delete("fuzz");
-}
-
-// The lines one file's counts are limited to: the lines a PR adds, or every line on main.
-function keepOf(s) {
-  if (!s.pr) return () => null;
-  return (r, file) => {
-    if (r.repo !== s.pr.repo) return null;
-    const added = s.changed.get(file);
-    return added ? l => added.has(l) : () => false;
-  };
-}
-
-// Each language and its repositories' states.
-function languages(s) {
-  const by = new Map();
-  for (const r of s.repos.values()) for (const l of r.langs) (by.get(l) || by.set(l, []).get(l)).push(r);
-  return sortLangs(by.keys()).map(lang => ({ lang, repos: by.get(lang) }));
-}
-
-function cellsOf(s, lang, repos) {
-  const cells = OV.languageCells(lang, repos, s.servers, s.fuzz, keepOf(s));
-  // A language with no commons results yet is still loading, not missing.
-  for (const id of ["servers", "fuzz"]) if (cells[id].state === "none" && s.loading.has(id)) cells[id] = { state: "loading", text: "loading" };
-  if (s.pr) for (const c of Object.values(cells)) if (c.state === "none") c.text = "none on this PR";
-  return cells;
-}
-
-// ---------- the file pane ----------
-async function openFile(key) {
-  const [repo, ...rest] = key.split(":"), file = rest.join(":");
-  const r = S && S.repos.get(repo);
-  if (!r) return;
-  const mine = shown = { repo, file, text: null, tests: null, error: null };
-  draw();
-  try { mine.text = await ghRaw(repo, file, r.commit); } catch (e) { mine.error = e.message || String(e); }
-  if (shown === mine) draw();
-  try { mine.tests = await testsOf(r, file); } catch (e) { mine.testsError = e.message || String(e); }
-  if (shown === mine) draw();
-}
-
-// The tests that run each line of one file: Map(line -> [test name]), from the per-test coverage records of
-// the repository's own tests and of its test servers.
-async function testsOf(r, file) {
-  const out = new Map();
-  for (const art of r.testArts) {
-    const got = await cachedArtifact(r.repo, art, () => {}, async (zip, entries) => {
-      const lines = new Map();
-      for (const e of entries.filter(x => x.name.endsWith(".jsonl"))) {
-        for (const row of (await zipText(zip, e)).split("\n")) {
-          if (!row.trim()) continue;
-          const t = JSON.parse(row);
-          if (t.repository && t.repository !== r.repo) continue;
-          for (const n of (t.files || {})[file] || []) lines.set(n, [...(lines.get(n) || []), t.test]);
-        }
-      }
-      return lines;
-    }, `ov1-tests:${file}`);
-    for (const [n, names] of got) out.set(n, [...(out.get(n) || []), ...names]);
-  }
-  return out;
+// Summaries report often while they load; draw at most once a frame.
+let pending = false;
+function later() {
+  if (pending) return;
+  pending = true;
+  requestAnimationFrame(() => { pending = false; draw(); });
 }
 
 // ---------- drawing ----------
-function go(next) {
-  Object.assign(ui, next);
-  if (!("line" in next)) ui.line = null;
-  const q = new URLSearchParams(location.search);
-  for (const k of ["lang", "layer", "file", "line"]) ui[k] ? q.set(k, ui[k]) : q.delete(k);
-  history.pushState(null, "", "?" + q);
-  if (ui.file && (!shown || `${shown.repo}:${shown.file}` !== ui.file)) openFile(ui.file);
-  else draw();
-}
-addEventListener("popstate", () => {
-  const q = new URLSearchParams(location.search);
-  Object.assign(ui, { lang: q.get("lang") || "", layer: q.get("layer") || "", file: q.get("file") || "", line: +q.get("line") || null });
-  if (ui.file && (!shown || `${shown.repo}:${shown.file}` !== ui.file)) openFile(ui.file);
-  else draw();
-});
-
 function draw() {
-  if (!S) return;
-  const s = S;
-  $("run").innerHTML = s.pr ? (s.head ? `<a href="${s.head.html_url}" target="_blank">${esc(s.pr.repo)}#${s.pr.n}</a> · ${esc(s.head.title)}` : "")
-    : "each repository's default branch · test servers and fuzz from commons main";
-  $("crumbs").innerHTML = crumbs();
-  const scroll = $("body").scrollTop;
-  $("body").innerHTML = errorsHtml(s) + (s.loading.has("registry") ? `<div class="quiet"><i class="spin"></i>Reading the languages…</div>`
-    : ui.file ? fileHtml(s) : ui.lang || ui.layer ? filesHtml(s) : gridHtml(s));
-  $("body").scrollTop = scroll;
-  const pane = ui.file && ui.line && shown && shown.text != null;
-  $("main").classList.toggle("open", !!pane);
-  $("detail").innerHTML = pane ? lineHtml(s) : "";
+  $("from").innerHTML = Checks.sourceHtml(ui.source);
+  if (!token()) return void ($("body").innerHTML = `<div class="note">Add a GitHub token on the dashboard's Settings page.</div>`);
+  if (ui.source && !Checks.parsePR(ui.source)) return void ($("body").innerHTML = `<div class="note">That is not a pull request: use a URL, owner/repo#N, or #N for commons.</div>`);
+  $("body").innerHTML = ciHtml() + gridHtml();
 }
 
-function crumbs() {
-  const parts = [`<a data-go='{"lang":"","layer":"","file":""}'>All languages</a>`];
-  if (ui.lang) parts.push(`<a data-go='{"lang":"${esc(ui.lang)}","layer":"","file":""}'>${esc(ui.lang)}</a>`);
-  if (ui.layer) parts.push(`<a data-go='{"file":""}'>${esc(LAYER[ui.layer] ? LAYER[ui.layer].name : ui.layer)}</a>`);
-  if (ui.file) parts.push(`<b>${esc(ui.file.split(":").slice(1).join(":"))}</b>`);
-  return parts.join("<span>›</span>");
+
+function ciHtml() {
+  if (!ui.source) return "";
+  if (!ci) return `<div class="status"><i class="spin"></i><small>Reading the PR's checks…</small></div>`;
+  if (ci.error) return `<div class="errors">${esc(ci.error)}</div>`;
+  const line = F.ciLine(ci);
+  const failed = ci.flatMap(p => p.ci.failed.map(c => `${p.name}: ${c.name}`)).join("\n");
+  return `<div class="status ${line.good === true ? "good" : line.good === false ? "bad" : ""}"${failed ? ` title="${esc(failed)}"` : ""}>${esc(line.text)}`
+    + (line.parts.length ? ` <small>${esc(line.parts.join(" · "))}</small>` : "")
+    + ` <small>· <a data-page="pr-review">Review it</a></small></div>`;
 }
 
-function errorsHtml(s) {
-  const all = [...s.errors, ...[...s.repos.values()].flatMap(r => r.errors.map(e => `${r.repo} (${e.layer}): ${e.text}`))];
-  return all.length ? `<div class="errors">${all.map(esc).join("<br>")}</div>` : "";
-}
-
-function cellHtml(c, attrs = "") {
-  const style = c.state === "some" || c.state === "zero" ? ` style="background:rgba(46,160,67,${(0.08 + 0.55 * (c.n / c.of)).toFixed(2)})"` : "";
-  const title = c.of ? `${c.n} of ${c.of}` : c.text;
-  return `<td class="c-${c.state}"${style} title="${esc(title)}" ${attrs}>${c.state === "loading" ? '<i class="spin"></i>' : ""}${esc(c.text)}</td>`;
-}
-
-function gridHtml(s) {
-  const langs = languages(s);
-  if (!langs.length) return `<div class="quiet">No server-config.json names ${esc(s.pr.repo)} as a language's repository. For a commons PR, open it on the PR Review or Test Servers tab.</div>`;
-  const cells = langs.map(l => cellsOf(s, l.lang, l.repos));
-  let h = `<table class="grid"><thead><tr><th></th>${langs.map(l => `<th data-go='{"lang":"${esc(l.lang)}","layer":""}' title="${esc(l.repos.map(r => r.repo).join("\n"))}">${esc(l.lang)}<small>${esc(l.repos.map(r => r.repo.split("/")[1]).join(", "))}</small></th>`).join("")}</tr></thead><tbody>`;
-  for (const layer of LAYERS) {
-    h += `<tr><th data-go='{"layer":"${layer.id}","lang":""}'>${esc(layer.name)}<small>${esc(layer.ask)}</small></th>`
-      + cells.map((c, i) => cellHtml(c[layer.id], `data-go='{"lang":"${esc(langs[i].lang)}","layer":"${layer.id}"}'`)).join("") + "</tr>";
+function gridHtml() {
+  const shown = libs();
+  const langs = [...new Set(shown.flatMap(F.languagesOf))].sort();
+  const states = new Set();
+  let h = `<table class="grid"><thead><tr><th></th>${langs.map(l => `<th>${esc(l)}</th>`).join("")}</tr></thead><tbody>`;
+  for (const lib of shown) {
+    const got = datas[lib] || {};
+    if (shown.length > 1) h += `<tr><th class="group" colspan="${langs.length + 1}" data-lib="${esc(lib)}">${esc(lib)}</th></tr>`;
+    for (const row of F.rowsOf(lib)) {
+      const open = row.page ? ` data-open="${esc(row.page)}" data-lib="${esc(lib)}"` : "";
+      h += `<tr><th class="${shown.length > 1 ? "sub" : ""}"${open}>${esc(row.name)}</th>`;
+      for (const lang of langs) {
+        const cell = F.cellOf(Checks.summaries, got, lib, lang, row);
+        states.add(cell.state);
+        h += Checks.cellHtml(cell, row.page && cell.state !== "empty" ? `data-open="${esc(row.page)}" data-lib="${esc(lib)}" data-lang="${esc(lang)}"` : "");
+      }
+      h += "</tr>";
+    }
   }
-  h += "</tbody></table>";
-  h += `<div class="legend"><span><i class="c-ok"></i>all pass</span><span><i style="background:rgba(46,160,67,.35)"></i>some pass (brighter is more)</span>`
-    + `<span><i class="c-bad"></i>something failed</span><span><i class="c-none"></i>none on ${s.pr ? "this PR" : "main"}</span>`
-    + `<span><i class="c-error"></i>couldn't read</span><span><i class="c-empty"></i>nothing to count</span></div>`;
-  h += `<div class="sub">${s.pr ? "File layers count only the lines this PR adds." : "Click a cell, a layer or a language to see its files."}</div>`;
-  return h;
-}
-
-// The files view: one language, one layer, or both.
-function filesHtml(s) {
-  const langs = languages(s).filter(l => !ui.lang || l.lang === ui.lang);
-  let h = "";
-  if (ui.lang) {
-    const c = cellsOf(s, ui.lang, langs[0] ? langs[0].repos : []);
-    h += `<table class="grid"><tbody><tr>${LAYERS.map(l => `<th style="text-align:center;min-width:0" data-go='{"layer":"${l.id}"}'>${esc(l.name)}</th>`).join("")}</tr>`
-      + `<tr>${LAYERS.map(l => cellHtml(c[l.id], `data-go='{"layer":"${l.id}"}'`)).join("")}</tr></tbody></table>`;
-  }
-  const layer = LAYER[ui.layer];
-  if (layer) h += `<div class="sub">${esc(layer.ask)}</div>` + setupHtml(s, langs, layer);
-  if (layer && !layer.file) return h + languageItems(s, langs, layer);
-  return h + fileTable(s, langs, layer);
-}
-
-// What a language lacks for a layer, and where to get it.
-function setupHtml(s, langs, layer) {
-  const missing = langs.filter(l => cellsOf(s, l.lang, l.repos)[layer.id].state === "none");
-  if (!missing.length) return "";
-  const repos = [...new Set(missing.flatMap(l => l.repos.map(r => r.repo)))];
-  return `<ul class="items"><li class="none">None on ${s.pr ? "this PR" : "main"} for ${esc(missing.map(l => l.lang).join(", "))}`
-    + ` <small>(${esc(repos.join(", "))})</small><br><small>To add it: ${esc(HOW[layer.id] || "")}</small></li></ul>`;
-}
-
-// A layer about a whole language, listed per language.
-function languageItems(s, langs, layer) {
-  let h = '<ul class="items">';
-  for (const { lang, repos } of langs) {
-    const c = cellsOf(s, lang, repos)[layer.id];
-    if (c.state === "none") continue;
-    const cls = c.state === "bad" ? "bad" : c.state === "ok" ? "ok" : "none";
-    h += `<li class="${cls}"><b>${esc(lang)}</b>: ${esc(c.text)}${c.of ? ` <small>(${c.n} of ${c.of})</small>` : ""}${detailOf(s, lang, repos, layer.id)}</li>`;
-  }
-  return h + "</ul>";
-}
-
-function detailOf(s, lang, repos, id) {
-  if (id === "ci") {
-    const bad = repos.flatMap(r => (r.checks || []).filter(c => FAILED_CHECK.has(c.conclusion) || c.status !== "completed").map(c => ({ r, c })));
-    return bad.length ? "<br>" + bad.map(({ r, c }) => `<small><a href="${c.html_url}" target="_blank">${esc(c.name)}</a> ${esc(c.conclusion || c.status)} · ${esc(r.repo.split("/")[1])}</small>`).join("<br>") : "";
-  }
-  if (id === "servers") return ` <small>· <a href="../test-servers/index.html" target="_blank">test server results</a></small>`;
-  if (id === "fuzz") return ` <small>· <a href="../test-servers/fuzz.html" target="_blank">fuzz results</a></small>`;
-  if (id === "conformance") {
-    return "<br>" + repos.flatMap(r => r.conformance || []).map(c => `<small>${esc(c.crate)}: ${esc(c.result || "?")}${c.open.length ? `, ${plural(c.open.length, "open finding")}` : ""}</small>`).join("<br>");
-  }
-  if (id === "api") return ` <small>· <a href="../api-examples/types.html" target="_blank">API types</a></small>`;
-  return "";
-}
-
-// One row per library file of the languages, with a count for each file layer.
-function fileTable(s, langs, layer) {
-  const keep = keepOf(s), rows = [];
-  for (const { lang, repos } of langs) for (const r of repos) for (const file of OV.filesOf(r, lang)) {
-    const k = keep(r, file);
-    if (s.pr && r.repo === s.pr.repo && !s.changed.has(file)) continue;
-    rows.push({ repo: r.repo, lang, file, facts: OV.fileFacts(r, file, k) });
-  }
-  const sorted = layer && layer.file ? OV.worstFirst(rows, layer.id) : rows.sort((a, b) => a.file.localeCompare(b.file));
-  if (!sorted.length) {
-    const going = langs.some(l => l.repos.some(r => r.loading.size));
-    return `<div class="quiet">${going ? '<i class="spin"></i>Reading results…' : s.pr ? "This PR changes no library file that a layer measures." : "No layer has results for a library file here."}</div>`;
-  }
-  const max = 400;
-  let h = `<table class="files"><thead><tr><th>file</th>${ui.lang ? "" : "<th>language</th>"}${FILE_LAYERS.map(l => `<th class="${l.id === ui.layer ? "on" : ""}" data-go='{"layer":"${l.id}"}'>${esc(l.name)}</th>`).join("")}</tr></thead><tbody>`;
-  for (const row of sorted.slice(0, max)) {
-    h += `<tr class="row" data-go='${esc(JSON.stringify({ file: row.repo + ":" + row.file }))}'><td class="path">${esc(row.file)} <small>${esc(row.repo.split("/")[1])}</small></td>`
-      + (ui.lang ? "" : `<td>${esc(row.lang)}</td>`)
-      + FILE_LAYERS.map(l => countHtml(row.facts[l.id], l.id === ui.layer)).join("") + "</tr>";
-  }
-  h += "</tbody></table>";
-  if (sorted.length > max) h += `<div class="sub">${sorted.length - max} more files not shown.</div>`;
-  return h;
-}
-
-function countHtml(c, on) {
-  if (!c) return `<td class="n${on ? " on" : ""}"><small>–</small></td>`;
-  if (!c.of) return `<td class="n${on ? " on" : ""}"><small>0</small></td>`;
-  const p = Math.floor((100 * c.n) / c.of);
-  return `<td class="n${on ? " on" : ""}" title="${c.n} of ${c.of}">${c.n}/${c.of}<span class="bar"><b style="width:${p}%"></b></span></td>`;
-}
-
-// ---------- one file ----------
-const MARK_HELP = "green bar: a test runs it · red bar: no test runs it · ◐ a branch side no test takes · ✗ a mutant survives · ✓ every mutant caught · § a duvet rule · ∎ Verus checks it · ○ Verus assumes it";
-
-function fileHtml(s) {
-  if (!shown) return "";
-  const r = s.repos.get(shown.repo);
-  const url = `https://github.com/${shown.repo}/blob/${r.commit}/${shown.file}`;
-  let h = `<div><a href="${url}" target="_blank">${esc(shown.file)}</a> <small>${esc(shown.repo)} @ ${esc((r.commit || "").slice(0, 7))}</small></div>`;
-  const facts = OV.fileFacts(r, shown.file, keepOf(s)(r, shown.file));
-  h += `<div class="chips">${FILE_LAYERS.map(l => `<span>${esc(l.name)} <b>${facts[l.id] ? `${facts[l.id].n}/${facts[l.id].of}` : "–"}</b></span>`).join("")}</div>`;
-  if (shown.error) return h + `<div class="errors">${esc(shown.error)}</div>`;
-  if (shown.text == null) return h + `<div class="quiet"><i class="spin"></i>Reading the file…</div>`;
-  h += `<div class="sub" style="margin-bottom:6px">${MARK_HELP}</div>`;
-  const added = s.pr && shown.repo === s.pr.repo ? s.changed.get(shown.file) : null;
-  const rows = shown.text.split("\n").map((text, i) => {
-    const n = i + 1, f = OV.lineFacts(r, shown.file, n, null);
-    const run = f.hits === undefined ? "" : f.hits > 0 ? " run" : " miss";
-    return `<tr data-line="${n}" class="${added && added.has(n) ? "changed" : ""}${ui.line === n ? " sel" : ""}"><td class="ln">${n}</td><td class="mk">${marks(f)}</td><td class="src${run}">${esc(text)}</td></tr>`;
-  });
-  return h + `<table class="code"><tbody>${rows.join("")}</tbody></table>`;
-}
-
-function marks(f) {
-  let h = "";
-  if (f.branches.missed) h += `<i class="m-br">◐</i>`;
-  const counted = f.mutants.filter(m => OV.CAUGHT.has(m.status) || BAD_MUTANT.has(m.status));
-  if (counted.some(m => BAD_MUTANT.has(m.status))) h += `<i class="m-bad">✗</i>`;
-  else if (counted.length) h += `<i class="m-ok">✓</i>`;
-  if (f.duvet.length) h += `<i class="m-duvet">§</i>`;
-  if (f.proof && OV.CHECKED.has(f.proof)) h += `<i class="m-proof">∎</i>`;
-  else if (f.proof === "trusted") h += `<i class="m-proof">○</i>`;
-  return h;
-}
-
-// A test's name from a Rust test path or a JUnit id: "KmsKeyringTest.generateDataKey" for a test server test.
-function testName(id) {
-  const j = junitId(id);
-  return j ? `${j.cls.split(".").pop()}.${j.method || ""}` : shortTest(id);
-}
-
-function lineHtml(s) {
-  const r = s.repos.get(shown.repo), f = OV.lineFacts(r, shown.file, ui.line, shown.tests);
-  let h = `<button class="close" data-go='{"line":null}' title="Close">×</button><h3>${esc(shown.file.split("/").pop())}:${ui.line}</h3>`;
-  h += `<pre style="white-space:pre-wrap;font:12px ui-monospace,monospace;margin:0">${esc(shown.text.split("\n")[ui.line - 1] || "")}</pre>`;
-  h += `<h4>Line coverage</h4>` + (f.hits === undefined ? (r.lines ? "<div class='sub'>Not code a coverage tool counts.</div>" : "<div class='sub'>None on this branch.</div>")
-    : f.hits > 0 ? `<div>Tests run it ${plural(f.hits, "time")}.</div>` : `<div class="m-bad">No test runs it.</div>`);
-  if (f.branches.total) h += `<h4>Branch coverage</h4><div>${f.branches.total - f.branches.missed} of ${f.branches.total} branch sides taken.</div>`;
-  if (f.mutants.length) {
-    h += `<h4>Mutants</h4><ul>${f.mutants.map(m => `<li><span class="${BAD_MUTANT.has(m.status) ? "m-bad" : OV.CAUGHT.has(m.status) ? "m-ok" : "sub"}">${esc(m.status.replace("_", " "))}</span>: ${esc(m.description || "")}`
-      + (m.killed_by ? `<br><small>caught by ${esc(testName(m.killed_by))}</small>` : "") + "</li>").join("")}</ul>`;
-  }
-  if (f.duvet.length) h += `<h4>Spec rules</h4><ul>${f.duvet.map(q => `<li>${q.done ? '<span class="m-ok">done</span>' : '<span class="sub">not done</span>'}: ${esc(q.quote)}<br><small>${esc(q.spec)}#${esc(q.section || "")}</small></li>`).join("")}</ul>`;
-  if (f.reach.length) h += `<h4>Duvet test reach</h4><ul>${f.reach.map(x => `<li><span class="${x.state === "ok" ? "m-ok" : OV.REACH_COUNTED.has(x.state) ? "m-bad" : "sub"}">${esc(x.state)}</span>: ${esc(x.requirement ? x.requirement.quote || x.requirement.target : "")}</li>`).join("")}</ul>`;
-  if (f.proof) {
-    h += `<h4>Verus</h4><div>${esc((r.proofs.line_kinds || {})[f.proof] || f.proof)}</div>`;
-    if (f.claims.length) h += `<ul>${f.claims.map(c => `<li>${esc(c.text)}</li>`).join("")}</ul>`;
-  }
-  h += `<h4>Tests that run it</h4>` + (shown.testsError ? `<div class="errors">${esc(shown.testsError)}</div>`
-    : !shown.tests ? `<div class="sub"><i class="spin"></i>Reading per-test coverage…</div>`
-    : !r.testArts.length ? `<div class="sub">No per-test coverage on this branch.</div>`
-    : f.tests.length ? `<ul>${[...new Set(f.tests)].slice(0, 40).map(t => `<li>${esc(shortTest(t))}</li>`).join("")}</ul>` : `<div class="sub">None.</div>`);
-  return h;
+  return h + "</tbody></table>" + Checks.legendHtml(states);
 }
 
 // ---------- events ----------
 $("body").addEventListener("click", e => {
-  const to = e.target.closest("[data-go]");
-  if (to) return go(JSON.parse(to.dataset.go));
-  const row = e.target.closest("tr[data-line]");
-  if (row) go({ line: +row.dataset.line });
+  const page = e.target.closest("[data-page]");
+  if (page) return Checks.openCheck(page.dataset.page, {});
+  const open = e.target.closest("[data-open]");
+  if (open) return Checks.openCheck(open.dataset.open, { lib: open.dataset.lib, lang: open.dataset.lang || "" });
+  const lib = e.target.closest("[data-lib]");
+  if (lib) { $("lib").value = lib.dataset.lib; Checks.writeLibrary(lib.dataset.lib); ui.lib = lib.dataset.lib; load(); }
 });
-$("crumbs").addEventListener("click", e => { const to = e.target.closest("[data-go]"); if (to) go(JSON.parse(to.dataset.go)); });
-$("detail").addEventListener("click", e => { const to = e.target.closest("[data-go]"); if (to) go(JSON.parse(to.dataset.go)); });
-$("source").addEventListener("change", load);
-
-// The divider between the code and the line's pane.
-$("divider").addEventListener("mousedown", e => {
-  e.preventDefault();
-  document.body.classList.add("resizing");
-  $("divider").classList.add("drag");
-  const move = ev => {
-    const box = $("main").getBoundingClientRect();
-    $("main").style.setProperty("--left", `${Math.max(300, Math.min(box.width - 320, ev.clientX - box.left))}px`);
-  };
-  const up = () => {
-    document.body.classList.remove("resizing");
-    $("divider").classList.remove("drag");
-    removeEventListener("mousemove", move);
-    removeEventListener("mouseup", up);
-  };
-  addEventListener("mousemove", move);
-  addEventListener("mouseup", up);
+$("source").addEventListener("change", () => {
+  ui.source = $("source").value.trim();
+  writeSource(ui.source);
+  load();
 });
-$("divider").addEventListener("dblclick", () => $("main").style.removeProperty("--left"));
 
-$("source").value = readSource();
+Checks.libraryBox($("lib"), lib => { ui.lib = lib; load(); });
+$("source").value = ui.source;
 load();
 </script>
 </body>

@@ -1,0 +1,119 @@
+// Run with: node --test dashboard/summaries/fuzz.test.js
+// The fuzz summary's cells come from hand-built data.
+// Its load runs against a stand-in GitHub, with loader.js and checks.js loaded the way a page loads them.
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert");
+const fs = require("node:fs");
+const path = require("node:path");
+const { zipOf } = require("../testing.js");
+
+const read = f => fs.readFileSync(path.join(__dirname, f), "utf8");
+// Node has no IndexedDB. The last declaration of a function wins, so these replace loader.js's.
+const cache = "\nconst __cache = new Map(); async function cacheGet(k) { return __cache.get(k); } async function cachePut(k, v) { __cache.set(k, v); }";
+const PAGE = read("../test-servers/loader.js") + "\n" + read("../checks.js") + "\n" + read("fuzz.js") + cache + "\nreturn Checks.summaries.fuzz;";
+
+// A fresh copy of the summary that reads GitHub from replies, keyed by API path. It also returns the paths it asked for.
+function open(replies = {}) {
+  const asked = [];
+  const fetch = async url => {
+    const p = url.replace("https://api.github.com/", "");
+    asked.push(p);
+    const reply = replies[p];
+    return { ok: reply !== undefined, status: reply === undefined ? 404 : 200, json: async () => structuredClone(reply),
+      text: async () => JSON.stringify(reply) || "", arrayBuffer: async () => reply };
+  };
+  const storage = () => { const m = new Map([["github-dashboard-token", "t"]]); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: k => m.delete(k) }; };
+  // checks.js puts Checks on window, and fuzz.js reads it as a global, so window is the global object.
+  const fuzz = new Function("window", "fetch", "location", "localStorage", "sessionStorage", "history", PAGE)(
+    globalThis, fetch, { search: "" }, storage(), storage(), { replaceState() {} });
+  return { fuzz, asked };
+}
+
+// One random testcase as the summary reads it from JUnit.
+const kase = (st, ...labels) => ({ cls: "T", name: `n fuzz 0 seed=1: x ${labels.join("->")}`, method: "n", labels, st, msg: "" });
+const done = (lib, cases) => ({ lib, phase: "done", fuzz: { lib, logged: true, entries: [], cases, langs: [...new Set(cases.flatMap(c => c.labels.map(l => l.replace(/-v\d+$/, ""))))].sort() } });
+
+test("a server's cell counts the random cases it took part in, on either side of a pair", () => {
+  const { fuzz } = open();
+  const data = done("MPL", [kase("pass", "rust-v1"), kase("pass", "rust-v1", "java-v1"), kase("fail", "java-v1", "go-v1"), kase("skip", "python-v1")]);
+  assert.deepStrictEqual(fuzz.cells(data, "rust").fuzz, { state: "pass", text: "2 passed", title: "2 passed, 0 failed" });
+  assert.deepStrictEqual(fuzz.cells(data, "java").fuzz, { state: "fail", text: "1 failed", title: "1 passed, 1 failed" });
+  // Every case python took part in was skipped.
+  assert.deepStrictEqual(fuzz.cells(data, "python").fuzz, { state: "zero", text: "none ran", title: "0 passed, 0 failed, 1 skipped" });
+  // net has MPL code but ran no fuzz case; the C ESDK has no MPL code at all.
+  assert.deepStrictEqual(fuzz.cells(data, "net").fuzz, { state: "none", text: "", title: "not set up" });
+  assert.deepStrictEqual(fuzz.cells(data, "c").fuzz, { state: "empty" });
+});
+
+test("a cell says when the reports are loading, still running, unreadable, missing, or can't exist", () => {
+  const { fuzz } = open();
+  assert.deepStrictEqual(fuzz.cells(undefined, "rust").fuzz, { state: "load", text: "" });
+  assert.deepStrictEqual(fuzz.cells({ lib: "MPL", phase: "loading" }, "rust").fuzz, { state: "load", text: "" });
+  assert.deepStrictEqual(fuzz.cells({ lib: "MPL", phase: "running" }, "rust").fuzz, { state: "load", text: "", title: "still running" });
+  assert.deepStrictEqual(fuzz.cells({ lib: "MPL", phase: "error", error: "GitHub 500" }, "rust").fuzz, { state: "err", text: "couldn't read", title: "GitHub 500" });
+  assert.deepStrictEqual(fuzz.cells({ lib: "MPL", phase: "none", reason: "no fuzz run yet" }, "rust").fuzz, { state: "none", text: "", title: "no fuzz run yet" });
+  assert.deepStrictEqual(fuzz.cells({ lib: "MPL", phase: "done", fuzz: { logged: false, cases: [], langs: [] } }, "rust").fuzz, { state: "none", text: "", title: "fuzzing was off" });
+  // S3EC has code in go, but no test server to fuzz.
+  assert.deepStrictEqual(fuzz.cells({ lib: "S3EC", phase: "none", reason: "no test server" }, "go").fuzz, { state: "none", text: "", title: "not set up: no test server" });
+});
+
+test("a testcase that a newer zip of the run already has is a rerun, and counts once", () => {
+  const { fuzz } = open();
+  const a = kase("pass", "rust-v1"), b = { ...kase("fail", "rust-v1"), name: a.name.replace("x", "y") };
+  const got = fuzz.combine("MPL", [{ log: null, cases: [a] }, { log: null, cases: [{ ...a, st: "fail" }, b] }]);
+  assert.deepStrictEqual(fuzz.tally(got.cases, "rust"), [1, 1, 0]);
+});
+
+// ---------- load ----------
+const RUST = "aws/aws-crypto-tools-rust", SHA = "f".repeat(40);
+const LOG = JSON.stringify({ family: "KmsFixtures", list: "validKeyIds", index: 0, what: "x", name: "fuzz 0 seed=7: empty ARN", seed: 7, test: "a.KeyringTest", value: "", length: 0 });
+const JUNIT = `<testsuite><testcase classname="a.KeyringTest" name="encrypts fuzz 0 seed=7: empty ARN rust-v1-&gt;java-v1"/>
+<testcase classname="a.KeyringTest" name="decrypts fuzz 0 seed=7: empty ARN rust-v1"><failure message="bad"/></testcase>
+<testcase classname="a.KeyringTest" name="a plain test rust-v1"/></testsuite>`;
+const artifact = (id, name, run) => ({ id, name, expired: false, size_in_bytes: 10, created_at: `2026-11-30T00:00:0${id}Z`, workflow_run: { id: run } });
+
+test("on a PR, the fuzz reports come from any workflow on the head commit", async () => {
+  const runs = { workflow_runs: [{ id: 10, name: "CI", status: "completed" }, { id: 11, name: "Coverage", status: "completed" }] };
+  const { fuzz, asked } = open({
+    [`repos/${RUST}/pulls/179`]: { head: { sha: SHA }, html_url: `https://github.com/${RUST}/pull/179`, body: "" },
+    [`repos/${RUST}/actions/runs?head_sha=${SHA}&per_page=100&page=1`]: runs,
+    [`repos/${RUST}/actions/runs?head_sha=${SHA}&per_page=100`]: runs,
+    [`repos/${RUST}/actions/runs/10/artifacts?per_page=100&page=1`]: { artifacts: [artifact(1, "mpl-test-server-fuzz-reports", 10)] },
+    [`repos/${RUST}/actions/runs/11/artifacts?per_page=100&page=1`]: { artifacts: [artifact(2, "local-coverage-mpl", 11)] },
+    [`repos/${RUST}/actions/artifacts/1/zip`]: zipOf({ "test-results/fuzz-log.jsonl": LOG + "\n", "test-results/TEST-a.KeyringTest.xml": JUNIT }),
+  });
+  const first = fuzz.load("MPL", `${RUST}#179`);
+  assert.strictEqual(fuzz.load("MPL", `${RUST}#179`), first, "a second call while loading gets the same promise");
+  const data = await first;
+  assert.strictEqual(data.phase, "done");
+  assert.deepStrictEqual(data.place.pr, { repo: RUST, n: 179, sha: SHA, url: `https://github.com/${RUST}/pull/179` });
+  // The plain test is not a random case; both random cases ran the logged value.
+  assert.strictEqual(data.fuzz.entries[0].cases.length, 2);
+  assert.deepStrictEqual(fuzz.cells(data, "rust").fuzz, { state: "fail", text: "1 failed", title: "1 passed, 1 failed" });
+  assert.deepStrictEqual(fuzz.cells(data, "java").fuzz, { state: "pass", text: "1 passed", title: "1 passed, 0 failed" });
+  // No library's load asks for the fuzz workflow's runs on a PR.
+  assert.ok(!asked.some(p => p.includes("test-server-fuzz.yml")));
+  // ESDK shares the PR's lookups and finds no report of its own.
+  const esdk = await fuzz.load("ESDK", `${RUST}#179`);
+  assert.deepStrictEqual(fuzz.cells(esdk, "rust").fuzz, { state: "none", text: "", title: "no esdk-test-server-fuzz-reports" });
+});
+
+test("on main, the newest finished fuzz run on commons main is read, and no run leaves bare stripes", async () => {
+  const runsOnMain = "repos/aws/aws-crypto-tools-commons/actions/workflows/test-server-fuzz.yml/runs?branch=main&per_page=30";
+  const none = open({ [runsOnMain]: { workflow_runs: [] } });
+  const data = await none.fuzz.load("MPL", "");
+  assert.deepStrictEqual(none.fuzz.cells(data, "rust").fuzz, { state: "none", text: "", title: "no fuzz run yet" });
+
+  const run = (id, status) => ({ id, status, conclusion: status === "completed" ? "success" : null, head_sha: SHA, created_at: "2026-11-30T00:00:00Z",
+    html_url: "u", head_branch: "main", name: "Fuzz", path: ".github/workflows/test-server-fuzz.yml" });
+  const one = open({
+    [runsOnMain]: { workflow_runs: [run(21, "in_progress"), run(20, "completed")] },
+    "repos/aws/aws-crypto-tools-commons/actions/runs/20/artifacts?per_page=100&page=1": { artifacts: [artifact(3, "mpl-test-server-fuzz-reports", 20)] },
+    "repos/aws/aws-crypto-tools-commons/actions/artifacts/3/zip": zipOf({ "test-results/fuzz-log.jsonl": LOG + "\n", "test-results/TEST-a.KeyringTest.xml": JUNIT }),
+  });
+  const got = await one.fuzz.load("MPL", "");
+  assert.strictEqual(got.place.run.databaseId, 20);
+  assert.strictEqual(got.place.run.note, "a newer fuzz run is still going");
+  assert.deepStrictEqual(one.fuzz.cells(got, "rust").fuzz.text, "1 failed");
+});

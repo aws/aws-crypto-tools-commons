@@ -1,4 +1,20 @@
 // GitHub Dashboard JavaScript
+// The check pages: each section's frame and the page it shows. Each page fetches its own data.
+const CHECK_FRAMES = {
+    'all-checks': ['allChecksFrame', 'all-checks/index.html'],
+    'pr-review': ['prReviewFrame', 'pr-review/index.html'],
+    'test-servers': ['testServersFrame', 'test-servers/index.html'],
+    'fuzz': ['fuzzFrame', 'test-servers/fuzz.html'],
+    'coverage': ['coverageFrame', 'test-servers/coverage.html'],
+    'mutation': ['mutationFrame', 'test-servers/mutation.html'],
+    'duvet': ['duvetFrame', 'duvet/index.html'],
+    'proofs': ['proofsFrame', 'proofs/index.html'],
+    'api-types': ['apiTypesFrame', 'api-examples/types.html'],
+};
+// Links made before the pages were renamed.
+const RENAMED_SECTIONS = { 'verification': 'proofs', 'api-examples': 'api-types' };
+const SECTIONS = ['dashboard', 'pull-requests', 'issues', 'actions', 'settings', ...Object.keys(CHECK_FRAMES)];
+
 class GitHubDashboard {
     constructor() {
         this.config = window.GitHubConfig;
@@ -47,12 +63,9 @@ class GitHubDashboard {
         
         // If URL has a hash, switch to that section; otherwise load dashboard
         if (window.location.hash) {
-            const section = window.location.hash.slice(1);
-            if (['dashboard', 'all-checks', 'pull-requests', 'pr-review', 'issues', 'actions', 'duvet', 'api-examples', 'test-servers', 'verification', 'settings'].includes(section)) {
-                this.switchSection(section);
-            } else {
-                this.switchSection('dashboard');
-            }
+            const hash = window.location.hash.slice(1);
+            const section = RENAMED_SECTIONS[hash] || hash;
+            this.switchSection(SECTIONS.includes(section) ? section : 'dashboard');
         } else {
             this.switchSection(this.currentSection);
         }
@@ -132,10 +145,20 @@ class GitHubDashboard {
 
         // Handle browser back/forward
         window.addEventListener('hashchange', () => {
-            const section = window.location.hash.slice(1) || 'dashboard';
-            if (section !== this.currentSection) {
+            const hash = window.location.hash.slice(1) || 'dashboard';
+            const section = RENAMED_SECTIONS[hash] || hash;
+            if (section !== this.currentSection && SECTIONS.includes(section)) {
                 this.switchSection(section);
             }
+        });
+
+        // A check page opens another with Checks.openCheck, which sends the section and the
+        // language to show. The library is in sessionStorage already.
+        window.addEventListener('message', (e) => {
+            if (e.origin !== window.location.origin || !e.data || e.data.type !== 'open-check') return;
+            if (!CHECK_FRAMES[e.data.section]) return;
+            this.checkParams = e.data.params || {};
+            this.switchSection(e.data.section);
         });
 
         // Filter event listeners
@@ -239,21 +262,28 @@ class GitHubDashboard {
         this.loadSection(section);
     }
 
-    // These tabs' pages fetch their own data and share one PR box (sessionStorage testServerSource).
-    // A frame loads again only when it shows another page, or another PR than the box now holds,
-    // because the reader pasted a PR in another tab.
-    loadFrame(frame, page) {
+    // The check pages share the PR box (sessionStorage testServerSource) and the Library box
+    // (sessionStorage checksLibrary). A frame loads again only when it shows another page, PR or
+    // library than the boxes now hold, or when a link asks for a language.
+    loadFrame(frame, page, params = {}) {
         const source = sessionStorage.getItem('testServerSource') || '';
+        const lib = sessionStorage.getItem('checksLibrary') || '';
         let shown = null;
         try {
             const loc = frame.contentWindow.location;
-            if (loc.pathname.endsWith('/' + page)) shown = new URLSearchParams(loc.search).get('run') || '';
+            if (loc.pathname.endsWith('/' + page)) {
+                const q = new URLSearchParams(loc.search);
+                shown = (q.get('run') || '') + '|' + (q.get('lib') || '');
+            }
         } catch (e) { /* not loaded yet */ }
-        if (frame.getAttribute('src') && shown === source) return;
+        if (frame.getAttribute('src') && shown === source + '|' + lib && !Object.keys(params).length) return;
         // The dashboard's own ?ref= and ?line= go to the page too. ?pr= is in the box already.
         const query = new URLSearchParams(window.location.search);
         query.delete('pr');
         if (source) query.set('run', source);
+        if (lib) query.set('lib', lib);
+        // A link from another check page, like {lang: 'rust'} or {api: 'MPL|aws-kms'}.
+        for (const [k, v] of Object.entries(params)) if (k !== 'lib' && v) query.set(k, v);
         frame.src = page + (query.toString() ? '?' + query : '');
         // A link's line opens once, in the first page that loads it.
         if (query.has('line')) {
@@ -269,47 +299,11 @@ class GitHubDashboard {
             return;
         }
 
-        if (section === 'duvet') {
-            this.loadFrame(document.getElementById('duvetFrame'), 'duvet/index.html');
-            return;
-        }
-
-        if (section === 'all-checks') {
-            this.loadFrame(document.getElementById('allChecksFrame'), 'all-checks/index.html');
-            return;
-        }
-
-        if (section === 'pr-review') {
-            this.loadFrame(document.getElementById('prReviewFrame'), 'pr-review/index.html');
-            return;
-        }
-
-        if (section === 'api-examples') {
-            this.loadFrame(document.getElementById('apiExamplesFrame'), 'api-examples/types.html');
-            return;
-        }
-
-        if (section === 'verification') {
-            // The verification page fetches its own status file, so load the frame once.
-            const frame = document.getElementById('verificationFrame');
-            if (!frame.getAttribute('src')) frame.src = 'verification/index.html';
-            return;
-        }
-
-        if (section === 'test-servers') {
-            const frame = document.getElementById('testServersFrame');
-            const tabs = document.getElementById('testServersTabs');
-            const active = tabs.querySelector('button.active');
-            this.loadFrame(frame, 'test-servers/' + (active ? active.dataset.page : 'index.html'));
-            if (!tabs.dataset.bound) {
-                tabs.dataset.bound = 'true';
-                tabs.addEventListener('click', (e) => {
-                    const button = e.target.closest('button[data-page]');
-                    if (!button) return;
-                    tabs.querySelectorAll('button').forEach(b => b.classList.toggle('active', b === button));
-                    this.loadFrame(frame, 'test-servers/' + button.dataset.page);
-                });
-            }
+        if (CHECK_FRAMES[section]) {
+            const [frame, page] = CHECK_FRAMES[section];
+            const params = this.checkParams || {};
+            this.checkParams = null;
+            this.loadFrame(document.getElementById(frame), page, params);
             return;
         }
 

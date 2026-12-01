@@ -344,7 +344,7 @@ test("a PR whose changed lines all run and whose mutants are all caught, with ev
   const page = await open(everything());
   assert.match(page.els.top.innerHTML, /✓ Nothing to look at\. Every changed line runs in a test/);
   assert.doesNotMatch(page.els.top.innerHTML, /class="flags"/);
-  assert.match(page.els.top.innerHTML, /<div class="piece ok"><span class="mark">✓<\/span><b>Test servers<\/b> <span class="sub">MPL: 1 case<\/span><\/div>/);
+  assert.match(page.els.top.innerHTML, /<span class="piece ok" title="MPL: 1 case"><span class="mark">✓<\/span>Test servers<\/span>/);
   assert.match(page.els.files.innerHTML, /No changed line needs a look\./);
   assert.doesNotMatch(page.els.files.innerHTML, /<tr class="add"/);
 });
@@ -353,7 +353,7 @@ test("a repository with none of the CI gets no ✓, and its Setup list says what
   const page = await open(github({ [`repos/${REPO}/actions/runs/50/artifacts?per_page=100&page=1`]: { artifacts: [] } }));
   assert.match(page.els.top.innerHTML, /Nothing found, but these did not check all of this PR: Line coverage, Branch coverage, Per-test coverage, Mutation testing, Duvet test reach, Test servers, Fuzz, Smithy conformance\./);
   assert.doesNotMatch(page.els.top.innerHTML, /✓ Nothing to look at/);
-  assert.match(page.els.top.innerHTML, /<b>Mutation testing<\/b> <span class="sub">not set up<\/span><div class="how">Add commons mutation-rust-reusable\.yml\.<\/div>/);
+  assert.match(page.els.top.innerHTML, /title="not set up\. Add commons mutation-rust-reusable\.yml\."><span class="mark">✗<\/span>Mutation testing<\/span>/);
 });
 
 test("coverage and mutation testing that miss a changed project get no ✓", async () => {
@@ -364,7 +364,7 @@ test("coverage and mutation testing that miss a changed project get no ✓", asy
     [`repos/${REPO}/contents/build-logic/src/B.kt?ref=${HEAD}`]: B,
   }));
   assert.match(page.els.top.innerHTML, /Nothing found, but these did not check all of this PR: Line coverage, Mutation testing\./);
-  assert.match(page.els.top.innerHTML, /<b>Line coverage<\/b> <span class="sub">does not measure build-logic<\/span>/);
+  assert.match(page.els.top.innerHTML, /title="does not measure build-logic"><span class="mark">◐<\/span>Line coverage<\/span>/);
 });
 
 test("a PR from the link becomes the PR box that the other tabs share", async () => {
@@ -476,7 +476,8 @@ test("the PR's own CI run gives the API at its head and merge base, and the page
   const page = await open(replies);
   assert.match(page.els.top.innerHTML, /<b>K keyring<\/b> is new: <code>key_id<\/code> takes <code>impl Into&lt;String&gt;<\/code>/);
   page.clickLine(5);
-  assert.match(page.els.detail.innerHTML, /K keyring: option <code>key_id<\/code> · <a href="\.\.\/api-examples\/types\.html\?ref=main&amp;pr=aws%2Faws-crypto-tools-rust%237&amp;api=mpl%7Ck"/);
+  // The link opens the API types page in the dashboard, at this API, with this PR in its box.
+  assert.match(page.els.detail.innerHTML, /K keyring: option <code>key_id<\/code> · <a href="#" data-check="api-types" data-api="mpl\|k">its types<\/a>/);
 });
 
 // ---------- the PR findings job ----------
@@ -528,7 +529,7 @@ test("with the findings job's file, the flags are its findings, and a line's pan
   const page = await open(withFindings([f]));
   assert.match(page.els.top.innerHTML, /<b>The public API changes<\/b><small>k\.rs:6<\/small>/);
   page.clickLine(6);
-  assert.match(page.els.detail.innerHTML, /<b class="warn">New API<\/b> <small class="sub">note<\/small>/);
+  assert.match(page.els.detail.innerHTML, /<b class="warn">New API<\/b>/);
   assert.match(page.els.detail.innerHTML, /<div class="sub"><code>key_id<\/code> takes <a href="https:\/\/example\.com\/spec#ids" target="_blank">text<\/a>\.<\/div><div><b>Fix:<\/b> Run it\.<\/div>/);
   assert.match(page.els.detail.innerHTML, /<pre class="code">cargo test<\/pre>/);
 });

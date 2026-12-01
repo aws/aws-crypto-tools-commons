@@ -2,103 +2,67 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Test Server Dashboard</title>
+<title>Test servers · Crypto Tools Dashboard</title>
+<link rel="stylesheet" href="../checks.css">
 <style>
-  :root {
-    --bg:#0f1115; --panel:#171a21; --line:#2a2f3a; --text:#e6e8ee; --dim:#8b93a7;
-    --pass:#2ea043; --part:#d29922; --fail:#da3633; --none:#3a3f4b; --skip:#6e7681; --sel:#388bfd;
-  }
-  * { box-sizing:border-box; }
-  body { margin:0; font:14px/1.4 system-ui, sans-serif; background:var(--bg); color:var(--text); }
-  a { color:var(--sel); }
-  header { display:flex; gap:16px; align-items:center; padding:10px 20px; border-bottom:1px solid var(--line); background:var(--panel); flex-wrap:wrap; }
-  header h1 { font-size:16px; margin:0 12px 0 0; }
-  select, input[type=text] { background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:5px 8px; }
-  label { color:var(--dim); display:flex; gap:6px; align-items:center; }
-  .run { color:var(--dim); margin-left:auto; font-size:12px; }
-  .run .warn { color:#e3b341; }
+  .bar .warn { color:#e3b341; }
+  /* The View menu in the bar. */
   details.view { position:relative; }
-  details.view > summary { color:var(--dim); border:1px solid var(--line); border-radius:6px; padding:4px 10px; }
-  details.view > summary::before { content:none; }
+  details.view > summary { list-style:none; cursor:pointer; color:var(--dim); font-size:13px; border:1px solid var(--line); border-radius:6px; padding:4px 10px; }
+  details.view > summary::before, details.view[open] > summary::before { content:none; }
   details.view > summary::after { content:" ▾"; }
+  details.view > summary:hover { border-color:var(--blue); }
   details.view .menu { position:absolute; top:calc(100% + 4px); left:0; z-index:5; display:flex; flex-direction:column; gap:10px;
     background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:12px 14px; min-width:220px; box-shadow:0 8px 24px #0008; }
-  main { display:grid; grid-template-columns: minmax(0,1fr); height:calc(100vh - 52px); }
-  main.open { grid-template-columns: minmax(0,var(--left,1fr)) 6px minmax(0,1fr); }
-  main:not(.open) #divider, main:not(.open) #detail { display:none; }
-  section { overflow:auto; padding:16px 20px; }
-  #detail { background:var(--panel); position:relative; }
-  #detail .close { position:sticky; top:0; float:right; background:var(--bg); color:var(--dim); border:1px solid var(--line); border-radius:6px; padding:2px 9px; cursor:pointer; font-size:14px; }
-  #detail .close:hover { color:var(--text); border-color:var(--sel); }
+  .status a { color:inherit; text-decoration:underline dotted; }
   #status:empty { display:none; }
-  #status { color:var(--dim); padding:20px 0; }
-  .verdict { font-size:15px; font-weight:600; margin:0 0 10px; }
-  .verdict.bad { color:#ffa198; } .verdict.good { color:#56d364; }
-  .verdict small { color:var(--dim); font-weight:400; font-size:13px; }
-  .verdict a { color:inherit; cursor:pointer; text-decoration:underline dotted; }
-  .matrix tr.group th { text-align:left; padding:10px 10px 4px; font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.04em; color:var(--dim); cursor:default; border-left:0; border-right:0; background:var(--bg); }
-  .matrix tr.group th:hover { color:var(--dim); }
-  .info { cursor:help; color:var(--dim); border:1px solid var(--line); border-radius:50%; width:16px; height:16px; display:inline-flex; align-items:center; justify-content:center; font-size:10px; }
-  details.fold > summary { font-size:13px; font-weight:600; padding:6px 0; margin-top:18px; }
-  details.fold > summary small { color:var(--dim); font-weight:400; }
-  .reasons td.partner { color:var(--dim); font-style:italic; }
-  .reasons td.zero { color:var(--dim); }
-  #divider { cursor:col-resize; background:var(--line); }
-  #divider:hover, #divider.drag { background:var(--sel); }
-  body.resizing { user-select:none; cursor:col-resize; }
-  .legend { display:flex; gap:14px; flex-wrap:wrap; font-size:12px; color:var(--dim); margin-bottom:12px; }
-  .legend span { display:flex; align-items:center; gap:5px; }
-  .sw { width:12px; height:12px; border-radius:3px; display:inline-block; }
-  table.matrix { border-collapse:collapse; }
-  .matrix td { min-width:84px; }
-  .matrix th, .matrix td { border:1px solid var(--line); padding:0; text-align:center; }
-  .matrix thead th { padding:6px 4px; font-weight:600; font-size:12px; cursor:pointer; position:sticky; top:-16px; background:var(--bg); z-index:1; }
-  .matrix thead th.focus { color:var(--sel); }
-  .matrix tbody th { text-align:left; padding:6px 10px; font-weight:500; white-space:nowrap; cursor:pointer; }
-  .matrix tbody th:hover { color:var(--sel); }
+
+  /* The grid: features x servers in a library, or libraries x languages. */
+  .matrix thead th { position:sticky; top:0; z-index:1; background:var(--bg); cursor:pointer; }
+  .matrix thead th.focus { color:var(--blue); }
+  .matrix thead th.role { font-weight:400; font-size:10px; color:var(--faint); cursor:default; }
+  .matrix tbody th[data-feature], .matrix tbody th[data-lib] { cursor:pointer; }
+  .matrix tbody th[data-feature]:hover, .matrix tbody th[data-lib]:hover { color:var(--blue); }
+  .matrix tbody th[data-lib] { font-weight:600; }
   .matrix tbody th.bucket { color:var(--dim); font-style:italic; }
-  .cell { display:block; padding:5px 6px; cursor:pointer; font-size:14px; line-height:1.2; font-variant-numeric:tabular-nums; }
-  .cell:hover { outline:2px solid var(--sel); outline-offset:-2px; }
-  .cell.selected { outline:2px solid #fff; outline-offset:-2px; }
-  .s-pass { background:color-mix(in srgb,var(--pass) 35%,transparent); }
-  .s-part { background:color-mix(in srgb,var(--part) 35%,transparent); }
-  .s-fail { background:color-mix(in srgb,var(--fail) 40%,transparent); }
-  .s-none { color:var(--dim); border:1px dashed var(--line); font-size:11px; }
-  .s-zero { background:repeating-linear-gradient(45deg,color-mix(in srgb,var(--fail) 35%,transparent) 0 6px,transparent 6px 12px); }
-  .s-undecl { color:var(--dim); }
-  .small { font-size:12px; font-weight:400; }
+  .matrix th .run { font-size:11px; font-weight:400; margin-left:4px; }
+  .matrix .cell { cursor:pointer; font-variant-numeric:tabular-nums; padding:4px 8px; line-height:1.25; }
+  .matrix.lib .cell small { font-size:10px; }
+  .matrix .cell:hover { outline:2px solid var(--blue); outline-offset:-2px; }
+  .matrix td.selected > .cell { outline:2px solid var(--blue); outline-offset:-2px; }
+  /* A colored cell fills its whole box, even when a neighbor makes the row taller. */
+  .matrix tbody td { height:1px; }
+  .matrix tbody td > .cell { height:100%; display:flex; flex-direction:column; justify-content:center; }
+  .matrix .cell.v-none { min-height:28px; }
+
+  /* The small tables: who encrypts x who decrypts, feature combinations, skip reasons. */
   .sub { color:var(--dim); font-size:12px; margin-bottom:6px; }
-  .cell small { display:block; font-size:10px; color:var(--dim); line-height:1.3; }
-  .matrix td.selected > .cell { outline:2px solid #fff; outline-offset:-2px; }
-  .matrix thead th.role { font-weight:400; font-size:10px; color:var(--dim); padding:2px; }
-  #detail h3 { font-size:13px; margin:14px 0 6px; }
-  table.pairs, table.combos { border-collapse:collapse; font-size:11px; margin-bottom:6px; }
-  .pairs th, .pairs td, .combos th, .combos td { border:1px solid var(--line); padding:2px 5px; text-align:center; white-space:nowrap; }
+  table.mini { border-collapse:collapse; font-size:12px; margin-bottom:6px; }
+  .mini th, .mini td { border:1px solid var(--line); padding:2px 6px; text-align:center; white-space:nowrap; font-weight:500; }
+  .mini th.corner { color:var(--dim); font-weight:400; }
+  .mini td { font-variant-numeric:tabular-nums; }
   .pairs td { width:26px; }
-  .pairs th.corner { color:var(--dim); font-weight:400; }
   .combos th:first-child { text-align:left; }
   .chip { display:inline-block; padding:0 6px; margin:1px 2px; border-radius:8px; background:var(--bg); border:1px solid var(--line); }
-  .chip.me { border-color:var(--sel); color:var(--sel); }
-  .reasons th:first-child { min-width:260px; max-width:420px; white-space:normal; font-weight:500; text-align:left; }
-  .reasons .desc { color:var(--dim); font-weight:400; font-size:11px; padding:2px 0 2px 16px; }
-  .reasons details.desc-toggle > summary { padding:0; }
-  .reasons details.desc-toggle > summary::before { font-size:10px; }
-  .reasons td.num { font-variant-numeric:tabular-nums; color:var(--dim); }
-  .hcount { display:inline-block; min-width:16px; padding:0 5px; margin-left:3px; border-radius:8px; background:var(--line); color:var(--text); font-size:10px; font-weight:600; }
-  .reasons tr.dim { color:var(--dim); }
-  .reasons td.link { cursor:pointer; text-decoration:underline dotted; }
-  #skips h3 { font-size:13px; margin:18px 0 6px; }
+  .chip.me { border-color:var(--blue); color:var(--blue); }
   .cbar { text-align:left !important; color:var(--dim); }
-  .cbar i { display:inline-block; height:9px; background:var(--sel); border-radius:2px; vertical-align:middle; }
-  .s-missing { color:#ffa198; border:1px dashed var(--fail); }
-  .summary { display:flex; gap:10px; margin:0 0 12px; flex-wrap:wrap; }
-  .card { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:8px 12px; min-width:110px; }
-  .card b { display:block; font-size:18px; }
-  .card small { color:var(--dim); }
-  #detail h2 { margin:0 0 4px; font-size:16px; }
-  #detail .sub { color:var(--dim); margin-bottom:8px; font-size:12px; }
+  .cbar i { display:inline-block; height:9px; background:var(--blue); border-radius:2px; vertical-align:middle; }
+  .reasons th:first-child { min-width:260px; max-width:420px; white-space:normal; text-align:left; }
+  .reasons .desc { color:var(--dim); font-weight:400; font-size:11px; padding:2px 0 2px 16px; }
+  .reasons td.partner { color:var(--dim); font-style:italic; }
+  .reasons td.zero { color:var(--faint); }
+  .reasons tr.dim { color:var(--dim); }
+  .reasons td.link { cursor:pointer; }
+  .reasons td.link:hover { outline:2px solid var(--blue); outline-offset:-2px; }
+  .hcount { display:inline-block; min-width:16px; padding:0 5px; margin-left:3px; border-radius:8px; background:var(--line); color:var(--text); font-size:10px; font-weight:600; }
+  details.fold > summary { font-size:14px; font-weight:600; margin-top:22px; }
+  details.fold > summary small { font-weight:400; }
+
+  /* The test tree in the side pane: class > method > case, a dot per server. */
+  .pane h3 { font-size:15px; }
   details { margin:1px 0; }
   details > summary { cursor:pointer; padding:3px 6px; border-radius:4px; list-style:none; display:flex; align-items:center; gap:8px; }
+  details > summary::-webkit-details-marker { display:none; }
   details > summary::before { content:"▸"; color:var(--dim); width:10px; flex:none; }
   details[open] > summary::before { content:"▾"; }
   details > summary:hover { background:var(--bg); }
@@ -107,72 +71,54 @@
   .count { margin-left:auto; color:var(--dim); font-size:12px; font-variant-numeric:tabular-nums; white-space:nowrap; }
   .test { display:flex; gap:8px; align-items:center; padding:2px 6px 2px 24px; border-radius:4px; cursor:pointer; }
   .test:hover { background:var(--bg); }
-  .test .label { font-family:ui-monospace,monospace; font-size:12px; flex:1; }
+  .test .label, .mlabel { font-family:ui-monospace, monospace; font-size:12px; flex:1; }
   .dots { display:flex; gap:3px; flex:none; }
   .dot { width:14px; height:14px; border-radius:3px; }
-  .dot.focus { outline:2px solid var(--sel); outline-offset:1px; }
-  .d-pass { background:var(--pass); } .d-fail { background:var(--fail); }
-  .d-skip { background:var(--skip); } .d-notrun { background:var(--none); }
-  .d-mixed { background:linear-gradient(135deg,var(--pass) 50%,var(--skip) 50%); }
+  .dot.focus { outline:2px solid var(--blue); outline-offset:1px; }
+  .d-pass { background:var(--green); } .d-fail { background:var(--red); }
+  .d-skip { background:var(--faint); } .d-notrun { background:var(--raised); }
+  .d-mixed { background:linear-gradient(135deg, var(--green) 50%, var(--faint) 50%); }
   .dotsHead { display:flex; gap:3px; justify-content:flex-end; font-size:10px; color:var(--dim); padding-right:6px; }
   .dotsHead span { width:14px; writing-mode:vertical-rl; transform:rotate(180deg); height:64px; }
-  .dotsHead span.focus { color:var(--sel); }
+  .dotsHead span.focus { color:var(--blue); }
   .testinfo { margin:2px 0 8px 24px; padding:8px 10px; background:var(--bg); border:1px solid var(--line); border-radius:6px; font-size:12px; }
   .testinfo pre { margin:6px 0 0; white-space:pre-wrap; color:#ffa198; }
   .testinfo ul { margin:4px 0; padding-left:18px; }
-  .empty { color:var(--dim); padding:40px 0; text-align:center; }
   .pill { font-size:11px; padding:1px 7px; border-radius:10px; border:1px solid var(--line); color:var(--dim); white-space:nowrap; }
-  .pill.bad { color:#ffa198; border-color:var(--fail); }
-  .pill.warn { color:#e3b341; border-color:var(--part); }
-  .more { padding:4px 24px; color:var(--sel); cursor:pointer; font-size:12px; }
-  .matrix th.libname { cursor:pointer; font-weight:600; } .matrix th.libname:hover { color:var(--sel); }
-  @keyframes spin { to { transform:rotate(360deg); } }
-  .spin { display:inline-block; width:9px; height:9px; margin-right:5px; border:2px solid var(--sel); border-right-color:transparent; border-radius:50%; animation:spin .8s linear infinite; vertical-align:-1px; }
-  /* A colored cell fills its whole box, even when a neighbor makes the row taller. */
-  .matrix tbody td { height:1px; }
-  .matrix tbody td > .cell { height:100%; display:flex; flex-direction:column; justify-content:center; }
+  .pill.bad { color:#ffa198; border-color:var(--red); }
+  .pill.warn { color:#e3b341; border-color:var(--amber); }
+  .more { padding:4px 24px; color:var(--blue); cursor:pointer; font-size:12px; }
 </style>
 </head>
-<body>
-<header>
-  <h1>Test Server Dashboard</h1>
-  <label>Library <select id="suite"></select></label>
-  <label title="Empty: newest passing run on commons main. Or paste a PR (URL, owner/repo#N, or #N for commons), a commit SHA, a branch, or a run. Shows the newest finished run, passed or failed, for the chosen library.">PR / commit <input type="text" id="source" size="34" placeholder="newest passing run on commons main"></label>
-  <label>Find test <input type="text" id="search" placeholder="e.g. bitFlip"></label>
+<body class="fill">
+<header class="bar">
+  <h1>Test servers</h1>
+  <label>Library <select id="lib"></select></label>
+  <label>PR <input type="text" id="source" placeholder="main, or paste a PR"></label>
+  <label>Find test <input type="text" class="short" id="search" placeholder="e.g. bitFlip"></label>
   <details class="view" id="view"><summary>View</summary><div class="menu">
-    <label title="Highlight one server's column and its dots in the test tree">Focus server <select id="focus"></select></label>
-    <label title="Hide grid rows with no problem cells, and tree tests the focus server passed"><input type="checkbox" id="onlyProblems"> Only problems</label>
-    <label title="Split each server into encrypting and decrypting columns"><input type="checkbox" id="split"> Split enc/dec</label>
-    <a href="upset.html" id="upsetLink" class="small">UpSet view</a>
+    <label>Focus server <select id="focus"></select></label>
+    <label><input type="checkbox" id="onlyProblems"> Only problems</label>
+    <label><input type="checkbox" id="split"> Split enc/dec</label>
+    <a href="upset.html" id="upsetLink">UpSet view</a>
   </div></details>
-  <span class="run" id="run"></span>
+  <span class="from" id="from"></span>
 </header>
-<main>
-  <section id="left">
-    <div id="status"></div>
-    <div class="verdict" id="verdict"></div>
-    <div class="sub" id="focusNote"></div>
-    <div class="summary" id="summary"></div>
-    <div class="legend" id="legend">
-      <span><i class="sw s-pass"></i>✓ all pass</span>
-      <span><i class="sw s-part"></i>✓ some skipped</span>
-      <span><i class="sw s-fail"></i>✗ some fail</span>
-      <span><i class="sw s-zero"></i>0 passed</span>
-      <span><i class="sw s-none"></i>no runs</span>
-      <span><i class="sw" style="border:1px solid var(--line)"></i>— not supported</span>
-      <span><i class="sw s-missing"></i>? in neither list</span>
-      <span class="info" title="A cell counts every test run the server took part in, as encryptor or decryptor. Skips for a feature the server says it does not support, and skips caused by the other server in a pair, are left out. Hover a cell for its counts.">i</span>
-    </div>
-    <div class="sub" id="cellNote">Each cell is one feature on one server: ✓ and the number of test runs that passed. Yellow means nothing failed, but some runs were skipped, mostly for a known bug (see Known bugs below). Hover a cell for its counts, click it for the tests.</div>
-    <table class="matrix" id="matrix"></table>
-    <p class="sub" id="linkNote"></p>
+<main class="split" id="main">
+  <section class="scroll" id="left"><div class="page">
+    <div class="note" id="status"></div>
+    <div class="status" id="verdict"></div>
+    <table class="grid matrix" id="matrix"></table>
+    <div id="legend"></div>
     <div id="skips"></div>
-  </section>
-  <div id="divider" title="Drag to resize; double-click to reset"></div>
-  <section id="detail"></section>
+  </div></section>
+  <div class="divider" id="divider" title="Drag to resize; double-click to reset"></div>
+  <section class="pane" id="detail"></section>
 </main>
 
 <script src="loader.js"></script>
+<script src="../checks.js"></script>
+<script src="../summaries/tests.js"></script>
 <script>
 const NONE = "core (no feature needed)";
 // Rows are grouped by what the feature is. A feature that matches no group
@@ -186,9 +132,17 @@ const GROUPS = [
 const groupOf = f => GROUPS.find(([, test]) => test(f))[0];
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" })[c]);
+const fmt = Checks.fmt;
 
 let S; // current suite
 const ui = { split:false, source:readSource(), focus:"", sel:null, onlyProblems:false, search:"", open:new Set(), openCase:null, shown:{} };
+
+// ?lang= names the server the page is focused on, so other pages can link to it.
+function writeLang(l) {
+  const q = new URLSearchParams(location.search);
+  l ? q.set("lang", l) : q.delete("lang");
+  history.replaceState(null, "", "?" + q + location.hash);
+}
 
 function loadSuite(name, d, r) {
   const servers = sortLangs(d.servers.map(s => s.language));
@@ -251,23 +205,23 @@ function sumF(cases, s, f, role) {
   return t;
 }
 
+// A cell's state, as named in Checks.STATE_NAMES. "err" is a feature the
+// server's feature-config.json puts in neither list.
+const cellState = (state, ran, pass, fail, skip) => state === "missing" ? "err"
+  : state !== "supported" && state !== "n/a" ? "na"
+  : ran === 0 ? "none" : pass === 0 ? "zero" : fail ? "fail" : skip ? "warn" : "pass";
+
 function cellStats(s, f) {
   const [pass, fail, gated, partner, skip] = sumF(S.byFeature[f] || [], s, f);
   const state = declState(s, f), ran = pass + fail + skip;
-  const supported = state === "supported" || state === "n/a";
-  const cls = state === "missing" ? "s-missing" : !supported ? "s-undecl"
-    : ran === 0 ? "s-none" : pass === 0 ? "s-zero" : fail ? "s-fail" : skip ? "s-part" : "s-pass";
-  return { pass, fail, skip, gated, partner, ran, state, cls,
+  return { pass, fail, skip, gated, partner, ran, state, cls:cellState(state, ran, pass, fail, skip),
     problem: state === "missing" || (state === "supported" && ran > 0 && (pass === 0 || fail || skip)) };
 }
 
 function renderHeader() {
-  const r = S.run;
-  $("linkNote").innerHTML = S.gateLog ? ""
-    : `<b style="color:#e3b341">This run has no feature-gate log</b> (it predates <a href="https://github.com/aws/aws-crypto-tools-commons/pull/69" target="_blank">commons #69</a>). Only feature-gate skips name a feature, so most passing tests show under "${NONE}".`;
-  $("run").innerHTML = runLine(r);
-  $("focusNote").textContent = S.focusRun
-    ? `This run only tested pairs that involve ${S.focusRun.join(" and ")}, so the other servers show fewer runs than on commons main.` : "";
+  $("from").innerHTML = Checks.fromHtml(ui.source, { url: S.run.url, at: S.run.createdAt, title: runTitle(S.run) })
+    + (S.run.note ? ` · <b class="warn">${esc(S.run.note)}</b>` : "");
+  $("from").title = S.gateLog ? "" : "This run has no feature-gate log, so most passing tests show under core.";
 }
 
 function renderSummary() {
@@ -276,39 +230,28 @@ function renderSummary() {
   const st = S.features.filter(f => f !== NONE).flatMap(f => (s ? [s] : S.servers).map(srv => cellStats(srv, f)));
   const supported = st.filter(c => c.state === "supported");
   const n = cls => supported.filter(c => c.cls === cls).length;
-  const green = n("s-pass"), skipped = n("s-part"), failing = n("s-fail"), zero = n("s-zero");
+  const bad = n("fail") + n("zero");
   const all = sum(S.cases, s);
-  const bad = failing + zero;
-  $("verdict").className = "verdict " + (bad ? "bad" : "good");
+  $("verdict").className = "status " + (bad ? "bad" : "good");
   $("verdict").innerHTML = bad
     ? `<a data-problems="1" title="Show what fails">✗ ${units(bad)} ${bad === 1 ? "fails" : "fail"}${s ? ` on ${esc(s)}` : ""}</a>`
     : `✓ Every supported test that ran passed${s ? ` on ${esc(s)}` : ""}` +
-      (skipped ? ` <small>· ${units(skipped)} ${skipped === 1 ? "has" : "have"} skips (${all[4].toLocaleString()} runs)</small>` : "");
-  const card = (label, value, sub, tip, color = "") =>
-    `<div class="card" title="${tip}"><small>${label}</small><b style="color:${color}">${value}</b><small>${sub}</small></div>`;
-  $("summary").innerHTML =
-    card("supported", `${supported.length}/${st.length}`, s ? "features" : "server-feature pairs", "Features the server says it supports, out of all features") +
-    card("all pass", green, unit, "Supported, and every test that ran passed") +
-    card("some skipped", skipped, unit, "Supported, nothing failed, but some tests were skipped, for example for a known bug", skipped ? "#e3b341" : "") +
-    (failing ? card("some fail", failing, unit, "Supported, and at least one test failed. Turn on Only problems to find them.", "#ffa198") : "") +
-    (zero ? card("0 passed", zero, unit, "Supported, tests ran, and none passed. Turn on Only problems to find them.", "#ffa198") : "") +
-    card("test runs passed", all[0].toLocaleString(), `${all[1].toLocaleString()} failed · ${all[4].toLocaleString()} skipped · ${all[2].toLocaleString()} not supported`,
-      "Every test run, over all servers. Not supported: skipped because the server says it does not support a feature the test needs.");
+      ` <small>· ${fmt(all[0])} passed${all[4] ? ` · ${fmt(all[4])} skipped` : ""}</small>`;
 }
 
-// Verdict for one (server, feature). The small line says what makes the
-// cell that color: the run count, the skips, or the failures.
+// Verdict for one (server, feature): the mark, and one small line with the
+// count that makes the cell that color.
 function verdictCell(c, attrs, compact) {
-  const small = t => compact ? "" : `<small>${t}</small>`;
-  if (c.state === "missing") return `<span class="cell s-missing" ${attrs}>?${small("neither list")}</span>`;
-  if (c.state === "unsupported") return `<span class="cell s-undecl" ${attrs}>—</span>`;
-  // In a focus run, a pair with no focus server that supports the feature
-  // never runs. That is the run's scope, not a gap in the server.
-  if (c.ran === 0) return `<span class="cell s-none" ${attrs}>${S.focusRun ? "not in this run" : "no runs"}</span>`;
-  if (c.pass === 0) return `<span class="cell s-zero" ${attrs}>0 passed${small(`${c.ran.toLocaleString()} ran`)}</span>`;
-  if (c.fail) return `<span class="cell s-fail" ${attrs}>✗${small(`${c.fail.toLocaleString()} failed`)}</span>`;
-  if (c.skip) return `<span class="cell s-part" ${attrs}>✓${small(`${c.skip.toLocaleString()} skipped`)}</span>`;
-  return `<span class="cell s-pass" ${attrs}>✓${small(c.pass.toLocaleString())}</span>`;
+  const cell = (text, sub) => `<span class="cell v-${c.cls}" ${attrs}>${text}${sub && !compact ? `<small>${sub}</small>` : ""}</span>`;
+  switch (c.cls) {
+    case "err": return cell("?");
+    case "na": return cell("—");
+    case "none": return cell("");
+    case "zero": return cell("0 passed", `${fmt(c.ran)} ran`);
+    case "fail": return cell(`✗ ${fmt(c.fail)} failed`);
+    case "warn": return cell(`✓ ${fmt(c.pass)}`, `${fmt(c.skip)} skipped`);
+    default: return cell(`✓ ${fmt(c.pass)}`);
+  }
 }
 
 // Like cellStats, but only runs where server s had one role ("E" or "D").
@@ -324,14 +267,22 @@ function roleStats(s, f, role) {
       p += x[0]; fl += x[1]; g += x[2]; k += x[3];
     }
   }
-  const ran = p + fl + k, supported = base.state === "supported" || base.state === "n/a";
-  return { ...base, pass:p, fail:fl, skip:k, gated:g, ran,
-    cls: base.state === "missing" ? "s-missing" : !supported ? "s-undecl" : ran === 0 ? "s-none" : p === 0 ? "s-zero" : fl ? "s-fail" : k ? "s-part" : "s-pass" };
+  const ran = p + fl + k;
+  return { ...base, pass:p, fail:fl, skip:k, gated:g, ran, cls:cellState(base.state, ran, p, fl, k) };
+}
+
+// The one-line legend for the states on screen. A feature in neither list
+// has no shared state name, so it gets its own entry.
+function legend(states) {
+  const err = states.delete("err");
+  const h = Checks.legendHtml(states);
+  const extra = err ? `<span><i class="v-err"></i>not declared</span>` : "";
+  return !extra ? h : h ? h.replace(/<\/div>$/, extra + "</div>") : `<div class="legend">${extra}</div>`;
 }
 
 function renderMatrix() {
   const feats = S.features.filter(f => !ui.onlyProblems || S.servers.some(s => cellStats(s, f).problem));
-  const split = ui.split;
+  const split = ui.split, states = new Set();
   let h = `<thead><tr><th${split ? ' rowspan="2"' : ""}></th>` + S.servers.map(s =>
     `<th data-server="${s}" ${split ? 'colspan="2"' : ""} class="${s === ui.focus ? 'focus' : ''}" title="${esc(S.src[s].repo + '@' + S.src[s].ref)}">${s}</th>`).join("") + "</tr>";
   if (split) h += "<tr>" + S.servers.map(() => `<th class="role" title="as encryptor">enc</th><th class="role" title="as decryptor">dec</th>`).join("") + "</tr>";
@@ -340,22 +291,26 @@ function renderMatrix() {
   for (const [g] of GROUPS) {
     const rows = feats.filter(f => groupOf(f) === g);
     if (!rows.length) continue;
-    h += `<tr class="group"><th colspan="${width}">${g}</th></tr>`;
+    h += `<tr><th class="group" colspan="${width}">${g}</th></tr>`;
     for (const f of rows) {
       h += `<tr><th data-feature="${esc(f)}" class="${f === NONE ? 'bucket' : ''}">${esc(f)}</th>`;
       for (const s of S.servers) {
         const sel = ui.sel && ui.sel.f === f && ui.sel.s === s ? "selected" : "";
         const cells = split ? [roleStats(s, f, "E"), roleStats(s, f, "D")] : [cellStats(s, f)];
         for (const c of cells) {
+          states.add(c.cls);
           const tip = c.state === "missing" ? "in neither supportedFeatures nor unsupportedFeatures"
-            : `${c.state}: ${c.pass.toLocaleString()} passed · ${c.fail.toLocaleString()} failed · ${c.skip.toLocaleString()} skipped · ${c.gated.toLocaleString()} not supported`;
-          h += `<td class="${sel}">${verdictCell(c, `title="${tip}" data-f="${esc(f)}" data-s="${s}"`, split)}</td>`;
+            : (c.cls === "none" ? (S.focusRun ? `not set up in this run: it only tested pairs with ${S.focusRun.join(" and ")}\n` : "not set up\n") : "")
+              + `${c.state}: ${fmt(c.pass)} passed · ${fmt(c.fail)} failed · ${fmt(c.skip)} skipped · ${fmt(c.gated)} not supported`;
+          h += `<td class="${sel}">${verdictCell(c, `title="${esc(tip)}" data-f="${esc(f)}" data-s="${s}"`, split)}</td>`;
         }
       }
       h += "</tr>";
     }
   }
+  $("matrix").className = "grid matrix lib";
   $("matrix").innerHTML = h + "</tbody>";
+  $("legend").innerHTML = legend(states);
 }
 
 // Encryptor x decryptor grid for one feature's pair tests.
@@ -366,19 +321,21 @@ function pairGrid(cases) {
     for (let i = 0; i < 4; i++) a[i] += x[i];
   }
   if (!Object.keys(t).length) return "";
-  let h = `<h3>Who encrypts × who decrypts</h3><table class="pairs"><tr><th class="corner">enc ↓ · dec →</th>${S.servers.map(s => `<th>${s}</th>`).join("")}</tr>`;
+  let h = `<h4>Who encrypts × who decrypts</h4><table class="mini pairs"><tr><th class="corner">enc ↓ · dec →</th>${S.servers.map(s => `<th>${s}</th>`).join("")}</tr>`;
   for (const e of S.servers) {
     h += `<tr><th>${e}</th>`;
     for (const d of S.servers) {
       const [p, f, g, k] = t[e + ">" + d] || [0, 0, 0, 0], ran = p + f + k, any = p + f + g + k;
-      const cls = !any ? "" : ran === 0 ? "s-undecl" : f ? "s-fail" : k ? "s-part" : "s-pass";
+      const cls = !any ? "" : ran === 0 ? "v-na" : f ? "v-fail" : k ? "v-warn" : "v-pass";
       const label = !any ? "" : ran === 0 ? "—" : f ? "✗" : k ? "!" : "✓";
-      h += `<td class="${cls}" title="${e} → ${d}: ${p} pass · ${f} fail · ${k} other skip · ${g} gated">${label}</td>`;
+      h += `<td class="${cls}" title="${e} → ${d}: ${p} pass · ${f} fail · ${k} other skip · ${g} not supported">${label}</td>`;
     }
     h += "</tr>";
   }
   return h + "</table>";
 }
+
+const upsetHref = () => `upset.html?run=${encodeURIComponent(ui.source)}&lib=${encodeURIComponent($("lib").value)}`;
 
 // UpSet-style rows: each exact feature set among this feature's tests.
 // A combo is the exact feature set the gate required of one server in one
@@ -401,15 +358,15 @@ function comboRows(f, cases) {
   }
   const rows = [...m].sort((a, b) => b[1].cases.size - a[1].cases.size);
   const max = Math.max(...rows.map(r => r[1].cases.size));
-  let h = `<h3>Feature combinations <a href="upset.html?run=${encodeURIComponent(ui.source)}" target="_blank" class="small">open full UpSet view</a></h3><table class="combos"><tr><th></th><th>cases</th>${S.servers.map(s => `<th>${s}</th>`).join("")}</tr>`;
+  let h = `<h4>Feature combinations · <a href="${upsetHref()}" target="_blank">UpSet view</a></h4><table class="mini combos"><tr><th></th><th>cases</th>${S.servers.map(s => `<th>${s}</th>`).join("")}</tr>`;
   for (const [k, row] of rows) {
     const feats = k.split("+"), n = row.cases.size;
     h += `<tr><th>${feats.map(x => `<span class="chip ${x === f ? "me" : ""}">${esc(x)}</span>`).join("")}</th>
       <td class="cbar"><i style="width:${Math.max(2, 60 * n / max)}px"></i> ${n}</td>`;
     for (const s of S.servers) {
-      if (!feats.every(x => declState(s, x) === "supported")) { h += `<td class="s-undecl">—</td>`; continue; }
+      if (!feats.every(x => declState(s, x) === "supported")) { h += `<td class="v-na">—</td>`; continue; }
       const [p, fl, , , sk] = row.by[s] || [0, 0, 0, 0, 0], ran = p + fl + sk;
-      h += `<td class="${ran === 0 ? "s-none" : fl ? "s-fail" : sk ? "s-part" : "s-pass"}">${ran ? Math.floor(100 * p / ran) + "%" : "no runs"}</td>`;
+      h += `<td ${ran === 0 ? 'title="not set up"' : ""} class="${ran === 0 ? "v-none" : fl ? "v-fail" : sk ? "v-warn" : "v-pass"}">${ran ? Math.floor(100 * p / ran) + "%" : ""}</td>`;
     }
     h += "</tr>";
   }
@@ -430,27 +387,27 @@ function group(cases) {
 function dots(cases) {
   return `<span class="dots">` + S.servers.map(s => {
     const t = sum(cases, s);
-    return `<span class="dot d-${dotClass(t)} ${s === ui.focus ? 'focus' : ''}" title="${s}: ${t[0]} pass · ${t[1]} fail · ${t[4]} other skip · ${t[2]} gated · ${t[3]} skipped by partner"></span>`;
+    return `<span class="dot d-${dotClass(t)} ${s === ui.focus ? 'focus' : ''}" title="${s}: ${t[0]} pass · ${t[1]} fail · ${t[4]} other skip · ${t[2]} not supported · ${t[3]} skipped by partner"></span>`;
   }).join("") + `</span>`;
 }
 function countLabel(cases) {
   const [p, f, g, o, k] = sum(cases, ui.focus);
-  let h = `${p.toLocaleString()}/${(p + f + k).toLocaleString()}`;
+  let h = `${fmt(p)}/${fmt(p + f + k)}`;
   if (f) h += ` <span class="pill bad">${f} fail</span>`;
-  if (k) h += ` <span class="pill warn">${k.toLocaleString()} skip</span>`;
-  if (g) h += ` <span class="pill" title="skipped by the feature gate for a feature this server declares unsupported">${g.toLocaleString()} gated</span>`;
-  if (o) h += ` <span class="pill" title="skipped because the other server in the pair lacks a feature">${o.toLocaleString()} partner skip</span>`;
+  if (k) h += ` <span class="pill warn">${fmt(k)} skip</span>`;
+  if (g) h += ` <span class="pill" title="skipped by the feature gate for a feature this server declares unsupported">${fmt(g)} not supported</span>`;
+  if (o) h += ` <span class="pill" title="skipped because the other server in the pair lacks a feature">${fmt(o)} partner skip</span>`;
   return h;
 }
 const isProblem = cases => { const [p, f, g, o, k] = sum(cases, ui.focus); return f || k || (p === 0 && !g && !o); };
 
 function caseInfo(c) {
-  const srcText = { log:"from the feature-gate log", g:"named by a feature-gate skip (run has no gate log)", "":"never called the feature gate" }[c.src];
+  const srcText = { log:"from the feature-gate log", g:"named by a feature-gate skip", "":"never called the feature gate" }[c.src];
   const perServer = c.lf ? `<div>Required per server: ${Object.entries(c.lf).map(([l, m]) => `<span class="pill">${l}: ${[...new Set(Object.keys(m).map(k => k.split("|")[1] || "nothing"))].join(" / ")}</span>`).join(" ")}</div>` : "";
   let h = `<div class="testinfo"><b>${esc(c.c)} · ${esc(c.n)}</b><br>
     Features: ${c.f.length ? c.f.map(esc).join(", ") : "—"} <span class="pill">${srcText}</span><br>${perServer}
     ${c.pair ? "Runs once per encryptor → decryptor pair." : "Runs once per server."}
-    <ul>${S.servers.map(s => { const [p, f, g, o, k] = counts(c, s); return p + f + g + o + k ? `<li>${s}: ${p} pass · ${f} fail${k ? ` · ${k} skip` : ""}${g ? ` · ${g} gated` : ""}${o ? ` · ${o} skipped by partner` : ""}</li>` : ""; }).join("")}</ul>`;
+    <ul>${S.servers.map(s => { const [p, f, g, o, k] = counts(c, s); return p + f + g + o + k ? `<li>${s}: ${p} pass · ${f} fail${k ? ` · ${k} skip` : ""}${g ? ` · ${g} not supported` : ""}${o ? ` · ${o} skipped by partner` : ""}</li>` : ""; }).join("")}</ul>`;
   for (const [why, langs] of Object.entries(c.why)) h += `<div>Skipped: ${esc(why)} ${Object.entries(langs).map(([l, n]) => `<span class="pill">${l} ×${n}</span>`).join(" ")}</div>`;
   for (const [lang, msg] of Object.entries(c.err)) h += `<pre>[${lang}] ${esc(msg)}</pre>`;
   return h + `</div>`;
@@ -464,7 +421,7 @@ function renderCases(key, cases) {
     h += `<div class="test" data-case="${c.id}"><span class="label" title="${esc(c.n)}">${esc(label)}</span>${dots([c])}</div>`;
     if (ui.openCase === c.id) h += caseInfo(c);
   }
-  if (cases.length > n) h += `<div class="more" data-more="${esc(key)}">Show ${Math.min(500, cases.length - n)} more of ${(cases.length - n).toLocaleString()}</div>`;
+  if (cases.length > n) h += `<div class="more" data-more="${esc(key)}">Show ${Math.min(500, cases.length - n)} more of ${fmt(cases.length - n)}</div>`;
   return h;
 }
 
@@ -481,7 +438,7 @@ function renderTree(cases, keyPrefix) {
         const mk = ck + "|" + m;
         if (cs.length === 1 && cs[0].n === m) { h += renderCases(mk, cs); continue; }
         const mo = ui.open.has(mk);
-        h += `<details data-key="${esc(mk)}" ${mo ? "open" : ""}><summary><span class="label" style="font-family:ui-monospace,monospace;font-size:12px">${esc(m)}</span><span class="count">${cs.length > 1 ? cs.length.toLocaleString() + " cases · " : ""}${countLabel(cs)}</span>${dots(cs)}</summary>`;
+        h += `<details data-key="${esc(mk)}" ${mo ? "open" : ""}><summary><span class="label mlabel">${esc(m)}</span><span class="count">${cs.length > 1 ? fmt(cs.length) + " cases · " : ""}${countLabel(cs)}</span>${dots(cs)}</summary>`;
         if (mo) h += `<div class="kids">${renderCases(mk, cs)}</div>`;
         h += `</details>`;
       }
@@ -489,24 +446,24 @@ function renderTree(cases, keyPrefix) {
     }
     h += `</details>`;
   }
-  return h || '<div class="empty">Nothing here.</div>';
+  return h || '<div class="note">No tests.</div>';
 }
 
 // The failing verdict opens the one failing cell, or lists every row with a problem.
 $("verdict").addEventListener("click", e => {
   if (!e.target.closest("[data-problems]")) return;
   const bad = S.features.filter(f => f !== NONE).flatMap(f => (ui.focus ? [ui.focus] : S.servers).map(s => ({ f, s, c:cellStats(s, f) })))
-    .filter(x => x.c.state === "supported" && (x.c.cls === "s-fail" || x.c.cls === "s-zero"));
-  if (bad.length === 1) { ui.sel = { f:bad[0].f, s:bad[0].s }; ui.focus = bad[0].s; $("focus").value = ui.focus; }
+    .filter(x => x.c.state === "supported" && (x.c.cls === "fail" || x.c.cls === "zero"));
+  if (bad.length === 1) { ui.sel = { f:bad[0].f, s:bad[0].s }; setFocus(bad[0].s); }
   else { ui.onlyProblems = true; $("onlyProblems").checked = true; }
   ui.search = ""; ui.reason = null; ui.openCase = null; ui.open.clear(); ui.shown = {};
   render();
 });
 
-// The detail pane only takes space once something is picked.
+// The side pane only takes space once something is picked in a library.
 function renderDetail() {
-  const open = !!(ui.sel || ui.search || ui.reason);
-  document.querySelector("main").classList.toggle("open", open);
+  const open = !!(S && $("lib").value && (ui.sel || ui.search || ui.reason));
+  $("main").classList.toggle("open", open);
   if (!open) { $("detail").innerHTML = ""; return; }
   drawDetail();
   $("detail").insertAdjacentHTML("afterbegin", `<button class="close" data-close title="Close">×</button>`);
@@ -518,7 +475,7 @@ function drawDetail() {
   if (ui.search) {
     const q = ui.search.toLowerCase();
     const hits = S.cases.filter(c => (c.c + " " + c.n).toLowerCase().includes(q));
-    d.innerHTML = `<h2>Tests matching “${esc(ui.search)}”</h2><div class="sub">${hits.length.toLocaleString()} cases</div>${head}${renderTree(hits, "q:" + q)}`;
+    d.innerHTML = `<h3>Tests matching “${esc(ui.search)}”</h3><div class="sub">${fmt(hits.length)} cases</div>${head}${renderTree(hits, "q:" + q)}`;
     return;
   }
   if (ui.reason) {
@@ -526,10 +483,9 @@ function drawDetail() {
     const hits = (ui.sel && ui.sel.f ? S.byFeature[ui.sel.f] : S.cases).filter(c => c.why[r] && c.why[r][s]);
     const id = r.startsWith("KNOWN BUG ") ? r.slice(10) : null;
     const desc = id && S.bugCatalog[id] ? `<br>${esc(S.bugCatalog[id].description)}` : "";
-    d.innerHTML = `<h2>${esc(r)} on ${s}</h2><div class="sub">${reasonKind(r)}${desc}<br>${hits.length.toLocaleString()} cases${ui.sel && ui.sel.f ? ` in ${esc(ui.sel.f)}` : ""} · <a href="#" data-clear-reason="1">back</a></div>${head}${renderTree(hits, "r:" + r + s)}`;
+    d.innerHTML = `<h3>${esc(r)} on ${s}</h3><div class="sub">${reasonKind(r)}${desc}<br>${fmt(hits.length)} cases${ui.sel && ui.sel.f ? ` in ${esc(ui.sel.f)}` : ""} · <a href="#" data-clear-reason="1">back</a></div>${head}${renderTree(hits, "r:" + r + s)}`;
     return;
   }
-  if (!ui.sel) { d.innerHTML = '<div class="empty">Click a cell, a feature, or a server.</div>'; return; }
   let cases, title, sub = "";
   if (ui.sel.f) {
     cases = S.byFeature[ui.sel.f];
@@ -538,17 +494,17 @@ function drawDetail() {
       const c = cellStats(ui.sel.s, ui.sel.f), src = S.src[ui.sel.s];
       const cfg = `<a href="https://github.com/${src.repo}/blob/${src.ref}/${src.path}" target="_blank">feature-config.json</a>`;
       sub = c.state === "missing" ? `<span class="pill bad">in neither list in ${cfg}</span>`
-        : c.state === "unsupported" ? `<span class="pill">declared unsupported in ${cfg}</span>`
-        : `<span class="pill">declared supported in ${cfg}</span>`;
-      sub += ` ${c.pass.toLocaleString()} pass · ${c.fail} fail · ${c.skip.toLocaleString()} skip`;
+        : c.state === "unsupported" ? `<span class="pill">unsupported in ${cfg}</span>`
+        : `<span class="pill">supported in ${cfg}</span>`;
+      sub += ` ${fmt(c.pass)} pass · ${c.fail} fail · ${fmt(c.skip)} skip`;
     }
-    sub += `<br>${cases.length.toLocaleString()} cases`;
+    sub += `<br>${fmt(cases.length)} cases`;
   } else {
     cases = S.cases; title = `All tests, focus ${ui.sel.s}`;
   }
-  const why = ui.sel.s ? `<h3>Why skipped on ${ui.sel.s}</h3>` + reasonTable(reasonTotals(cases), ui.sel.s) : "";
-  const extra = why + (ui.sel.f && ui.sel.f !== NONE ? comboRows(ui.sel.f, cases) + pairGrid(cases) : "") + (why || ui.sel.f ? "<h3>Tests</h3>" : "");
-  d.innerHTML = `<h2>${esc(title)}</h2><div class="sub">${sub}</div>${extra}${head}${renderTree(cases, "f:" + (ui.sel.f || "*"))}`;
+  const why = ui.sel.s ? `<h4>Why skipped on ${ui.sel.s}</h4>` + reasonTable(reasonTotals(cases), ui.sel.s) : "";
+  const extra = why + (ui.sel.f && ui.sel.f !== NONE ? comboRows(ui.sel.f, cases) + pairGrid(cases) : "") + (why || ui.sel.f ? "<h4>Tests</h4>" : "");
+  d.innerHTML = `<h3>${esc(title)}</h3><div class="sub">${sub}</div>${extra}${head}${renderTree(cases, "f:" + (ui.sel.f || "*"))}`;
 }
 
 // ---- skips and known bugs ----
@@ -588,28 +544,28 @@ const partnerGated = (r, s) => r.startsWith("feature-gated: ")
 // One row per reason, one column per server. Header counts are the runs
 // that table skipped on that server.
 function skipTable(rows, cols, withKind) {
-  if (!rows.length) return '<div class="sub">No skips.</div>';
+  if (!rows.length) return '<div class="note">No skips.</div>';
   const colTotal = s => rows.reduce((n, [, by]) => n + (by[s] || 0), 0);
-  let h = `<table class="combos reasons"><tr><th>Reason</th>${withKind ? "<th>Kind</th>" : ""}${cols.map(s => `<th title="${colTotal(s).toLocaleString()} runs skipped">${s} <span class="hcount">${colTotal(s).toLocaleString()}</span></th>`).join("")}</tr>`;
+  let h = `<table class="mini reasons"><tr><th>Reason</th>${withKind ? "<th>Kind</th>" : ""}${cols.map(s => `<th title="${fmt(colTotal(s))} runs skipped">${s} <span class="hcount">${fmt(colTotal(s))}</span></th>`).join("")}</tr>`;
   for (const [r, by] of rows) {
     const kind = reasonKind(r), dim = kind === "not supported";
     h += `<tr class="${dim ? "dim" : ""}"><th>${reasonName(r)}</th>${withKind ? `<td>${kind}</td>` : ""}`;
     for (const s of cols) {
       if (!by[s]) { h += "<td></td>"; continue; }
       const partner = partnerGated(r, s);
-      const cls = partner ? "partner" : dim ? "" : "s-part";
+      const cls = partner ? "partner" : dim ? "" : "v-warn";
       const tip = partner ? ` title="${s} says it supports this, so the other server in the pair caused these skips"` : "";
-      h += `<td class="link ${cls}"${tip} data-reason="${esc(r)}" data-rs="${s}">${by[s].toLocaleString()}</td>`;
+      h += `<td class="link ${cls}"${tip} data-reason="${esc(r)}" data-rs="${s}">${fmt(by[s])}</td>`;
     }
     h += "</tr>";
   }
   return h + "</table>";
 }
 
-const byKindThenSize = (a, b) => ["known bug", "other", "not supported"].indexOf(reasonKind(a[0])) - ["known bug", "other", "not supported"].indexOf(reasonKind(b[0]))
-  || rowTotal(b[1]) - rowTotal(a[1]);
+const KIND_ORDER = ["known bug", "other", "not supported"];
+const byKindThenSize = (a, b) => KIND_ORDER.indexOf(reasonKind(a[0])) - KIND_ORDER.indexOf(reasonKind(b[0])) || rowTotal(b[1]) - rowTotal(a[1]);
 
-// Every skip reason one server hit, for the detail pane.
+// Every skip reason one server hit, for the side pane.
 function reasonTable(totals, onlyServer) {
   const rows = Object.entries(totals).filter(([, by]) => by[onlyServer]).sort(byKindThenSize);
   return skipTable(rows, [onlyServer], true);
@@ -620,28 +576,34 @@ const collapsible = (name, desc) => desc
   ? `<details class="desc-toggle"><summary>${esc(name)}</summary><div class="desc">${esc(desc)}</div></details>`
   : esc(name);
 
+// Known bug ids that bug-config.json declares for each server, plus ones a
+// run reported as declared but no longer reproducing (stale).
+function staleBugs(cases) {
+  const stale = {};
+  for (const c of cases) for (const [id, l] of Object.entries(c.stale || {})) (stale[id] ??= new Set()).add(l);
+  return stale;
+}
+
 function renderSkips() {
   // Known bugs: every bug any server declares, with the runs it skipped.
-  const stale = {};
-  for (const c of S.cases) for (const [id, l] of Object.entries(c.stale || {})) (stale[id] ??= new Set()).add(l);
+  const stale = staleBugs(S.cases);
   const totals = reasonTotals(S.cases);
   const ids = new Set([...S.servers.flatMap(s => S.src[s].bugs), ...Object.keys(stale)]);
   const runs = (id, s) => (totals["KNOWN BUG " + id] || {})[s] || 0;
-  let h = `<h3>Known bugs</h3>`;
-  if (!ids.size) h += '<div class="sub">No server declares a known bug.</div>';
+  let h = `<h2>Known bugs</h2>`;
+  if (!ids.size) h += '<div class="note">No known bugs.</div>';
   else {
     const declares = (s, id) => S.src[s].bugs.includes(id) || stale[id]?.has(s);
-    h += `<div class="sub">Runs each server skipped for a bug its bug-config.json declares. Click a count for the tests. <span class="s-fail" style="padding:0 4px">fixed?</span> = declared, but it no longer reproduces.</div>`;
     const bugCount = s => [...ids].filter(id => declares(s, id)).length;
     const sorted = [...ids].sort((a, b) => S.servers.reduce((n, s) => n + runs(b, s) - runs(a, s), 0) || a.localeCompare(b));
-    h += `<table class="combos reasons"><tr><th>Bug <span class="hcount">${ids.size}</span></th>${S.servers.map(s => `<th title="${bugCount(s)} bugs declared"><a href="https://github.com/${S.src[s].repo}/blob/${S.src[s].ref}/${S.src[s].bugPath}" target="_blank">${s}</a> <span class="hcount">${bugCount(s)}</span></th>`).join("")}</tr>`;
+    h += `<table class="mini reasons"><tr><th>Bug <span class="hcount">${ids.size}</span></th>${S.servers.map(s => `<th title="${bugCount(s)} bugs declared"><a href="https://github.com/${S.src[s].repo}/blob/${S.src[s].ref}/${S.src[s].bugPath}" target="_blank">${s}</a> <span class="hcount">${bugCount(s)}</span></th>`).join("")}</tr>`;
     for (const id of sorted) {
       h += `<tr><th>${collapsible(id, S.bugCatalog[id]?.description || "not in the commons bug list")}</th>`;
       for (const s of S.servers) {
         const n = runs(id, s);
-        h += stale[id]?.has(s) ? `<td class="s-fail" title="declared, but the bug no longer reproduces: remove it from bug-config.json">fixed?</td>`
+        h += stale[id]?.has(s) ? `<td class="v-err" title="declared, but the bug no longer reproduces: remove it from bug-config.json">fixed?</td>`
           : !S.src[s].bugs.includes(id) ? "<td></td>"
-          : n ? `<td class="s-part link" data-reason="KNOWN BUG ${esc(id)}" data-rs="${s}" title="${n.toLocaleString()} runs skipped">${n.toLocaleString()}</td>`
+          : n ? `<td class="v-warn link" data-reason="KNOWN BUG ${esc(id)}" data-rs="${s}" title="${fmt(n)} runs skipped">${fmt(n)}</td>`
           : `<td class="zero" title="declared, but no test hit it in this run">0</td>`;
       }
       h += "</tr>";
@@ -650,175 +612,139 @@ function renderSkips() {
   }
   const rows = Object.entries(totals).filter(([r, by]) => reasonKind(r) !== "known bug" && rowTotal(by)).sort(byKindThenSize);
   const other = rows.filter(([r]) => reasonKind(r) === "other"), unsup = rows.filter(([r]) => reasonKind(r) === "not supported");
-  h += `<h3>Other skips</h3><div class="sub">Skips that are not a known bug and not a missing feature. Click a count for the tests.</div>` + skipTable(other, S.servers);
+  h += `<h2>Other skips</h2>` + skipTable(other, S.servers);
   const unsupRuns = unsup.reduce((n, [, by]) => n + rowTotal(by), 0);
-  h += `<details class="fold" id="unsupFold" ${ui.unsupOpen ? "open" : ""}><summary>Not supported <small>· ${unsupRuns.toLocaleString()} runs skipped because a server lacks a feature or padding. The grid shows these as —.</small></summary>` + skipTable(unsup, S.servers) + `</details>`;
+  h += `<details class="fold" id="unsupFold" ${ui.unsupOpen ? "open" : ""}><summary>Not supported <small>· ${fmt(unsupRuns)} runs</small></summary>` + skipTable(unsup, S.servers) + `</details>`;
   $("skips").innerHTML = h;
 }
 
 function render() { renderHeader(); renderSummary(); renderMatrix(); renderSkips(); renderDetail(); }
 
-const loaded = {};
+const summary = Checks.summaries.tests;
 const status = msg => { $("status").textContent = msg; };
+const NO_TOKEN = "Add a GitHub token on the dashboard's Settings page.";
+const clearPage = () => { for (const id of ["matrix", "verdict", "legend", "skips"]) $(id).innerHTML = ""; };
 async function selectSuite(name) {
-  if (!localStorage.getItem("github-dashboard-token")) {
-    $("matrix").innerHTML = ""; $("summary").innerHTML = ""; $("verdict").innerHTML = ""; $("skips").innerHTML = "";
-    status("Add a GitHub token on the dashboard's Settings page (classic, repo scope, SSO-authorized for aws).");
-    return false;
-  }
-  try {
-    loaded[name + "|" + ui.source] ??= await loadProduct(name, status, ui.source);
-  } catch (err) {
-    delete loaded[name + "|" + ui.source];
-    status("Load failed: " + (err.message || err));
+  if (!localStorage.getItem("github-dashboard-token")) { clearPage(); status(NO_TOKEN); return false; }
+  const data = await summary.load(name, ui.source, d => { if (d.state === "load" && $("lib").value === name) status(d.step); });
+  if (data.state !== "done") {
+    clearPage();
+    status("Couldn't read the run: " + (data.error || data.reason));
     return false;
   }
   status("");
-  loadSuite(name, loaded[name + "|" + ui.source].decl, loaded[name + "|" + ui.source].results);
-  if (!S.servers.includes(ui.focus)) ui.focus = "";
+  loadSuite(name, data.decl, data.results);
+  if (!S.servers.includes(ui.focus)) setFocus("");
   ui.sel = null; ui.openCase = null; ui.open.clear(); ui.shown = {};
   $("focus").innerHTML = `<option value="">(none)</option>` + S.servers.map(s => `<option ${s === ui.focus ? "selected" : ""}>${s}</option>`).join("");
   const bad = S.servers.filter(s => S.src[s].error);
   if (bad.length) console.warn("feature-config.json not readable for", bad.map(s => `${s}: ${S.src[s].error}`));
   return true;
 }
-const show = async name => {
-  if (!name) return showOverview();
-  $("legend").style.display = ""; $("cellNote").style.display = ""; $("detail").style.display = "";
-  if (await selectSuite(name)) render();
-};
+function setFocus(s) { ui.focus = s; $("focus").value = s; writeLang(s); }
+
+// A library with no test server, such as S3EC.
+function showNoServer(name) {
+  S = null; ui.sel = null; renderDetail(); clearPage();
+  $("from").innerHTML = "";
+  status(`${name} has no test server yet.`);
+}
+
+// Opens a library's view, focused on one server when given.
+async function openLibrary(name, server) {
+  $("lib").value = name; Checks.writeLibrary(name);
+  if (!PRODUCTS[name]) return showNoServer(name);
+  clearPage(); S = null; renderDetail();
+  if (await selectSuite(name)) {
+    if (server && S.servers.includes(server)) setFocus(server);
+    render();
+  }
+}
+const show = name => name ? openLibrary(name, ui.focus) : showOverview();
 
 // ---- overview: every library × every server ----
-// One cell per library and server: that server's runs in the library's test
-// server run, over every feature. Libraries load one at a time, since each
-// report zip is tens of MB.
+// One cell per library and server, from the test server summary, so All checks shows the same cells.
+// OVERVIEW holds the summary's data per library and PR box value.
 const OVERVIEW = {};
+const overviewData = name => OVERVIEW[name + "|" + ui.source] || { lib:name, source:ui.source, state:"load" };
 async function showOverview() {
-  $("legend").style.display = "none"; $("cellNote").style.display = "none";
-  ui.sel = null; renderDetail();
-  if (!localStorage.getItem("github-dashboard-token")) {
-    status("Add a GitHub token on the dashboard's Settings page (classic, repo scope, SSO-authorized for aws).");
-    return;
-  }
-  const draw = () => { if (!$("suite").value) renderOverview(); };
-  for (const name of Object.keys(PRODUCTS)) OVERVIEW[name] ??= { state:"queued" };
+  S = null; ui.sel = null; renderDetail(); setFocus("");
+  clearPage();
+  if (!localStorage.getItem("github-dashboard-token")) { status(NO_TOKEN); return; }
+  const draw = () => { if (!$("lib").value) renderOverview(); };
   draw();
-  // Every library at once.
-  await Promise.all(Object.keys(PRODUCTS).map(async name => {
-    const o = OVERVIEW[name], key = name + "|" + ui.source;
-    if (o.state === "done" && o.source === ui.source) return;
-    o.state = "loading"; o.source = ui.source; draw();
-    try {
-      loaded[key] ??= await loadProduct(name, msg => { o.step = msg; draw(); }, ui.source);
-      const r = loaded[key].results;
-      o.run = r.run;
-      // Per server: [passed, failed, not supported, skipped by the other server, skipped],
-      // plus how many of the skips were for a known bug.
-      o.servers = Object.fromEntries(r.langs.filter(l => l !== "(none)").map(l => {
-        const t = [0, 0, 0, 0, 0], li = r.langs.indexOf(l);
-        let bug = 0;
-        for (const c of r.cases) {
-          for (let k = 0; k < 5; k++) t[k] += c.r[li][k];
-          for (const [why, by] of Object.entries(c.why)) if (why.startsWith("KNOWN BUG")) bug += by[l] || 0;
-        }
-        return [l, { t, bug }];
-      }));
-      o.state = "done";
-    } catch (err) {
-      delete loaded[key];
-      o.error = err.message || String(err);
-      o.state = /^no (finished|successful) run/.test(o.error) ? "norun" : "error";
-    }
-    draw();
+  await Promise.all(Checks.LIBRARIES.map(async ({ name }) => {
+    const key = name + "|" + ui.source;
+    const keep = d => { OVERVIEW[key] = d; draw(); };
+    keep(await summary.load(name, ui.source, keep));
   }));
 }
 
 function renderOverview() {
   status("");
-  $("summary").innerHTML = ""; $("focusNote").innerHTML = ""; $("linkNote").innerHTML = ""; $("skips").innerHTML = "";
-  const names = Object.keys(PRODUCTS);
-  const langs = sortLangs(new Set(names.flatMap(n => Object.keys(OVERVIEW[n]?.servers || {}))));
-  const done = names.filter(n => OVERVIEW[n]?.state === "done");
-  const failing = done.flatMap(n => Object.entries(OVERVIEW[n].servers).filter(([, x]) => x.t[1]).map(([l]) => `${n} ${l}`));
-  $("verdict").className = "verdict " + (failing.length ? "bad" : "good");
+  $("from").innerHTML = Checks.sourceHtml(ui.source);
+  const names = Checks.LIBRARIES.map(l => l.name);
+  const data = Object.fromEntries(names.map(n => [n, overviewData(n)]));
+  const langs = sortLangs(new Set([...names.flatMap(n => Object.keys(data[n].servers || {})), ...Checks.IMPLEMENTATIONS.map(i => i.lang)]));
+  const done = names.filter(n => data[n].state === "done");
+  const waiting = names.filter(n => data[n].state === "load").length;
+  const failing = done.flatMap(n => Object.entries(data[n].servers).filter(([, x]) => x.t[1]).map(([l]) => `${n} ${l}`));
+  $("verdict").className = "status " + (failing.length ? "bad" : "good");
   $("verdict").innerHTML = !done.length ? "" : failing.length
     ? `✗ ${failing.length} failing: ${failing.map(esc).join(", ")}`
-    : `✓ Every test that ran passed <small>· ${done.length} of ${names.length} libraries loaded</small>`;
+    : `✓ Every test that ran passed${waiting ? ` <small>· ${waiting} loading</small>` : ""}`;
+  const states = new Set();
   let h = `<thead><tr><th></th>${langs.map(l => `<th>${l}</th>`).join("")}</tr></thead><tbody>`;
   for (const n of names) {
-    const o = OVERVIEW[n] || { state:"queued" };
-    const run = o.run ? ` <a class="small" href="${o.run.url}" target="_blank" title="${esc(o.run.branch || "")} · ${o.run.headSha.slice(0, 7)}">run</a>` : "";
-    h += `<tr><th data-lib="${esc(n)}" class="libname">${n}${run}</th>`;
-    if (o.state !== "done") {
-      const text = o.state === "loading" ? `<span class="spin"></span>${esc(o.step || "loading")}`
-        : o.state === "queued" ? "waiting" : o.state === "norun" ? "no run yet" : "failed";
-      h += `<td colspan="${Math.max(langs.length, 1)}"><span class="cell s-none" title="${esc(o.error || "")}">${text}</span></td></tr>`;
-      continue;
-    }
+    const d = data[n];
+    const run = d.run ? `<a class="run" href="${d.run.url}" target="_blank" title="${esc(d.run.branch || "")} · ${d.run.headSha.slice(0, 7)}">run</a>` : "";
+    h += `<tr><th data-lib="${esc(n)}">${n}${run}</th>`;
     for (const l of langs) {
-      const x = o.servers[l];
-      if (!x) { h += `<td><span class="cell s-undecl">—</span></td>`; continue; }
-      const [p, f, gated, , k] = x.t, ran = p + f + k, other = k - x.bug;
-      const cls = !ran ? "s-none" : f ? "s-fail" : k ? "s-part" : "s-pass";
-      const lines = f ? [`${f.toLocaleString()} failed`] : [`${p.toLocaleString()} passed`];
-      if (x.bug) lines.push(`${x.bug.toLocaleString()} known bug`);
-      if (other > 0) lines.push(`${other.toLocaleString()} other skip`);
-      const tip = `${p.toLocaleString()} test runs passed, ${f} failed.\n${x.bug.toLocaleString()} skipped for a known bug this server declares.\n${Math.max(other, 0).toLocaleString()} skipped for another reason.\n${gated.toLocaleString()} not run: the server does not support a feature they need.`;
-      h += `<td><span class="cell ${cls}" data-lib="${esc(n)}" data-s="${l}" title="${esc(tip)}">${!ran ? "no runs" : f ? "✗" : "✓"}${lines.map(t => `<small>${t}</small>`).join("")}</span></td>`;
+      const c = summary.cells(d, l).tests;
+      if (c.state !== "empty") states.add(c.state);
+      h += Checks.cellHtml(c, c.state === "empty" ? "" : `data-lib="${esc(n)}" data-s="${l}"`);
     }
     h += `</tr>`;
   }
+  $("matrix").className = "grid matrix";
   $("matrix").innerHTML = h + `</tbody>`;
-  $("linkNote").innerHTML = `Each cell counts the test runs that server took part in, in that library's newest passing test server run on commons main.
-    <span class="s-pass" style="padding:0 4px">green</span> every run passed.
-    <span class="s-part" style="padding:0 4px">yellow</span> nothing failed, but some runs were skipped, mostly for a known bug the server declares in its bug-config.json.
-    Runs a server can't do, because it does not support a feature, are not counted. Click a cell for that library.`;
-  $("run").innerHTML = "";
+  $("legend").innerHTML = Checks.legendHtml(states);
 }
 
-// Opening a library from the overview focuses the clicked server.
-async function openLibrary(name, server) {
-  $("suite").value = name;
-  if (await selectSuite(name)) {
-    if (server && S.servers.includes(server)) { ui.focus = server; $("focus").value = server; }
-    $("legend").style.display = ""; $("cellNote").style.display = "";
-    render();
-  }
-}
-
-$("suite").innerHTML = `<option value="">All libraries</option>` + Object.keys(PRODUCTS).map(n => `<option>${n}</option>`).join("");
-$("suite").onchange = e => show(e.target.value);
+// ---- controls ----
+const lang = new URLSearchParams(location.search).get("lang") || "";
+const startLib = Checks.libraryBox($("lib"), name => { setFocus(""); show(name); });
 $("source").value = ui.source;
 $("source").onchange = e => {
   ui.source = e.target.value.trim();
   writeSource(ui.source);
-  show($("suite").value);
+  show($("lib").value);
 };
-$("focus").onchange = e => { ui.focus = e.target.value; render(); };
-$("onlyProblems").onchange = e => { ui.onlyProblems = e.target.checked; render(); };
-$("split").onchange = e => { ui.split = e.target.checked; renderMatrix(); };
-$("upsetLink").onclick = () => { $("upsetLink").href = "upset.html?run=" + encodeURIComponent(ui.source); };
+$("focus").onchange = e => { setFocus(e.target.value); render(); };
+$("onlyProblems").onchange = e => { ui.onlyProblems = e.target.checked; if (S) render(); };
+$("split").onchange = e => { ui.split = e.target.checked; if (S) renderMatrix(); };
+$("upsetLink").onclick = () => { $("upsetLink").href = upsetHref(); };
 let searchTimer;
 $("search").oninput = e => { clearTimeout(searchTimer); searchTimer = setTimeout(() => { ui.search = e.target.value.trim(); ui.open.clear(); renderDetail(); }, 250); };
 $("matrix").onclick = e => {
-  if (!$("suite").value) {
+  if (!$("lib").value) {
     const t = e.target.closest("[data-lib]");
     if (t && !e.target.closest("a")) openLibrary(t.dataset.lib, t.dataset.s);
     return;
   }
+  if (!S) return;
   const c = e.target.closest(".cell"), fh = e.target.closest("tbody th[data-feature]"), sh = e.target.closest("thead th[data-server]");
-  if (c) { ui.sel = { f:c.dataset.f, s:c.dataset.s }; ui.focus = c.dataset.s; }
+  if (c) { ui.sel = { f:c.dataset.f, s:c.dataset.s }; setFocus(c.dataset.s); }
   else if (fh) ui.sel = { f:fh.dataset.feature };
-  else if (sh) { ui.sel = { s:sh.dataset.server }; ui.focus = sh.dataset.server; }
+  else if (sh) { ui.sel = { s:sh.dataset.server }; setFocus(sh.dataset.server); }
   else return;
-  $("focus").value = ui.focus;
   ui.search = ""; $("search").value = ""; ui.reason = null; ui.openCase = null; ui.open.clear(); ui.shown = {};
   render();
 };
 // Drag the divider to resize the two panes; the width is remembered.
 // Double-click resets to half and half.
 (() => {
-  const main = document.querySelector("main"), div = $("divider");
+  const main = $("main"), div = $("divider");
   const set = px => main.style.setProperty("--left", px ? px + "px" : "1fr");
   set(+localStorage.getItem("leftPane") || 0);
   div.addEventListener("mousedown", e => {
@@ -849,7 +775,7 @@ $("detail").addEventListener("click", e => {
   if (e.target.closest("[data-close]")) { ui.sel = null; ui.reason = null; ui.search = ""; $("search").value = ""; render(); return; }
   if (reasonClick(e)) return;
   const sum = e.target.closest("summary");
-  if (sum) {
+  if (sum && sum.parentElement.dataset.key) {
     e.preventDefault();
     const k = sum.parentElement.dataset.key;
     ui.open.has(k) ? ui.open.delete(k) : ui.open.add(k);
@@ -861,7 +787,7 @@ $("detail").addEventListener("click", e => {
   if (t) { const id = +t.dataset.case; ui.openCase = ui.openCase === id ? null : id; renderDetail(); }
 });
 
-show($("suite").value);
+startLib ? openLibrary(startLib, lang) : showOverview();
 </script>
 </body>
 </html>

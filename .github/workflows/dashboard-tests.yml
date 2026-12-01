@@ -24,3 +24,15 @@ jobs:
         run: node --test dashboard/pr-review/review.test.js
       - name: All checks page
         run: node --test dashboard/all-checks/facts.test.js
+      - name: Fuzz summary
+        run: node --test dashboard/summaries/fuzz.test.js
+      - name: Mutation testing summary
+        run: node --test dashboard/summaries/mutation.test.js
+      - name: Proofs summary
+        run: node --test dashboard/summaries/proofs.test.js
+      - name: Test servers summary
+        run: node --test dashboard/summaries/tests.test.js
+      - name: Coverage summary
+        run: node --test dashboard/summaries/coverage.test.js
+      - name: Duvet summary
+        run: node --test dashboard/summaries/duvet.test.js

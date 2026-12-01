@@ -89,7 +89,10 @@ const ago = iso => {
   const min = (Date.now() - Date.parse(iso)) / 6e4;
   return min < 60 ? `${Math.max(1, Math.round(min))} min ago` : min < 2880 ? `${Math.round(min / 60)} h ago` : `${Math.round(min / 1440)} days ago`;
 };
-const escHtml = s => String(s).replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" })[c]);
+const escHtml = s => String(s).replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" })[c]);
+
+// A run in plain words, for a tooltip: where, what commit, how it ended, and its note.
+const runTitle = r => `${r.repo.split("/")[1]}@${r.branch || ""} · ${r.headSha.slice(0, 7)} · ${r.conclusion}${r.note ? " · " + r.note : ""}`;
 
 // One line naming the run a page shows: where, what commit, how it ended, when.
 function runLine(r) {
