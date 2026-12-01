@@ -36,8 +36,8 @@ test("the newest check run of each name counts, and the PR's line says how many 
   const ci = F.ciOf([run(1, "Build", "completed", "failure"), run(2, "Build", "completed", "success"), run(3, "Lint", "completed", "failure"),
     run(4, "Fuzz", "in_progress", null)]);
   assert.deepStrictEqual([ci.failed.map(c => c.name), ci.running, ci.total], [["Lint"], 1, 3]);
-  assert.deepStrictEqual(F.ciLine([{ name: "rust#1", ci }]), { good: false, text: "✗ 1 check failed", parts: [] });
-  assert.deepStrictEqual(F.ciLine([{ name: "commons#2", ci: F.ciOf([]) }, { name: "rust#1", ci }]).parts, ["rust#1: 1"]);
+  assert.deepStrictEqual(F.ciLine([{ name: "rust#1", ci }]), { good: false, text: "✗ 1 check failed", sub: "", title: "rust#1: Lint" });
+  assert.deepStrictEqual(F.ciLine([{ name: "commons#2", ci: F.ciOf([]) }, { name: "rust#1", ci }]).sub, "in 1 PR");
   assert.strictEqual(F.ciLine([{ name: "rust#1", ci: F.ciOf([run(1, "Build", "completed", "success")]) }]).text, "✓ All 1 checks pass");
 });
 

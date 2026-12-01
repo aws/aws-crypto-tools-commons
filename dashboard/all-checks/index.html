@@ -100,10 +100,8 @@ function ciHtml() {
   if (!ci) return `<div class="status"><i class="spin"></i><small>Reading the PR's checks…</small></div>`;
   if (ci.error) return `<div class="errors">${esc(ci.error)}</div>`;
   const line = F.ciLine(ci);
-  const failed = ci.flatMap(p => p.ci.failed.map(c => `${p.name}: ${c.name}`)).join("\n");
-  return `<div class="status ${line.good === true ? "good" : line.good === false ? "bad" : ""}"${failed ? ` title="${esc(failed)}"` : ""}>${esc(line.text)}`
-    + (line.parts.length ? ` <small>${esc(line.parts.join(" · "))}</small>` : "")
-    + ` <small>· <a data-page="pr-review">Review it</a></small></div>`;
+  return `<div class="status ${line.good === true ? "good" : line.good === false ? "bad" : ""}"${line.title ? ` title="${esc(line.title)}"` : ""}>${esc(line.text)}`
+    + (line.sub ? ` <small>${esc(line.sub)}</small>` : "") + ` <small>· <a data-page="pr-review">Review it</a></small></div>`;
 }
 
 function gridHtml() {

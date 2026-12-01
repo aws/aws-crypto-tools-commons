@@ -550,7 +550,9 @@ function setupHtml(s) {
 // Where a flag's lines are, as short file:line names, and its items.
 function flagDetail(s, f) {
   const where = f.lines.slice(0, 6).map(l => `${s.short[l.file] || fileName(l.file)}:${l.line}`).join(", ") + (f.lines.length > 6 ? `, and ${f.lines.length - 6} more` : "");
-  const items = f.items.slice(0, 8).map(esc).join("; ") + (f.items.length > 8 ? `; and ${f.items.length - 8} more` : "");
+  // A failed check's finding reads "`<check name>` failed."; the flag already says they failed.
+  const items = f.items.slice(0, 8).map(t => esc(String(t).replace(/^`([^`]*)` failed\.?$/, "$1"))).join(" · ")
+    + (f.items.length > 8 ? ` · and ${f.items.length - 8} more` : "");
   return [where && `<small>${esc(where)}</small>`, items && `<small>${items}</small>`].filter(Boolean).join(" ");
 }
 

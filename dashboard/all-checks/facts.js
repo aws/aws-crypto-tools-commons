@@ -57,15 +57,16 @@ function ciOf(checkRuns) {
   return { failed: runs.filter(c => FAILED.has(c.conclusion)), running: runs.filter(c => c.status !== "completed").length, total: runs.length };
 }
 
-// The status line for a PR's checks: {good, text, parts}. prs is [{name, ci}], the PR first.
+// The status line for a PR's checks: {good, text, sub, title}. prs is [{name, ci}], the PR first. With
+// more than one PR, sub says how many of them have a failed check, and title lists each one's.
 function ciLine(prs) {
   const failed = prs.reduce((t, p) => t + p.ci.failed.length, 0), running = prs.reduce((t, p) => t + p.ci.running, 0);
   const total = prs.reduce((t, p) => t + p.ci.total, 0);
-  // With more than one PR, the line says which ones failed.
-  const parts = prs.length > 1 ? prs.filter(p => p.ci.failed.length).map(p => `${p.name}: ${p.ci.failed.length}`) : [];
-  if (failed) return { good: false, text: `✗ ${C.plural(failed, "check")} failed`, parts };
-  if (running) return { good: null, text: `${C.plural(running, "check")} still running`, parts: [] };
-  return { good: true, text: total ? `✓ All ${C.fmt(total)} checks pass` : "No checks ran", parts: [] };
+  const bad = prs.filter(p => p.ci.failed.length);
+  const title = prs.flatMap(p => p.ci.failed.map(c => `${p.name}: ${c.name}`)).join("\n");
+  if (failed) return { good: false, text: `✗ ${C.plural(failed, "check")} failed`, sub: prs.length > 1 ? `in ${C.plural(bad.length, "PR")}` : "", title };
+  if (running) return { good: null, text: `${C.plural(running, "check")} still running`, sub: "", title: "" };
+  return { good: true, text: total ? `✓ All ${C.fmt(total)} checks pass` : "No checks ran", sub: prs.length > 1 ? `in ${C.plural(prs.length, "PR")}` : "", title: "" };
 }
 
 const exported = { ROWS, SUMMARIES, languagesOf, cellOf, applies, rowsOf, ciOf, ciLine };
