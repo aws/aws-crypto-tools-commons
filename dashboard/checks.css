@@ -47,8 +47,8 @@ label { color:var(--dim); font-size:13px; }
 .tabs button.on { border-color:var(--blue); color:#fff; background:rgba(56,139,253,.15); }
 
 /* ---------- the grid: rows of libraries or checks, a column per language ---------- */
-table.grid { border-collapse:separate; border-spacing:3px; }
-.grid th { font-weight:500; padding:4px 8px; text-align:left; white-space:nowrap; }
+table.grid { border-collapse:separate; border-spacing:2px; }
+.grid th { font-weight:500; padding:4px 6px; text-align:left; white-space:nowrap; }
 .grid thead th { text-align:center; color:var(--dim); font-size:12px; font-weight:600; }
 .grid tbody th { font-size:13px; }
 .grid th.group { padding:14px 8px 2px; font-size:13px; font-weight:600; color:var(--text); }
