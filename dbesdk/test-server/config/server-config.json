@@ -12,7 +12,9 @@
     "the test cases + shared harness (model/tests/orchestrator/tests-support/client-java)",
     "stay in commons. Each entry's serverLocation + libraryRepository therefore point",
     "at the product repo, and configPath names the DIRECTORY holding the per-server trio",
-    "(server-config.json/feature-config.json/bug-config.json) co-located with the server."
+    "(server-config.json/feature-config.json/bug-config.json) co-located with the server.",
+    "libraryRepository.path is the smithy-dafny runtimes/<lang> directory, so the",
+    "orchestrator transpiles the library from that commit before building the server."
   ],
   "product": "dbesdk",
   "entries": [
@@ -25,7 +27,7 @@
         "name": "aws-database-encryption-sdk-dynamodb",
         "url": "git@github.com:aws/aws-database-encryption-sdk-dynamodb.git",
         "branch": "main",
-        "path": "test-server/java-v3-server"
+        "path": "DynamoDbEncryption/runtimes/java"
       },
       "serverLocation": {
         "repository": "aws-database-encryption-sdk-dynamodb",
@@ -43,7 +45,7 @@
         "name": "aws-database-encryption-sdk-dynamodb",
         "url": "git@github.com:aws/aws-database-encryption-sdk-dynamodb.git",
         "branch": "main",
-        "path": "test-server/rust-v1-server"
+        "path": "DynamoDbEncryption/runtimes/rust"
       },
       "serverLocation": {
         "repository": "aws-database-encryption-sdk-dynamodb",
@@ -61,7 +63,7 @@
         "name": "aws-database-encryption-sdk-dynamodb",
         "url": "git@github.com:aws/aws-database-encryption-sdk-dynamodb.git",
         "branch": "main",
-        "path": "test-server/net-v4-server"
+        "path": "DynamoDbEncryption/runtimes/net"
       },
       "serverLocation": {
         "repository": "aws-database-encryption-sdk-dynamodb",

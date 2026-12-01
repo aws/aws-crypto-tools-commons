@@ -51,4 +51,15 @@ class DafnyProjectTest {
                 List.of("git", "submodule", "update", "--init", "--recursive", "--depth", "1", "--jobs", "8", "mpl")),
             DafnyProject.submoduleCommands(repo));
     }
+
+    @Test
+    @DisplayName("the submodules/ directory holding the DB-ESDK submodules is initialized")
+    void submoduleCommandsForSubmodulesDirectory() throws IOException {
+        Files.createDirectories(repo.resolve("submodules"));
+
+        assertEquals(
+            List.of(
+                List.of("git", "submodule", "update", "--init", "--recursive", "--depth", "1", "--jobs", "8", "submodules")),
+            DafnyProject.submoduleCommands(repo));
+    }
 }

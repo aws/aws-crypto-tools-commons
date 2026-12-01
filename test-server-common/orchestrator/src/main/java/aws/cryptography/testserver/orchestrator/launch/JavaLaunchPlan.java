@@ -31,9 +31,7 @@ import java.util.TreeSet;
  *       library carries its own Maven build.</b> Only runs when the resolved
  *       library directory has a {@code pom.xml} at its root — an SDK whose
  *       Language_Server consumes the library from a published Maven Central
- *       artifact (e.g. the DBE Java server, which resolves the library from
- *       Maven Central via {@code gradle.properties} rather than a live source
- *       build) has no {@code pom.xml} there and this step is skipped
+ *       artifact has no {@code pom.xml} there and this step is skipped
  *       entirely, no {@code -PesdkVersion} is passed to the launch. When it
  *       does run: the resolved library is installed to the local Maven
  *       repository under a distinct version
