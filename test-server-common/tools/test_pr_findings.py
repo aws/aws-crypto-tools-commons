@@ -202,11 +202,14 @@ class Findings(unittest.TestCase):
     def test_a_failed_check_is_a_finding_but_the_check_that_sums_up_the_others_is_not(self):
         self.assertEqual([f["what"] for f in self.kinds["check-failed"]], ["`Mutation testing (mpl)` failed."])
 
-    def test_a_new_api_is_a_note_on_its_type_with_how_callers_pass_each_option(self):
+    def test_a_new_api_is_a_short_note_on_its_type_that_points_to_the_dashboard(self):
         (f,) = self.kinds["api-new"]
         self.assertEqual((f["level"], f["line"]), ("warn", 1))
-        self.assertIn("Of 2 types a caller may hold, 1 pass as is, 0 need one call, 1 need more", f["why"][0])
-        self.assertIn("`PathBuf`: `.key_id(&read(x))`", f["why"][0])
+        self.assertEqual((f["what"], f["why"], f["fix"]),
+                         ("New API: K keyring.", [], "Check how callers pass its option on the dashboard's API types page."))
+
+    def test_every_finding_has_a_fix(self):
+        self.assertEqual([f["kind"] for f in self.findings if not f["fix"]], [])
 
     def test_a_findings_ci_link_opens_the_check_it_comes_from_or_else_the_run(self):
         (mutant,) = self.kinds["mutant-survived"]
@@ -351,6 +354,111 @@ class Words(unittest.TestCase):
         self.assertEqual(pf.branch_words("if x > 1 {", {"0,0": 4, "0,1": 0}), ["No test makes `x > 1` false."])
 
 
+class Branches(unittest.TestCase):
+    """Each shape of line with a branch, and the words and fix for the side no test takes."""
+
+    LET_ELSE = "    let Ok(len) = u16::try_from(field.len()) else {"
+
+    def test_let_else_whose_else_no_test_reaches(self):
+        # On PR #178 this line counted 12 matches, 0 elses, and the else block never ran.
+        self.assertEqual(pf.branch_parts(self.LET_ELSE, {"0,0": 12, "0,1": 0}), [(
+            "No test reaches the `else`: `u16::try_from(field.len())` always matches `Ok(len)`.",
+            "Add a test where `u16::try_from(field.len())` doesn't match `Ok(len)`.")])
+
+    def test_let_else_that_never_matches(self):
+        self.assertEqual(pf.branch_parts(self.LET_ELSE, {"0,0": 0, "0,1": 3}), [(
+            "No test gets `u16::try_from(field.len())` to match `Ok(len)`.",
+            "Add a test where `u16::try_from(field.len())` matches `Ok(len)`.")])
+
+    def test_if_let_and_while_let(self):
+        self.assertEqual(pf.branch_words("    if let Some(x) = cache.get(k) {", {"0,0": 0, "0,1": 1}),
+                         ["No test gets `cache.get(k)` to match `Some(x)`."])
+        self.assertEqual(pf.branch_words("    while let Some(x) = it.next() {", {"0,0": 1, "0,1": 0}),
+                         ["No test gets `it.next()` to not match `Some(x)`."])
+
+    def test_a_tail_expression_and_a_return_split_like_an_if(self):
+        self.assertEqual(pf.branch_parts("        age > self.ttl", {"0,0": 0, "0,1": 4}),
+                         [("No test makes `age > self.ttl` true.", "Add a test where `age > self.ttl` is true.")])
+        self.assertEqual(pf.branch_words("    return a == b || c;", {"0,0": 1, "0,1": 1, "1,2": 1, "1,3": 0}),
+                         ["No test makes `c` false."])
+
+    def test_a_match_arm_guard_names_the_guard(self):
+        self.assertEqual(pf.branch_words("    Some(bytes) if bytes <= inner.limit_bytes => bytes,", {"0,0": 1, "0,1": 0}),
+                         ["No test makes `bytes <= inner.limit_bytes` false."])
+
+    def test_a_line_it_cannot_read_says_how_many_ways_and_never_a_branch_number(self):
+        self.assertEqual(pf.branch_parts("    .all(|k| a.get(k) == b.get(k));", {"0,0": 1, "0,1": 0}), [(
+            "No test takes one of the 2 ways through this line.", "Add a test for each way through this line.")])
+        self.assertEqual(pf.branch_words("    foo(x)", {"0,0": 0, "0,1": 0, "1,2": 1, "1,3": 1}),
+                         ["No test takes 2 of the 4 ways through this line."])
+
+
+def untested(source, lcov, mutants=(), kinds=pf.UNTESTED):
+    """The findings of these kinds on a PR that adds mpl/src/a.rs, with this line coverage and these mutants."""
+    replies = github({f"{PR}/files": [{"filename": "mpl/src/a.rs", "status": "added", "patch": added(source)}],
+                      f"raw:mpl/src/a.rs@{HEAD}": source, "zip:2": zipped({"mpl.lcov": lcov}),
+                      "zip:1": zipped({"results.json": json.dumps({"summary": {"library": "mpl"}, "mutants": [
+                          {"file": "mpl/src/a.rs", "line": n, "column": 5, "kind": "condition", "description": d,
+                           "function": "a", "status": "not_covered"} for n, d in mutants]})})})
+    _, findings = build(replies)
+    return [f for f in findings if f["kind"] in kinds]
+
+
+class Untested(unittest.TestCase):
+    SOURCE = "fn a() {\n    x();\n\n    // why\n    y();\n    z();\n}"
+
+    def test_lines_no_test_runs_with_only_blanks_and_comments_between_are_one_finding(self):
+        (f,) = untested(self.SOURCE, "SF:mpl/src/a.rs\nDA:1,1\nDA:2,0\nDA:5,0\nDA:6,0\nend_of_record\n")
+        self.assertEqual((f["line"], f["end_line"], f["title"], f["what"], f["fix"]),
+                         (2, 6, "No test runs these lines", "No test runs these lines.",
+                          "Add a test that runs these lines, or delete them if nothing can."))
+
+    def test_a_line_that_runs_splits_them(self):
+        found = untested(self.SOURCE, "SF:mpl/src/a.rs\nDA:1,1\nDA:2,0\nDA:5,1\nDA:6,0\nend_of_record\n")
+        self.assertEqual([(f["line"], f["end_line"]) for f in found], [(2, None), (6, None)])
+
+    def test_the_key_of_a_merged_finding_comes_from_its_first_and_last_line(self):
+        lcov = "SF:mpl/src/a.rs\nDA:1,1\nDA:2,0\nDA:5,0\nDA:6,0\nend_of_record\n"
+        (f,) = untested(self.SOURCE, lcov)
+        self.assertEqual(f["key"], pf.key_of("lines", "line-not-run", "mpl/src/a.rs", ["x();", "z();"]))
+
+    def test_mutants_on_lines_no_test_runs_are_counted_in_the_line_finding(self):
+        found = untested(self.SOURCE, "SF:mpl/src/a.rs\nDA:1,1\nDA:2,0\nDA:5,0\nDA:6,0\nend_of_record\n",
+                         [(2, "replace x with y"), (2, "delete x"), (6, "skip z")])
+        (f,) = found
+        self.assertEqual(f["what"], "No test runs lines 2–6, so 3 mutants there can't be caught.")
+        self.assertEqual(f["evidence"]["mutants"], ["replace x with y", "delete x", "skip z"])
+
+    def test_mutants_on_a_line_with_no_line_finding_are_one_finding_for_the_line(self):
+        (f,) = untested(self.SOURCE, "SF:mpl/src/a.rs\nDA:1,1\nend_of_record\n",
+                        [(5, "replace the condition with true"), (5, "replace the condition with false")])
+        self.assertEqual((f["kind"], f["line"], f["end_line"], f["title"]),
+                         ("mutant-not-covered", 5, None, "No test runs this line"))
+        self.assertEqual(f["what"], "No test runs this line, so its 2 mutants can't be caught.")
+        self.assertEqual(f["evidence"]["mutants"], ["replace the condition with true", "replace the condition with false"])
+
+    def test_mutants_on_untested_lines_next_to_each_other_are_merged(self):
+        (f,) = untested(self.SOURCE, "SF:mpl/src/a.rs\nDA:1,1\nend_of_record\n", [(5, "a"), (6, "b"), (6, "c")])
+        self.assertEqual((f["line"], f["end_line"], f["title"], f["what"]),
+                         (5, 6, "No test runs these lines", "No test runs these lines, so their 3 mutants can't be caught."))
+
+
+    def test_mutants_on_a_line_coverage_says_runs_say_the_mutation_run_never_reached_it(self):
+        (f,) = untested(self.SOURCE, "SF:mpl/src/a.rs\nDA:1,1\nDA:5,3\nend_of_record\n", [(5, "a"), (5, "b")])
+        self.assertEqual((f["title"], f["what"], f["fix"]), ("Mutants no test checks",
+                         "The tests that mutation testing ran never reach this line, so its 2 mutants can't be caught.",
+                         "Add a test to this crate that runs this line."))
+
+    def test_the_else_of_a_let_else_that_never_runs_is_one_finding_with_its_branch(self):
+        source = "fn a() {\n    let Ok(n) = f() else {\n        return;\n    };\n    g(n);\n}"
+        lcov = "SF:mpl/src/a.rs\nDA:1,1\nDA:2,4\nDA:3,0\nDA:5,4\nBRDA:2,0,0,4\nBRDA:2,0,1,0\nend_of_record\n"
+        found = untested(source, lcov, kinds=("branch-not-taken", "line-not-run"))
+        (f,) = found
+        self.assertEqual((f["kind"], f["line"], f["end_line"]), ("branch-not-taken", 2, 3))
+        self.assertEqual(f["what"], "No test reaches the `else`: `f()` always matches `Ok(n)`.")
+        self.assertEqual(f["why"], ["So line 3 never runs."])
+
+
 class Api(unittest.TestCase):
     def test_options_added_changed_and_removed_on_an_existing_api(self):
         base = {"apis": [{"lib": "mpl", "id": "k", "name": "K", "options": [{"name": "a", "takes": "String"},
@@ -362,6 +470,20 @@ class Api(unittest.TestCase):
         self.assertEqual([r["option"]["name"] for r in d["options_changed"]], ["a"])
         self.assertEqual([r["option"]["name"] for r in d["options_removed"]], ["gone"])
         self.assertEqual(d["added"] + d["removed"], [])
+
+    def test_a_new_option_says_only_the_rule_it_breaks_and_points_to_the_dashboard(self):
+        base = {"apis": [{**API_HEAD["apis"][0], "options": []}]}
+        rules = {"rules": {"mpl|k-keyring|keyId": {"refuse": ["text"], "why": "Text is not a key."}}}
+        replies = github({"zip:9": zipped({"api-examples/types/rust-api.json": json.dumps(base)}),
+                          "zip:8": zipped({"api-examples/types/rust-api.json": json.dumps(API_HEAD),
+                                           "dashboard/api-examples/types-rust.json": json.dumps(TYPES),
+                                           "api-examples/types/expectations.json": json.dumps(rules)})})
+        _, findings = build(replies)
+        (f,) = by_kind(findings)["api-option-new"]
+        self.assertEqual((f["what"], f["why"], f["fix"]), (
+            "New option `key_id` on the K keyring, taking `&str`.",
+            ["It takes text as is, but the rule says: Text is not a key."],
+            "Check how callers pass it on the dashboard's API types page."))
 
     def test_a_rule_the_option_breaks_is_named(self):
         rules = {"rules": {"mpl|k-keyring|keyId": {"refuse": ["text"], "why": "Text is not a key."}}}
@@ -516,8 +638,17 @@ class Short(unittest.TestCase):
     def test_a_comment_whose_title_says_it_all_is_the_title_and_the_links(self):
         _, findings = build()
         f = next(f for f in findings if f["kind"] == "line-not-run")
-        self.assertEqual(pf.comment_body(f).split("\n")[:3], ["**No test runs this line** (blocks merging)", "",
-                                                               f"[View in dashboard]({f['links']['dashboard']}) · [CI run](https://ci/run/50)"])
+        self.assertEqual(pf.comment_body(f).split("\n")[:5], [
+            "**No test runs this line** (blocks merging)", "",
+            "Add a test that runs this line, or delete it if nothing can.", "",
+            f"[View in dashboard]({f['links']['dashboard']}) · [CI run](https://ci/run/50)"])
+
+    def test_every_comment_ends_with_its_fix_right_before_the_links(self):
+        _, findings = build()
+        for f in findings:
+            lines = pf.comment_body(f).split("\n")
+            self.assertEqual(lines[-4:-1], [f["fix"], "", lines[-2]])
+            self.assertTrue(lines[-2].startswith("[View in dashboard]"))
 
 
 class Dashboard(unittest.TestCase):

@@ -36,7 +36,7 @@ findings.json:
   level is "block" for a gap in testing, which a required check fails on too, and "warn" for a note
   for the reviewer, on a change to the public API. file and line are null for a finding about no one
   line, such as a failed test server case. end_line is the last line of a finding on several lines,
-  such as the code a duvet test never reaches, or else null. side is "RIGHT" for a line of the head
+  such as the code a duvet test never reaches or a run of lines no test runs, or else null. side is "RIGHT" for a line of the head
   commit and "LEFT" for a removed line. key stays the same for the same finding after a push, so its
   comment is found again. links.ci is the check run the finding comes from, named ci_name, or else
   the workflow run.
@@ -66,7 +66,6 @@ DASHBOARD = "https://aws.github.io/aws-crypto-tools-commons/"
 MARKER = "<!-- pr-findings "
 CACHE = Path(os.environ.get("PR_FINDINGS_CACHE", Path.home() / ".cache" / "pr-findings"))
 FAILED_CHECK = {"failure", "timed_out", "cancelled", "action_required", "startup_failure", "stale"}
-BAD_MUTANT = {"survived", "not_covered"}
 CODE_FILE = re.compile(r"\.(rs|java|kt|go|cs|py|ts|js|mjs|c|h|cc|cpp|hpp|dfy)$")
 # A line in a test or an example that no test runs is not a gap in testing.
 TEST_FILE = re.compile(r"(^|/)(tests?|benches|examples)/|_tests?\.rs$|Tests?\.java$|\.test\.js$")
@@ -469,9 +468,12 @@ def mutant_words(m, text, n_tests):
 def leaf_conditions(text):
     """The conditions of an if or while on this line, left to right, split at && and || at any depth."""
     got = re.search(r"\b(?:if|while)\s+(.*?)\s*\{?\s*$", text)
-    if not got:
-        return None
-    expr, out, depth, start, i = got[1], [], 0, 0, 0
+    return split_leaves(got[1]) if got else None
+
+
+def split_leaves(expr):
+    """The conditions of a boolean expression, left to right, split at && and || at any depth."""
+    out, depth, start, i = [], 0, 0, 0
     while i < len(expr):
         c = expr[i]
         if c in "([":
@@ -497,23 +499,71 @@ def leaf_conditions(text):
     return leaves
 
 
-def branch_words(text, ids):
-    """Which side of which condition no test takes, from the line's BRDA counts.
+LET_ELSE = re.compile(r"^let\s+(.+?)\s*=(?!=)\s*(.+?)\s+else\s*\{$")
+IF_LET = re.compile(r"^(?:\}\s*else\s+)?(?:if|while)\s+let\s+(.+?)\s*=(?!=)\s*(.+?)\s*\{$")
+GUARD = re.compile(r"^(?!if\b|while\b|\})(.+?)\s+if\s+(.+?)\s*=>")
+COMPARE = re.compile(r"\s(==|!=|<=|>=|<|>)\s|&&|\|\|")
 
-    llvm-cov writes two counts per condition, the true side first, with branch numbers 2k and 2k+1.
+
+def bare_condition(text):
+    """The boolean expression a line is, like a tail expression or `return a > b;`, or None.
+
+    A line with a closure, like `.all(|k| a && b)`, is left out: its parts are not the line's branches.
     """
-    missed = [k for k, taken in sorted(ids.items(), key=lambda kv: [int(x) for x in kv[0].split(",")]) if not taken]
-    leaves = leaf_conditions(text or "")
+    expr = re.sub(r"^(?:return\s+|&&\s*|\|\|\s*)", "", text).rstrip(";,").strip()
+    if re.match(r"(?:let|if|while|match|for|fn|pub)\b", expr) or expr.endswith("{"):
+        return None
+    if re.search(r"(?<!\|)\|(?!\|)", expr) or not COMPARE.search(expr):
+        return None
+    return expr
+
+
+def branch_parts(text, ids):
+    """[(what no test does, the test to add)] for each side no test takes, from the line's BRDA counts.
+
+    llvm-cov writes two counts per condition, with branch numbers 2k and 2k+1. The first is the true
+    side, and for `let ... else` and `if let` it is the side where the value matches the pattern.
+    """
+    order = sorted(ids.items(), key=lambda kv: [int(x) for x in kv[0].split(",")])
+    missed = [[int(x) for x in k.split(",")] for k, taken in order if not taken]
     blocks = sorted({int(k.split(",")[0]) for k in ids})
-    out = []
-    for k in missed:
-        block, branch = (int(x) for x in k.split(","))
-        side = "true" if branch % 2 == 0 else "false"
-        if leaves and len(leaves) == len(blocks):
-            out.append(f"No test makes `{leaves[blocks.index(block)]}` {side}.")
-        else:
-            out.append(f"No test takes branch {branch + 1} of {len(ids)} on this line.")
-    return out
+    line = (text or "").strip()
+    let = LET_ELSE.match(line) or IF_LET.match(line)
+    if let and len(blocks) == 1:
+        pat, expr = let[1], let[2]
+        out = []
+        for _, branch in missed:
+            if branch % 2 == 0:
+                out.append((f"No test gets `{expr}` to match `{pat}`.", f"Add a test where `{expr}` matches `{pat}`."))
+            elif LET_ELSE.match(line):
+                out.append((f"No test reaches the `else`: `{expr}` always matches `{pat}`.",
+                            f"Add a test where `{expr}` doesn't match `{pat}`."))
+            else:
+                out.append((f"No test gets `{expr}` to not match `{pat}`.",
+                            f"Add a test where `{expr}` doesn't match `{pat}`."))
+        return out
+    guard = GUARD.match(line)
+    if guard:
+        leaves = split_leaves(guard[2])
+    elif re.search(r"\b(?:if|while)\s", line):
+        leaves = leaf_conditions(line)
+    else:
+        expr = bare_condition(line)
+        leaves = split_leaves(expr) if expr else None
+    if leaves and len(leaves) == len(blocks):
+        out = []
+        for block, branch in missed:
+            leaf, side = leaves[blocks.index(block)], "true" if branch % 2 == 0 else "false"
+            out.append((f"No test makes `{leaf}` {side}.", f"Add a test where `{leaf}` is {side}."))
+        return out
+    some = "one" if len(missed) == 1 else str(len(missed))
+    return [(f"No test takes {some} of the {len(ids)} ways through this line.",
+             "Add a test for each way through this line.")]
+
+
+def branch_words(text, ids):
+    """What no test does on this line, one sentence for each side no test takes."""
+    return [what for what, _ in branch_parts(text, ids)]
 
 
 # ---------- the public API ----------
@@ -550,24 +600,13 @@ def type_rows(types, api, option):
 
 
 def option_words(types, rules, api, option):
-    """Sentences about how callers pass an option: the call counts, the types that need more than one call,
-    and the rules it breaks."""
+    """The rule an option breaks, as one sentence in a list, or an empty list."""
     key, rows = type_rows(types, api, option)
-    if not rows:
-        return []
-    n = collections.Counter("none" if r.get("calls") is None else min(r["calls"], 2) for r in rows)
-    out = [f"Of {plural(len(rows), 'type')} a caller may hold, {n[0]} pass as is, {n[1]} need one call, "
-           f"{n[2]} need more, and {n['none']} have no fix."]
-    many = [r for r in rows if r.get("calls") is not None and r["calls"] >= 2]
-    if many:
-        shown = "; ".join(f"`{r['type']}`: `{r['code']}`" for r in many[:3])
-        out.append(f"More than one call: {shown}.")
     rule = (rules or {}).get("rules", {}).get(key)
-    if rule:
-        bad = sorted({r["kind"] for r in rows if r.get("calls") == 0 and r.get("kind") in rule.get("refuse", [])})
-        if bad:
-            out.append(f"It takes {', '.join(bad)} as is, but the rule says: {rule.get('why', '')}")
-    return out
+    if not rows or not rule:
+        return []
+    bad = sorted({r["kind"] for r in rows if r.get("calls") == 0 and r.get("kind") in rule.get("refuse", [])})
+    return [f"It takes {', '.join(bad)} as is, but the rule says: {rule.get('why', '')}"] if bad else []
 
 
 # ---------- the pull request ----------
@@ -923,12 +962,106 @@ def finding(check, kind, level, title, what, file=None, line=None, side="RIGHT",
             rerun=(), patch=None, suggestion=None, key_parts=(), end_line=None):
     # The comments of a check missing from CHECKS are hidden as outdated.
     assert check in CHECKS, check
-    parts = [check, kind, file or ""] + [str(p) for p in key_parts]
-    return {"key": hashlib.sha256("\u0000".join(parts).encode()).hexdigest()[:16], "check": check, "kind": kind,
+    return {"key": key_of(check, kind, file, key_parts), "check": check, "kind": kind,
             "level": level, "file": file, "line": line, "end_line": end_line if end_line and end_line > line else None,
             "side": side, "title": title, "what": what,
             "why": [w for w in why if w], "fix": fix, "evidence": evidence or {}, "patch": patch,
             "rerun": list(rerun), "suggestion": suggestion, "links": {}}
+
+
+def key_of(check, kind, file, key_parts):
+    parts = [check, kind, file or ""] + [str(p) for p in key_parts]
+    return hashlib.sha256("\u0000".join(parts).encode()).hexdigest()[:16]
+
+
+# A line that holds no code of its own: blank, a comment, or only closing brackets like `)` or `};`.
+FILLER = re.compile(r"^\s*[()\[\]{};,]*\s*(//.*)?$")
+UNTESTED = ("line-not-run", "mutant-not-covered")
+
+
+def merge_untested(pr, found):
+    """The findings, with each run of untested lines in one file made one finding.
+
+    A mutant on a line no test runs is counted in that line's finding. Two untested lines of one kind
+    are next to each other when only filler lines sit between them, and one comment can span them.
+    """
+    lines = {(f["file"], f["line"]): f for f in found if f["kind"] == "line-not-run"}
+    rest, untested = [], []
+    for f in found:
+        into = lines.get((f["file"], f["line"])) if f["kind"] == "mutant-not-covered" else None
+        if into:
+            into["evidence"].setdefault("mutants", []).extend(f["evidence"]["mutants"])
+        else:
+            (untested if f["kind"] in UNTESTED else rest).append(f)
+    merged = []
+    for f in sorted(untested, key=lambda f: (f["kind"], f["file"], f["line"])):
+        prev = merged[-1] if merged else None
+        if prev and (prev["kind"], prev["file"]) == (f["kind"], f["file"]) \
+                and next_to(pr, f["file"], prev["end_line"] or prev["line"], f["line"]):
+            prev["end_line"] = f["line"]
+            if f["evidence"].get("mutants"):
+                prev["evidence"].setdefault("mutants", []).extend(f["evidence"]["mutants"])
+        else:
+            merged.append(f)
+    for f in merged:
+        first, last = f["line"], f["end_line"] or f["line"]
+        ran = any(pr.run_state(f["file"], n) == "run" for n in range(first, last + 1))
+        f["title"], f["what"], f["fix"] = untested_words(f["kind"], first, last, len(f["evidence"].get("mutants", [])), ran)
+        if last > first:
+            text = [(pr.line_text(f["file"], n) or "").strip() for n in (first, last)]
+            f["key"] = key_of(f["check"], f["kind"], f["file"], text)
+    # When no test reaches the `else` of a `let ... else`, that is why the lines of the `else` never run:
+    # one comment over both says it once.
+    starts = {(f["file"], f["line"]): f for f in merged if f["kind"] == "line-not-run"}
+    for b in rest:
+        if b["kind"] != "branch-not-taken" or not LET_ELSE.match((pr.line_text(b["file"], b["line"]) or "").strip()):
+            continue
+        body = next((f for (file, n), f in starts.items() if file == b["file"] and n > b["line"]
+                     and next_to(pr, file, b["line"], n)), None)
+        if not body:
+            continue
+        last = body["end_line"] or body["line"]
+        b["end_line"] = last
+        b["why"].append(f"So line {body['line']} never runs." if last == body["line"]
+                        else f"So lines {body['line']}–{last} never run.")
+        mutants = body["evidence"].get("mutants", [])
+        if mutants:
+            b["evidence"]["mutants"] = mutants
+            b["why"].append(f"{plural(len(mutants), 'mutant')} there can't be caught.")
+        merged.remove(body)
+        del starts[(body["file"], body["line"])]
+    return rest + merged
+
+
+def next_to(pr, file, a, b):
+    """Whether lines a and b of file have only filler between them, and one comment can span a to b."""
+    return (all(pr.commentable(file, n) for n in range(a, b + 1))
+            and all(FILLER.match(pr.line_text(file, n) or "") for n in range(a + 1, b)))
+
+
+def untested_words(kind, first, last, mutants, ran=False):
+    """(title, what, fix) of a finding on lines first to last that no test runs, with mutants on them.
+
+    ran says line coverage saw some test run one of the lines, which the mutation run's tests did not."""
+    many = last > first
+    title = "No test runs these lines" if many else "No test runs this line"
+    if not mutants:
+        what = title + "."
+    elif kind == "line-not-run":
+        where = f"lines {first}–{last}" if many else "this line"
+        what = f"No test runs {where}, so {plural(mutants, 'mutant')} there can't be caught."
+    elif not ran:
+        whose = "these lines, so their" if many else "this line, so its"
+        what = f"No test runs {whose} {plural(mutants, 'mutant')} can't be caught."
+    else:
+        title = "Mutants no test checks"
+        where = "these lines, so their" if many else "this line, so its"
+        what = f"The tests that mutation testing ran never reach {where} {plural(mutants, 'mutant')} can't be caught."
+        fix = ("Add a test to this crate that runs these lines." if many else "Add a test to this crate that runs this line.")
+        return title, what, fix
+    fix = ("Add a test that runs these lines, or delete them if nothing can." if many
+           else "Add a test that runs this line, or delete it if nothing can.")
+    return title, what, fix
 
 
 def project_of(file):
@@ -985,8 +1118,7 @@ def build_findings(pr, dashboard=DASHBOARD):
     out += server_findings(pr)
     out += conformance_findings(pr)
     out += api_findings(pr)
-    unrun = {(f["file"], f["line"]) for f in out if f["kind"] == "line-not-run"}
-    out = [f for f in out if not (f["kind"] == "mutant-not-covered" and (f["file"], f["line"]) in unrun)]
+    out = merge_untested(pr, out)
     # Two findings can have the same key, such as two `//= type=implication` lines in one file.
     # Numbering them in line order keeps each key the same after a push that moves both.
     seen = collections.Counter()
@@ -1017,6 +1149,7 @@ def check_findings(pr):
     for c in pr.checks:
         if c.get("conclusion") in FAILED_CHECK and not SUMMARY_CHECKS.search(c["name"]):
             f = finding("checks", "check-failed", "block", "Check failed", f"`{c['name']}` failed.",
+                        fix="Open the check's log to see why it failed.",
                         key_parts=[c["name"]], evidence={"conclusion": c["conclusion"]})
             f["links"]["ci"], f["links"]["ci_name"] = c.get("html_url"), c["name"].split(" / ")[0]
             out.append(f)
@@ -1039,16 +1172,17 @@ def line_findings(pr):
                 above = next((n for n in range(line - 1, max(0, line - 12), -1) if pr.run_state(file, n) == "run"), None)
                 tests = pr.tests_at(file, above) if above else []
                 out.append(finding("lines", "line-not-run", "block", "No test runs this line", "No test runs this line.",
-                                   file, line, fix="Add a test that runs this line, or remove it if nothing can.",
+                                   file, line,
                                    evidence={"above": above, "tests_above": [t["name"] for t in tests[:10]]},
                                    rerun=coverage_rerun(pr, file), key_parts=[text.strip()]))
             elif state == "run":
                 ids = pr.branches.get(file, {}).get(line, {})
                 missed = [k for k, t in ids.items() if not t]
                 if missed:
+                    parts = branch_parts(text, ids)
                     out.append(finding("branches", "branch-not-taken", "block", "Untested branch",
-                                       " ".join(branch_words(text, ids)), file, line,
-                                       fix="Add a test that takes the missing branch.",
+                                       " ".join(w for w, _ in parts), file, line,
+                                       fix=" ".join(f for _, f in parts),
                                        evidence={"branches": ids, "tests_count": len(pr.tests_at(file, line))},
                                        rerun=coverage_rerun(pr, file), key_parts=[text.strip()]))
     return out
@@ -1061,18 +1195,19 @@ def mutant_findings(pr):
             text = pr.line_text(file, line)
             caught = sorted({m["killed_by"] for m in mutants if m.get("killed_by")})
             tests = pr.tests_at(file, line)
-            for m in (m for m in mutants if m["status"] in BAD_MUTANT):
+            # The mutants on a line no test runs get one finding for the line. untested_words writes its
+            # text once the findings on lines next to it are merged.
+            unrun = [m["description"] for m in mutants if m["status"] == "not_covered"]
+            if unrun:
+                out.append(finding("mutation", "mutant-not-covered", "block", "No test runs this line", "", file,
+                                   line, evidence={"mutants": unrun}, key_parts=[(text or "").strip()]))
+            for m in (m for m in mutants if m["status"] == "survived"):
                 n = m.get("tests_run") or len(tests)
-                if m["status"] == "not_covered":
-                    what, why, fix = (f"No test runs this line, so none can catch `{m['description']}`.", None,
-                                      "Add a test that runs this line.")
-                else:
-                    what, why, fix = mutant_words(m, text, n)
+                what, why, fix = mutant_words(m, text, n)
                 new = mutated_line(text, m) if text else None
                 p = project_of(file)
                 rerun = [f'cd "$RUST/{p}" && cargo test{feature_flags(p)}']
-                out.append(finding("mutation", "mutant-" + m["status"].replace("_", "-"), "block",
-                                   "Mutant survived" if m["status"] == "survived" else "Mutant on an untested line",
+                out.append(finding("mutation", "mutant-survived", "block", "Mutant survived",
                                    what, file, line, why=[why] if why else [], fix=fix,
                                    evidence={"mutant": {k: m.get(k) for k in ("description", "kind", "function",
                                                                               "column", "status", "tests_run")},
@@ -1185,12 +1320,13 @@ def api_findings(pr):
         return (span["file"], span["line"]) if span and pr.commentable(span["file"], span["line"], side) else (None, None)
 
     for a in d["added"]:
-        why = [f"`{o['name']}` takes `{o.get('takes')}`. " + " ".join(option_words(types, rules, a, o))
-               for o in a.get("options", [])]
         file, line = at(a.get("span"))
         if not file and a.get("options"):
             file, line = at(a["options"][0].get("span"))
-        out.append(finding("api", "api-new", "warn", "New API", f"New API: {a['name']}.", file, line, why=why,
+        n = len(a.get("options", []))
+        how = "pass its option" if n == 1 else f"pass its {n} options" if n else "use it"
+        out.append(finding("api", "api-new", "warn", "New API", f"New API: {a['name']}.", file, line,
+                           fix=f"Check how callers {how} on the dashboard's API types page.",
                            evidence={"lib": a["lib"], "api": a["id"]}, rerun=rerun, key_parts=[a["lib"], a["id"]]))
     for row in d["options_added"] + d["options_changed"]:
         a, o, was = row["api"], row["option"], row["was"]
@@ -1199,18 +1335,22 @@ def api_findings(pr):
         file, line = at(o.get("span"))
         out.append(finding("api", "api-option-changed" if was else "api-option-new", "warn",
                            "API option changed" if was else "New API option", what, file, line,
-                           why=option_words(types, rules, a, o), evidence={"lib": a["lib"], "api": a["id"]},
+                           why=option_words(types, rules, a, o),
+                           fix="Check how callers pass it on the dashboard's API types page.",
+                           evidence={"lib": a["lib"], "api": a["id"]},
                            rerun=rerun, key_parts=[a["lib"], a["id"], o["name"], o.get("takes")]))
     for row in d["options_removed"]:
         a, o = row["api"], row["option"]
         file, line = at(o.get("span"), "LEFT")
         out.append(finding("api", "api-option-removed", "warn", "API option removed",
                            f"`{o['name']}` is gone from the {a['name']}.", file, line, side="LEFT",
+                           fix="Check that no caller needs it.",
                            evidence={"lib": a["lib"], "api": a["id"]}, key_parts=[a["lib"], a["id"], o["name"]]))
     for a in d["removed"]:
         file, line = at(a.get("span"), "LEFT")
         out.append(finding("api", "api-removed", "warn", "API removed", f"The {a['name']} is gone.", file, line,
-                           side="LEFT", evidence={"lib": a["lib"], "api": a["id"]}, key_parts=[a["lib"], a["id"]]))
+                           side="LEFT", fix="Check that no caller needs it.",
+                           evidence={"lib": a["lib"], "api": a["id"]}, key_parts=[a["lib"], a["id"]]))
     return out
 
 
@@ -1284,6 +1424,8 @@ def comment_body(f):
         out += [""] + f["why"]
     if f.get("suggestion") is not None:
         out += ["", "```suggestion", f["suggestion"], "```"]
+    if f.get("fix"):
+        out += ["", f["fix"]]
     ci = f["links"].get("ci_name") or "CI run"
     out += ["", f"[View in dashboard]({f['links']['dashboard']}) · [{ci}]({f['links']['ci']})"]
     out.append(MARKER + json.dumps({"key": f["key"], "kind": f["kind"], "check": f["check"]}) + " -->")
