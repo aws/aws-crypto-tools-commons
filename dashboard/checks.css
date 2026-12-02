@@ -62,6 +62,13 @@ table.grid { border-collapse:separate; border-spacing:2px; }
 .grid th.d3 { padding-left:42px; color:var(--dim); }
 .grid th.heading { padding-top:10px; font-size:11px; font-weight:600; color:var(--faint); text-transform:uppercase; letter-spacing:.04em; }
 .grid [data-go], .grid [data-open], .grid [data-pick-lang], .grid [data-pick-lib] { cursor:pointer; }
+/* Anything a click does something on shows the pointer. Each page marks what it handles clicks on with a
+   data- attribute, so this list names those attributes. */
+a, button, select, summary, label:has(input[type=checkbox]), input[type=checkbox],
+.grid td[data-lib], [data-open], [data-toggle], [data-go], [data-code], [data-copy], [data-more], [data-sort], [data-pick],
+[data-cell], [data-reason], [data-feature], [data-server], [data-case], [data-key], [data-req], [data-spec], [data-file],
+[data-x], [data-tab], [data-view], [data-family], [data-list], [data-value], .clickable { cursor:pointer; }
+.grid td[data-lib] > .cell:hover { outline:2px solid var(--blue); outline-offset:-2px; }
 .grid th[data-go]:hover, .grid th[data-open]:hover, .grid th[data-pick-lang]:hover, .grid th[data-pick-lib]:hover { color:var(--blue); }
 .grid thead th.on { color:var(--blue); }
 /* A row's cells are all as tall as its tallest one, with their text in the middle. Every cell is as wide
@@ -156,8 +163,8 @@ table.list { border-collapse:collapse; width:100%; font-size:13px; }
 .list td.path { font-family:ui-monospace, monospace; font-size:12px; word-break:break-all; }
 .list td.n { text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; }
 /* A result in a list is the grid's cell, the same size, with less padding around it than text gets. */
-.list td:has(> .cell) { padding:2px 8px; }
-.list .cell { height:auto; }
+.list td:has(> .cell) { padding:2px 8px; width:1%; white-space:nowrap; }
+.list .cell { height:auto; width:auto; min-width:100px; }
 .list tr:has(> td > .cell) > td { vertical-align:middle; }
 .list td.on { background:rgba(56,139,253,.06); }
 .list tr[data-go], .list tr[data-open] { cursor:pointer; }
