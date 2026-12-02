@@ -1,0 +1,333 @@
+/* The look every check page shares: the bar at the top, the grid of libraries and languages,
+   its cells, file lists, code with marks, and the pane beside the code. */
+:root {
+  --bg:#0f1115; --panel:#171a21; --raised:#1d212b; --line:#2a2f3a; --text:#e6e8ee; --dim:#8b93a7; --faint:#5b6273;
+  --green:#2ea043; --red:#da3633; --amber:#d29922; --blue:#388bfd; --purple:#a371f7;
+}
+* { box-sizing:border-box; }
+/* A page's rules give some elements a display, like .filters' flex; hidden still hides them. */
+[hidden] { display:none !important; }
+html, body { height:100%; }
+body { margin:0; font:14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--text); }
+a { color:var(--blue); text-decoration:none; cursor:pointer; }
+a:hover { text-decoration:underline; }
+code, pre, .mono { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:12px; }
+small, .dim { color:var(--dim); }
+h2 { font-size:14px; font-weight:600; margin:22px 0 8px; }
+h2:first-child { margin-top:4px; }
+/* The head of what a page shows under its grid sits the same distance under the legend on every page. */
+h2.detail-head { margin:18px 0 6px; }
+
+/* ---------- the bar ---------- */
+.bar { display:flex; gap:12px; align-items:center; flex-wrap:wrap; padding:10px 20px; background:var(--panel); border-bottom:1px solid var(--line); }
+.bar h1 { font-size:16px; font-weight:600; margin:0 6px 0 0; white-space:nowrap; }
+.bar label { display:flex; gap:6px; align-items:center; color:var(--dim); font-size:13px; white-space:nowrap; }
+input[type=text], select { background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:5px 8px; font:inherit; font-size:13px; }
+input[type=text]:focus, select:focus { outline:none; border-color:var(--blue); }
+.bar input[type=text] { width:260px; }
+.bar input[type=text].short { width:160px; }
+label { color:var(--dim); font-size:13px; }
+.bar .from { margin-left:auto; color:var(--dim); font-size:12px; text-align:right; }
+
+/* ---------- the page under the bar ---------- */
+.page { padding:14px 20px 40px; }
+.status { font-size:14px; font-weight:600; margin:0 0 10px; }
+.status.good { color:#56d364; }
+.status.bad { color:#ffa198; }
+.status small { font-weight:400; }
+.note { color:var(--dim); font-size:13px; margin:6px 0 10px; }
+.errors { color:#e3b341; font-size:12px; margin:6px 0 10px; }
+.crumbs { font-size:13px; color:var(--dim); margin:0 0 12px; }
+.crumbs a, .crumbs b { margin-right:2px; }
+.crumbs b { color:var(--text); font-weight:500; }
+.crumbs span { margin:0 6px; color:var(--faint); }
+.spin { display:inline-block; width:9px; height:9px; border:2px solid var(--dim); border-right-color:transparent; border-radius:50%; animation:spin .8s linear infinite; margin-right:5px; vertical-align:-1px; }
+@keyframes spin { to { transform:rotate(360deg); } }
+
+/* Buttons for switching views on one page. */
+.tabs { display:flex; gap:6px; flex-wrap:wrap; margin:0 0 10px; }
+.tabs button, button.btn { background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:4px 10px; font:inherit; font-size:13px; cursor:pointer; }
+.tabs button:hover, button.btn:hover { border-color:var(--blue); }
+.tabs button.on { border-color:var(--blue); color:#fff; background:rgba(56,139,253,.15); }
+
+/* ---------- the grid: rows of libraries or checks, a column per language ---------- */
+table.grid { border-collapse:separate; border-spacing:2px; }
+.grid th { font-weight:500; padding:4px 6px; text-align:left; white-space:nowrap; }
+.grid thead th { text-align:center; color:var(--dim); font-size:12px; font-weight:600; }
+.grid tbody th { font-size:13px; }
+.grid th.group { padding:14px 8px 2px; font-size:13px; font-weight:600; color:var(--text); }
+/* A row's name is indented one step per layer: a library's checks, then the parts of a check. */
+.grid th.d1 { padding-left:14px; color:var(--dim); }
+.grid th.d2 { padding-left:28px; color:var(--dim); }
+.grid th.d3 { padding-left:42px; color:var(--dim); }
+.grid th.heading { padding-top:10px; font-size:11px; font-weight:600; color:var(--faint); text-transform:uppercase; letter-spacing:.04em; }
+.grid [data-go], .grid [data-open], .grid [data-pick-lang], .grid [data-pick-lib] { cursor:pointer; }
+/* Anything a click does something on shows the pointer. Each page marks what it handles clicks on with a
+   data- attribute, so this list names those attributes. */
+a, button, select, summary, label:has(input[type=checkbox]), input[type=checkbox],
+.grid td[data-lib], [data-open], [data-toggle], [data-go], [data-code], [data-copy], [data-more], [data-sort], [data-pick],
+[data-cell], [data-reason], [data-feature], [data-server], [data-case], [data-key], [data-req], [data-spec], [data-file],
+[data-x], [data-tab], [data-view], [data-family], [data-list], [data-value], .clickable { cursor:pointer; }
+.grid td[data-lib] > .cell:hover { outline:2px solid var(--blue); outline-offset:-2px; }
+.grid th[data-go]:hover, .grid th[data-open]:hover, .grid th[data-pick-lang]:hover, .grid th[data-pick-lib]:hover { color:var(--blue); }
+.grid thead th.on { color:var(--blue); }
+/* A row's cells are all as tall as its tallest one, with their text in the middle. Every cell is as wide
+   as every other, and a row with a second line holds room for it, so a cell doesn't change size as its
+   numbers arrive. */
+.grid td { padding:0; height:1px; }
+.cell { display:flex; flex-direction:column; justify-content:center; height:100%; width:100px; min-height:30px; padding:5px 5px;
+  border-radius:6px; text-align:center; font-size:12px; line-height:18px; white-space:nowrap; overflow:hidden; }
+.grid tr.two .cell { min-height:46px; }
+/* A PR's result that main has too: there, but not what to look at. */
+.cell.same { opacity:.45; }
+.cell.same:hover { opacity:1; }
+/* The fold of a library's checks that a PR doesn't touch. */
+.grid th.hidden-rows { font-weight:400; color:var(--dim); font-size:12px; padding-top:4px; white-space:normal; }
+/* Takes the width the other rows give the cell, and adds none. */
+.grid .fit { width:0; min-width:100%; }
+/* On a PR: only what it touches, or everything on its branch. */
+.all-toggle { display:flex; align-items:center; gap:0; margin:0 0 10px; }
+.all-toggle button { font:inherit; font-size:12px; padding:4px 10px; background:var(--panel); color:var(--dim); border:1px solid var(--line); cursor:pointer; }
+.all-toggle button:first-child { border-radius:6px 0 0 6px; }
+.all-toggle button:nth-child(2) { border-radius:0 6px 6px 0; border-left:0; }
+.all-toggle button.on { background:rgba(56,139,253,.18); color:var(--text); border-color:var(--blue); }
+.all-toggle button.off { cursor:not-allowed; opacity:.5; }
+.all-toggle small { margin-left:10px; color:var(--dim); font-size:12px; }
+.cell small { display:block; font-size:11px; line-height:14px; color:inherit; opacity:.8; white-space:normal; }
+[data-go] > .cell:hover, .cell[data-go]:hover, .cell[data-open]:hover { outline:2px solid var(--blue); outline-offset:-2px; cursor:pointer; }
+/* The cell the reader clicked. */
+.grid td.sel > .cell, .cell.sel { outline:2px solid var(--blue); outline-offset:-2px; }
+
+/* A cell's state. One green that gets brighter as more is done; nothing done yet is dark, not red. */
+.v-pass { background:rgba(46,160,67,.72); color:#fff; }
+.v-part { background:rgba(46,160,67,calc(.12 + .5 * var(--f, 0))); color:#fff; }
+.v-zero { background:var(--raised); }
+.v-fail { background:rgba(218,54,51,.62); color:#fff; }
+.v-warn { background:rgba(210,153,34,.42); color:#fff; }
+.v-blue { background:rgba(56,139,253,.35); color:#fff; }
+.v-none { color:var(--dim); background:repeating-linear-gradient(135deg, var(--panel) 0 6px, var(--raised) 6px 12px); }
+.v-na { color:var(--faint); background:#14171d; }
+.v-load { color:var(--dim); background:var(--panel); }
+.v-err { color:#e3b341; border:1px dashed rgba(210,153,34,.7); }
+.v-empty { color:var(--faint); background:transparent; box-shadow:inset 0 0 0 1px #1f232c; }
+
+.legend { display:flex; gap:14px; flex-wrap:wrap; font-size:12px; color:var(--dim); margin:8px 0 4px; min-height:18px; }
+
+/* A grid with a column of facts beside it. The column drops under the grid when the page is too narrow
+   for both. Its width is fixed, so it doesn't move the grid as its facts arrive. */
+.with-side { display:flex; gap:28px; align-items:flex-start; flex-wrap:wrap; }
+.with-side > .main { flex:0 1 auto; min-width:0; }
+.side { flex:1 1 560px; min-width:380px; max-width:900px; }
+.side:empty { display:none; }
+/* A card of context beside the grid: sentences to read, so larger and looser than the grid. */
+.card { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:16px 20px 18px; margin:0 0 16px;
+  font-size:14px; line-height:1.55; }
+.card h2 { margin:0 0 2px; font-size:18px; line-height:1.35; }
+.card h2 a { color:var(--text); }
+.card .meta { color:var(--dim); font-size:13px; }
+.card h3 { margin:20px 0 6px; font-size:15px; font-weight:600; color:var(--text); border-top:1px solid var(--line); padding-top:14px; }
+.card h3 small { font-weight:400; font-size:13px; color:var(--dim); margin-left:6px; }
+.card p { margin:4px 0 8px; }
+.card code { background:var(--bg); border:1px solid var(--line); border-radius:4px; padding:0 4px; font-size:12px; }
+.card ul.findings, .card ul.plain { margin:4px 0 10px; padding-left:18px; }
+.card ul.findings li { margin:0 0 8px; }
+.card ul.plain li { margin:0 0 4px; }
+.card details summary { cursor:pointer; color:var(--blue); margin:4px 0; }
+.card ul.notes { margin:8px 0 4px; padding-left:18px; color:var(--dim); }
+.card .ok { color:#56d364; margin:12px 0 2px; }
+.card .fail-group h3 { color:#ffa198; }
+.card .fail-group.warn h3 { color:#e3b341; }
+.card .fail-group h3 a { color:inherit; text-decoration:underline; }
+.card pre.src { margin:4px 0 0; padding:4px 8px; background:var(--bg); border:1px solid var(--line); border-radius:4px;
+  font-size:12px; white-space:pre-wrap; word-break:break-word; }
+.card a.code-link code { color:var(--blue); }
+/* One finding: where, its code, then its facts as name and value, and a spec quote in its own box. */
+.card ul.findings { list-style:none; padding-left:0; }
+.card li.finding { margin:0 0 12px; padding:8px 10px; background:var(--bg); border:1px solid var(--line); border-radius:6px; }
+.card li.finding .at { margin-bottom:4px; }
+.card li.finding pre.src { margin:0 0 6px; border-left:3px solid #f85149; }
+.card .fact { display:flex; gap:10px; align-items:baseline; margin:3px 0; font-size:13px; }
+.card .fact .k { flex:none; width:110px; color:var(--dim); font-size:12px; text-transform:uppercase; letter-spacing:.03em; }
+.card .fact .v { flex:1; min-width:0; color:var(--text); }
+.card blockquote.spec { margin:8px 0 2px; padding:8px 12px; border-left:3px solid var(--blue); background:rgba(56,139,253,.08);
+  border-radius:0 6px 6px 0; color:var(--text); font-size:14px; line-height:1.5; }
+.card blockquote.spec b { color:#ffa657; }
+.card blockquote.spec .where { margin-top:4px; font-size:12px; }
+
+/* A file of the PR, opened from a "code" link, over the right part of the page. */
+.code-pane { display:none; position:fixed; top:0; right:0; bottom:0; width:min(900px, 70vw); z-index:20; overflow:auto;
+  background:var(--panel); border-left:1px solid var(--line); box-shadow:-12px 0 32px #0009; }
+.code-pane.open { display:block; }
+.code-pane .code-head { position:sticky; top:0; z-index:1; background:var(--panel); padding:12px 16px 8px; border-bottom:1px solid var(--line); }
+.code-pane .code-head h3 { margin:0 0 6px; font-size:14px; padding-right:30px; word-break:break-all; }
+.code-pane .close { position:absolute; top:8px; right:12px; background:none; border:0; color:var(--dim); font-size:22px; cursor:pointer; }
+.code-pane .legend i { width:auto; height:auto; background:none; font-style:normal; margin-right:4px; }
+.code-pane .legend i.sw-found, .code-pane .legend i.sw-changed { display:inline-block; width:14px; height:10px; }
+.code-pane .sw-found { background:rgba(218,54,51,.35) !important; }
+.code-pane .sw-changed { background:rgba(46,160,67,.35) !important; }
+.code-pane table.code { margin-top:4px; }
+.code-pane .mk i { font-style:normal; margin-right:2px; }
+/* On a PR, the lines it adds or changes get a green bar and tint; the lines it doesn't change are faded,
+   and come back to full on hover. The Code page's tree fades the files the same way. */
+.code-pane tr.changed td.ln { background:rgba(46,160,67,.35); color:var(--text); box-shadow:inset 3px 0 var(--green); font-weight:600; }
+.code-pane tr.changed td.src { background:rgba(46,160,67,.10); }
+.code-pane tr.same td, .list tr.same > td { opacity:.45; }
+.code-pane tr.same:hover td, .list tr.same:hover > td { opacity:1; }
+.code-pane .legend i.sw-same { display:inline-block; width:14px; height:10px; background:var(--dim) !important; opacity:.45; }
+.code-pane tr.found td.src { background:rgba(218,54,51,.18); }
+.code-pane tr.here td.ln { box-shadow:inset 3px 0 var(--blue); color:var(--text); font-weight:600; }
+.code-pane tr.note td { white-space:normal; font:13px/1.5 system-ui, sans-serif; color:var(--text); background:rgba(218,54,51,.08); padding:6px 8px; }
+/* The legend wraps at the grid's width, so a long legend doesn't push the column away from the grid. */
+.with-side > .main .legend { width:0; min-width:100%; }
+
+/* A page's own filters, under the head of what it shows for one library and language. */
+.filters { display:flex; gap:14px; flex-wrap:wrap; align-items:center; font-size:13px; color:var(--dim); margin:4px 0 12px; }
+.filters label { display:flex; gap:6px; align-items:center; }
+.filters input[type=checkbox] { margin:0; }
+.legend i { display:inline-block; width:14px; height:10px; border-radius:3px; margin-right:5px; vertical-align:-1px; }
+.legend i.v-empty { border:1px solid var(--line); }
+
+/* ---------- lists ---------- */
+table.list { border-collapse:collapse; width:100%; font-size:13px; }
+.list th { text-align:left; color:var(--dim); font-weight:500; padding:5px 8px; border-bottom:1px solid var(--line); white-space:nowrap; }
+.list th[data-sort] { cursor:pointer; }
+.list th.on { color:var(--text); }
+.list td { padding:4px 8px; border-bottom:1px solid #1c2029; vertical-align:top; }
+.list td.path { font-family:ui-monospace, monospace; font-size:12px; word-break:break-all; }
+.list td.n { text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; }
+/* A result in a list is the grid's cell, the same size, with less padding around it than text gets. */
+.list td:has(> .cell) { padding:2px 8px; width:1%; white-space:nowrap; }
+.list .cell { height:auto; width:auto; min-width:100px; }
+.list tr:has(> td > .cell) > td { vertical-align:middle; }
+.list td.on { background:rgba(56,139,253,.06); }
+.list tr[data-go], .list tr[data-open] { cursor:pointer; }
+.list tr[data-go]:hover td, .list tr[data-open]:hover td { background:rgba(56,139,253,.08); }
+.bar-n { display:inline-block; width:44px; height:6px; background:#262b36; border-radius:3px; margin-left:6px; vertical-align:middle; overflow:hidden; }
+.bar-n b { display:block; height:100%; background:var(--green); }
+
+/* ---------- code with a mark per check on each line ---------- */
+table.code { border-collapse:collapse; width:100%; font:12px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; background:var(--bg); }
+.code td { padding:0 6px; white-space:pre; vertical-align:top; }
+.code td.ln { color:var(--dim); text-align:right; width:1%; user-select:none; }
+.code td.mk { width:1%; white-space:nowrap; user-select:none; font-family:system-ui, sans-serif; font-size:11px; }
+.code td.src { width:100%; }
+.code td.src.run { box-shadow:inset 3px 0 var(--green); }
+.code td.src.miss { box-shadow:inset 3px 0 var(--red); }
+.code tr.add td.src { background:rgba(46,160,67,.10); }
+.code tr.del td.src { background:rgba(218,54,51,.12); }
+.code tr.changed td.ln { background:rgba(46,160,67,.18); color:var(--text); }
+.code tr.gap td { color:var(--dim); background:var(--panel); cursor:default; }
+.code tr[data-line]:hover td.src { background-color:rgba(56,139,253,.10); }
+.code tr.sel td { background-color:rgba(56,139,253,.22) !important; }
+.mk i { font-style:normal; margin-right:3px; }
+.m-bad { color:#ff7b72; font-weight:700; }
+.m-ok { color:#56d364; }
+.m-br { color:#e3b341; }
+.m-duvet { color:#a5d6ff; }
+.m-proof { color:#d2a8ff; }
+.m-srv { color:#d2a8ff; }
+.m-loc { color:#79c0ff; }
+/* What Verus checks on a line, in the words of the Proofs page. */
+.m-proof.p-proven { color:#56d364; }
+.m-proof.p-no_panic { color:#7ee787; opacity:.7; }
+.m-proof.p-trusted { color:var(--dim); }
+.m-proof.p-unverified { color:#ff7b72; }
+.m-proof.p-ghost { color:#79c0ff; }
+.m-proof.p-verus_item { color:#d2a8ff; }
+
+/* ---------- the pane beside the code ---------- */
+main.split { display:grid; grid-template-columns:1fr; min-height:0; }
+main.split.open { grid-template-columns:var(--left, 1.6fr) 6px minmax(320px, 1fr); }
+.divider { display:none; cursor:col-resize; background:var(--line); }
+main.split.open .divider { display:block; }
+.divider:hover, .divider.drag { background:var(--blue); }
+body.resizing { cursor:col-resize; user-select:none; }
+.pane { display:none; background:var(--panel); padding:10px 16px 40px; border-left:1px solid var(--line); overflow:auto; }
+main.split.open .pane { display:block; }
+.pane h3 { margin:0 0 6px; font-size:14px; padding-right:24px; word-break:break-all; }
+.pane h4 { margin:14px 0 4px; font-size:13px; color:var(--dim); font-weight:600; }
+.pane ul { margin:2px 0 6px; padding-left:18px; }
+.pane li { margin:2px 0; font-size:13px; }
+.pane .close { position:sticky; top:0; float:right; background:none; border:0; color:var(--dim); font-size:20px; cursor:pointer; }
+
+/* A layout that fills the frame: the bar, then a part that scrolls. */
+body.fill { display:flex; flex-direction:column; }
+body.fill > .bar { flex:none; }
+body.fill > main { flex:1; min-height:0; }
+body.fill > main > .scroll, body.fill > main > .pane { overflow:auto; min-height:0; }
+/* Code pane: one line's details */
+.code-pane.wide { width:min(1300px, 94vw); }
+.code-pane .code-body { display:flex; align-items:flex-start; }
+.code-pane .code-scroll { flex:1; min-width:0; overflow-x:auto; }
+/* The pane keeps which file and line it shows in data-file, data-line and data-cell. Those match the
+   pointer rule for clickable things above, and the whole pane would inherit the pointer. */
+aside.code-pane { cursor:auto; }
+.code-pane table.code tr[data-line] td { cursor:pointer; }
+.code-pane table.code tr[data-line] td.ln:hover { color:var(--blue); text-decoration:underline; }
+.code-pane tr.here td.src { background:rgba(56,139,253,.16) !important; }
+.code-pane .line-info { display:none; flex:none; width:360px; box-sizing:border-box; position:sticky; top:var(--head, 0px);
+  max-height:calc(100vh - var(--head, 0px)); overflow:auto; border-left:1px solid var(--line); background:var(--panel);
+  padding:10px 12px 16px; font:13px/1.45 system-ui, sans-serif; color:var(--text); }
+.code-pane.wide .line-info { display:block; }
+.code-pane .line-info .li-head { display:flex; align-items:center; justify-content:space-between; margin-bottom:6px; }
+.code-pane .line-info .li-head .close { position:static; font-size:20px; }
+.code-pane .line-info .li-src { margin:0 0 8px; padding:4px 6px; background:var(--bg); border-radius:4px; font:12px/1.4 ui-monospace, Menlo, monospace; white-space:pre-wrap; word-break:break-all; }
+.code-pane .line-info .li-row { padding:6px 0; border-top:1px solid var(--line); }
+.code-pane .line-info .li-label { font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--dim); margin-bottom:2px; }
+.code-pane .line-info .li-val { min-height:19px; word-break:break-word; }
+.code-pane .line-info ul { margin:2px 0 0; padding-left:16px; }
+.code-pane .line-info li { margin:1px 0; }
+.code-pane .line-info .li-group { margin:4px 0 0; font-weight:600; }
+.code-pane .line-info .bad, .code-pane .line-info li.bad { color:var(--red); }
+.code-pane .line-info .ok { color:var(--green); }
+.code-pane .line-info li.dim { color:var(--dim); }
+.code-pane .line-info .li-status { font-size:11px; }
+.code-pane .line-info summary { cursor:pointer; color:var(--blue); margin-top:2px; }
+
+/* ---------- edges the reader drags to change a width (Checks.dragWidth) ---------- */
+.drag-edge { cursor:col-resize; background:transparent; user-select:none; }
+.drag-edge:hover, .drag-edge.drag { background:var(--blue); }
+/* The code pane is as wide as its code (--code-w), plus the line's column (--info-w) and its edge when
+   that is open. pane.js's INFO_EXTRA is the 40px. Its left edge sits over the pane's border. */
+.code-pane { --pane-w:var(--code-w, min(900px, 70vw)); width:var(--pane-w); }
+.code-pane.wide { --pane-w:min(calc(var(--code-w, min(900px, 70vw)) + var(--info-w, 360px) + 40px), 94vw); width:var(--pane-w); }
+.code-pane .pane-edge { position:fixed; top:0; bottom:0; right:calc(var(--pane-w) - 3px); width:6px; z-index:3; }
+.code-pane .line-info { width:var(--info-w, 360px); }
+.code-pane .info-edge { display:none; flex:none; width:6px; margin-right:-6px; position:sticky; top:var(--head, 0px); z-index:1;
+  height:calc(100vh - var(--head, 0px)); }
+.code-pane.wide .info-edge { display:block; }
+/* All checks: the edge between the grid and the column beside it sits in the middle of their gap. */
+.with-side > .side-edge { flex:none; align-self:stretch; width:6px; margin:0 -17px; border-radius:3px; }
+.with-side > .side-edge:has(+ .side:empty) { display:none; }
+/* The small ↗ after a part of a line's details that opens its check page there. */
+.code-pane .line-info a.go { margin-left:4px; font-size:12px; text-transform:none; }
+/* The ⚠ after a language's name in a grid's head: what it was built from is not on main. */
+.grid thead .mark { color:var(--amber); cursor:help; }
+/* Code page: a cell's details */
+/* A folder's row opens it only from its name, so the rule above for [data-toggle] doesn't hold for the row. */
+.tree tr[data-toggle] { cursor:auto; }
+.tree td[data-cell-col] { cursor:pointer; }
+.tree td[data-cell-col]:hover > .cell { outline:2px solid var(--blue); outline-offset:-2px; }
+/* A folder's cell: its column fills the pane, with no code beside it. */
+.code-pane.dir .line-info { display:block; flex:1; width:auto; position:static; max-height:none; border-left:0; }
+.code-pane .line-info a.li-jump { cursor:pointer; color:var(--blue); }
+.code-pane .line-info .li-note { margin-bottom:6px; }
+.code-pane .line-info code { font-size:12px; word-break:break-all; }
+/* All checks: the PR card's line that says the PR changes public API. */
+.card .pr-api { margin:2px 0 4px; font-size:13px; }
+.card .pr-api a.api-link { color:var(--blue); cursor:pointer; white-space:nowrap; }
+/* Examples */
+/* A ✓ cell opens its example; a ✗ cell does nothing. */
+.examples-page .grid td[data-lib]:not([data-code]) { cursor:auto; }
+.examples-page .grid td[data-lib]:not([data-code]) > .cell:hover { outline:none; }
+/* An example has no check results, so its lines have no marks and no details to open. */
+.examples-page .code-pane table.code tr[data-line] td { cursor:auto; }
+.examples-page .code-pane table.code tr[data-line] td.ln:hover { color:inherit; text-decoration:none; }
+.examples-page .code-pane .code-head .legend, .examples-page .code-pane .code-head > .dim:last-child { display:none; }
+/* Code pane: a click anywhere on a line opens its details */
+.code-pane table.code tr[data-line]:not(.here):hover td.src { background:rgba(56,139,253,.06); }
+.examples-page .code-pane table.code tr[data-line]:hover td.src { background:none; }
+/* Code pane: a line's details list every check that ran on it */
+/* Under a duvet code annotation, the tests that cite the same requirement. */
+.code-pane .line-info .li-cites { margin:1px 0 3px; font-size:12px; }
+.code-pane .line-info .li-cites ul { margin-top:0; }

@@ -1,0 +1,614 @@
+// What every check page shares: the libraries, where each language's results for each library are,
+// the Library box, the cells of the grid, and the links from one check page to another.
+// Load it after ../test-servers/loader.js, whose escHtml it uses. Its names are on one global, Checks, so
+// they can't clash with a page's own names.
+(() => {
+"use strict";
+const escHtml = typeof window !== "undefined" && window.escHtml ? window.escHtml
+  : s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+const REPO_RUST = "aws/aws-crypto-tools-rust";
+const REPO_ESDK = "aws/aws-encryption-sdk";
+const REPO_MPL = "aws/aws-cryptographic-material-providers-library";
+const REPO_DBESDK = "aws/aws-database-encryption-sdk-dynamodb";
+const SPEC_REPORT = "specification_compliance_report";
+
+// The libraries, in the order every page shows them. product names the library's test server in
+// commons; S3EC has none. specs are the spec folders the library's duvet reports cover. about says what
+// the library is for, and uses names the libraries it calls, so a change to one of them can break it.
+const LIBRARIES = [
+  { name: "ESDK", product: "esdk", specs: ["client-apis", "data-format"], uses: ["MPL", "Primitives"],
+    about: "Encrypts and decrypts data in the AWS Encryption SDK message format." },
+  { name: "MPL", product: "mpl", specs: ["framework"], uses: ["Primitives"],
+    about: "The keyrings and cryptographic materials managers (CMMs) that make and protect data keys." },
+  { name: "DB-ESDK", product: "dbesdk", specs: ["dynamodb-encryption-client", "searchable-encryption", "structured-encryption"],
+    uses: ["MPL", "Primitives"], about: "Encrypts and signs DynamoDB items, and makes searchable encryption beacons." },
+  { name: "Primitives", product: "primitives", specs: [], uses: [],
+    about: "The AES, HMAC, signing and key derivation calls the other libraries make." },
+  { name: "S3EC", product: null, specs: ["s3-encryption"], uses: [], about: "Encrypts and decrypts S3 objects on the client." },
+];
+const LIBRARY = Object.fromEntries(LIBRARIES.map(l => [l.name, l]));
+
+// Each language's code for each library. lang is the language's name on the test servers.
+//   dafny        built from the library's Dafny code, so its duvet report is the Dafny code's report
+//   dirs, not    the folders its files are in, for a repository with more than one library
+//   coverage     its own tests' line coverage: local-coverage-* artifacts of .lcov files
+//   mutation, reach, perTest, conformance   the artifact names of those checks
+//   duvet        the duvet report artifact; duvetDir is the folder its paths start from, and duvetSpecs
+//                the spec folders it covers when they are not the library's
+//   proofs       the crate in docs/verification-status.json (Verus checks native Rust only)
+// A check whose key is missing does not apply to that code. A key with no artifact applies, but has
+// nothing to read yet.
+const dafnyLangs = (lib, repo, prefix, langs) => langs.map(lang => ({ lib, lang, repo, dafny: true,
+  coverage: [`local-coverage-${prefix}-${lang}`], mutation: [], reach: [], duvet: SPEC_REPORT }));
+const IMPLEMENTATIONS = [
+  { lib: "ESDK", lang: "c", repo: "aws/aws-encryption-sdk-c", coverage: ["local-coverage-c"], mutation: [], reach: [] },
+  { lib: "ESDK", lang: "java", repo: "aws/aws-encryption-sdk-java", coverage: ["local-coverage-esdk"], mutation: [], reach: [] },
+  { lib: "ESDK", lang: "javascript", repo: "aws/aws-encryption-sdk-javascript", coverage: ["local-coverage-node", "local-coverage-browser"], mutation: [], reach: [] },
+  { lib: "ESDK", lang: "python", repo: "aws/aws-encryption-sdk-python", coverage: ["local-coverage-esdk", "local-coverage-esdk-mpl"], mutation: [], reach: [] },
+  { lib: "ESDK", lang: "rust", repo: REPO_RUST, dirs: ["esdk/"], not: ["esdk/shims/"], coverage: ["local-coverage-esdk"],
+    mutation: ["mutation-results-esdk"], duvet: "esdk-duvet-report", duvetDir: "esdk", reach: ["duvet-test-reach-esdk-rust"],
+    perTest: ["per-test-coverage-esdk"], conformance: ["smithy-conformance-esdk"], proofs: "esdk" },
+  { lib: "ESDK", lang: "rust-cpp", repo: REPO_RUST, dirs: ["esdk/shims/aws-esdk-cpp/"], coverage: ["local-coverage-cpp-shim"], mutation: [],
+    duvet: "aws-esdk-cpp-duvet-report", duvetDir: "esdk/shims/aws-esdk-cpp", duvetSpecs: ["shim"], reach: [],
+    conformance: ["smithy-conformance-esdk-shims-aws-esdk-cpp"] },
+  ...dafnyLangs("ESDK", REPO_ESDK, "esdk", ["go", "net", "rust-dafny"]),
+  { lib: "MPL", lang: "java-native", repo: "aws/aws-crypto-tools-java", dirs: ["mpl/"], coverage: ["local-coverage-mpl"],
+    mutation: ["mutation-results-mpl"], duvet: "mpl-duvet-report", duvetDir: "mpl", reach: ["duvet-test-reach-mpl-java"],
+    perTest: ["per-test-coverage-mpl"], conformance: [] },
+  { lib: "MPL", lang: "rust", repo: REPO_RUST, dirs: ["mpl/"], coverage: ["local-coverage-mpl"], mutation: ["mutation-results-mpl"],
+    duvet: "mpl-duvet-report", duvetDir: "mpl", reach: ["duvet-test-reach-mpl-rust"],
+    perTest: ["per-test-coverage-mpl"], conformance: ["smithy-conformance-mpl"], proofs: "mpl" },
+  ...dafnyLangs("MPL", REPO_MPL, "mpl", ["go", "java", "net", "python", "rust-dafny"]),
+  ...dafnyLangs("DB-ESDK", REPO_DBESDK, "dbesdk", ["java", "net", "rust"]),
+  { lib: "Primitives", lang: "rust", repo: REPO_RUST, dirs: ["prim/"], coverage: ["local-coverage-prim"], mutation: ["mutation-results-prim"],
+    reach: [], conformance: ["smithy-conformance-prim"], proofs: "prim" },
+  ...dafnyLangs("Primitives", REPO_MPL, "primitives", ["go", "java", "net", "python", "rust-dafny"]).map(i => ({ ...i, duvet: undefined })),
+  { lib: "S3EC", lang: "go", repo: "aws/amazon-s3-encryption-client-go", coverage: [], mutation: [], reach: [] },
+  { lib: "S3EC", lang: "java", repo: "aws/amazon-s3-encryption-client-java", coverage: [], mutation: [], reach: [] },
+  { lib: "S3EC", lang: "net", repo: "aws/amazon-s3-encryption-client-dotnet", coverage: [], mutation: [], reach: [] },
+  { lib: "S3EC", lang: "python", repo: "aws/amazon-s3-encryption-client-python", coverage: [], mutation: [], reach: [] },
+].sort((a, b) => a.lang.localeCompare(b.lang));
+
+// One library's code, by language.
+const implementationsOf = lib => IMPLEMENTATIONS.filter(i => i.lib === lib);
+const implementationOf = (lib, lang) => IMPLEMENTATIONS.find(i => i.lib === lib && i.lang === lang) || null;
+// Whether a file of the repository is this code's, and not a test or another library's.
+const ownsFile = (impl, file) => (!impl.dirs || impl.dirs.some(d => file.startsWith(d))) && !(impl.not || []).some(d => file.startsWith(d));
+
+// ---------- the Library box ----------
+// The library every check page shows: ?lib= in the URL, else the one picked last on any page in this
+// tab, else all of them ("").
+const LIBRARY_KEY = "checksLibrary";
+function readLibrary() {
+  const q = new URLSearchParams(location.search).get("lib");
+  const v = q !== null ? q : sessionStorage.getItem(LIBRARY_KEY) || "";
+  return LIBRARY[v] ? v : "";
+}
+function writeLibrary(v) {
+  v ? sessionStorage.setItem(LIBRARY_KEY, v) : sessionStorage.removeItem(LIBRARY_KEY);
+  const q = new URLSearchParams(location.search);
+  v ? q.set("lib", v) : q.delete("lib");
+  history.replaceState(null, "", "?" + q + location.hash);
+}
+// Fills a <select> with every library and calls onChange(library) when the reader picks one.
+// only, when given, limits the box to those libraries.
+function libraryBox(select, onChange, only = null) {
+  const names = LIBRARIES.map(l => l.name).filter(n => !only || only.includes(n));
+  select.innerHTML = `<option value="">All libraries</option>` + names.map(n => `<option>${n}</option>`).join("");
+  select.value = names.includes(readLibrary()) ? readLibrary() : "";
+  select.addEventListener("change", () => { writeLibrary(select.value); onChange(select.value); });
+  return select.value;
+}
+
+// ---------- only what a PR touches, or everything ----------
+// With a PR in the PR box, every page shows only what the PR touches, or everything on the PR's branch.
+// The pick holds for every page in this tab, so a cell opens its page the same way.
+const ALL_KEY = "checksAll";
+const readAll = () => sessionStorage.getItem(ALL_KEY) === "1";
+const writeAll = all => all ? sessionStorage.setItem(ALL_KEY, "1") : sessionStorage.removeItem(ALL_KEY);
+// The two buttons that switch it, under the CI line. none, when given, says why this page has nothing
+// more to show, like a check that ran on the PR's changed lines only; then the second button is off.
+function allToggleHtml(all, none = "") {
+  const b = (want, on, text, off = "") => off
+    ? `<button class="off" disabled title="${escHtml(off)}">${text}</button>`
+    : `<button data-toggle="all" data-want="${want}"${on ? ' class="on"' : ""}>${text}</button>`;
+  return `<div class="all-toggle">${b("", !all || !!none, "Only what this PR touches")}${b("1", all && !none, "Everything on this PR", none)}`
+    + (none ? `<small>${escHtml(none)}</small>` : "") + `</div>`;
+}
+// What a click on el, a [data-toggle="all"] button or fold row, picks: its data-want, or for a fold row
+// that only names the rows it hides, everything. Keeps the pick for the other pages.
+function pickAll(el) {
+  const all = el.dataset.want === undefined ? true : el.dataset.want === "1";
+  writeAll(all);
+  return all;
+}
+
+// ---------- the Language box ----------
+// The same as the Library box, for one language: ?lang= in the URL, else the one picked last in this tab,
+// else all of them ("").
+const LANGUAGES = [...new Set(IMPLEMENTATIONS.map(i => i.lang))].sort();
+const LANGUAGE_KEY = "checksLanguage";
+function readLanguage() {
+  const q = new URLSearchParams(location.search).get("lang");
+  const v = q !== null ? q : sessionStorage.getItem(LANGUAGE_KEY) || "";
+  return LANGUAGES.includes(v) ? v : "";
+}
+function writeLanguage(v) {
+  v ? sessionStorage.setItem(LANGUAGE_KEY, v) : sessionStorage.removeItem(LANGUAGE_KEY);
+  const q = new URLSearchParams(location.search);
+  v ? q.set("lang", v) : q.delete("lang");
+  history.replaceState(null, "", "?" + q + location.hash);
+}
+function languageBox(select, onChange, only = null) {
+  const names = LANGUAGES.filter(n => !only || only.includes(n));
+  select.innerHTML = `<option value="">All languages</option>` + names.map(n => `<option>${n}</option>`).join("");
+  select.value = names.includes(readLanguage()) ? readLanguage() : "";
+  select.addEventListener("change", () => { writeLanguage(select.value); onChange(select.value); });
+  return select.value;
+}
+
+// ---------- what a grid shows ----------
+// The libraries and languages a grid shows: the ones the Library and Language boxes pick and, for a PR,
+// only the code in its scope (scopeFor). A library with none of its code shown is left out.
+function gridOf(scope, lib = "", lang = "") {
+  const impls = IMPLEMENTATIONS.filter(i => (!lib || i.lib === lib) && (!lang || i.lang === lang) && (!scope || scope.has(i.lib + "|" + i.lang)));
+  return { libs: LIBRARIES.map(l => l.name).filter(n => impls.some(i => i.lib === n)), langs: [...new Set(impls.map(i => i.lang))].sort(), impls };
+}
+
+// ---------- links between check pages ----------
+// Opens another check page in the dashboard: section is its sidebar section, like "line-coverage", and
+// params go in its URL, like {lib: "MPL", lang: "rust"}, which its Library and Language boxes start at.
+// The boxes of other pages stay as they were. The PR box is shared already.
+function openCheck(section, params = {}) {
+  if (window.parent !== window) {
+    window.parent.postMessage({ type: "open-check", section, params }, location.origin);
+    return;
+  }
+  const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v));
+  location.href = `../index.html${q.toString() ? "?" + q : ""}#${section}`;
+}
+
+// ---------- draggable widths ----------
+// Lets the reader drag a handle to make target wider or narrower. handle is an element, or a selector for
+// a handle the page draws again and again; target is an element, or a function that finds it when a drag
+// starts. from is the side of target the handle is on: "left" when dragging left makes it wider. The width
+// is kept in localStorage under key, and a double-click on the handle forgets it, back to the page's
+// default. set(px) puts a width on the page, null for the default; without set, it is target's
+// style.width. width() is the width a drag starts from; without it, target's width on screen. min and max
+// are pixels, or functions of nothing that return them.
+function dragWidth(handle, target, { key, min = 120, max = Infinity, from = "right", set, width } = {}) {
+  const el = () => typeof target === "function" ? target() : target;
+  const put = set || (px => { el().style.width = px == null ? "" : px + "px"; });
+  const saved = +localStorage.getItem(key);
+  if (saved) put(saved);
+  const mine = e => typeof handle === "string" ? e.target.closest(handle) : handle.contains(e.target) ? handle : null;
+  const on = typeof handle === "string" ? document : handle;
+  on.addEventListener("mousedown", e => {
+    const h = mine(e);
+    if (!h || e.button !== 0) return;
+    e.preventDefault();
+    const x0 = e.clientX, w0 = width ? width() : el().getBoundingClientRect().width;
+    h.classList.add("drag"); document.body.classList.add("resizing");
+    const move = ev => {
+      const lo = typeof min === "function" ? min() : min, hi = typeof max === "function" ? max() : max;
+      const px = Math.round(Math.max(lo, Math.min(hi, w0 + (from === "left" ? x0 - ev.clientX : ev.clientX - x0))));
+      put(px);
+      localStorage.setItem(key, px);
+    };
+    const up = () => {
+      h.classList.remove("drag"); document.body.classList.remove("resizing");
+      removeEventListener("mousemove", move); removeEventListener("mouseup", up);
+    };
+    addEventListener("mousemove", move); addEventListener("mouseup", up);
+  });
+  on.addEventListener("dblclick", e => {
+    if (!mine(e)) return;
+    localStorage.removeItem(key);
+    put(null);
+  });
+}
+
+// ---------- cells ----------
+// A cell is {state, text, sub, f, title}. state is one of:
+//   pass  all of it passes          part  some of it (f is the share, 0 to 1)   zero  none of it yet
+//   fail  something failed          warn  nothing failed, but a known bug skips some of it
+//   blue  an exception               none  not set up: no results on this branch
+//   na    does not apply             load  still loading       err  could not be read
+//   empty this library has no code in this language
+const STATE_NAMES = { pass: "all good", part: "partly", zero: "none yet", fail: "failed", warn: "known bugs", blue: "exception",
+  none: "not set up", na: "doesn't apply", empty: "no code", load: "loading", err: "couldn't read" };
+// These states say the same words in every cell, so no cell of the grid is blank.
+const STATE_TEXT = { none: "not set up", na: "doesn't apply", empty: "no code" };
+// attrs goes on the <td>; a cell with sel set gets the outline of the cell the reader clicked.
+function cellHtml(c, attrs = "") {
+  c = c || { state: "empty" };
+  const style = c.state === "part" ? ` style="--f:${(+c.f || 0).toFixed(2)}"` : "";
+  const title = c.title ? ` title="${escHtml(c.title)}"` : "";
+  const sub = c.sub ? `<small>${escHtml(c.sub)}</small>` : "";
+  // A loading cell with no text keeps the height of one line. Its spinner sits on that line: the cell
+  // stacks its children, so a spinner on its own would add a line.
+  const text = STATE_TEXT[c.state] || (c.text ? escHtml(c.text) : "&nbsp;");
+  const main = c.state === "load" ? `<span><i class="spin"></i>${text}</span>` : text;
+  return `<td ${attrs}><span class="cell v-${c.state}${c.sel ? " sel" : ""}${c.same ? " same" : ""}"${style}${title}>${main}${sub}</span></td>`;
+}
+// One line naming the states the cells on screen are in, in a fixed order. While every cell loads the
+// line is empty, but it keeps its height, so the page under it doesn't move when the names arrive.
+function legendHtml(states) {
+  const order = ["pass", "part", "zero", "warn", "fail", "blue", "none", "na", "empty", "err"];
+  const shown = order.filter(s => states.has(s));
+  return `<div class="legend">${shown.map(s => `<span><i class="v-${s}"${s === "part" ? ' style="--f:.5"' : ""}></i>${STATE_NAMES[s]}</span>`).join("")}</div>`;
+}
+// A share as every page writes it: whole percent, rounded down, so 99.8% of lines is 99% and not 100%.
+const pctText = (n, of) => of ? `${Math.floor((100 * n) / of)}%` : "–";
+// A count of passing things as a cell: 100% passes, more is brighter, 0 is dark.
+function shareCell(n, of, title = "") {
+  if (!of) return { state: "zero", text: "0 to check", title };
+  return { state: n === of ? "pass" : n ? "part" : "zero", f: n / of, text: pctText(n, of), title: title || `${fmt(n)} of ${fmt(of)}` };
+}
+
+// ---------- the checks ----------
+// All checks' rows, in order, and every check page's own row. summary names the file in summaries/ that
+// fills the row, and page is the dashboard section of the row's own page. lines is 2 for a row whose
+// cells have a second line.
+const ROWS = [
+  { id: "tests", name: "Test servers", summary: "tests", page: "test-servers", lines: 2 },
+  { id: "fuzz", name: "Fuzz", summary: "fuzz", page: "fuzz", lines: 2 },
+  { id: "duvet", name: "Duvet", summary: "duvet", page: "duvet" },
+  { id: "reach", name: "Duvet test reach", summary: "duvet", page: "duvet-test-reach" },
+  { id: "lines", name: "Line coverage", summary: "coverage", page: "line-coverage" },
+  { id: "branches", name: "Branch coverage", summary: "coverage", page: "branch-coverage" },
+  { id: "mutants", name: "Mutation testing", summary: "mutation", page: "mutation" },
+  { id: "proofs", name: "Proofs", summary: "proofs", page: "proofs", lines: 2 },
+  { id: "conformance", name: "Smithy conformance", summary: "conformance", page: "smithy-conformance" },
+  { id: "examples", name: "Examples", summary: "examples", page: "examples" },
+];
+const ROW = Object.fromEntries(ROWS.map(r => [r.id, r]));
+// The libraries whose keyrings examples/catalog.json lists. summaries/examples.test.js checks that the
+// two agree.
+const EXAMPLE_LIBRARIES = new Set(["ESDK", "MPL"]);
+const SUMMARIES = [...new Set(ROWS.map(r => r.summary))];
+
+// Whether a row can apply to one implementation: Proofs only to code Verus checks, Smithy conformance only
+// to code built from a Smithy model by hand, Duvet only to a library with a spec, and Examples only to a
+// library that examples/catalog.json lists keyrings of.
+function applies(row, impl) {
+  if (row.id === "proofs") return impl.proofs !== undefined;
+  if (row.id === "examples") return EXAMPLE_LIBRARIES.has(impl.lib);
+  if (row.id === "conformance") return impl.conformance !== undefined;
+  if (row.id === "duvet" || row.id === "reach") return (impl.duvetSpecs || LIBRARY[impl.lib].specs).length > 0;
+  return true;
+}
+// The rows a library's block shows: a row that applies to none of the code shown is left out, like Proofs
+// for a library with no native Rust code. langs, when given, is the languages shown.
+const rowsOf = (lib, langs = null) => ROWS.filter(row => implementationsOf(lib).some(impl => (!langs || langs.includes(impl.lang)) && applies(row, impl)));
+
+// One row's cell. datas maps a summary id to what it read for the library (undefined before it starts).
+function cellOf(summaries, datas, lib, lang, row) {
+  if (!implementationOf(lib, lang)) return { state: "empty" };
+  const data = datas[row.summary];
+  if (data === undefined) return { state: "load", text: "" };
+  return summaries[row.summary].cells(data, lang)[row.id] || { state: "load", text: "" };
+}
+
+// One row's cell for a PR, against main: cellOf for the PR, put next to main's cell with versusMain. A cell
+// of code that the check doesn't matter for, in this PR, is faded. scope is prScope's, or null on main.
+function prCellOf(summaries, datas, mains, lib, lang, row, scope) {
+  const cell = cellOf(summaries, datas, lib, lang, row);
+  if (!scope || cell.state === "empty") return cell;
+  if (!matters(row, lib + "|" + lang, scope)) return { ...cell, same: true, title: `${cell.title ? cell.title + "\n" : ""}this PR doesn't change this code` };
+  return versusMain(cell, mains && cellOf(summaries, mains, lib, lang, row), row);
+}
+
+// The rows of a library's block for a PR: the rows that matter for some of the languages shown, and
+// how many of its rows are left out. scope is prScope's, or null on main, which shows them all.
+function prRowsOf(lib, langs, scope) {
+  const rows = rowsOf(lib, langs);
+  if (!scope) return { rows, hidden: 0 };
+  const shown = rows.filter(row => langs.some(l => implementationOf(lib, l) && matters(row, lib + "|" + l, scope)));
+  return { rows: shown, hidden: rows.length - shown.length };
+}
+
+// ---------- the grid ----------
+// All checks and every check page draw their grids with gridHtml, so a grid looks and clicks the same at
+// every layer: a column per language and a block of rows per library.
+//   langs   the languages, in column order
+//   lang    the language that the Language box picks, or ""
+//   named   whether each block starts with its library's name; a page leaves the names out when the
+//           Library box picks the library
+//   blocks  [{lib, rows}], and each row is one of
+//             {label, cells, depth, lines, attrs, title}
+//               cells  one {cell, attrs} per language, drawn with cellHtml
+//               depth  0 for a check's own row, 1 for a part of it, like one feature of the test servers
+//               lines  2 when its cells have a second line, so a loading cell is as tall as a loaded one
+//               attrs  more attributes for the row's name, like data-open
+//             {heading, depth}  a name over the rows under it, like a group of features
+//             {fold, depth, attrs}  a line in place of rows that are hidden, which a click can show
+//   marks   language -> words: a ⚠ after that language's name, with the words as its tooltip
+function gridHtml({ langs, lang = "", named = true, blocks, marks = {} }) {
+  const states = new Set();
+  const span = langs.length + 1;
+  const mark = l => marks[l] ? ` <span class="mark" title="${escHtml(marks[l])}">⚠\uFE0E</span>` : "";
+  const head = langs.map(l => l === lang
+    ? `<th data-pick-lang="" class="on" title="Show every language">${escHtml(l)}${mark(l)}</th>`
+    : `<th data-pick-lang="${escHtml(l)}" title="Show only ${escHtml(l)}">${escHtml(l)}${mark(l)}</th>`).join("");
+  let h = `<table class="grid"><thead><tr><th></th>${head}</tr></thead><tbody>`;
+  for (const b of blocks) {
+    if (named) h += `<tr><th class="group" colspan="${span}" data-pick-lib="${escHtml(b.lib)}" title="Show only ${escHtml(b.lib)}">${escHtml(b.lib)}</th></tr>`;
+    for (const r of b.rows) {
+      const d = `d${(named ? 1 : 0) + (r.depth || 0)}`;
+      if (r.heading) { h += `<tr><th class="heading ${d}" colspan="${span}">${escHtml(r.heading)}</th></tr>`; continue; }
+      // The fold's words wrap inside the grid, so a long one doesn't widen it and move what is beside it.
+      if (r.fold) { h += `<tr><th class="hidden-rows ${d}" colspan="${span}" ${r.attrs || ""}><div class="fit">${escHtml(r.fold)}</div></th></tr>`; continue; }
+      const title = r.title ? ` title="${escHtml(r.title)}"` : "";
+      h += `<tr${r.lines === 2 ? ' class="two"' : ""}><th class="${d}"${r.attrs ? " " + r.attrs : ""}${title}>${escHtml(r.label)}</th>`;
+      r.cells.forEach(({ cell, attrs = "" }, i) => {
+        states.add(cell.state);
+        h += cellHtml(cell, cell.state === "empty" ? "" : `data-lib="${escHtml(b.lib)}" data-lang="${escHtml(langs[i])}" ${attrs}`);
+      });
+      h += "</tr>";
+    }
+  }
+  return h + "</tbody></table>" + legendHtml(states);
+}
+// Clicks on a grid that gridHtml drew, inside el. A language's column head calls pickLang with that
+// language, or with "" when the Language box already picks it. A library's name calls pickLib. A cell
+// calls cell(td) and a row's name calls row(th), so the page reads the attributes it gave them.
+function gridClicks(el, { pickLang, pickLib, cell, row }) {
+  el.addEventListener("click", e => {
+    const t = e.target.closest("[data-pick-lang], [data-pick-lib], .grid td[data-lib], .grid tbody th[data-open]");
+    if (!t) return;
+    if ("pickLang" in t.dataset) pickLang(t.dataset.pickLang);
+    else if ("pickLib" in t.dataset) pickLib(t.dataset.pickLib);
+    else if (t.tagName === "TD") { if (cell) cell(t); }
+    else if (row) row(t);
+  });
+}
+
+// What a page shows under its grid for one library and language starts with this: their names, then
+// where the numbers come from, as links.
+const detailHeadHtml = (lib, lang, sources = []) =>
+  `<h2 class="detail-head">${escHtml(lib)} · ${escHtml(lang)}</h2>` + (sources.length ? `<div class="note">${sources.join(" · ")}</div>` : "");
+// A link to one commit, as repository@sha7.
+const commitHtml = (repo, sha) =>
+  `<a href="https://github.com/${escHtml(repo)}/commit/${escHtml(sha)}" target="_blank">${escHtml(repo.split("/")[1])}@${escHtml(String(sha).slice(0, 7))}</a>`;
+// A link to one CI run, with how long ago it ran: run is {url, at, name}.
+const runHtml = run => `<a href="${escHtml(run.url || "")}" target="_blank">${escHtml(run.name || "CI run")}</a>`
+  + (run.at && typeof ago === "function" ? ` ${escHtml(ago(run.at))}` : "");
+const fmt = n => (+n || 0).toLocaleString("en-US");
+const plural = (n, one, many = one + "s") => `${fmt(n)} ${n === 1 ? one : many}`;
+
+// ---------- the PR box ----------
+const COMMONS_REPO = "aws/aws-crypto-tools-commons";
+// A pull request from a URL, owner/repo#N, or #N for commons: {repo, n}, or null.
+function parsePR(text) {
+  const t = String(text || "").trim();
+  const m = t.match(/github\.com\/([^/\s]+\/[^/\s]+)\/pull\/(\d+)/) || t.match(/^(?:([\w.-]+\/[\w.-]+))?#(\d+)$/);
+  return m ? { repo: m[1] || COMMONS_REPO, n: +m[2] } : null;
+}
+// The bar's source line, the same on every check page: "main" or a link to the PR.
+function sourceHtml(source) {
+  if (!source) return "main";
+  const pr = parsePR(source);
+  if (!pr) return escHtml(source);
+  return `<a href="https://github.com/${escHtml(pr.repo)}/pull/${pr.n}" target="_blank">${escHtml(pr.repo.split("/")[1])}#${pr.n}</a>`;
+}
+// The API types page's source line: sourceHtml, then how old the run is that made the page, linking to it.
+// run is {url, at, title}.
+function fromHtml(source, run = null) {
+  if (!run || !run.at) return sourceHtml(source);
+  const age = typeof ago === "function" ? ago(run.at) : run.at;
+  return `${sourceHtml(source)} · <a href="${escHtml(run.url || "")}" target="_blank"${run.title ? ` title="${escHtml(run.title)}"` : ""}>${escHtml(age)}</a>`;
+}
+// The PRs that a PR description's Test-Server-Override line names, in the last code block: [{repo, n}].
+function overridesOf(body) {
+  const blocks = [...String(body || "").matchAll(/```[^\n]*\n([\s\S]*?)```/g)];
+  const line = blocks.length && blocks[blocks.length - 1][1].match(/Test-Server-Override:([^\n]*)/);
+  return line ? [...line[1].matchAll(/([\w.-]+\/[\w.-]+)#(\d+)/g)].map(m => ({ repo: m[1], n: +m[2] })) : [];
+}
+// The pull requests a PR box value is about: the PR, and for a commons PR also the language PRs its
+// Test-Server-Override line names. [{repo, n, pr}], where pr is GitHub's pull request. [] for main.
+// Uses loader.js's ghJson, so it works in the browser only.
+const prsOnce = new Map();
+function prsFor(source) {
+  const want = parsePR(source);
+  if (!want) return Promise.resolve([]);
+  const key = want.repo + "#" + want.n;
+  if (!prsOnce.has(key)) prsOnce.set(key, (async () => {
+    const pr = await ghJson(`repos/${want.repo}/pulls/${want.n}`);
+    const out = [{ ...want, pr }];
+    if (want.repo !== COMMONS_REPO) return out;
+    out.push(...await Promise.all(overridesOf(pr.body).map(async p => ({ ...p, pr: await ghJson(`repos/${p.repo}/pulls/${p.n}`) }))));
+    return out;
+  })());
+  return prsOnce.get(key);
+}
+
+// ---------- the PR's CI checks ----------
+const FAILED = new Set(["failure", "timed_out", "cancelled", "action_required", "startup_failure", "stale"]);
+// What the CI checks on one PR's head say: {failed: [check], running, total}. A rerun adds a check run with
+// the same name, so the newest one of each name counts.
+function ciOf(checkRuns) {
+  const latest = new Map();
+  for (const c of checkRuns) if (!latest.has(c.name) || c.id > latest.get(c.name).id) latest.set(c.name, c);
+  const runs = [...latest.values()];
+  return { failed: runs.filter(c => FAILED.has(c.conclusion)), running: runs.filter(c => c.status !== "completed").length, total: runs.length };
+}
+// The status line for a PR's checks: {good, text, sub, title}. prs is [{name, ci}], the PR first. With
+// more than one PR, sub says how many of them have a failed check, and title lists each one's.
+function ciLine(prs) {
+  const failed = prs.reduce((t, p) => t + p.ci.failed.length, 0), running = prs.reduce((t, p) => t + p.ci.running, 0);
+  const total = prs.reduce((t, p) => t + p.ci.total, 0);
+  const bad = prs.filter(p => p.ci.failed.length);
+  const title = prs.flatMap(p => p.ci.failed.map(c => `${p.name}: ${c.name}`)).join("\n");
+  if (failed) return { good: false, text: `✗ ${plural(failed, "check")} failed`, sub: prs.length > 1 ? `in ${plural(bad.length, "PR")}` : "", title };
+  if (running) return { good: null, text: `${plural(running, "check")} still running`, sub: "", title: "" };
+  return { good: true, text: total ? `✓ All ${fmt(total)} checks pass` : "No checks ran", sub: prs.length > 1 ? `in ${plural(prs.length, "PR")}` : "", title: "" };
+}
+// The CI checks on the head of each PR that a PR box value is about: [{name, ci}].
+const ciFor = source => memo("ci:" + source, async () => Promise.all((await prsFor(source)).map(async p =>
+  ({ name: `${p.repo.split("/")[1]}#${p.n}`, ci: ciOf(await pages(`repos/${p.repo}/commits/${p.pr.head.sha}/check-runs`, "check_runs", 30)) }))));
+// The files one of prsFor's PRs changes: GitHub's list of {filename, patch}. GitHub leaves out the patch
+// of a file too big to show.
+const prFileList = p => memo(`files:${p.repo}#${p.n}`, () => pages(`repos/${p.repo}/pulls/${p.n}/files`, null, 30));
+
+// The line numbers that one file's patch adds or changes, in the PR's version of the file.
+function addedLines(patch) {
+  const out = new Set();
+  let n = 0;
+  for (const line of String(patch).split("\n")) {
+    const hunk = line.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
+    if (hunk) n = +hunk[1];
+    else if (line.startsWith("+")) out.add(n++);
+    else if (line.startsWith(" ")) n++;
+  }
+  return out;
+}
+// The lines one of prsFor's PRs adds or changes: Map(path -> Set of line numbers), or null for a file
+// whose patch GitHub left out.
+const prChanges = p => memo(`changes:${p.repo}#${p.n}`, async () =>
+  new Map((await prFileList(p)).map(f => [f.filename, typeof f.patch === "string" ? addedLines(f.patch) : null])));
+
+// Whether a changed file is code that a library ships: a source file outside the folders of tests, test
+// servers, examples and benchmarks.
+const SOURCE_FILE = /\.(rs|java|kt|py|js|mjs|ts|go|cs|c|h|cc|cpp|hpp|dfy|smithy)$/;
+const NOT_SHIPPED = /(^|\/)([\w-]*test-server[\w-]*|tests?|test-?vectors|examples?|benches|benchmarks?|fuzz)\/|_test\.go$/i;
+const isLibraryCode = f => SOURCE_FILE.test(f) && !NOT_SHIPPED.test(f);
+
+// The code whose own tests ran on one of prsFor's PRs: CI uploaded its coverage, mutation or test reach
+// results for the PR's head. A change to the MPL runs the ESDK's tests too, because the ESDK uses the MPL.
+// Duvet and Smithy conformance reports don't count, because CI writes them for every library.
+async function testedOn(p, impls) {
+  let names;
+  try { names = new Set((await artifactsOnCommit(p.repo, p.pr.head.sha)).map(a => a.name)); } catch { return []; }
+  return impls.filter(i => [...i.coverage, ...(i.mutation || []), ...(i.reach || []), ...(i.perTest || [])].some(n => names.has(n)));
+}
+
+// The code a PR box value is about, as a Set of "library|language" keys, or null for main (all of it):
+// the code in the PR's repository and in the repositories of the PRs its Test-Server-Override line names.
+// In each repository, that is the code whose source files the PR changes, and the code whose tests its CI ran.
+// A PR that changes only tests, test servers or examples is about the code whose folders hold them.
+// One that changes no library's folder, like a CI change, is about all of the repository's code.
+// A commons PR that names no PRs changes the tests every language runs, so it is about all of it.
+const scopeFor = async source => { const s = await prScope(source); return s && s.all; };
+
+// The same as scopeFor, split in two: {changed, tested, all}, each a Set of "library|language" keys, or null
+// for main. changed is the code the PR changes; tested is the other code whose tests its CI ran, like the
+// ESDK for an MPL change. A commons PR changes the tests every language runs, so all of its code is changed.
+const scopes = new Map();
+function prScope(source) {
+  if (!source || !parsePR(source)) return Promise.resolve(null);
+  if (!scopes.has(source)) scopes.set(source, (async () => {
+    const prs = await prsFor(source), changed = new Set(), tested = new Set();
+    for (const p of prs) {
+      const impls = IMPLEMENTATIONS.filter(i => i.repo === p.repo);
+      if (!impls.length) continue;
+      const files = (await prFileList(p)).map(f => f.filename);
+      const changing = test => impls.filter(i => files.some(f => ownsFile(i, f) && test(f)));
+      const about = [changing(isLibraryCode), changing(() => true), impls].find(list => list.length);
+      for (const i of about) changed.add(i.lib + "|" + i.lang);
+      for (const i of await testedOn(p, impls)) tested.add(i.lib + "|" + i.lang);
+    }
+    if (!changed.size && prs.length && prs[0].repo === COMMONS_REPO) for (const i of IMPLEMENTATIONS) changed.add(i.lib + "|" + i.lang);
+    for (const k of changed) tested.delete(k);
+    return { changed, tested, all: new Set([...changed, ...tested]) };
+  })());
+  const got = scopes.get(source);
+  got.catch(() => scopes.delete(source));
+  return got;
+}
+
+// ---------- a PR against main ----------
+// Which checks matter for a PR's code. Test servers and fuzz run every library together, so a change to
+// one can break another: they matter for code the PR changes and for code its CI only tested. The other
+// checks look at the changed code itself, so they matter only for code the PR changes.
+const ACROSS = new Set(["tests", "fuzz"]);
+const matters = (row, key, scope) => !scope || scope.changed.has(key) || (ACROSS.has(row.id) && scope.tested.has(key));
+
+// A PR's cell next to main's cell of the same check, library and language. A result that main has too is
+// faded and says so; one that differs says what main had. Cells still loading, or with no main to compare,
+// stay as they are.
+// A PR's coverage, mutation and test reach count only its changed lines, and main's count all of them, so
+// those rows have nothing to compare.
+const SAME = new Set(["pass", "part", "zero", "warn", "fail", "blue"]);
+const COMPARED = new Set(["tests", "fuzz", "duvet", "conformance", "proofs"]);
+function versusMain(cell, main, row) {
+  if (!main || !COMPARED.has(row.id) || !SAME.has(cell.state) || !SAME.has(main.state)) return cell;
+  if (cell.state === main.state && (cell.sub || "") === (main.sub || "") && (cell.state !== "part" || cell.text === main.text))
+    return { ...cell, same: true, sub: "same as main", title: `${cell.title ? cell.title + "\n" : ""}main has the same result` };
+  const was = `${main.text}${main.sub ? `, ${main.sub}` : ""}`;
+  // The second line has to fit one line of the cell. When both count the same thing, it is the change,
+  // like "+2 known bugs"; else it is what main had, like "main: all good". The title has both in full.
+  const num = s => +String(s).match(/^[\d,]+/)[0].replace(/,/g, "");
+  const unit = s => s.replace(/^[\d,]+\s*/, "").replace(/s$/, "");
+  const counted = s => /^[\d,]+ /.test(s || "");
+  const delta = counted(cell.sub) && counted(main.sub) && unit(cell.sub) === unit(main.sub) ? num(cell.sub) - num(main.sub) : 0;
+  const sub = delta ? `${delta > 0 ? "+" : "−"}${plural(Math.abs(delta), unit(cell.sub))}` : `main: ${main.state === "part" ? main.text : STATE_NAMES[main.state]}`;
+  return { ...cell, sub, title: `${cell.title ? cell.title + "\n" : ""}this PR: ${cell.text}${cell.sub ? `, ${cell.sub}` : ""}\nmain: ${was}` };
+}
+
+// ---------- artifacts ----------
+// Where each implementation's own artifacts are: on main, the newest one of a name on its repository's
+// default branch; for a PR, the newest one of a name on the PR's head commit. They use loader.js's
+// ghJson, so they work in the browser only. Each answer is kept for the page's life.
+const once = new Map();
+const memo = (key, fn) => once.get(key) || once.set(key, fn()).get(key);
+const defaultBranch = repo => memo("branch:" + repo, async () => (await ghJson(`repos/${repo}`)).default_branch);
+// Every page of a GitHub list; key names the list in each response, or null when the response is the list.
+async function pages(path, key, max) {
+  const out = [];
+  for (let page = 1; page <= max; page++) {
+    const j = await ghJson(`${path}${path.includes("?") ? "&" : "?"}per_page=100&page=${page}`);
+    const list = key ? j[key] : j;
+    out.push(...list);
+    if (list.length < 100) break;
+  }
+  return out;
+}
+// The newest unexpired artifact of one name on the repository's default branch, or null.
+const artifactOnMain = (repo, name) => memo(`main:${repo}:${name}`, async () => {
+  const branch = await defaultBranch(repo);
+  for (let page = 1; page <= 3; page++) {
+    const arts = (await ghJson(`repos/${repo}/actions/artifacts?name=${encodeURIComponent(name)}&per_page=100&page=${page}`)).artifacts;
+    const hit = arts.filter(a => !a.expired && a.workflow_run && a.workflow_run.head_branch === branch)
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+    if (hit || arts.length < 100) return hit || null;
+  }
+  return null;
+});
+// Every unexpired artifact the runs on one commit uploaded, newest first, each with its run's id as run.
+const artifactsOnCommit = (repo, sha) => memo(`sha:${repo}:${sha}`, async () => {
+  const runs = await pages(`repos/${repo}/actions/runs?head_sha=${sha}`, "workflow_runs", 3);
+  const lists = await Promise.all(runs.map(async r => (await pages(`repos/${repo}/actions/runs/${r.id}/artifacts`, "artifacts", 3))
+    .filter(a => !a.expired).map(a => ({ ...a, run: r.id }))));
+  return lists.flat().sort((a, b) => b.created_at.localeCompare(a.created_at));
+});
+// The artifact of one name for an implementation's repository: on main its default branch's newest;
+// for a PR box value, the newest on the head of the PR in that repository (null when none of the PRs
+// is in it). Until CI on a new push uploads it, there is none: an older commit's results could be about
+// other changed lines.
+async function artifactFor(repo, name, source) {
+  if (!source) return artifactOnMain(repo, name);
+  const pr = (await prsFor(source)).find(p => p.repo === repo);
+  if (!pr) return null;
+  return (await artifactsOnCommit(repo, pr.pr.head.sha)).find(a => a.name === name) || null;
+}
+
+// ---------- summaries ----------
+// Each check's page and the All checks page read a library's results the same way, from one summary
+// per check in ../summaries/. A summary registers itself here as Checks.summaries[id] = {load, cells}:
+//   load(lib, source, onUpdate) -> Promise<data>: what CI uploaded for one library. source is the PR
+//     box: "" for main, or a pull request. onUpdate(data) is called as parts arrive.
+//   cells(data, lang) -> {row: cell}: the grid cells of one language, keyed by All checks row
+//     (tests, fuzz, lines, branches, mutants, duvet, reach, proofs, conformance, examples).
+const summaries = {};
+
+const Checks = { REPO_RUST, REPO_ESDK, REPO_MPL, REPO_DBESDK, SPEC_REPORT, LIBRARIES, LIBRARY, IMPLEMENTATIONS, implementationsOf,
+  implementationOf, ownsFile, readLibrary, writeLibrary, libraryBox, readAll, writeAll, allToggleHtml, pickAll, LANGUAGES, readLanguage, writeLanguage, languageBox, gridOf,
+  addedLines, prFiles: prFileList, prChanges, isLibraryCode, scopeFor, prScope, matters, versusMain, openCheck, dragWidth, STATE_NAMES, cellHtml, legendHtml, pctText, shareCell, fmt, plural,
+  ROWS, ROW, SUMMARIES, EXAMPLE_LIBRARIES, applies, rowsOf, cellOf, prCellOf, prRowsOf, gridHtml, gridClicks, detailHeadHtml, commitHtml, runHtml,
+  COMMONS_REPO, parsePR, sourceHtml, fromHtml, overridesOf, prsFor, ciOf, ciLine, ciFor,
+  defaultBranch, artifactOnMain, artifactsOnCommit, artifactFor, summaries };
+if (typeof module !== "undefined") module.exports = Checks;
+else window.Checks = Checks;
+})();

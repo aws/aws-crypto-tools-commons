@@ -1,0 +1,103 @@
+// Tests for the Duvet summary's counting and cells, built from small hand-made reports.
+// Run with: node --test dashboard/summaries/duvet.test.js
+const test = require("node:test");
+const assert = require("node:assert");
+const D = require("./duvet.js");
+
+// A requirement with annotations of the given kinds (C code, T test, I implied, E exception, D todo).
+const req = (kinds, lvl = "MUST", sec = "s") => ({ sec, lvl, q: `${kinds} ${lvl}`, ann: [...kinds].map(k => [k, "src/a.rs", 1, ""]) });
+const specs = reqs => ({ "client-apis/encrypt": { title: "Encrypt", reqs } });
+// The data of one library with every entry set by hand: cols[key] is merged into that entry.
+function data(lib, cols, source = "") {
+  const columns = D.columnsOf(lib).map(c => ({ ...c, ...(cols[c.key] || {}) }));
+  return { lib, source, loading: false, columns };
+}
+const done = reqs => ({ state: "done", specs: specs(reqs) });
+const reach = states => ({ state: "done", findings: states.map(state => ({ state })) });
+
+test("duvet: the share of requirements done, counting every level, with conflicts in the tooltip", () => {
+  const reqs = [req("CT"), req("I", "SHOULD"), req("E", "MAY"), req("C"), req("T"), req("D"), req(""), req("IT")];
+  const c = D.cells(data("ESDK", { rust: done(reqs) }), "rust").duvet;
+  // Done: CT, I, E, and IT (an implication counts as done even next to a test).
+  assert.deepStrictEqual([c.state, c.text, c.sub], ["part", "50%", undefined]);
+  assert.strictEqual(c.title, "4 of 8 requirements done\n1 by exception\n1 conflicting annotation");
+});
+
+test("duvet: a report with none of the library's spec is not set up", () => {
+  const c = D.cells(data("ESDK", { rust: done([]) }), "rust").duvet;
+  assert.deepStrictEqual([c.state, c.text], ["none", ""]);
+});
+
+test("duvet: every requirement done is solid green, with no small line", () => {
+  const c = D.cells(data("MPL", { rust: done([req("CT"), req("I")]) }), "rust").duvet;
+  assert.deepStrictEqual([c.state, c.text, c.sub], ["pass", "100%", undefined]);
+});
+
+test("duvet: a PR's cell counts the PR's report and names main's in the tooltip", () => {
+  const col = { ...done([req("CT"), req("C")]), n: 179, base: { specs: specs([req("C"), req("C")]) } };
+  const c = D.cells(data("ESDK", { rust: col }, "aws/aws-crypto-tools-rust#179"), "rust").duvet;
+  assert.deepStrictEqual([c.state, c.text], ["part", "50%"]);
+  assert.strictEqual(c.title, "1 of 2 requirements done\nmain: 0 of 2");
+});
+
+test("duvet: MUST only and one spec count the same way when the page asks", () => {
+  const col = done([req("CT"), req("C", "SHOULD")]);
+  assert.strictEqual(D.duvetCell(col, r => r.lvl === "MUST").text, "100%");
+  assert.strictEqual(D.duvetCell(col, undefined, "data-format/header").text, "0 to check");
+});
+
+test("the languages built from one Dafny repository read that repository's one report", () => {
+  const d = data("MPL", { "aws/aws-cryptographic-material-providers-library|dafny": done([req("CT"), req("")]) });
+  for (const lang of ["go", "java", "net", "python", "rust-dafny"]) assert.strictEqual(D.cells(d, lang).duvet.text, "50%", lang);
+  assert.strictEqual(D.columnsOf("MPL").filter(c => c.label === "dafny").length, 1);
+});
+
+test("reach on main: the share of checked test annotations that run their code", () => {
+  const c = D.cells(data("ESDK", { rust: { ...done([]), reach: reach(["ok", "ok", "ok", "never-reaches", "no-region", "not-run", "no-coverage"]) } }), "rust").reach;
+  assert.deepStrictEqual([c.state, c.text, c.title], ["part", "60%", "3 of 5 test annotations run their code"]);
+});
+
+test("reach on a PR: how many changed test annotations don't run their code", () => {
+  const pr = r => D.cells(data("ESDK", { rust: { ...done([]), reach: reach(r) } }, "#89"), "rust").reach;
+  assert.deepStrictEqual([pr(["ok", "never-reaches", "no-region"]).state, pr(["ok", "never-reaches", "no-region"]).text], ["fail", "2 not reached"]);
+  assert.deepStrictEqual([pr(["ok", "not-run"]).state, pr(["ok", "not-run"]).text], ["pass", "all reached"]);
+  assert.deepStrictEqual([pr(["not-run"]).state, pr([]).text], ["zero", "no changes"]);
+});
+
+test("no report: bare stripes; loading, errors and a PR with nothing in the repository", () => {
+  const d = data("ESDK", {
+    rust: { state: "err", why: "boom", reach: { state: "load" } },
+    "rust-cpp": { state: "none", why: "not in this PR", reach: { state: "none", why: "not in this PR" } },
+  });
+  assert.deepStrictEqual(D.cells(d, "c").duvet, { state: "none", text: "", title: "not set up" });
+  assert.deepStrictEqual(D.cells(d, "c").reach, { state: "none", text: "", title: "not set up" });
+  assert.deepStrictEqual(D.cells(d, "rust").duvet, { state: "err", text: "couldn't read", title: "boom" });
+  assert.deepStrictEqual(D.cells(d, "rust").reach, { state: "load", text: "" });
+  assert.strictEqual(D.cells(d, "rust-cpp").duvet.title, "not in this PR");
+  assert.strictEqual(D.cells(data("ESDK", {}), "go").duvet.state, "load");
+});
+
+test("Primitives has no spec folders, so neither row applies; S3EC is not set up; no code is empty", () => {
+  assert.deepStrictEqual(D.cells(data("Primitives", {}), "rust"), { duvet: { state: "na", text: "—", title: "doesn't apply" }, reach: { state: "na", text: "—", title: "doesn't apply" } });
+  assert.deepStrictEqual([D.cells(data("S3EC", {}), "java").duvet.state, D.cells(data("S3EC", {}), "java").reach.state], ["none", "none"]);
+  assert.deepStrictEqual(D.cells(data("S3EC", {}), "rust"), { duvet: { state: "empty" }, reach: { state: "empty" } });
+});
+
+test("parseReport keeps only the entry's spec folders, under one spec name, with its annotations", () => {
+  const json = { annotations: [
+    { target_section: "behavior", level: "MUST", comment: "It  MUST\n encrypt.", type: "SPEC" },
+    { source: "src/encrypt.rs", line: 12 },
+    { source: "tests/t.rs", line: 3, type: "TEST" },
+    { source: "src/e.rs", line: 9, type: "EXCEPTION", comment: "not needed" },
+    { target_section: "x", level: "MUST", comment: "Other.", type: "SPEC" },
+  ], specifications: {
+    "aws-encryption-sdk-specification/client-apis/encrypt.md": { title: "Encrypt", requirements: [0] },
+    "spec/framework/keyring.md": { title: "Keyring", requirements: [4] },
+  }, statuses: { 0: { related: [0, 1, 2, 3] } } };
+  const html = `<script type="application/json" id=result>${JSON.stringify(json)}</script>`;
+  const got = D.parseReport(html, ["client-apis"]);
+  assert.deepStrictEqual(Object.keys(got), ["client-apis/encrypt.md"]);
+  assert.deepStrictEqual(got["client-apis/encrypt.md"].reqs[0], { sec: "behavior", lvl: "MUST", q: "It MUST encrypt.",
+    ann: [["C", "src/encrypt.rs", 12, ""], ["T", "tests/t.rs", 3, ""], ["E", "src/e.rs", 9, "not needed"]] });
+  assert.throws(() => D.parseReport("<html></html>", ["client-apis"]), /no result JSON/);
+});

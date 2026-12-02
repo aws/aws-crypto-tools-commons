@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>All checks · Crypto Tools Dashboard</title>
+<link rel="stylesheet" href="../checks.css">
+</head>
+<body>
+<header class="bar">
+  <h1 id="title">All checks</h1>
+  <label>Library <select id="lib"></select></label>
+  <label>Language <select id="lang"></select></label>
+  <label>PR <input type="text" id="source" placeholder="main, or paste a PR"></label>
+  <span class="from" id="from"></span>
+</header>
+<div class="page">
+  <div class="with-side" id="split"><div class="main" id="body"></div><div class="drag-edge side-edge" id="sideEdge" title="Drag to change the width. Double-click for the default."></div><aside class="side" id="side"></aside></div>
+</div>
+<aside class="code-pane" id="codePane"></aside>
+
+<script src="../test-servers/loader.js"></script>
+<script src="../checks.js"></script>
+<script src="../summaries/tests.js"></script>
+<script src="../summaries/fuzz.js"></script>
+<script src="../summaries/coverage.js"></script>
+<script src="../summaries/mutation.js"></script>
+<script src="../summaries/duvet.js"></script>
+<script src="../summaries/proofs.js"></script>
+<script src="../summaries/conformance.js"></script>
+<script src="../summaries/examples.js"></script>
+<script src="../code/tree.js"></script>
+<script src="../code/pane.js"></script>
+<script src="../code/lines.js"></script>
+<script src="side.js"></script>
+<script>
+// Every check, for each library's code in every language, on one page: a block of rows per library, a
+// row per check and a column per language. Each row's cells come from that check's summary in
+// ../summaries/, the same code that draws the check's own page, so the two always show the same cell.
+// A click on a cell opens the check's page for that library and language. The Library and Language boxes
+// pick what shows; a PR shows only the code it is about (Checks.scopeFor). side.js draws the column of
+// facts beside the grid.
+
+const $ = id => document.getElementById(id);
+
+// all: show every check of a PR's code, also those the PR doesn't touch.
+const ui = { lib: Checks.readLibrary(), lang: Checks.readLanguage(), source: readSource(), all: Checks.readAll() };
+// What each summary read, by library: datas[lib][summary id], and for a PR mains[lib][summary id], what it
+// read on main to compare with. scope is Checks.prScope's for a PR: undefined while it is read, null on main.
+let datas = {}, mains = {}, loadKey = null, scope = null, scopeError = null;
+
+async function load() {
+  const key = ui.lib + "|" + ui.lang + "|" + ui.source;
+  if (key === loadKey) return draw();
+  loadKey = key;
+  datas = {}; mains = {};
+  scope = ui.source ? undefined : null;
+  scopeError = null;
+  draw();
+  if (!token()) return;
+  if (ui.source && !Checks.parsePR(ui.source)) return draw();
+  if (ui.source) {
+    // Without the PR's files, the grid shows all the code.
+    try { scope = await Checks.prScope(ui.source); } catch (e) { scopeError = e.message || String(e); scope = null; }
+    if (loadKey !== key) return;
+  }
+  for (const lib of grid().libs) {
+    datas[lib] = {};
+    mains[lib] = {};
+    for (const id of Checks.SUMMARIES) {
+      const update = data => { if (loadKey === key) { datas[lib][id] = data; later(); } };
+      Checks.summaries[id].load(lib, ui.source, update).then(update, e => update({ error: e.message || String(e) }));
+      // Main's results of the same code, to say which of the PR's results are new.
+      if (!scope) continue;
+      const main = data => { if (loadKey === key) { mains[lib][id] = data; later(); } };
+      Checks.summaries[id].load(lib, "", main).then(main, () => {});
+    }
+  }
+  draw();
+}
+
+// The libraries and languages the grid shows.
+const grid = () => Checks.gridOf(scope ? scope.all : null, ui.lib, ui.lang);
+
+// Summaries report often while they load; draw at most once a frame.
+let pending = false;
+function later() {
+  if (pending) return;
+  pending = true;
+  requestAnimationFrame(() => { pending = false; draw(); });
+}
+
+// ---------- drawing ----------
+function draw() {
+  $("from").innerHTML = Checks.sourceHtml(ui.source);
+  $("side").innerHTML = "";
+  if (!token()) return void ($("body").innerHTML = `<div class="note">Add a GitHub token on the dashboard's Settings page.</div>`);
+  if (ui.source && !Checks.parsePR(ui.source)) return void ($("body").innerHTML = `<div class="note">That is not a pull request: use a URL, owner/repo#N, or #N for commons.</div>`);
+  // The toggle shows as soon as the PR is known, so the page doesn't jump when its files arrive.
+  const toggle = ui.source ? Checks.allToggleHtml(ui.all) : "";
+  if (scope === undefined) return void ($("body").innerHTML = toggle + `<div class="note"><i class="spin"></i>Reading what the PR changes…</div>`);
+  $("body").innerHTML = toggle + (scopeError ? `<div class="errors">Couldn't read what the PR changes: ${escHtml(scopeError)}</div>` : "") + gridHtml();
+  $("side").innerHTML = Side.html({ source: ui.source, lang: ui.lang, impls: grid().impls, datas, onRead: later });
+}
+
+function gridHtml() {
+  const { libs, langs } = grid();
+  if (!libs.length) return `<div class="note">${ui.source ? "This PR changes none of the libraries' code." : "No code of this library in this language."}</div>`;
+  // On a PR, a library's block shows the checks that matter for the code the PR changes or tests, each
+  // against main; a line stands for the rest, and a click on it shows them.
+  const changes = lib => langs.some(l => scope.changed.has(lib + "|" + l));
+  const blocks = libs.map(lib => {
+    const { rows, hidden } = Checks.prRowsOf(lib, langs, ui.all ? null : scope);
+    const out = rows.map(row => ({
+      label: row.name, lines: scope ? 2 : row.lines, attrs: `data-open="${row.page}" data-lib="${escHtml(lib)}"`,
+      cells: langs.map(lang => ({ cell: Checks.prCellOf(Checks.summaries, datas[lib] || {}, mains[lib], lib, lang, row, scope), attrs: `data-open="${row.page}"` })),
+    }));
+    if (hidden) out.push({ fold: `▸ ${Checks.plural(hidden, "more check")}: ${changes(lib) ? "this PR doesn't touch what they check"
+      : `this PR changes no ${lib} code, so only its test servers and fuzz matter`}`,
+      attrs: `data-toggle="all"` });
+    return { lib, rows: out };
+  });
+  return Checks.gridHtml({ langs, lang: ui.lang, named: libs.length > 1 || !ui.lib, blocks });
+}
+
+// ---------- events ----------
+function pick(lib, lang) {
+  ui.lib = lib; $("lib").value = lib; Checks.writeLibrary(lib);
+  ui.lang = lang; $("lang").value = lang; Checks.writeLanguage(lang);
+  load();
+}
+$("body").addEventListener("click", e => {
+  const t = e.target.closest('[data-toggle="all"]');
+  if (t) { ui.all = Checks.pickAll(t); draw(); }
+});
+Checks.gridClicks($("body"), {
+  pickLang: lang => pick(ui.lib, lang),
+  pickLib: lib => pick(lib, ui.lang),
+  cell: td => Checks.openCheck(td.dataset.open, { lib: td.dataset.lib, lang: td.dataset.lang }),
+  row: th => Checks.openCheck(th.dataset.open, { lib: th.dataset.lib, lang: ui.lang }),
+});
+$("source").addEventListener("change", () => {
+  ui.source = $("source").value.trim();
+  writeSource(ui.source);
+  load();
+});
+
+// A "code" link in the side column opens its file in the code pane, marked with what the checks found.
+Side.codePane($("side"), $("codePane"), () => ({ impls: grid().impls, datas, ...Side.findingsRead(ui.source) }));
+// The edge between the grid and the side column sets the column's width. While it is dragged, the
+// column's right side stays where it was (right) and the grid's part takes the rest, so the edge stays
+// under the pointer. The grid's part is never narrower than the grid.
+let right = 0;
+const gap = () => parseFloat(getComputedStyle($("split")).columnGap) || 0;
+const gridWidth = () => ($("body").querySelector("table.grid") || $("body")).offsetWidth;
+Checks.dragWidth($("sideEdge"), $("side"), { key: "allChecksSide", from: "left", min: 380,
+  width: () => { right = $("side").getBoundingClientRect().right; return $("side").offsetWidth; },
+  max: () => right - $("body").getBoundingClientRect().left - gridWidth() - gap(),
+  set: px => {
+    $("side").style.flex = px == null ? "" : `0 0 ${px}px`;
+    $("side").style.maxWidth = px == null ? "" : "none";
+    $("body").style.flex = px == null || !right ? "" : `0 0 ${right - px - gap() - $("body").getBoundingClientRect().left}px`;
+  } });
+Checks.libraryBox($("lib"), lib => { ui.lib = lib; load(); });
+Checks.languageBox($("lang"), lang => { ui.lang = lang; load(); });
+$("source").value = ui.source;
+load();
+</script>
+</body>
+</html>
