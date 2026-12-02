@@ -1382,6 +1382,13 @@ jobs:
             exit 1
           fi
 
+      - name: Pick the fuzz seed
+        # The run below and the per-test pass make the same random examples from this seed.
+        if: inputs.fuzz != ''
+        env:
+          SEED: ${{ inputs.fuzz-seed }}
+        run: echo "FUZZ_SEED=${SEED:-$RANDOM$RANDOM}" >> "$GITHUB_ENV"
+
       - name: Orchestrated Commons_Run (make orchestrate)
         # THE single orchestrated entry point (Requirements 2.7, 6.1): one
         # invocation resolves every language from THIS working tree's
@@ -1415,7 +1422,7 @@ jobs:
           DOTNET_gcServer: "1"
           FOCUS: ${{ inputs.focus }}
           TESTSERVER_FUZZ: ${{ inputs.fuzz }}
-          TESTSERVER_FUZZ_SEED: ${{ inputs.fuzz-seed }}
+          TESTSERVER_FUZZ_SEED: ${{ env.FUZZ_SEED }}
           ESDK_TESTSERVER_KMS_SYMMETRIC_KEY_ARN: ${{ vars.ESDK_TEST_SERVER_KMS_SYMMETRIC_KEY_ARN }}
           ESDK_TESTSERVER_KMS_MRK_ARN: ${{ vars.ESDK_TEST_SERVER_KMS_MRK_ARN }}
           ESDK_TESTSERVER_KMS_MRK2_ARN: ${{ vars.ESDK_TEST_SERVER_KMS_MRK2_ARN }}
@@ -1434,7 +1441,7 @@ jobs:
           make orchestrate ORCHESTRATE_ARGS="${OVERLAY//@GITHUB_WORKSPACE@/$GITHUB_WORKSPACE} ${FOCUS:+focus=$FOCUS}"
 
       - name: Pick the Tests the per-test pass records
-        if: inputs.focus != ''
+        if: inputs.focus != '' && inputs.fuzz == ''
         env:
           EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -1442,6 +1449,13 @@ jobs:
           PRODUCT: esdk
           LANGUAGE_DIR: language-repo
         run: .github/scripts/select-per-test-tests.sh
+
+      - name: Pick the fuzz Tests the per-test pass records
+        # A fuzz run records the Test classes that ran random examples.
+        if: inputs.focus != '' && inputs.fuzz != ''
+        env:
+          PRODUCT: esdk
+        run: .github/scripts/select-fuzz-per-test-tests.sh
 
       - name: Record the lines each test runs
         # A second pass over the focus language's own pairs, one test at a time,
@@ -1453,6 +1467,8 @@ jobs:
           TESTSERVER_COVERAGE_DIR: ${{ runner.temp }}/per-test-coverage-raw
           TESTSERVER_PER_TEST_COVERAGE: "1"
           FOCUS: ${{ inputs.focus }}
+          TESTSERVER_FUZZ: ${{ inputs.fuzz }}
+          TESTSERVER_FUZZ_SEED: ${{ env.FUZZ_SEED }}
         run: |
           # This pass rewrites the JUnit results and the resolution record, and the
           # uploaded reports must show the full run above, so they are put back after.
