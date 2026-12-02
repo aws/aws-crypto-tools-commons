@@ -32,15 +32,6 @@
 # The tests call real AWS KMS and a DynamoDB keystore, so the test job takes on
 # an IAM role through GitHub OIDC and fails early, with a clear message, if that
 # role cannot be assumed. The prebuild job is given no AWS credentials.
-#
-# PULL REQUEST DESCRIPTION: the `resolve` job reads the calling pull request's
-# description for Test-Server-Override lines
-# (.github/scripts/resolve-test-server-refs.sh), so the calling workflow must
-# grant `pull-requests: read`. A commons pull request that names a DB-ESDK pull
-# request builds the DB-ESDK servers from that pull request's branch; a DB-ESDK
-# pull request that names a commons pull request checks out that commons
-# commit. The workflow file itself still comes from the ref the caller names in
-# `uses:`.
 
 name: DB-ESDK TestServer
 
@@ -51,8 +42,7 @@ on:
         description: >-
           The aws-crypto-tools-commons ref (branch, tag, or commit) to check out
           — the tests, model, orchestrator, and config. Leave empty to use the
-          commit that triggered the run, or the commons pull request a
-          Test-Server-Override line names.
+          commit that triggered the run.
         type: string
         default: ""
       dbe-repository:
@@ -107,10 +97,12 @@ permissions:
   actions: read
   # For the KMS OIDC token exchange.
   id-token: write
-  # The resolve job reads the pull request description.
-  pull-requests: read
 
 env:
+  # The DB-ESDK repository whose checkout replaces its servers' configured
+  # branch. Defaults to the calling repository when that is not commons, so a
+  # caller tests its own code instead of the configured branch.
+  DBE_REPOSITORY: ${{ inputs.dbe-repository || (github.repository != 'aws/aws-crypto-tools-commons' && github.repository || '') }}
   LANGUAGES: ${{ inputs.languages }}
   # Dependency caches are written only from the default branch, so every
   # branch restores the same warm set and pull requests never churn the cache
@@ -119,52 +111,11 @@ env:
   CARGO_INCREMENTAL: "0"
 
 jobs:
-  # Resolves the refs every job checks out, including any Test-Server-Override
-  # lines in the pull request description.
-  resolve:
-    name: resolve refs
-    runs-on: ${{ inputs.runner }}
-    permissions:
-      contents: read
-      pull-requests: read
-    outputs:
-      # An explicit commons-ref input wins over the triggering commit and over
-      # an override line.
-      commons_ref: ${{ inputs.commons-ref || steps.refs.outputs.commons_ref }}
-      dbe_repository: ${{ steps.refs.outputs.language_repository }}
-      dbe_ref: ${{ steps.refs.outputs.language_ref }}
-      language_branches: ${{ steps.refs.outputs.language_branches }}
-    steps:
-      - name: Check out the resolve script
-        uses: actions/checkout@v4
-        with:
-          repository: aws/aws-crypto-tools-commons
-          ref: ${{ github.repository == 'aws/aws-crypto-tools-commons' && github.sha || inputs.commons-ref }}
-          sparse-checkout: .github/scripts
-      - name: Resolve refs
-        id: refs
-        env:
-          REPOSITORY: ${{ github.repository }}
-          SHA: ${{ github.sha }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          HEAD_REF: ${{ github.head_ref }}
-          EVENT_BODY: ${{ github.event.pull_request.body }}
-          INPUT_COMMONS_REF: ${{ inputs.commons-ref }}
-          INPUT_LANGUAGE_REPOSITORY: ${{ inputs.dbe-repository }}
-          INPUT_LANGUAGE_REF: ${{ inputs.dbe-ref }}
-          GH_TOKEN: ${{ github.token }}
-        run: .github/scripts/resolve-test-server-refs.sh resolve
-
   # Resolves each heavy server's key and lists the servers with no prebuilt
   # binary, so the prebuild job compiles only those.
   plan:
     name: find servers to prebuild
     runs-on: ${{ inputs.runner }}
-    needs: resolve
-    env:
-      # The DB-ESDK repository whose checkout replaces its servers' configured
-      # branch: the calling repository when that is not commons.
-      DBE_REPOSITORY: ${{ needs.resolve.outputs.dbe_repository }}
     outputs:
       platform: ${{ steps.platform.outputs.platform }}
       matrix: ${{ steps.matrix.outputs.matrix }}
@@ -187,19 +138,14 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: aws/aws-crypto-tools-commons
-          ref: ${{ needs.resolve.outputs.commons_ref }}
-
-      - name: Point Test-Server-Override repositories at their pull request branches
-        env:
-          LANGUAGE_BRANCHES: ${{ needs.resolve.outputs.language_branches }}
-        run: .github/scripts/resolve-test-server-refs.sh apply
+          ref: ${{ inputs.commons-ref || (github.repository == 'aws/aws-crypto-tools-commons' && github.sha || '') }}
 
       - name: Check out the DB-ESDK repository under test
         if: env.DBE_REPOSITORY != ''
         uses: actions/checkout@v4
         with:
           repository: ${{ env.DBE_REPOSITORY }}
-          ref: ${{ needs.resolve.outputs.dbe_ref }}
+          ref: ${{ inputs.dbe-ref || (env.DBE_REPOSITORY == github.repository && github.sha || '') }}
           path: .dbe-product-repo
 
       - name: Rewrite the DBE repo SSH URL to public HTTPS
@@ -357,7 +303,7 @@ jobs:
   # Compiles each missing heavy server on its own runner, in parallel, and
   # publishes its binary; the test job fetches it and runs it there.
   prebuild:
-    needs: [resolve, plan]
+    needs: plan
     if: needs.plan.outputs.matrix != '[]'
     runs-on: ${{ inputs.runner }}
     strategy:
@@ -365,7 +311,6 @@ jobs:
       matrix:
         language: ${{ fromJSON(needs.plan.outputs.matrix) }}
     env:
-      DBE_REPOSITORY: ${{ needs.resolve.outputs.dbe_repository }}
       AWS_REGION: ${{ vars.DBESDK_TEST_SERVER_KMS_REGION || 'us-west-2' }}
       AWS_DEFAULT_REGION: ${{ vars.DBESDK_TEST_SERVER_KMS_REGION || 'us-west-2' }}
       GRADLE_OPTS: -Dorg.gradle.daemon=false
@@ -399,19 +344,14 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: aws/aws-crypto-tools-commons
-          ref: ${{ needs.resolve.outputs.commons_ref }}
-
-      - name: Point Test-Server-Override repositories at their pull request branches
-        env:
-          LANGUAGE_BRANCHES: ${{ needs.resolve.outputs.language_branches }}
-        run: .github/scripts/resolve-test-server-refs.sh apply
+          ref: ${{ inputs.commons-ref || (github.repository == 'aws/aws-crypto-tools-commons' && github.sha || '') }}
 
       - name: Check out the DB-ESDK repository under test
         if: env.DBE_REPOSITORY != ''
         uses: actions/checkout@v4
         with:
           repository: ${{ env.DBE_REPOSITORY }}
-          ref: ${{ needs.resolve.outputs.dbe_ref }}
+          ref: ${{ inputs.dbe-ref || (env.DBE_REPOSITORY == github.repository && github.sha || '') }}
           path: .dbe-product-repo
 
       - name: Ignore build outputs in the DB-ESDK checkout
@@ -660,16 +600,14 @@ jobs:
   # still lets this job run; a failed or cancelled one does not.
   dbesdk-test-server:
     name: ${{ inputs.focus && format('test {0} against every server', inputs.focus) || 'test every server pair' }}
-    needs: [resolve, plan, prebuild]
+    needs: [plan, prebuild]
     if: >-
       !cancelled()
-      && needs.resolve.result == 'success'
       && needs.plan.result == 'success'
       && (needs.prebuild.result == 'success' || needs.prebuild.result == 'skipped')
     runs-on: ${{ inputs.runner }}
 
     env:
-      DBE_REPOSITORY: ${{ needs.resolve.outputs.dbe_repository }}
       OVERLAY: ${{ needs.plan.outputs.overlay }}
       AWS_REGION: ${{ vars.DBESDK_TEST_SERVER_KMS_REGION || 'us-west-2' }}
       AWS_DEFAULT_REGION: ${{ vars.DBESDK_TEST_SERVER_KMS_REGION || 'us-west-2' }}
@@ -724,12 +662,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: aws/aws-crypto-tools-commons
-          ref: ${{ needs.resolve.outputs.commons_ref }}
-
-      - name: Point Test-Server-Override repositories at their pull request branches
-        env:
-          LANGUAGE_BRANCHES: ${{ needs.resolve.outputs.language_branches }}
-        run: .github/scripts/resolve-test-server-refs.sh apply
+          ref: ${{ inputs.commons-ref || (github.repository == 'aws/aws-crypto-tools-commons' && github.sha || '') }}
 
       - name: Check out the DB-ESDK repository under test
         # Only when a DB-ESDK checkout applies: check out that commit's servers
@@ -738,7 +671,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: ${{ env.DBE_REPOSITORY }}
-          ref: ${{ needs.resolve.outputs.dbe_ref }}
+          ref: ${{ inputs.dbe-ref || (env.DBE_REPOSITORY == github.repository && github.sha || '') }}
           path: .dbe-product-repo
 
       - name: Ignore build outputs in the DB-ESDK checkout
