@@ -140,7 +140,13 @@ a, button, select, summary, label:has(input[type=checkbox]), input[type=checkbox
 .code-pane .sw-changed { background:rgba(46,160,67,.35) !important; }
 .code-pane table.code { margin-top:4px; }
 .code-pane .mk i { font-style:normal; margin-right:2px; }
-.code-pane tr.changed td.ln { background:rgba(46,160,67,.18); color:var(--text); }
+/* On a PR, the lines it adds or changes get a green bar and tint; the lines it doesn't change are faded,
+   and come back to full on hover. The Code page's tree fades the files the same way. */
+.code-pane tr.changed td.ln { background:rgba(46,160,67,.35); color:var(--text); box-shadow:inset 3px 0 var(--green); font-weight:600; }
+.code-pane tr.changed td.src { background:rgba(46,160,67,.10); }
+.code-pane tr.same td, .list tr.same > td { opacity:.45; }
+.code-pane tr.same:hover td, .list tr.same:hover > td { opacity:1; }
+.code-pane .legend i.sw-same { display:inline-block; width:14px; height:10px; background:var(--dim) !important; opacity:.45; }
 .code-pane tr.found td.src { background:rgba(218,54,51,.18); }
 .code-pane tr.here td.ln { box-shadow:inset 3px 0 var(--blue); color:var(--text); font-weight:600; }
 .code-pane tr.note td { white-space:normal; font:13px/1.5 system-ui, sans-serif; color:var(--text); background:rgba(218,54,51,.08); padding:6px 8px; }
@@ -193,6 +199,15 @@ table.code { border-collapse:collapse; width:100%; font:12px/1.55 ui-monospace, 
 .m-br { color:#e3b341; }
 .m-duvet { color:#a5d6ff; }
 .m-proof { color:#d2a8ff; }
+.m-srv { color:#d2a8ff; }
+.m-loc { color:#79c0ff; }
+/* What Verus checks on a line, in the words of the Proofs page. */
+.m-proof.p-proven { color:#56d364; }
+.m-proof.p-no_panic { color:#7ee787; opacity:.7; }
+.m-proof.p-trusted { color:var(--dim); }
+.m-proof.p-unverified { color:#ff7b72; }
+.m-proof.p-ghost { color:#79c0ff; }
+.m-proof.p-verus_item { color:#d2a8ff; }
 
 /* ---------- the pane beside the code ---------- */
 main.split { display:grid; grid-template-columns:1fr; min-height:0; }

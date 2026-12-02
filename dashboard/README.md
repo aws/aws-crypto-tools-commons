@@ -17,6 +17,7 @@ The page calls the GitHub API from your browser. Paste a classic GitHub token (`
 ├── checks.js         # The libraries, each language's code and artifacts, and the grid's cells
 ├── summaries/        # How each check reads and counts one library's results
 ├── all-checks/       # All checks: every check for every library and language
+├── code/             # Code: every check's results for one library's code, by folder, file and line
 ├── test-servers/     # Test servers, Fuzz, Line coverage, Branch coverage and Mutation testing
 ├── duvet/            # Duvet and Duvet test reach
 ├── conformance/      # Smithy conformance

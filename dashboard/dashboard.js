@@ -3,6 +3,7 @@
 // that page when two sections share one. Each page fetches its own data.
 const CHECK_FRAMES = {
     'all-checks': ['allChecksFrame', 'all-checks/index.html'],
+    'code': ['codeFrame', 'code/index.html'],
     'test-servers': ['testServersFrame', 'test-servers/index.html'],
     'fuzz': ['fuzzFrame', 'test-servers/fuzz.html'],
     'duvet': ['duvetFrame', 'duvet/index.html'],
