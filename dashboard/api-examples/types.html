@@ -93,10 +93,12 @@
   <input type="file" id="load" accept=".json" hidden>
   <button class="btn" id="explore">Type explorer</button>
   <button class="btn" id="how">How it's made</button>
+  <label>PR <input type="text" id="source" placeholder="main, or paste a PR"></label>
   <span class="from" id="from"></span>
 </header>
 <main class="split" id="main">
   <section class="scroll page" id="left">
+    <div id="ci"></div>
     <div id="view"></div>
     <div id="legend"></div>
   </section>
@@ -152,13 +154,30 @@ const COMMONS = "https://github.com/" + COMMONS_REPO;
 const QUERY = new URLSearchParams(location.search);
 const REF = QUERY.get("ref") || "main";
 const RUST_REPO = "aws/aws-crypto-tools-rust";
-// An aws-crypto-tools-rust pull request, from ?pr= or from the PR box that the dashboard's tabs share, shows the
-// Rust API at its head commit, from its own CI's api-types-rust artifact. ?api=mpl|aws-kms-keyring opens one API.
-const PR = (() => {
-  const text = QUERY.get("pr") || QUERY.get("run") || sessionStorage.getItem("testServerSource") || "";
-  const m = text.match(/github\.com\/([^/\s]+\/[^/\s]+)\/pull\/(\d+)/) || text.match(/^([\w.-]+\/[\w.-]+)#(\d+)$/);
-  return m && m[1] === RUST_REPO ? { repo: m[1], n: +m[2] } : null;
-})();
+// SOURCE is the pull request from ?pr=, or else the PR box that every check page shares (loader.js's readSource).
+// Checks.parsePR reads it. PR is the aws-crypto-tools-rust pull request whose API the page shows, at its head
+// commit, from its own CI's api-types-rust artifact. A commons PR shows the Rust PR that its Test-Server-Override
+// line names. Any other PR has no Rust API, so the page shows main and NO_RUST says so in the bar.
+// ?api=mpl|aws-kms-keyring opens one API.
+const SOURCE = (QUERY.get("pr") || readSource()).trim();
+let PR = null, NO_RUST = false;
+async function findRustPr() {
+  const want = Checks.parsePR(SOURCE);
+  if (!want) return;
+  if (want.repo === RUST_REPO) {
+    PR = want;
+    return;
+  }
+  if (want.repo === COMMONS_REPO && token()) {
+    try {
+      const named = (await Checks.prsFor(SOURCE)).find(p => p.repo === RUST_REPO);
+      if (named) PR = { repo: named.repo, n: named.n };
+    } catch (err) {
+      console.warn(`${SOURCE}: ${err.message}`);
+    }
+  }
+  NO_RUST = !PR;
+}
 const OPEN_API = QUERY.get("api");
 let rust = null, others = null, usage = null, expectations = { rules: {} }, proposals = null;
 const sources = {}, files = {};  // each part's CI run, and the files in its artifact
@@ -850,9 +869,13 @@ function notes() {
 function foot() {
   const prShown = !!(PR && sources.rust && sources.rust.pr);
   const rust = sources.rust && (!PR || prShown) ? { url: sources.rust.url, at: sources.rust.at } : null;
-  // A PR whose CI has no API types yet shows main's.
-  $("from").innerHTML = PR && !prShown ? `${Checks.sourceHtml(`${PR.repo}#${PR.n}`)} · no API types yet, so ${Checks.fromHtml("", sources.rust && { url: sources.rust.url, at: sources.rust.at })}`
-    : Checks.fromHtml(PR ? `${PR.repo}#${PR.n}` : "", rust);
+  const main = Checks.fromHtml("", sources.rust && { url: sources.rust.url, at: sources.rust.at });
+  // A commons PR names the Rust PR it shows, like "aws-crypto-tools-commons#89 → aws-crypto-tools-rust#179".
+  const via = PR && Checks.parsePR(SOURCE).repo !== RUST_REPO ? `${Checks.sourceHtml(SOURCE)} → ` : "";
+  // A PR with no Rust PR, or whose CI has no API types yet, shows main's.
+  $("from").innerHTML = NO_RUST ? `${Checks.sourceHtml(SOURCE)} has no Rust API; showing ${main}`
+    : PR && !prShown ? `${via}${Checks.sourceHtml(`${PR.repo}#${PR.n}`)} · no API types yet, so ${main}`
+    : via + Checks.fromHtml(PR ? `${PR.repo}#${PR.n}` : "", rust);
   $("from").title = [["Other languages", "others"], ["Customer code", "usage"]]
     .map(([name, k]) => `${name}: ${sources[k] ? `CI run, ${ago(sources[k].at)}` : "the copy in this branch"}`).join("\n");
 }
@@ -890,6 +913,15 @@ $("propose").addEventListener("click", e => {
   pane = [];
   renderPane();
   draw();
+});
+// The PR box: writeSource shares the value with the other check pages and puts it in ?run=. ?pr= would win over
+// it, so it goes, and the page reloads to read the new PR's API.
+$("source").value = SOURCE;
+$("source").addEventListener("change", () => {
+  writeSource($("source").value.trim());
+  const q = new URLSearchParams(location.search);
+  q.delete("pr");
+  location.search = "?" + q;
 });
 $("loadBtn").addEventListener("click", () => $("load").click());
 $("load").addEventListener("change", e => {
@@ -1005,7 +1037,8 @@ function useProposals(found) {
   foot();
 }
 
-Promise.all([loadPart("rust"), loadPart("others"), loadPart("usage"), json("expectations.json")]).then(([r, o, u, x]) => {
+if (token()) Checks.showCi($("ci"), Checks.parsePR(SOURCE) ? SOURCE : "");
+findRustPr().then(() => Promise.all([loadPart("rust"), loadPart("others"), loadPart("usage"), json("expectations.json")])).then(([r, o, u, x]) => {
   if (!r && !o) {
     $("view").textContent = "Could not load types-rust.json or types-others.json.";
     return;

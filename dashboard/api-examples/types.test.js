@@ -122,7 +122,7 @@ async function open(files = {}, search = "", github = null, sharedPr = null) {
     "proposals.json": null, ...files };
   const els = {};
   const document = {
-    getElementById: id => els[id] || (els[id] = { innerHTML: "", textContent: "", value: "", on: {}, classList: { add() {}, remove() {} },
+    getElementById: id => els[id] || (els[id] = { innerHTML: "", textContent: "", value: "", on: {}, dataset: {}, classList: { add() {}, remove() {} },
       style: { setProperty() {} }, addEventListener(type, f) { this.on[type] = f; } }),
     querySelectorAll: () => [],
   };
@@ -137,9 +137,16 @@ async function open(files = {}, search = "", github = null, sharedPr = null) {
   };
   const localStorage = { getItem: key => (github && key === "github-dashboard-token" ? "a token" : null), setItem() {}, removeItem() {} };
   const sessionStorage = { getItem: key => (key === "testServerSource" ? sharedPr : null), setItem() {}, removeItem() {} };
-  // checks.js reads the Library box's pick from the page's URL and the tab's storage.
-  Object.assign(globalThis, { location: { search }, sessionStorage, history: { replaceState() {} } });
-  new Function("document", "fetch", "location", "localStorage", "sessionStorage", "Checks", SCRIPT)(document, fetch, { search }, localStorage, sessionStorage, Checks);
+  // checks.js reads the Library box's pick from the page's URL and the tab's storage, and GitHub through
+  // loader.js's ghJson. readSource and writeSource stand in for loader.js's: writeSource records what the PR
+  // box wrote.
+  const location = { search };
+  const written = [];
+  Object.assign(globalThis, { location, sessionStorage, history: { replaceState() {} },
+    ghJson: async p => { const r = await fetch(API + p); if (!r.ok) throw new Error(`GitHub ${r.status} for ${p}`); return r.json(); },
+    readSource: () => new URLSearchParams(search).get("run") ?? sharedPr ?? "",
+    writeSource: value => written.push(value) });
+  new Function("document", "fetch", "location", "localStorage", "sessionStorage", "Checks", SCRIPT)(document, fetch, location, localStorage, sessionStorage, Checks);
   await new Promise(resolve => setTimeout(resolve, github ? 200 : 20));
   // A click on an element in #id that matches each selector in `matches`, with that selector's dataset.
   const click = (id, matches) => els[id].on.click({ target: { closest: s => (s in matches ? { dataset: matches[s], classList: { add() {} } } : null) } });
@@ -151,6 +158,8 @@ async function open(files = {}, search = "", github = null, sharedPr = null) {
   const NAMES = { esdk: "ESDK", mpl: "MPL", dbesdk: "DB-ESDK" };
   const page = {
     els,
+    location,
+    written,
     pickLib: lib => pick("lib", NAMES[lib]),
     pickApi: key => {
       const [lib, id] = key.split("|");
@@ -509,6 +518,9 @@ const CI = {
   [`${RUST_REPO}/pulls/8`]: { head: { sha: "c8" } },
   [`${RUST_REPO}/actions/runs?head_sha=c8&per_page=50`]: { workflow_runs: [run(3, "aws/aws-crypto-tools-rust")] },
   [`${RUST_REPO}/actions/runs/3/artifacts?per_page=100`]: { artifacts: [] },
+  // Commons #89 tests Rust #7 through its Test-Server-Override line, and commons #94 names no PR.
+  "repos/aws/aws-crypto-tools-commons/pulls/89": { head: { sha: "m89" }, body: "```\nTest-Server-Override: aws/aws-crypto-tools-rust#7\n```" },
+  "repos/aws/aws-crypto-tools-commons/pulls/94": { head: { sha: "m94" }, body: "" },
 };
 
 // The notes in How it's made start with the note of the Rust data the page shows.
@@ -520,9 +532,33 @@ test("with no pull request the page shows Rust main from the daily run", async (
   assert.match(page.els.from.innerHTML, /^main · <a href="https:\/\/example.com\/runs\/1" target="_blank">[^<]+<\/a>$/);
 });
 
-test("a pull request in another repository leaves the page on Rust main", async () => {
-  const page = await open({}, "", CI, "aws/aws-crypto-tools-commons#94");
-  assert.match(page.how(), NOTES);
+test("a pull request with no Rust PR leaves the page on Rust main, and the bar says so", async () => {
+  for (const [source, name] of [["aws/aws-crypto-tools-commons#94", "aws-crypto-tools-commons#94"], ["#94", "aws-crypto-tools-commons#94"],
+    ["https://github.com/aws/aws-encryption-sdk-java/pull/2197/files", "aws-encryption-sdk-java#2197"]]) {
+    const page = await open({}, "", CI, source);
+    assert.match(page.how(), NOTES, source);
+    assert.match(page.els.from.innerHTML, new RegExp(`>${name}</a> has no Rust API; showing main · <a href="https://example.com/runs/1"`), source);
+  }
+});
+
+test("a commons pull request shows the Rust PR its Test-Server-Override line names", async () => {
+  const page = await open({}, "", CI, "aws/aws-crypto-tools-commons#89");
+  assert.match(page.how(), /<p class="dim" id="notes">Rust PR 7\./);
+  assert.match(page.els.from.innerHTML, /^<a [^>]*>aws-crypto-tools-commons#89<\/a> → <a [^>]*>aws-crypto-tools-rust#7<\/a> · <a href="https:\/\/example.com\/runs\/2"/);
+});
+
+test("the PR box shows the shared value, takes any form of PR link, and reloads the page on it", async () => {
+  for (const source of ["https://github.com/aws/aws-crypto-tools-rust/pull/7/", "https://github.com/aws/aws-crypto-tools-rust/pull/7/files"]) {
+    const page = await open({}, "", CI, source);
+    assert.strictEqual(page.els.source.value, source);
+    assert.match(page.how(), /<p class="dim" id="notes">Rust PR 7\./, source);
+  }
+  const page = await open({}, "?pr=aws%2Faws-crypto-tools-rust%238&lang=java");
+  assert.strictEqual(page.els.source.value, "aws/aws-crypto-tools-rust#8");
+  page.els.source.value = " aws/aws-crypto-tools-rust#7 ";
+  page.els.source.on.change();
+  assert.deepStrictEqual(page.written, ["aws/aws-crypto-tools-rust#7"]);
+  assert.strictEqual(page.location.search, "?lang=java");
 });
 
 test("a Rust pull request in the shared PR box shows its API from its own CI", async () => {
