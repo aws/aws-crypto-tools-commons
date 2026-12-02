@@ -33,7 +33,7 @@ import org.junit.platform.launcher.TestPlan;
  * That only works because the Tests run one at a time. The files go under
  * {@code <coverage dir>/<language>/tests/}, and
  * {@code <coverage dir>/tests.jsonl} gets one line naming the test, its result,
- * and its file number. {@code test-server-common/tools/per_test_coverage.py}
+ * and its file number, plus {@code "source": "fuzz"} and the random example in a fuzz run. {@code test-server-common/tools/per_test_coverage.py}
  * turns the files into line numbers after the run.
  *
  * <p>It runs when {@value #SWITCH_VARIABLE} is set and {@value #DIRECTORY_VARIABLE}
@@ -154,6 +154,12 @@ public final class PerTestCoverage implements TestExecutionListener {
         line.put("junit_id", test.getUniqueId());
         line.put("status", status);
         line.put("file", file);
+        // A run with TESTSERVER_FUZZ set is a fuzz run: every test in it is marked, and a test of a random
+        // example also gets that example's list, seed, number and value.
+        if (Fuzz.configured().count() > 0) {
+            line.put("source", "fuzz");
+            Fuzz.exampleIn(test.getDisplayName()).ifPresent(example -> line.put("fuzz", example));
+        }
         try {
             index.write(JSON.writeValueAsString(line));
             index.newLine();

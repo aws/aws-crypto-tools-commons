@@ -1,0 +1,98 @@
+// dashboard/summaries/mutation.js: the mutation results.json files each implementation's CI uploads.
+// Load it after ../test-servers/loader.js and ../checks.js.
+// A results.json has the shape test-server-common/tools/mutation/results.py writes. Its summary.scope
+// says what was mutated: "changed" is a pull request's changed lines, "full" is the whole library.
+(() => {
+"use strict";
+const C = typeof Checks !== "undefined" ? Checks : require("../checks.js");
+
+// data: {lib, source, loading, langs}. langs[lang] is one language's result, for each language whose code
+// has mutation testing (the mutation field of Checks.IMPLEMENTATIONS):
+//   {status: "load"}                  still loading
+//   {status: "none", why}             no results; why is the cell's tooltip
+//   {status: "err", error}            could not be read
+//   {status: "done", repo, scope, counts, parts: [{art, results}]}
+// counts holds the mutants of every part by status, leaving out not_sampled. art is GitHub's artifact.
+const loads = new Map();
+
+// Tallies the mutants of one or more results.json files.
+function tally(parts) {
+  const counts = {};
+  for (const p of parts) for (const m of p.results.mutants || []) if (m.status !== "not_sampled") counts[m.status] = (counts[m.status] || 0) + 1;
+  return counts;
+}
+const scopeOf = s => s.scope || (s.flags && s.flags.changed_since ? "changed" : "full");
+
+async function readResults(repo, art) {
+  return cachedArtifact(repo, art, () => {}, async (zip, entries) => {
+    const file = entries.find(e => e.name.endsWith("results.json"));
+    return file ? JSON.parse(await zipText(zip, file)) : null;
+  }, "mut1");
+}
+
+// The reason one language has no results: its CI does not upload any, the PR has nothing in its
+// repository, or no run uploaded them yet.
+async function noneWhy(impl, source) {
+  if (!impl.mutation.length) return "not set up";
+  if (source && !(await C.prsFor(source)).some(p => p.repo === impl.repo)) return "not in this PR";
+  return source ? "no run yet" : "not set up";
+}
+
+function load(lib, source, onUpdate = () => {}) {
+  const key = lib + "|" + source;
+  if (loads.has(key)) return loads.get(key);
+  const data = { lib, source, loading: true, langs: {} };
+  const impls = C.implementationsOf(lib).filter(i => i.mutation !== undefined);
+  for (const i of impls) data.langs[i.lang] = { status: "load" };
+  const done = (async () => {
+    await Promise.all(impls.map(async impl => {
+      try {
+        const arts = (await Promise.all(impl.mutation.map(name => C.artifactFor(impl.repo, name, source)))).filter(Boolean);
+        const parts = (await Promise.all(arts.map(async art => ({ art, results: await readResults(impl.repo, art) }))))
+          .filter(p => p.results);
+        data.langs[impl.lang] = parts.length
+          ? { status: "done", repo: impl.repo, parts, counts: tally(parts),
+            scope: parts.some(p => scopeOf(p.results.summary || {}) === "changed") ? "changed" : "full" }
+          : { status: "none", why: await noneWhy(impl, source) };
+      } catch (e) {
+        data.langs[impl.lang] = { status: "err", error: e.message || String(e) };
+      }
+      onUpdate(data);
+    }));
+    data.loading = false;
+    onUpdate(data);
+    return data;
+  })();
+  loads.set(key, done);
+  return done;
+}
+
+// The mutants row of one language. Mutants that are unviable or not sampled are not counted.
+function cells(data, lang) {
+  const impl = data && data.lib ? C.implementationOf(data.lib, lang) : null;
+  if (!impl) return { mutants: { state: "empty" } };
+  if (impl.mutation === undefined) return { mutants: { state: "na", text: "—", title: "doesn't apply" } };
+  const r = data.langs && data.langs[lang];
+  if (!r || r.status === "load") return { mutants: data.loading === false ? { state: "none", text: "", title: "not set up" } : { state: "load", text: "" } };
+  if (r.status === "err") return { mutants: { state: "err", text: "couldn't read", title: r.error } };
+  if (r.status === "none") return { mutants: { state: "none", text: "", title: r.why || "not set up" } };
+  const n = r.counts;
+  const killed = (n.killed || 0) + (n.timed_out || 0), survived = n.survived || 0, uncovered = n.not_covered || 0;
+  const title = `${C.fmt(killed)} caught, ${C.fmt(survived)} survive, ${C.fmt(uncovered)} not covered`;
+  if (r.scope === "changed") {
+    if (survived + uncovered) return { mutants: { state: "fail", text: `${C.fmt(survived + uncovered)} survive`, title } };
+    if (killed) return { mutants: { state: "pass", text: "all caught", title } };
+    return { mutants: { state: "zero", text: "no changes", title } };
+  }
+  return { mutants: C.shareCell(killed, killed + survived + uncovered, title) };
+}
+
+// The word for a mutant's status in results.json, the same word the cells' tooltips use. A mutant that
+// timed out is caught: a test hung on it.
+const WORDS = { killed: "caught", timed_out: "caught", survived: "survive", unviable: "unviable", not_covered: "not covered" };
+const word = status => WORDS[status] || String(status).replace(/_/g, " ");
+
+const summary = { load, cells, tally, scopeOf, word };
+if (typeof module !== "undefined") module.exports = summary;
+else Checks.summaries.mutation = summary;
+})();

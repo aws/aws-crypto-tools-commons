@@ -1,0 +1,83 @@
+// Run with: node --test dashboard/all-checks/side.test.js
+// Tests how the column beside the All checks grid sums up CI runs.
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert");
+const S = require("./side.js");
+
+const run = (id, workflow_id, name, created_at, status, conclusion = null) => ({ id, workflow_id, name, created_at, status, conclusion });
+const NOW = Date.parse("2026-12-02T12:00:00Z");
+
+test("daily CI shows the newest scheduled run of each workflow that still has a schedule", async () => {
+  // GitHub names a run of a file it couldn't read after the file, so run 1 is still CI's.
+  const runs = [run(1, 10, ".github/workflows/ci.yml", "2026-11-01T00:00:00Z", "completed", "failure"),
+    run(2, 10, "CI", "2026-12-02T00:00:00Z", "completed", "success"),
+    run(3, 20, "Benchmarks", "2026-10-30T00:00:00Z", "completed", "success")];
+  const workflows = [{ id: 10, name: "CI", path: "ci.yml", state: "active" }, { id: 20, name: "Benchmarks", path: "bench.yml", state: "active" }];
+  // The benchmarks' file no longer has a schedule: only a check of the event name is left.
+  const files = { "ci.yml": "on:\n  schedule:\n    - cron: '0 15 * * *'\n", "bench.yml": "on:\n  workflow_dispatch:\njobs:\n  if: github.event_name != 'schedule'\n" };
+  const got = await S.dailyCi(runs, workflows, async path => files[path]);
+  assert.deepStrictEqual(got.map(r => [r.id, r.name]), [[2, "CI"]]);
+});
+
+test("a scheduled run's cell says passed, failed or running, and stopped after a week without one", () => {
+  const at = "2026-12-02T00:00:00Z";
+  assert.deepStrictEqual(S.runCell(run(1, 1, "CI", at, "completed", "success"), NOW), { state: "pass", text: "passed" });
+  assert.deepStrictEqual(S.runCell(run(1, 1, "CI", at, "completed", "timed_out"), NOW), { state: "fail", text: "failed" });
+  assert.deepStrictEqual(S.runCell(run(1, 1, "CI", at, "queued"), NOW), { state: "load", text: "running" });
+  assert.deepStrictEqual(S.runCell(run(1, 1, "CI", at, "completed", "cancelled"), NOW), { state: "zero", text: "cancelled" });
+  assert.deepStrictEqual(S.runCell(run(1, 1, "CI", "2026-11-20T00:00:00Z", "completed", "success"), NOW),
+    { state: "fail", text: "stopped", title: "no scheduled run for 12 days" });
+});
+
+test("a PR's checks cell uses the CI line's words", () => {
+  assert.deepStrictEqual(S.checksCell({ failed: [{ name: "Build" }], running: 2, total: 9 }), { state: "fail", text: "1 failed", title: "Build" });
+  assert.deepStrictEqual(S.checksCell({ failed: [], running: 2, total: 9 }), { state: "load", text: "2 running" });
+  assert.deepStrictEqual(S.checksCell({ failed: [], running: 0, total: 9 }), { state: "pass", text: "all 9 pass" });
+});
+
+test("findings group by title in CI's order, without failed-check and API findings", () => {
+  const f = (title, kind = "x", check = "c") => ({ title, kind, check });
+  const got = S.groupFindings([f("Untested branch"), f("Mutant survived"), f("Untested branch"), f("Check failed", "check-failed"),
+    f("New API", "api-new", "api"), f("Smithy conformance")]);
+  assert.deepStrictEqual(got.map(g => [g.heading, g.findings.length]),
+    [["2 untested branches", 2], ["1 mutant survives", 1], ["Smithy conformance", 1]]);
+});
+
+test("a failed check that no finding explains is listed, but not the one that sums up the required checks", () => {
+  const failed = [{ name: "pr-ci-all-required" }, { name: "Patch coverage (mpl) / mpl patch coverage" }, { name: "Build (esdk)" }];
+  const fs = [{ links: { ci_name: "Patch coverage (mpl)" } }];
+  assert.deepStrictEqual(S.unexplained(failed, fs).map(c => c.name), ["Build (esdk)"]);
+});
+
+test("a finding shows its facts by name, and a duvet test reach finding links its test and quotes its spec", () => {
+  const branch = S.findingHtml({ kind: "branch-not-taken", title: "Untested branch", what: "No test makes `x != 1` true." }, "o/r", "s", () => {});
+  assert.match(branch, /<span class="k">never true<\/span><span class="v"><code>x != 1<\/code><\/span>/);
+  const mutant = S.findingHtml({ kind: "mutant-survived", title: "Mutant survived", what: "Changing `>=` to `>` still passes all 60 tests.",
+    why: ["They differ only when `n` equals `MAX`, and no test checks that."], evidence: { mutant: { description: "replace >= with >", tests_run: 60 } } }, "o/r", "s", () => {});
+  assert.match(mutant, /<code>&gt;=<\/code> → <code>&gt;<\/code>/);
+  assert.match(mutant, /60 tests/);
+  assert.match(mutant, /<code>n == MAX<\/code>/);
+  const reach = S.findingHtml({ kind: "duvet-test-misses-code", title: "A duvet test never runs this code", what: "The test at T.java:8 runs, but never reaches lines 4-5.",
+    evidence: { test: { repository: "o/t", commit: "c", path: "a/T.java", line: 8 }, regions: [["f.rs", 4, 5]],
+      requirement: { target: "spec/framework/k.md#ondecrypt", quote: "It MUST fail on [x](../s.md#x)." } } }, "o/r", "s", () => {});
+  assert.match(reach, /data-code="a\/T.java" data-repo="o\/t" data-sha="c" data-line="8"/);
+  assert.match(reach, /lines 4–5/);
+  assert.match(reach, /<blockquote class="spec">It <b>MUST<\/b> fail on x\./);
+  assert.match(reach, /framework\/k.md#ondecrypt" target="_blank">k · ondecrypt ↗/);
+});
+
+test("a PR's API findings make one line under its title, and none when it changes no public API", () => {
+  const f = (kind, what, api = "caching-cmm") => ({ kind, check: "api", what, evidence: { lib: "mpl", api } });
+  const added = S.apiLine([f("api-new", "New API: Caching CMM."), { kind: "line-not-run", check: "lines" }]);
+  assert.deepStrictEqual(added, { text: "Adds 1 public API: Caching CMM", title: "New API: Caching CMM.", params: { api: "mpl|caching-cmm" } });
+  const changed = S.apiLine([f("api-option-changed", "`ttl` on the Caching CMM took `u64`, and now takes `Duration`."),
+    f("api-option-changed", "`limit` on the Caching CMM took `u32`, and now takes `u64`.")]);
+  assert.strictEqual(changed.text, "Changes 2 options on the Caching CMM");
+  const mixed = S.apiLine([f("api-new", "New API: AWS KMS keyring.", "aws-kms-keyring"), f("api-option-new", "New option `ttl` on the Caching CMM, taking `u64`."),
+    f("api-option-removed", "`limit` is gone from the Caching CMM."), f("api-removed", "The Old keyring is gone.", "old")]);
+  assert.strictEqual(mixed.text, "Adds 1 public API: AWS KMS keyring; removes 1 public API: Old keyring; adds 1 option to the Caching CMM; removes 1 option from the Caching CMM");
+  assert.deepStrictEqual(mixed.params, {});
+  assert.strictEqual(S.apiLine([{ kind: "line-not-run", check: "lines" }]), null);
+  assert.match(S.apiLineHtml(added), /Adds 1 public API: Caching CMM · <a class="api-link" href="..\/index.html\?api=mpl%7Ccaching-cmm#api-types" data-api="mpl\|caching-cmm">review types ↗<\/a>/);
+});
