@@ -49,3 +49,20 @@ test("a failed check that no finding explains is listed, but not the one that su
   const fs = [{ links: { ci_name: "Patch coverage (mpl)" } }];
   assert.deepStrictEqual(S.unexplained(failed, fs).map(c => c.name), ["Build (esdk)"]);
 });
+
+test("a finding shows its facts by name, and a duvet test reach finding links its test and quotes its spec", () => {
+  const branch = S.findingHtml({ kind: "branch-not-taken", title: "Untested branch", what: "No test makes `x != 1` true." }, "o/r", "s", () => {});
+  assert.match(branch, /<span class="k">never true<\/span><span class="v"><code>x != 1<\/code><\/span>/);
+  const mutant = S.findingHtml({ kind: "mutant-survived", title: "Mutant survived", what: "Changing `>=` to `>` still passes all 60 tests.",
+    why: ["They differ only when `n` equals `MAX`, and no test checks that."], evidence: { mutant: { description: "replace >= with >", tests_run: 60 } } }, "o/r", "s", () => {});
+  assert.match(mutant, /<code>&gt;=<\/code> → <code>&gt;<\/code>/);
+  assert.match(mutant, /60 tests/);
+  assert.match(mutant, /<code>n == MAX<\/code>/);
+  const reach = S.findingHtml({ kind: "duvet-test-misses-code", title: "A duvet test never runs this code", what: "The test at T.java:8 runs, but never reaches lines 4-5.",
+    evidence: { test: { repository: "o/t", commit: "c", path: "a/T.java", line: 8 }, regions: [["f.rs", 4, 5]],
+      requirement: { target: "spec/framework/k.md#ondecrypt", quote: "It MUST fail on [x](../s.md#x)." } } }, "o/r", "s", () => {});
+  assert.match(reach, /data-code="a\/T.java" data-repo="o\/t" data-sha="c" data-line="8"/);
+  assert.match(reach, /lines 4–5/);
+  assert.match(reach, /<blockquote class="spec">It <b>MUST<\/b> fail on x\./);
+  assert.match(reach, /framework\/k.md#ondecrypt" target="_blank">k · ondecrypt ↗/);
+});

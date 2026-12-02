@@ -141,6 +141,18 @@ a, button, select, summary, label:has(input[type=checkbox]), input[type=checkbox
 .card pre.src { margin:4px 0 0; padding:4px 8px; background:var(--bg); border:1px solid var(--line); border-radius:4px;
   font-size:12px; white-space:pre-wrap; word-break:break-word; }
 .card a.code-link code { color:var(--blue); }
+/* One finding: where, its code, then its facts as name and value, and a spec quote in its own box. */
+.card ul.findings { list-style:none; padding-left:0; }
+.card li.finding { margin:0 0 12px; padding:8px 10px; background:var(--bg); border:1px solid var(--line); border-radius:6px; }
+.card li.finding .at { margin-bottom:4px; }
+.card li.finding pre.src { margin:0 0 6px; border-left:3px solid #f85149; }
+.card .fact { display:flex; gap:10px; align-items:baseline; margin:3px 0; font-size:13px; }
+.card .fact .k { flex:none; width:110px; color:var(--dim); font-size:12px; text-transform:uppercase; letter-spacing:.03em; }
+.card .fact .v { flex:1; min-width:0; color:var(--text); }
+.card blockquote.spec { margin:8px 0 2px; padding:8px 12px; border-left:3px solid var(--blue); background:rgba(56,139,253,.08);
+  border-radius:0 6px 6px 0; color:var(--text); font-size:14px; line-height:1.5; }
+.card blockquote.spec b { color:#ffa657; }
+.card blockquote.spec .where { margin-top:4px; font-size:12px; }
 
 /* A file of the PR, opened from a "code" link, over the right part of the page. */
 .code-pane { display:none; position:fixed; top:0; right:0; bottom:0; width:min(900px, 70vw); z-index:20; overflow:auto;
