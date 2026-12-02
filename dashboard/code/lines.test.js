@@ -60,6 +60,16 @@ test("every row of a line's column has words", () => {
   for (const [label, v] of empty) assert.ok(v.replace(/<[^>]+>/g, "").trim(), `${label} has words`);
 });
 
+test("a line marked from its branch sides says the per-test data can't name its tests", () => {
+  const impl = C.implementationOf("MPL", "rust");
+  const marks = new Map([[5, { server: true, local: false, run: true, br: [1, 2], fromSides: { server: 417, local: 0 }, notes: [], mutants: [], allMutants: [] }]]);
+  const c = { file: "mpl/src/k.rs", impl, marks, cov: { server: new Map([[2, 7]]), local: new Map() }, onPr: false };
+  const text = Object.fromEntries(L.rows(c, 5, { server: L.indexJsonl(jsonl), local: L.indexJsonl("") }).map(([k, v]) => [k, v.replace(/<[^>]+>/g, "")]));
+  assert.match(text["Test server tests"], /^it ran, but the per-test data has no record of this line/);
+  assert.match(text["Local tests"], /^the per-test data has no record of this line/);
+  assert.strictEqual(text["Times run"], "coverage keeps no count for this line, only for its branch sides: the test server took them 417 times · local tests 0 times");
+});
+
 // The ↗ links of a line's column, each as the section and params it gives Checks.openCheck.
 const linksOf = html => [...html.matchAll(/<a class="go" data-go-section="([^"]+)"([^>]*)>/g)].map(([, section, attrs]) => ({
   section, ...Object.fromEntries([...attrs.matchAll(/data-go-(\w+)="([^"]*)"/g)].map(([, k, v]) => [k, v.replace(/&#39;/g, "'").replace(/&quot;/g, '"')])),

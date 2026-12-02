@@ -199,12 +199,13 @@ function list(items) {
 }
 // The tests that ran the line, grouped by their class, failed ones in red.
 // link(t) is the ↗ after a test.
-function testsHtml(index, c, n, what, link) {
+// empty is what to say when no test in the index ran the line.
+function testsHtml(index, c, n, what, link, empty = `no ${what} runs it`) {
   if (index === undefined) return reading;
   if (index.error) return `<span class="errors">Couldn't read them: ${esc(index.error)}</span>`;
   if (index.none) return esc(index.none);
   const tests = testsOn(index, c.file, n);
-  if (!tests.length) return `no ${what} runs it`;
+  if (!tests.length) return empty;
   return C.plural(tests.length, what) + groupedHtml(tests, link);
 }
 // Tests grouped by their class, five shown and the rest under "and N more". extra(t) is shown after a
@@ -247,14 +248,20 @@ function rows(c, n, state = {}) {
   const out = [];
   if (c.onPr) out.push(["This PR", c.changed === null ? "changes this file; GitHub shows no line changes"
     : c.changed && c.changed.has(n) ? "<b>changed in this PR</b>" : "not changed in this PR"]);
+  // On a line with branch sides but no line count (tree.js lineMarks), the per-test data, which lists
+  // lines, has no record of it either, so the tests that ran it are unknown.
+  const sides = m.fromSides;
+  const unknown = ran => sides ? `${ran ? "it ran, but " : ""}the per-test data has no record of this line: Rust's coverage keeps only its branch sides, as in an #[async_trait] fn` : undefined;
   const serverTest = t => go("test-servers", { ...lib, test: t.test }, "Open this test on Test servers");
-  out.push(["Test server tests", testsHtml(state.server, c, n, "test server test", serverTest),
+  out.push(["Test server tests", testsHtml(state.server, c, n, "test server test", serverTest, unknown(m.server)),
     C.LIBRARY[c.impl.lib].product ? go("test-servers", lib, "Open Test servers") : ""]);
-  out.push(["Local tests", testsHtml(state.local, c, n, "local test", t => searchLink(c.repo, t)),
+  out.push(["Local tests", testsHtml(state.local, c, n, "local test", t => searchLink(c.repo, t), unknown(m.local)),
     cov ? go("line-coverage", here, "Open Line coverage at this line") : ""]);
-  const hits = map => map && map.has(n) ? `${C.fmt(map.get(n))} ${map.get(n) === 1 ? "time" : "times"}` : null;
+  const times = k => `${C.fmt(k)} ${k === 1 ? "time" : "times"}`;
+  const hits = map => map && map.has(n) ? times(map.get(n)) : null;
   const srv = cov && hits(cov.server), loc = cov && hits(cov.local);
   out.push(["Times run", !cov ? "no coverage for this file"
+    : !srv && !loc && sides ? `coverage keeps no count for this line, only for its branch sides: the test server took them ${times(sides.server)} · local tests ${times(sides.local)}`
     : !srv && !loc ? "coverage doesn't count this line"
     : `the test server ran it ${srv || "0 times"} · local tests ${loc || "0 times"}`,
     cov ? go("line-coverage", here, "Open Line coverage at this line") : ""]);

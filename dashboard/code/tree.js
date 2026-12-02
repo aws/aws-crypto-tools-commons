@@ -77,9 +77,10 @@ function addCounts(a, b) {
 // kept, and coverage counts only the lines it adds or changes (coverage's changedFiles).
 // allFiles, when given, is every file path of the code's commit: each library file among them gets a row,
 // even with no check's results.
-// -> {files: Map(path -> file)}. Each file is {f, server, counts, cov, mutants, allMutants, notes, regions, reach, proof}:
+// -> {files: Map(path -> file)}. Each file is {f, server, counts, cov, sides, mutants, allMutants, notes, regions, reach, proof}:
 //   server      whether it is the test server's own code
 //   cov         coverage's file, with every line's hits for the code pane; counts.cov counts only changed lines
+//   sides       {server, local}: Map(line -> Map(branch id -> times taken)) for each side, or null
 //   mutants     its mutants that survive or that no test covers
 //   allMutants  those and the caught ones
 //   notes       [{line, kind, text, done}]: its duvet annotations, kind as the report's (C code, T test, I
@@ -90,7 +91,7 @@ function addCounts(a, b) {
 function collect(impl, d, changed = null, allFiles = null) {
   const files = new Map();
   const get = f => {
-    if (!files.has(f)) files.set(f, { f, server: S.coverage.isServerCode(f), counts: emptyCounts(), cov: null, mutants: [], allMutants: [], notes: [], regions: [], reach: [], proof: null });
+    if (!files.has(f)) files.set(f, { f, server: S.coverage.isServerCode(f), counts: emptyCounts(), cov: null, sides: null, mutants: [], allMutants: [], notes: [], regions: [], reach: [], proof: null });
     return files.get(f);
   };
   const mine = f => C.ownsFile(impl, f) && (!changed || changed.has(f));
@@ -102,6 +103,9 @@ function collect(impl, d, changed = null, allFiles = null) {
       if (!mine(x.f)) continue;
       const file = get(x.f);
       file.cov = all.get(x.f) || x;
+      // Each branch side's count from the test server and from the local tests, which mergeFiles adds
+      // up. lineMarks reads them on a line that has branch sides but no count of its own.
+      file.sides = { server: (cov.serverBranches || new Map()).get(x.f) || new Map(), local: (cov.local && cov.local.branches && cov.local.branches.get(x.f)) || new Map() };
       file.counts.cov = Object.fromEntries(COV_KEYS.map(k => [k, x[k]]));
     }
   }
@@ -243,8 +247,13 @@ function cellsOf(counts, ctx) {
 
 // ---------- the marks on each line ----------
 // What each check found on each line of one file, for the code pane: Map(line -> marks), where marks is
-// {server, local, run, br: [taken, of], mutants, allMutants, notes, reach, proof}. run is true or false on a
-// line that coverage counts. reach is false on a line of code that a test annotation's test never runs.
+// {server, local, run, br: [taken, of], fromSides, mutants, allMutants, notes, reach, proof}. run is true or
+// false on a line that coverage counts. reach is false on a line of code that a test annotation's test
+// never runs.
+// Rust's coverage keeps no line counts for code a macro rewrites, like the body of an #[async_trait] fn,
+// but it keeps the branch sides on its lines. On such a line, fromSides is {server, local}: how many times
+// each one took a side. A test ran the line when it took one of its sides, so server, local and run come
+// from those counts.
 function lineMarks(file) {
   const out = new Map();
   const at = n => out.get(n) || out.set(n, { mutants: [], allMutants: [], notes: [] }).get(n);
@@ -254,7 +263,14 @@ function lineMarks(file) {
       const m = at(n);
       m.server = x.server.get(n) > 0; m.local = x.local.get(n) > 0; m.run = m.server || m.local;
     }
-    for (const [n, br] of x.branchLines) at(n).br = br;
+    const taken = sides => sides ? [...sides.values()].reduce((t, k) => t + k, 0) : 0;
+    for (const [n, br] of x.branchLines) {
+      const m = at(n);
+      m.br = br;
+      if (m.run !== undefined || !file.sides) continue;
+      m.fromSides = { server: taken(file.sides.server.get(n)), local: taken(file.sides.local.get(n)) };
+      m.server = m.fromSides.server > 0; m.local = m.fromSides.local > 0; m.run = m.server || m.local;
+    }
   }
   for (const y of file.mutants) at(y.line).mutants.push(y);
   for (const y of file.allMutants || []) at(y.line).allMutants.push(y);

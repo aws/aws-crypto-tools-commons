@@ -22,9 +22,11 @@ const INFO_EXTRA = 40;
 function marksHtml(m, proofs) {
   if (!m) return "";
   const out = [];
+  // A line whose run comes from its branch sides (tree.js lineMarks) says so in its marks' tips.
+  const how = m.fromSides ? ", from its branch sides" : "";
   if (m.run !== undefined) out.push(m.run
-    ? `${m.server ? `<i class="m-srv" title="the test server ran this line">S</i>` : ""}${m.local ? `<i class="m-loc" title="the local tests ran this line">L</i>` : ""}`
-    : `<i class="m-bad" title="no test runs this line">●</i>`);
+    ? `${m.server ? `<i class="m-srv" title="the test server ran this line${how}">S</i>` : ""}${m.local ? `<i class="m-loc" title="the local tests ran this line${how}">L</i>` : ""}`
+    : `<i class="m-bad" title="no test runs this line${how}">●</i>`);
   if (m.br && m.br[0] < m.br[1]) out.push(`<i class="m-br" title="${m.br[0]} of ${m.br[1]} branch sides taken">◐</i>`);
   if (m.mutants.length) out.push(`<i class="m-bad" title="${esc(m.mutants.map(y => `mutant ${M.word(y.status)}: ${y.description || ""}`).join("\n"))}">M</i>`);
   if (m.notes.length) out.push(`<i class="m-duvet" title="${esc(m.notes.map(n => `duvet ${NOTE_KIND[n.kind] || n.kind}: ${n.text}`).join("\n"))}">D</i>`);
@@ -60,7 +62,7 @@ function html({ repo, sha, file, line, end, marks, changed, findings, proofs, no
   return `<div class="drag-edge pane-edge" title="${DRAG}"></div><div class="code-head"><button class="close" data-code-close title="Close">×</button>`
     + `<h3><a href="https://github.com/${esc(repo)}/blob/${esc(sha)}/${esc(file)}${line ? `#L${line}` : ""}" target="_blank">${esc(file)}</a></h3>`
     + legendHtml({ proofs, changed: !!changed, findings: findings !== undefined })
-    + `${note ? `<div class="dim">${note}</div>` : ""}<div class="dim">Click a line number for what runs it.</div></div>`
+    + `${note ? `<div class="dim">${note}</div>` : ""}<div class="dim">Click a line for what runs it.</div></div>`
     + `<div class="code-body"><div class="code-scroll"><table class="code"><tbody>${rows}</tbody></table></div><div class="drag-edge info-edge" title="${DRAG}"></div><div class="line-info"></div></div>`;
 }
 
@@ -72,7 +74,8 @@ function dirHtml({ dir, note }) {
 }
 
 // Opens a file in pane when something inside root with data-code is clicked: data-code is the file,
-// data-repo and data-sha the commit, data-line and data-end the lines to show. With data-cell-col, a
+// data-repo and data-sha the commit, data-line and data-end the lines to show. With data-line-open, the
+// details of the line in data-line open too, as a click on that line does. With data-cell-col, a
 // file's cell (data-code) or a folder's (data-code-dir) also opens that cell's column (lines.js openCell). ctx(want) returns {marks, changed, findings, proofs, note}, or a promise of
 // it, for the page as it is drawn now. A click on a line opens its column (lines.js); ctx then also gives
 // what that column reads: {onPr, cov, impl, data, source}, see CodeLines.open, and for a cell {files,
@@ -114,6 +117,7 @@ function attach(root, pane, ctx) {
     if (want.col && codeLines()) codeLines().openCell(pane, shown);
     if (want.line && codeLines() && !dir) codeLines().mark(pane, want.line, want.end || want.line);
     else if (want.line) { const at = pane.querySelector(`#code-L${want.line}`); if (at) at.scrollIntoView({ block: "center" }); }
+    if (a.dataset.lineOpen !== undefined && want.line && codeLines() && !dir) codeLines().open(pane, shown, want.line);
   };
   root.addEventListener("click", e => {
     const a = e.target.closest("[data-code], [data-code-dir]");
@@ -128,9 +132,8 @@ function attach(root, pane, ctx) {
     const a = e.target.closest("a[data-code]");
     if (a) { e.preventDefault(); return show(a); }
     if (e.target.closest("[data-line-close]")) return codeLines() && codeLines().close(pane);
-    // Only a line's number and marks open its details, so the code itself reads and selects as text.
-    const at = e.target.closest("table.code td.ln, table.code td.mk");
-    const tr = at && at.closest("tr[data-line]");
+    // A click anywhere on a line opens its details, unless the reader was selecting its text.
+    const tr = e.target.closest("table.code tr[data-line]");
     if (tr && shown && codeLines() && !window.getSelection().toString()) codeLines().open(pane, shown, +tr.dataset.line);
   });
   // The pane's left edge sets the width of the code (--code-w), and the line column's left edge sets the
