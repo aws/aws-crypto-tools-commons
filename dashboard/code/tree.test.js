@@ -59,6 +59,14 @@ test("each check's count for one file", () => {
   assert.ok(files.get("mpl/test-server/src/h.rs").server);
 });
 
+test("a code annotation carries the test annotations of the same requirement", () => {
+  const { files } = T.collect(impl, data());
+  const at = (f, line) => files.get(f).notes.find(x => x.line === line);
+  assert.deepStrictEqual(at("mpl/src/k/a.rs", 1).tests, [{ f: "commons/T.java", line: 5 }, { f: "mpl/tests/k.rs", line: 3 }]);
+  assert.deepStrictEqual(at("mpl/src/k/a.rs", 3).tests, []);
+  assert.deepStrictEqual(at("mpl/src/b.rs", 2).tests, []);
+});
+
 test("a folder sums its files, counting a requirement cited in two of them once", () => {
   const { files } = T.collect(impl, data());
   const tree = T.buildTree([...files.values()].filter(f => !f.server), "mpl");

@@ -44,19 +44,21 @@ test("every row of a line's column has words", () => {
     mutants: [], allMutants: [{ line: 2, status: "killed", description: "replace + with -" }], reach: false, reachWhy: "r1 MUST", proof: "proven" }]]);
   const cov = { server: new Map([[2, 7]]), local: new Map([[2, 0]]) };
   const c = { file: "mpl/src/k.rs", impl, marks, cov, changed: new Set([2]), onPr: true, proofs: true };
-  const state = { server: L.indexJsonl(jsonl), local: { none: "no per-test data for local tests on this commit" }, findings: [], blame: [] };
+  const state = { server: L.indexJsonl(jsonl), local: { none: "no per-test data for local tests on this commit" },
+    fuzz: { none: "no per-case data for fuzz runs yet" }, findings: [], blame: [] };
   const rows = L.rows(c, 2, state);
-  assert.deepStrictEqual(rows.map(r => r[0]), ["This PR", "Test server tests", "Local tests", "Times run", "Branch sides", "Mutants", "Duvet", "Proofs", "PR finding", "Last change"]);
+  assert.deepStrictEqual(rows.map(r => r[0]), ["This PR", "Test server tests", "Local tests", "Fuzz cases", "Mutants", "Duvet", "Proofs", "Times run", "Branch sides", "PR finding", "Last change"]);
   for (const [label, v] of rows) assert.ok(v.replace(/<[^>]+>/g, "").trim(), `${label} has words`);
   const text = Object.fromEntries(rows.map(([k, v]) => [k, v.replace(/<[^>]+>/g, "")]));
   assert.match(text["Test server tests"], /^2 test server tests/);
+  assert.strictEqual(text["Fuzz cases"], "no per-case data for fuzz runs yet");
   assert.strictEqual(text["Times run"], "the test server ran it 7 times · local tests 0 times");
   assert.strictEqual(text["Branch sides"], "1 of 2 taken");
   assert.match(text.Mutants, /caught replace \+ with -/);
   assert.match(text.Duvet, /a duvet test never runs this code: r1 MUST/);
   // A line nothing knows about still says so in each row, and the PR's rows go away off a PR.
   const empty = L.rows({ ...c, onPr: false, proofs: false, cov: null }, 9, { ...state, server: { none: "no test server run to read" } });
-  assert.deepStrictEqual(empty.map(r => r[0]), ["Test server tests", "Local tests", "Times run", "Branch sides", "Mutants", "Duvet", "Last change"]);
+  assert.deepStrictEqual(empty.map(r => r[0]), ["Test server tests", "Local tests", "Fuzz cases", "Mutants", "Duvet", "Times run", "Branch sides", "Last change"]);
   for (const [label, v] of empty) assert.ok(v.replace(/<[^>]+>/g, "").trim(), `${label} has words`);
 });
 
@@ -161,4 +163,45 @@ test("a folder's cell links each range to its file", () => {
   const [[, v]] = L.cellRows({ repo: "r/x", sha: "s", impl, files, dir: "mpl/src", col: "lines" });
   assert.match(text(v), /^3 of 3 lines\s*a\.rs 1\s*b\.rs 5–6/);
   assert.match(v, /data-code="mpl\/src\/b\.rs"[^>]*data-line="5" data-end="6" data-cell-col="lines"/);
+});
+
+test("a line's column maps it to every fuzz case, mutant killer and duvet test that touches it", () => {
+  const impl = C.implementationOf("MPL", "rust");
+  const junit = "[engine:junit-jupiter]/[class:a.b.AwsKmsKeyringTest]/[test-template:clientMustBeProvided(a.b.Mpl)]/[test-template-invocation:#1]";
+  const server = L.indexJsonl([
+    { test: "a.b.AwsKmsKeyringTest#the KMS client must be provided rust-v1", junit_id: junit, source: "test-server", status: "passed", files: { "mpl/src/k.rs": [2] } },
+    { test: "fuzz#case 7", source: "fuzz", status: "passed", files: { "mpl/src/k.rs": [2] } },
+  ].map(x => JSON.stringify(x)).join("\n"));
+  const fuzz = L.indexJsonl([
+    { test: "a.b.FuzzTest#random keyring case 7 rust-v1", source: "fuzz", status: "passed", fuzz: { seed: 9, value: { frame: 84 } }, files: { "mpl/src/k.rs": [2] } },
+    { test: "a.b.KeyringTest#not a fuzz case rust-v1", source: "test-server", status: "passed", files: { "mpl/src/k.rs": [2] } },
+  ].map(x => JSON.stringify(x)).join("\n"));
+  const marks = new Map([[2, { notes: [{ line: 2, kind: "C", text: "framework/k.md#s: r1 MUST", tests: [{ f: "mpl/tests/k_test.rs", line: 40 }, { f: "mpl/build/test-server-duvet/mpl.java", line: 82 }] },
+    { line: 2, kind: "C", text: "framework/k.md#s: r2 MUST", tests: [] }], mutants: [],
+  allMutants: [{ line: 2, status: "killed", description: "replace != with ==", killed_by: junit },
+    { line: 2, status: "killed", description: "delete !", killed_by: "aws-crypto-mpl::test_k::builder_works" },
+    { line: 2, status: "killed", description: "replace || with &&", killed_by: ["[engine:junit-jupiter]/[class:a.b.OtherTest]/[method:checks()]"] },
+    { line: 2, status: "survived", description: "replace > with >=" }] }]]);
+  const c = { repo: "aws/aws-crypto-tools-rust", sha: "abc", file: "mpl/src/k.rs", impl, marks, cov: null };
+  const rows = Object.fromEntries(L.rows(c, 2, { server, local: L.indexJsonl(""), fuzz, blame: [] }).map(([k, v]) => [k, v]));
+  // The test server row leaves out fuzz cases, and the fuzz row lists only them, with the value it ran.
+  assert.match(text(rows["Test server tests"]), /^1 test server test/);
+  assert.match(text(rows["Fuzz cases"]), /^1 fuzz case\s*FuzzTest\s*random keyring case 7 rust-v1 \{&quot;frame&quot;:84\}/);
+  // A caught mutant names the test that caught it, by its name on Test servers when the per-test data
+  // has its JUnit id, by its class and method when it doesn't, and a local test by its function.
+  const mut = text(rows.Mutants);
+  assert.match(mut, /caught replace != with == · caught by AwsKmsKeyringTest: the KMS client must be provided/);
+  assert.match(mut, /caught delete ! · caught by builder_works/);
+  assert.match(mut, /caught replace \|\| with &amp;&amp; · caught by OtherTest: checks/);
+  assert.match(mut, /survives replace &gt; with &gt;=$/);
+  assert.deepStrictEqual(linksOf(rows.Mutants).filter(x => x.test).map(x => x.test), ["a.b.AwsKmsKeyringTest#the KMS client must be provided rust-v1"]);
+  assert.match(rows.Mutants, /search\?type=code&amp;q=repo%3Aaws%2Faws-crypto-tools-rust%20%22fn%20builder_works%22/);
+  // A code annotation lists the tests that cite the same requirement: a test file opens there, and a test
+  // server test, whose annotation is in a generated file, opens the requirement on Duvet.
+  assert.match(text(rows.Duvet), /r1 MUST↗2 tests cite it:1 test server test↗k_test\.rs line 40/);
+  assert.match(rows.Duvet, /data-code="mpl\/tests\/k_test\.rs" data-repo="aws\/aws-crypto-tools-rust" data-sha="abc" data-line="40"/);
+  assert.match(text(rows.Duvet), /r2 MUST↗no test cites this requirement/);
+  // Without per-case data the fuzz row says so.
+  const bare = Object.fromEntries(L.rows(c, 2, { server, fuzz: { none: "no per-case data for fuzz runs yet" } }));
+  assert.strictEqual(bare["Fuzz cases"], "no per-case data for fuzz runs yet");
 });

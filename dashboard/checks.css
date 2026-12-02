@@ -327,3 +327,7 @@ aside.code-pane { cursor:auto; }
 /* Code pane: a click anywhere on a line opens its details */
 .code-pane table.code tr[data-line]:not(.here):hover td.src { background:rgba(56,139,253,.06); }
 .examples-page .code-pane table.code tr[data-line]:hover td.src { background:none; }
+/* Code pane: a line's details list every check that ran on it */
+/* Under a duvet code annotation, the tests that cite the same requirement. */
+.code-pane .line-info .li-cites { margin:1px 0 3px; font-size:12px; }
+.code-pane .line-info .li-cites ul { margin-top:0; }

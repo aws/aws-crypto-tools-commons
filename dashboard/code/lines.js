@@ -1,9 +1,11 @@
 // dashboard/code/lines.js: what is known about one line of code, in a column on the right of the code
 // pane. pane.js calls open() when the reader clicks a line. The column lists, for that line: whether the
-// PR changes it, the test server tests and local tests that ran it, how often, its branch sides, its
-// mutants, its duvet annotations, its proofs, the PR's findings on it, and the commit that last changed it.
-// Most rows come from the line's marks (tree.js lineMarks). Three rows are read from GitHub when a line is
-// first clicked: the per-test coverage of the test server run and of the local tests, and git blame.
+// PR changes it, every check that ran on it (the test server tests, local tests and fuzz cases that ran
+// it, its mutants and the test that caught each one, its duvet annotations and the tests that cite the
+// same requirement, its proofs), how often it ran, its branch sides, the PR's findings on it, and the
+// commit that last changed it. Most rows come from the line's marks (tree.js lineMarks). Four rows are
+// read from GitHub when a line is first clicked: the per-test coverage of the test server run, of the
+// local tests and of the fuzz run, and git blame.
 // openCell() fills the same column for a cell of the Code page's tree: what one check found in a file
 // or folder, from the same marks and per-test coverage. Load it after ../test-servers/loader.js and ../checks.js.
 (() => {
@@ -20,13 +22,15 @@ const SHOWN = 5;
 
 // ---------- the pure parts ----------
 // The tests of one per-test coverage file, one JSON object per line:
-// {test, source, status, files: {path: [lines it ran]}}. into, when given, gets them after its own tests.
-// -> {tests: [{test, source, status}], files: Map(path -> Map(line -> [test index]))}
+// {test, junit_id, source, status, fuzz, files: {path: [lines it ran]}}. junit_id is a test server test's
+// id in JUnit, which mutation results name the test that caught a mutant by. fuzz, on a fuzz case
+// (source "fuzz"), can hold its seed and value. into, when given, gets them after its own tests.
+// -> {tests: [{test, junit_id, source, status, fuzz}], files: Map(path -> Map(line -> [test index]))}
 function indexJsonl(text, into = { tests: [], files: new Map() }) {
   for (const row of text.split("\n")) {
     if (!row.trim()) continue;
     const t = JSON.parse(row), i = into.tests.length;
-    into.tests.push({ test: t.test, source: t.source, status: t.status });
+    into.tests.push({ test: t.test, junit_id: t.junit_id, source: t.source, status: t.status, fuzz: t.fuzz });
     for (const [f, lines] of Object.entries(t.files || {})) {
       if (!into.files.has(f)) into.files.set(f, new Map());
       const byLine = into.files.get(f);
@@ -119,6 +123,27 @@ function localTests(c) {
   });
 }
 
+// The fuzz cases: the per-test coverage in the fuzz report artifacts of the run the fuzz summary read
+// (summaries/fuzz.js), the lines of it whose source is "fuzz".
+const NO_FUZZ = "no per-case data for fuzz runs yet";
+function fuzzCases(c) {
+  const product = C.LIBRARY[c.impl.lib].product;
+  if (!product) return none("this library has no test server");
+  const f = c.data && c.data.fuzz;
+  if (!f || f.phase === "loading") return none("the fuzz results are still being read: click the line again soon");
+  if (f.phase === "running") return none("the fuzz run is still going");
+  if (f.phase === "error") return { error: f.error };
+  if (f.phase !== "done") return none(f.reason ? `no fuzz results: ${f.reason}` : "no fuzz results to read");
+  // The summary read the newest run's artifacts of this name; these are the same ones.
+  const live = f.place.arts.filter(a => a.name === `${product}-test-server-fuzz-reports` && !a.expired);
+  const run = Math.max(...live.map(a => a.run));
+  return read(`fuzz:${f.place.repo}:${run}:${c.impl.lang}`, async () => {
+    const want = name => name.endsWith(`per-test-coverage/${c.impl.lang}.jsonl`);
+    const index = merge(await Promise.all(live.filter(a => a.run === run).map(a => readIndex(f.place.repo, a, want))));
+    return index.tests.some(t => t.source === "fuzz") ? index : none(NO_FUZZ);
+  });
+}
+
 const BLAME = `query($owner: String!, $name: String!, $sha: String!, $path: String!) {
   repository(owner: $owner, name: $name) { object(expression: $sha) { ... on Commit { blame(path: $path) { ranges {
     startingLine endingLine commit { oid abbreviatedOid messageHeadline committedDate url author { name user { login } }
@@ -199,14 +224,65 @@ function list(items) {
 }
 // The tests that ran the line, grouped by their class, failed ones in red.
 // link(t) is the ↗ after a test.
-// empty is what to say when no test in the index ran the line.
-function testsHtml(index, c, n, what, link, empty = `no ${what} runs it`) {
+// empty is what to say when no test in the index ran the line. keep(t) picks the tests to list, and
+// extra(t) is shown after a test's name.
+function testsHtml(index, c, n, what, link, empty = `no ${what} runs it`, { keep = () => true, extra } = {}) {
   if (index === undefined) return reading;
   if (index.error) return `<span class="errors">Couldn't read them: ${esc(index.error)}</span>`;
   if (index.none) return esc(index.none);
-  const tests = testsOn(index, c.file, n);
-  if (!tests.length) return empty;
-  return C.plural(tests.length, what) + groupedHtml(tests, link);
+  const tests = testsOn(index, c.file, n).filter(keep);
+  if (!tests.length) return empty || `no ${what} runs it`;
+  return C.plural(tests.length, what) + groupedHtml(tests, link, extra);
+}
+// A fuzz case's value, when its line of per-test data has one, after its name.
+function fuzzValue(t) {
+  const v = t.fuzz && t.fuzz.value;
+  if (v === undefined || v === null) return "";
+  const s = typeof v === "string" ? v : JSON.stringify(v);
+  return ` <code title="${esc(s)}">${esc(s.length > 120 ? s.slice(0, 120) + "…" : s)}</code>`;
+}
+
+// The test that caught a mutant, as the mutation results name it: a local test by its Rust path, or a
+// test server test by its JUnit id. server is the test server's per-test index, which has each test's
+// name for its JUnit id. -> html of its name and a ↗ to it.
+function killerHtml(name, c, server) {
+  const lib = { lib: c.impl.lib, lang: c.impl.lang };
+  const t = server && server.tests && server.tests.find(x => x.junit_id === name || x.test === name);
+  if (t) {
+    const s = splitTest(t.test);
+    return `<span title="${esc(t.test)}">${esc(s.group ? `${s.group}: ` : "")}${esc(s.words)}</span>${go("test-servers", { ...lib, test: t.test }, "Open this test on Test servers")}`;
+  }
+  // A JUnit id the per-test data doesn't have: its class and method, like
+  // "[class:a.b.AwsKmsKeyringTest]/[test-template:kmsKeyIdMustBeValid(...)]" -> "AwsKmsKeyringTest: kmsKeyIdMustBeValid".
+  const j = name.match(/\[class:(?:[\w$]+\.)*([\w$]+)\]\/\[[\w-]+:([\w$]+)/);
+  if (j) return `<span title="${esc(name)}">${esc(`${j[1]}: ${j[2]}`)}</span>${go("test-servers", lib, "Open Test servers")}`;
+  const s = splitTest(name);
+  return `<span title="${esc(name)}">${esc(s.words)}</span>${searchLink(c.repo, { test: name, words: s.words })}`;
+}
+// A mutant on the line: whether a test caught it, its change, and the tests that caught it.
+function mutantHtml(y, c, server) {
+  const w = MUTANT[y.status] || "not covered";
+  const by = [].concat(y.killed_by || []);
+  const caught = w !== "caught" ? "" : by.length ? ` <span class="dim">· caught by</span> ${by.map(k => killerHtml(k, c, server)).join(", ")}`
+    : ` <span class="dim">· the results don't name the test that caught it</span>`;
+  return `<li><span class="${w === "caught" ? "ok" : "bad"}">${w}</span> ${esc(y.description || y.kind || "a change to this line")}${caught}</li>`;
+}
+// The file a language's CI writes the test server tests' duvet annotations into (see duvet/index.html).
+const GENERATED_TESTS = /(^|\/)build\/test-server-duvet\/[^/]+$/;
+// A duvet annotation on the line, and for a code or implication annotation the test annotations of the
+// same requirement, each a link that opens its test file at that line in the pane.
+function noteHtml(x, c, lib) {
+  const head = `${NOTE_KIND[x.kind] || esc(x.kind)}: ${esc(x.text)}${go("duvet", { ...lib, ...specOf(x.text) }, "Open this requirement on Duvet")}`;
+  if (x.kind !== "C" && x.kind !== "I") return `<li>${head}</li>`;
+  const tests = x.tests || [];
+  if (!tests.length) return `<li>${head}<div class="li-cites bad">no test cites this requirement</div></li>`;
+  // A test server test's annotation sits in a file its CI generates, which only the Duvet page reads
+  // back to the test in commons, so those link to the requirement there. The others open in the pane.
+  const server = tests.filter(t => GENERATED_TESTS.test(t.f)).length;
+  const items = tests.filter(t => !GENERATED_TESTS.test(t.f)).map(t => `<li><a class="li-jump" data-code="${esc(t.f)}" data-repo="${esc(c.repo)}"`
+    + ` data-sha="${esc(c.sha)}" data-line="${t.line}" data-end="${t.line}" title="${esc(t.f)}">${esc(t.f.split("/").pop())} line ${t.line}</a></li>`);
+  if (server) items.unshift(`<li>${C.plural(server, "test server test")}${go("duvet", { ...lib, ...specOf(x.text) }, "Open this requirement on Duvet, which shows each test")}</li>`);
+  return `<li>${head}<div class="li-cites"><span class="dim">${tests.length === 1 ? "1 test cites it" : `${C.fmt(tests.length)} tests cite it`}:</span>${list(items)}</div></li>`;
 }
 // Tests grouped by their class, five shown and the rest under "and N more". extra(t) is shown after a
 // test's name, like how many lines it ran.
@@ -253,10 +329,26 @@ function rows(c, n, state = {}) {
   const sides = m.fromSides;
   const unknown = ran => sides ? `${ran ? "it ran, but " : ""}the per-test data has no record of this line: Rust's coverage keeps only its branch sides, as in an #[async_trait] fn` : undefined;
   const serverTest = t => go("test-servers", { ...lib, test: t.test }, "Open this test on Test servers");
-  out.push(["Test server tests", testsHtml(state.server, c, n, "test server test", serverTest, unknown(m.server)),
-    C.LIBRARY[c.impl.lib].product ? go("test-servers", lib, "Open Test servers") : ""]);
+  const product = !!C.LIBRARY[c.impl.lib].product;
+  out.push(["Test server tests", testsHtml(state.server, c, n, "test server test", serverTest, unknown(m.server), { keep: t => t.source !== "fuzz" }),
+    product ? go("test-servers", lib, "Open Test servers") : ""]);
   out.push(["Local tests", testsHtml(state.local, c, n, "local test", t => searchLink(c.repo, t), unknown(m.local)),
     cov ? go("line-coverage", here, "Open Line coverage at this line") : ""]);
+  out.push(["Fuzz cases", testsHtml(state.fuzz, c, n, "fuzz case", () => "", unknown(false), { keep: t => t.source === "fuzz", extra: fuzzValue }),
+    product ? go("fuzz", lib, "Open Fuzz") : ""]);
+  const mutants = m.allMutants.length ? m.allMutants : m.mutants;
+  const mutation = (c.impl.mutation || []).length;
+  out.push(["Mutants", !mutation ? "mutation testing doesn't run on this code"
+    : !mutants.length ? "no mutant on this line"
+    : list(mutants.map(y => mutantHtml(y, c, state.server))),
+    mutation ? go("mutation", here, "Open Mutation testing at this line") : ""]);
+  const duvet = m.notes.map(x => noteHtml(x, c, lib));
+  if (m.reach === false) duvet.push(`<li class="bad">a duvet test never runs this code${m.reachWhy ? `: ${esc(m.reachWhy)}` : ""}</li>`);
+  else if (m.reach === true) duvet.push(`<li>a duvet test runs this code</li>`);
+  out.push(["Duvet", duvet.length ? list(duvet) : "no duvet annotation on this line"]);
+  const proofsRead = !c.data || (c.data.proofs && c.data.proofs.status);
+  if (c.proofs) out.push(["Proofs", !proofsRead ? "no Verus results for this code" : m.proof ? `Verus: ${esc(P.KINDS[m.proof] || m.proof)}` : "Verus checks nothing on this line",
+    proofsRead ? go("proofs", here, "Open Proofs at this line") : ""]);
   const times = k => `${C.fmt(k)} ${k === 1 ? "time" : "times"}`;
   const hits = map => map && map.has(n) ? times(map.get(n)) : null;
   const srv = cov && hits(cov.server), loc = cov && hits(cov.local);
@@ -267,20 +359,6 @@ function rows(c, n, state = {}) {
     cov ? go("line-coverage", here, "Open Line coverage at this line") : ""]);
   out.push(["Branch sides", !cov ? "no coverage for this file" : m.br ? `${C.fmt(m.br[0])} of ${C.fmt(m.br[1])} taken` : "no branch on this line",
     cov ? go("branch-coverage", here, "Open Branch coverage at this line") : ""]);
-  const mutants = m.allMutants.length ? m.allMutants : m.mutants;
-  const mutation = (c.impl.mutation || []).length;
-  out.push(["Mutants", !mutation ? "mutation testing doesn't run on this code"
-    : !mutants.length ? "no mutant on this line"
-    : list(mutants.map(y => { const w = MUTANT[y.status] || "not covered";
-      return `<li><span class="${w === "caught" ? "ok" : "bad"}">${w}</span> ${esc(y.description || "")}</li>`; })),
-    mutation ? go("mutation", here, "Open Mutation testing at this line") : ""]);
-  const duvet = m.notes.map(x => `<li>${NOTE_KIND[x.kind] || esc(x.kind)}: ${esc(x.text)}${go("duvet", { ...lib, ...specOf(x.text) }, "Open this requirement on Duvet")}</li>`);
-  if (m.reach === false) duvet.push(`<li class="bad">a duvet test never runs this code${m.reachWhy ? `: ${esc(m.reachWhy)}` : ""}</li>`);
-  else if (m.reach === true) duvet.push(`<li>a duvet test runs this code</li>`);
-  out.push(["Duvet", duvet.length ? list(duvet) : "no duvet annotation on this line"]);
-  const proofsRead = !c.data || (c.data.proofs && c.data.proofs.status);
-  if (c.proofs) out.push(["Proofs", !proofsRead ? "no Verus results for this code" : m.proof ? `Verus: ${esc(P.KINDS[m.proof] || m.proof)}` : "Verus checks nothing on this line",
-    proofsRead ? go("proofs", here, "Open Proofs at this line") : ""]);
   if (c.onPr) {
     const fs = state.findings;
     out.push(["PR finding", fs === undefined ? reading : fs.error ? `<span class="errors">Couldn't read them: ${esc(fs.error)}</span>`
@@ -294,7 +372,7 @@ function rows(c, n, state = {}) {
 }
 
 function columnHtml(c, n) {
-  const state = { server: serverTests(c), local: localTests(c), blame: blame(c), findings: c.onPr ? findings(c) : undefined };
+  const state = { server: serverTests(c), local: localTests(c), fuzz: fuzzCases(c), blame: blame(c), findings: c.onPr ? findings(c) : undefined };
   const text = (c.lines || [])[n - 1];
   return `<div class="li-head"><b>Line ${n}</b><button class="close" data-line-close title="Close (Esc)">×</button></div>`
     + (text !== undefined && text.trim() ? `<pre class="li-src">${esc(text.trim())}</pre>` : "")

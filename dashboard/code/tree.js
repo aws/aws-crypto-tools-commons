@@ -83,8 +83,9 @@ function addCounts(a, b) {
 //   sides       {server, local}: Map(line -> Map(branch id -> times taken)) for each side, or null
 //   mutants     its mutants that survive or that no test covers
 //   allMutants  those and the caught ones
-//   notes       [{line, kind, text, done}]: its duvet annotations, kind as the report's (C code, T test, I
-//               implied, ...), done whether the requirement is done
+//   notes       [{line, kind, text, done, tests}]: its duvet annotations, kind as the report's (C code, T test, I
+//               implied, ...), done whether the requirement is done, and tests, on a code or implication
+//               annotation, the test annotations of the same requirement: [{f, line}]
 //   regions     [[first, last, ok, quote]]: the code under its implementation annotations that reach checked
 //   reach       [{ok, quote, tests, line, end}]: the same as reach's findings, with the tests that should run it
 //   proof       verification-status.json's file, or null
@@ -125,10 +126,11 @@ function collect(impl, d, changed = null, allFiles = null) {
   const notes = [];
   if (col && col.state === "done") for (const [spec, sp] of Object.entries(col.specs)) for (const r of sp.reqs) {
     const key = `${spec}#${r.sec}|${r.q}`, done = S.duvet.isDone(S.duvet.state(r));
+    const tests = r.ann.filter(([kind]) => kind === "T").map(([, src, line]) => ({ f: repoPath(col.dir, src), line }));
     for (const [kind, src, line] of r.ann) {
       const f = repoPath(col.dir, src);
       if (!mine(f)) continue;
-      notes.push([f, { line, kind, text: `${spec}#${r.sec}: ${r.q}`, done }]);
+      notes.push([f, { line, kind, text: `${spec}#${r.sec}: ${r.q}`, done, tests: kind === "C" || kind === "I" ? tests : [] }]);
       if (kind === "C" || kind === "I") get(f).counts.duvet.set(key, done);
     }
   }
