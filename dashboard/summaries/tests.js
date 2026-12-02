@@ -12,24 +12,81 @@ const C = typeof Checks !== "undefined" ? Checks : require("../checks.js");
 //   decl, results    loadProduct's answer, for the page's own views
 //   servers          per server in the run: t is [passed, failed, not supported, skipped by the other
 //                    server, skipped], bugRuns the runs skipped for a known bug, and bugs the distinct
-//                    known bug ids it declares, or that a run said no longer reproduce
+//                    known bug ids that skipped a test on it, or that a run said no longer reproduce
 const loads = new Map();
 
-// Per server, its totals over every case of the run.
+const KNOWN_BUG = "KNOWN BUG ";
+// The runs one server skipped for a known bug in some cases, and the distinct bug ids of those skips.
+function bugSkips(cases, l) {
+  let runs = 0;
+  const ids = new Set();
+  for (const c of cases) for (const [why, by] of Object.entries(c.why)) {
+    if (!why.startsWith(KNOWN_BUG) || !by[l]) continue;
+    runs += by[l];
+    ids.add(why.slice(KNOWN_BUG.length));
+  }
+  return { runs, ids };
+}
+
+// Per server, its totals over every case of the run. A server's known bugs are the ones that skipped a
+// test on it, and the declared ones a run said no longer reproduce, so no feature's count is above them.
 function serversOf(decl, results) {
   const stale = {};
   for (const c of results.cases) for (const [id, l] of Object.entries(c.stale || {})) (stale[id] ??= new Set()).add(l);
   return Object.fromEntries(results.langs.filter(l => l !== "(none)").map(l => {
     const t = [0, 0, 0, 0, 0], li = results.langs.indexOf(l);
-    let bugRuns = 0;
-    for (const c of results.cases) {
-      for (let k = 0; k < 5; k++) t[k] += c.r[li][k];
-      for (const [why, by] of Object.entries(c.why)) if (why.startsWith("KNOWN BUG")) bugRuns += by[l] || 0;
-    }
-    const ids = new Set((decl.servers.find(s => s.language === l) || {}).bugs || []);
+    for (const c of results.cases) for (let k = 0; k < 5; k++) t[k] += c.r[li][k];
+    const { runs, ids } = bugSkips(results.cases, l);
     for (const [id, ls] of Object.entries(stale)) if (ls.has(l)) ids.add(id);
-    return [l, { t, bugRuns, bugs: [...ids].sort() }];
+    return [l, { t, bugRuns: runs, bugs: [...ids].sort() }];
   }));
+}
+
+// ---------- features ----------
+// The row of the tests that need no feature.
+const NONE = "core (no feature needed)";
+// The features a library's grid has a row for: the no-feature row, then the commons feature catalog, then
+// every feature the run's cases name that the catalog lacks (a PR can add one before commons knows it).
+// byFeature maps each feature to its cases. A case is under the no-feature row when it names no feature,
+// or when the feature-gate log shows a server ran it without the gate requiring anything of that server.
+function featuresOf(decl, results) {
+  const byFeature = { [NONE]: [] };
+  for (const f of decl.catalog || []) byFeature[f] = [];
+  const extra = new Set();
+  for (const c of results.cases) {
+    const none = !c.f.length || (c.lf && Object.values(c.lf).some(m => Object.keys(m).some(k => k.endsWith("|"))));
+    for (const f of [...c.f, ...(none ? [NONE] : [])]) {
+      if (!byFeature[f]) { byFeature[f] = []; extra.add(f); }
+      byFeature[f].push(c);
+    }
+  }
+  return { features: [NONE, ...(decl.catalog || []), ...[...extra].sort()], byFeature };
+}
+
+// One server's counts in one case: [passed, failed, not supported, skipped by the other server, skipped].
+// With the feature-gate log (lf) and a feature, only the runs where the gate required that feature of
+// the server count, and role ("E" encryptor, "D" decryptor) keeps one side of a pair; a run on one
+// server counts for both. Without the log, every run of the case counts.
+function caseCounts(results, c, l, f = null, role = null) {
+  const li = results.langs.indexOf(l);
+  if (!f || !c.lf) return li < 0 ? [0, 0, 0, 0, 0] : c.r[li];
+  const t = [0, 0, 0, 0, 0];
+  for (const [k, x] of Object.entries(c.lf[l] || {})) {
+    const [r, fs] = k.split("|");
+    if (role && r !== role && r !== "S") continue;
+    if (f === NONE ? fs !== "" : !fs.split("+").includes(f)) continue;
+    for (let i = 0; i < 5; i++) t[i] += x[i];
+  }
+  return t;
+}
+
+// One feature's totals on one server, in the shape casesCell takes. Its known bugs are the distinct ids
+// whose skips fall in the feature's cases on that server.
+function featureTotals(results, cases, f, l) {
+  const t = [0, 0, 0, 0, 0];
+  for (const c of cases) { const x = caseCounts(results, c, l, f); for (let i = 0; i < 5; i++) t[i] += x[i]; }
+  const { runs, ids } = bugSkips(cases, l);
+  return { t, bugRuns: runs, bugs: [...ids].sort() };
 }
 
 async function read(data, tell) {
@@ -46,10 +103,11 @@ async function read(data, tell) {
   }
 }
 
-// One cell for a server's totals.
-function casesCell(x, lang, lib) {
+// One cell for a server's totals, in the check's row and in each feature's row. what names the cell in
+// its tooltip, like "rust in MPL" or "raw-aes-keyring on rust".
+function casesCell(x, lang, lib, what = `${lang} in ${lib}`) {
   const [p, f, gated, , k] = x.t, other = Math.max(k - x.bugRuns, 0);
-  const title = `${lang} in ${lib}\n${C.fmt(p)} passed, ${C.fmt(f)} failed\n${C.fmt(x.bugRuns)} skipped for a known bug`
+  const title = `${what}\n${C.fmt(p)} passed, ${C.fmt(f)} failed\n${C.fmt(x.bugRuns)} skipped for a known bug`
     + `\n${C.fmt(other)} skipped for another reason\n${C.fmt(gated)} not supported`
     + (x.bugs.length ? `\nKnown bugs: ${x.bugs.join(", ")}` : "");
   // Every cell that ran says how many known bugs its server has, 0 too.
@@ -91,6 +149,6 @@ C.summaries.tests = {
     if (data.state === "none") return { tests: { state: "none", text: "", title: data.reason } };
     return { tests: { state: "none", text: "", title: "not in this run" } };
   },
-  serversOf,
+  serversOf, casesCell, NONE, featuresOf, caseCounts, featureTotals, bugSkips,
 };
 })();

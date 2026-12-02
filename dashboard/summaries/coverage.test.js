@@ -38,9 +38,9 @@ test("lines count the library lines either side ran, with the split in the title
   const c = S.cells(data([cov()]), "rust");
   assert.strictEqual(c.lines.state, "part");
   assert.strictEqual(c.lines.text, "75%");
-  assert.strictEqual(c.lines.title, "3 of 4 lines\ntest server 50.0% · local tests 50.0%");
+  assert.strictEqual(c.lines.title, "3 of 4 lines\ntest server 50% · local tests 50%");
   assert.strictEqual(c.branches.text, "50%");
-  assert.strictEqual(c.branches.title, "2 of 4 branch sides\ntest server 25.0% · local tests 25.0%");
+  assert.strictEqual(c.branches.title, "2 of 4 branch sides\ntest server 25% · local tests 25%");
 });
 
 test("coverage with no branch counts has no branches cell, and says why", () => {
@@ -100,9 +100,9 @@ const changedCov = changes => {
 
 test("for a PR, both cells count only the lines it adds or changes", () => {
   const got = S.cells(data([changedCov({ "esdk/src/a.rs": new Set([3, 4]) })]), "rust");
-  assert.deepStrictEqual([got.lines.text, got.lines.title], ["50%", "1 of 2 changed lines\ntest server 0.0% · local tests 50.0%"]);
+  assert.deepStrictEqual([got.lines.text, got.lines.title], ["50%", "1 of 2 changed lines\ntest server 0% · local tests 50%"]);
   // Line 3 has two branch sides, and the local tests took one.
-  assert.deepStrictEqual([got.branches.text, got.branches.title], ["50%", "1 of 2 changed branch sides\ntest server 0.0% · local tests 50.0%"]);
+  assert.deepStrictEqual([got.branches.text, got.branches.title], ["50%", "1 of 2 changed branch sides\ntest server 0% · local tests 50%"]);
   // A file whose patch GitHub left out counts all of its lines.
   assert.strictEqual(S.cells(data([changedCov({ "esdk/src/a.rs": null })]), "rust").lines.text, "75%");
 });
@@ -114,4 +114,12 @@ test("a PR that changes none of the counted lines, or no line with a branch, say
   const noBranch = S.cells(data([changedCov({ "esdk/src/a.rs": new Set([1]) })]), "rust");
   assert.deepStrictEqual([noBranch.lines.state, noBranch.branches.text], ["pass", "no changes"]);
   assert.strictEqual(noBranch.branches.title, "This PR changes no branches that this coverage counts.");
+});
+
+test("tooltips write shares as whole percent rounded down, like the cells", () => {
+  // The test server ran 2 of the 3 library lines, so the split reads 66%, not 66.7%.
+  const c = cov({ local: null, server: lines({ "esdk/src/a.rs": { 1: 1, 2: 1, 3: 0 } }), serverBranches: new Map() });
+  c.files = S.mergeFiles(c, "esdk", []);
+  assert.strictEqual(S.cells(data([c]), "rust").lines.title, "2 of 3 lines\ntest server 66% · local tests 0%\nno local test coverage at abcdef1");
+  assert.strictEqual(S.pctText(998, 1000), "99%");
 });

@@ -187,6 +187,7 @@ async function mayUpload(place, name) {
 //   step    what loading is doing now
 //   place   placeOf(source) once it is known
 //   fuzz    when done: {lib, logged, entries, cases, langs} from combine
+//   run, commit   when done: the run that uploaded the reports, {url, at, name}, and the commit it ran, {repo, sha}
 // S3EC has no test server, so its data is {lib, phase:"none", reason:"no test server"} at once.
 const loads = new Map();
 function load(lib, source = "", onUpdate = () => {}) {
@@ -209,6 +210,9 @@ function load(lib, source = "", onUpdate = () => {}) {
         // On a PR, the newest run that uploaded any is the one read.
         const run = Math.max(...live.map(a => a.run));
         const arts = live.filter(a => a.run === run).sort((a, b) => b.created_at.localeCompare(a.created_at));
+        data.run = { url:place.run ? place.run.url : `https://github.com/${place.repo}/actions/runs/${run}`,
+          at:place.run ? place.run.createdAt : arts[arts.length - 1].created_at, name:"fuzz run" };
+        data.commit = { repo:place.repo, sha:place.run ? place.run.headSha : place.pr.sha };
         data.step = "listing the run's artifacts…";
         onUpdate(data);
         const note = msg => { data.step = msg; onUpdate(data); };
@@ -228,6 +232,35 @@ function load(lib, source = "", onUpdate = () => {}) {
   return done;
 }
 
+// A skip that a known bug caused starts with the bug's id, as in
+// "KNOWN BUG aws-kms-keyring-skips-alias-arn-provider-info — declared for rust-v1".
+const KNOWN_BUG = /^KNOWN BUG (\S+?)(?::|\s|$)/;
+// The id of the known bug that skipped a case, or null.
+const bugOf = c => (c.st === "skip" && (c.msg.match(KNOWN_BUG) || [])[1]) || null;
+
+// What the cases one server took part in add up to: [passed, failed, skipped], the skips a known bug
+// caused, and the distinct ids of those known bugs. A skipped pair counts for both of its servers.
+function countsOf(cases, lang) {
+  const mine = cases.filter(c => servedBy(c, lang)), ids = new Set();
+  let bugRuns = 0;
+  for (const c of mine) { const id = bugOf(c); if (id) { ids.add(id); bugRuns++; } }
+  return { t: tally(mine), bugRuns, bugs: [...ids].sort() };
+}
+
+// The cell for the cases one server took part in, with the same lines as the test servers cell
+// (summaries/tests.js casesCell). where names the cell in its tooltip, like "rust in MPL".
+function casesCell(cases, lang, where) {
+  const { t: [p, f, k], bugRuns, bugs } = countsOf(cases, lang);
+  const title = `${where}\n${Checks.fmt(p)} passed, ${Checks.fmt(f)} failed\n${Checks.fmt(bugRuns)} skipped for a known bug`
+    + `\n${Checks.fmt(k - bugRuns)} skipped for another reason` + (bugs.length ? `\nKnown bugs: ${bugs.join(", ")}` : "");
+  // Every cell that ran says how many known bugs skipped its cases, 0 too.
+  const sub = Checks.plural(bugs.length, "known bug");
+  if (!p && !f) return { state:"zero", text:"none ran", title };
+  if (f) return { state:"fail", text:`${Checks.fmt(f)} failed`, sub, title };
+  if (bugs.length) return { state:"warn", text:`${Checks.fmt(p)} passed`, sub, title };
+  return { state:"pass", text:`${Checks.fmt(p)} passed`, sub, title };
+}
+
 // The fuzz cases one server took part in, as a grid cell.
 function fuzzCell(data, lang) {
   const impl = data && Checks.implementationOf(data.lib, lang);
@@ -241,16 +274,24 @@ function fuzzCell(data, lang) {
   if (data.phase !== "done") return { state:"none", text:"", title:data.reason || "not set up" };
   if (!data.fuzz.logged && !data.fuzz.cases.length) return { state:"none", text:"", title:"fuzzing was off" };
   if (!ran) return { state:"none", text:"", title:"not set up" };
-  const [p, f, k] = tally(data.fuzz.cases, lang);
-  const title = `${Checks.fmt(p)} passed, ${Checks.fmt(f)} failed` + (k ? `, ${Checks.fmt(k)} skipped` : "");
-  if (!p && !f) return { state:"zero", text:"none ran", title };
-  if (f) return { state:"fail", text:`${Checks.fmt(f)} failed`, title };
-  return { state:"pass", text:`${Checks.fmt(p)} passed`, title };
+  return casesCell(data.fuzz.cases, lang, `${lang} in ${data.lib}`);
 }
 
 const cells = (data, lang) => ({ fuzz:fuzzCell(data, lang) });
 
-const summary = { load, cells, tally, servedBy, combine, fuzzCase, FUZZ_WORKFLOW, MARK };
+// The families of values a library's run logged, by name.
+const familiesOf = data => data && data.fuzz ? [...new Set(data.fuzz.entries.map(e => e.family))].sort() : [];
+// The cases that ran a value of entries, each once.
+const casesOf = entries => [...new Set(entries.flatMap(e => e.cases))];
+// One family's row of the grid, for one language: the same cell as the Fuzz row, over the cases that ran
+// the family's values. Until the Fuzz row's cell says what ran, the family's cell says what it says.
+function familyCell(data, family, lang) {
+  const whole = fuzzCell(data, lang);
+  if (!["pass", "fail", "warn", "zero"].includes(whole.state)) return whole;
+  return casesCell(casesOf(data.fuzz.entries.filter(e => e.family === family)), lang, `${lang} in ${data.lib}, ${family}`);
+}
+
+const summary = { load, cells, familyCell, familiesOf, casesOf, casesCell, countsOf, bugOf, tally, servedBy, combine, fuzzCase, FUZZ_WORKFLOW, MARK };
 if (typeof module !== "undefined") module.exports = summary;
 else Checks.summaries.fuzz = summary;
 })();

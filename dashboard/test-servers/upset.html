@@ -5,7 +5,7 @@
 <title>Test servers · UpSet · Crypto Tools Dashboard</title>
 <link rel="stylesheet" href="../checks.css">
 <style>
-  main { padding:14px 20px 40px; overflow:auto; }
+  .filters select { background:var(--bg); color:var(--text); }
   table.upset { border-collapse:collapse; }
   .upset th, .upset td { padding:0; }
   /* feature columns */
@@ -24,11 +24,9 @@
   td.size { width:150px; padding:0 10px; white-space:nowrap; }
   .size i { display:inline-block; height:12px; background:var(--blue); border-radius:2px; vertical-align:middle; }
   .size span { color:var(--dim); font-size:11px; margin-left:6px; font-variant-numeric:tabular-nums; }
-  /* server verdict cells */
-  th.srv { font-size:12px; font-weight:600; color:var(--dim); padding:0 3px 6px; vertical-align:bottom; min-width:64px; }
-  td.v { padding:1px; }
-  td.v .cell.v-none { min-height:21px; }
-  td.v .cell { min-width:64px; padding:3px 4px; font-size:11px; font-variant-numeric:tabular-nums; }
+  /* the servers' cells */
+  th.srv { font-size:12px; font-weight:600; color:var(--dim); padding:0 3px 6px; vertical-align:bottom; text-align:center; }
+  td.v { padding:1px; height:1px; }
   tr.row { cursor:pointer; }
   tr.row:hover td.size, tr.row:hover td.dotcell { background-color:rgba(56,139,253,.10); }
   tr.row.open td.size, tr.row.open td.dotcell { background:rgba(56,139,253,.18); }
@@ -39,40 +37,47 @@
 </head>
 <body>
 <header class="bar">
-  <h1>Test servers · UpSet</h1>
-  <label>Library <select id="suite"></select></label>
+  <h1 id="title">Test servers · UpSet</h1>
+  <label>Library <select id="lib"></select></label>
   <label>Language <select id="lang"></select></label>
   <label>PR <input type="text" id="source" placeholder="main, or paste a PR"></label>
-  <label>Count <select id="unit"><option value="cases">test cases</option><option value="runs">test runs</option></select></label>
-  <span class="from" id="run"></span>
+  <span class="from" id="from"></span>
 </header>
-<main>
-  <div id="legend"></div>
+<div class="page">
+  <div id="ci"></div>
+  <div id="dhead"></div>
+  <div class="filters" id="filters">
+    <label>Count <select id="unit"><option value="cases">test cases</option><option value="runs">test runs</option></select></label>
+    <a href="index.html" id="back">Test servers</a>
+  </div>
   <div id="out" class="note">Loading…</div>
-</main>
+  <div id="legend"><div class="legend"></div></div>
+</div>
 <script src="loader.js"></script>
 <script src="../checks.js"></script>
 <script src="../summaries/tests.js"></script>
 <script>
+// Every exact set of features that the test servers' tests needed, one row per set, with a cell per
+// server in the words and colors of the Test servers grid.
 const $ = id => document.getElementById(id);
-const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" })[c]);
+const esc = escHtml;
+const fmt = Checks.fmt;
 // scope is the code the PR box's PR is about (Checks.scopeFor), or null on main.
-const ui = { source:readSource(), scope:null, filter:new Set(), open:null, unit:"cases" };
+const ui = { source: readSource(), scope: null, filter: new Set(), open: null, unit: "cases" };
 let D, gen = 0;
 // The server columns: the run's servers that the Language box and the PR's scope leave.
-const shownServers = () => { const g = Checks.gridOf(ui.scope, $("suite").value, $("lang").value).langs; return D.servers.filter(s => g.includes(s)); };
+const shownServers = () => { const g = Checks.gridOf(ui.scope, $("lib").value, $("lang").value).langs; return D.servers.filter(s => g.includes(s)); };
 
 function build(decl, results) {
   const servers = sortLangs(decl.servers.map(s => s.language));
   const li = Object.fromEntries(results.langs.map((l, i) => [l, i]));
   const sup = {};
   decl.servers.forEach(s => sup[s.language] = new Set(s.supported));
-  // With the gate log, a combo is the exact feature set the gate required of
-  // one server in one run, so a case can sit in several rows (one per
-  // server role). Each row's per-server counts are only that server's runs
-  // with exactly that set. Without the log, a combo is the case's feature set.
+  // With the gate log, a combination is the exact feature set the gate required of one server in one run,
+  // so a case can sit in several rows (one per server role). Each row's per-server counts are only that
+  // server's runs with exactly that set. Without the log, a combination is the case's feature set.
   const combos = new Map();
-  const row = key => combos.get(key) || combos.set(key, { feats:key ? key.split("+") : [], cases:[], by:{} }).get(key);
+  const row = key => combos.get(key) || combos.set(key, { feats: key ? key.split("+") : [], cases: [], by: {} }).get(key);
   for (const c of results.cases) {
     if (c.lf) {
       const seen = new Set();
@@ -90,35 +95,49 @@ function build(decl, results) {
   const used = new Map();
   for (const r of combos.values()) for (const f of r.feats) used.set(f, (used.get(f) || 0) + r.cases.length);
   const feats = [...used.keys()].sort((a, b) => used.get(b) - used.get(a));
-  return { servers, li, sup, combos:[...combos.values()], feats, used, run:results.run, decl };
+  return { servers, li, sup, combos: [...combos.values()], feats, used, run: results.run, decl };
 }
 
 const runsOf = combo => Object.values(combo.by).reduce((n, t) => n + t[0] + t[1] + t[4], 0);
 const sizeOf = combo => ui.unit === "cases" ? combo.cases.length : runsOf(combo);
 
+// One server's cell of a combination, in the Test servers page's words. These runs don't say why one was
+// skipped, so a skip is "a known bug or another reason".
 function verdict(combo, s) {
-  const td = (state, text, title) => { ui.states.add(state); return Checks.cellHtml({ state, text, title }, 'class="v"'); };
-  if (!combo.feats.every(f => D.sup[s].has(f))) return td("na", "—", `${s} lacks ${combo.feats.filter(f => !D.sup[s].has(f)).join(", ")}`);
-  const [p, f, , , k] = combo.by[s] || [0, 0, 0, 0, 0], ran = p + f + k;
-  const state = ran === 0 ? "none" : f ? "fail" : k ? "warn" : "pass";
-  return td(state, ran ? `${Checks.fmt(p)}/${Checks.fmt(ran)}` : "", `${ran ? "" : "not set up\n"}${s}: ${p} pass · ${f} fail · ${k} skip`);
+  const td = c => { ui.states.add(c.state); return Checks.cellHtml(c, 'class="v"'); };
+  const what = `${combo.feats.length ? combo.feats.join(" + ") : "no feature"} on ${s}`;
+  if (!combo.feats.every(f => D.sup[s].has(f)))
+    return td({ state: "na", title: `${what}\nnot supported: ${s} lacks ${combo.feats.filter(f => !D.sup[s].has(f)).join(", ")}` });
+  const [p, f, g, , k] = combo.by[s] || [0, 0, 0, 0, 0];
+  const title = `${what}\n${fmt(p)} passed, ${fmt(f)} failed\n${fmt(k)} skipped for a known bug or another reason\n${fmt(g)} not supported`;
+  if (f) return td({ state: "fail", text: `${fmt(f)} failed`, title });
+  if (!p) return td({ state: "zero", text: "none ran", title });
+  return td({ state: k ? "warn" : "pass", text: `${fmt(p)} passed`, title });
 }
 
 function render() {
   const r = D.run;
-  $("run").innerHTML = Checks.fromHtml(ui.source || "", { url: r.url, at: r.createdAt, title: runTitle(r) }) + (r.note ? ` · <b class="warn">${escHtml(r.note)}</b>` : "");
+  $("dhead").innerHTML = Checks.detailHeadHtml($("lib").value, $("lang").value || "all languages", [
+    Checks.commitHtml(r.repo, r.headSha),
+    Checks.runHtml({ url: r.url, at: r.createdAt, name: "test server run" }),
+    ...(r.note ? [esc(r.note)] : []),
+  ]);
   ui.states = new Set();
   const servers = shownServers();
-  if (!servers.length) { $("out").className = "note"; $("out").textContent = `No server in this run runs the ${$("suite").value} code this PR changes.`; $("legend").innerHTML = ""; return; }
-  const rows = D.combos.filter(c => [...ui.filter].every(f => c.feats.includes(f)))
-    .sort((a, b) => sizeOf(b) - sizeOf(a));
+  if (!servers.length) {
+    $("out").className = "note";
+    $("out").textContent = ui.source ? "This PR changes none of the libraries' code." : "No code of this library in this language.";
+    $("legend").innerHTML = Checks.legendHtml(new Set());
+    return;
+  }
+  const rows = D.combos.filter(c => [...ui.filter].every(f => c.feats.includes(f))).sort((a, b) => sizeOf(b) - sizeOf(a));
   const max = Math.max(1, ...rows.map(sizeOf));
   const maxSet = Math.max(1, ...D.used.values());
   let h = `<table class="upset"><thead><tr>`;
   for (const f of D.feats)
-    h += `<th class="feat ${ui.filter.has(f) ? "on" : ""}" data-f="${esc(f)}" title="${esc(f)}: ${D.used.get(f)} test cases"><div class="size"><i style="height:${Math.max(2, 56 * D.used.get(f) / maxSet)}px"></i></div><div class="name">${esc(f)}</div></th>`;
+    h += `<th class="feat ${ui.filter.has(f) ? "on" : ""}" data-f="${esc(f)}" title="${esc(f)}: ${fmt(D.used.get(f))} test cases"><div class="size"><i style="height:${Math.max(2, 56 * D.used.get(f) / maxSet)}px"></i></div><div class="name">${esc(f)}</div></th>`;
   h += `<th class="srv" style="text-align:left;padding-left:10px">${ui.unit === "cases" ? "test cases" : "test runs"}</th>`;
-  h += servers.map(s => `<th class="srv" title="${esc(D.decl.servers.find(x => x.language === s).repo)}">${s}</th>`).join("") + `</tr></thead><tbody>`;
+  h += servers.map(s => `<th class="srv" title="${esc(D.decl.servers.find(x => x.language === s).repo)}">${esc(s)}</th>`).join("") + `</tr></thead><tbody>`;
   rows.forEach((combo, idx) => {
     const ins = D.feats.map(f => combo.feats.includes(f));
     const firstIn = ins.indexOf(true), lastIn = ins.lastIndexOf(true);
@@ -129,14 +148,14 @@ function render() {
       h += `<td class="dotcell ${cls}"><i class="dot ${on ? "in" : ""}"></i></td>`;
     });
     const n = sizeOf(combo);
-    h += `<td class="size"><i style="width:${Math.max(2, 110 * n / max)}px"></i><span>${n.toLocaleString()}${combo.feats.length ? "" : " · no feature"}</span></td>`;
+    h += `<td class="size"><i style="width:${Math.max(2, 110 * n / max)}px"></i><span>${fmt(n)}${combo.feats.length ? "" : " · no feature"}</span></td>`;
     h += servers.map(s => verdict(combo, s)).join("") + `</tr>`;
     if (ui.open === combo) {
       const groups = new Map();
       combo.cases.forEach(c => { const k = `${c.c} · ${c.m}`; groups.set(k, (groups.get(k) || 0) + 1); });
       h += `<tr class="detail"><td colspan="${D.feats.length + 1 + servers.length}">
-        <b>${combo.feats.length ? combo.feats.map(esc).join(" + ") : "no feature recorded"}</b> · ${combo.cases.length.toLocaleString()} test cases in ${groups.size} test methods
-        <div class="tests">${[...groups].sort((a, b) => b[1] - a[1]).map(([k, n]) => `<div title="${esc(k)}">${esc(k)}${n > 1 ? ` <span style="color:var(--dim)">×${n}</span>` : ""}</div>`).join("")}</div></td></tr>`;
+        <b>${combo.feats.length ? combo.feats.map(esc).join(" + ") : "no feature recorded"}</b> · ${fmt(combo.cases.length)} test cases in ${fmt(groups.size)} test methods
+        <div class="tests">${[...groups].sort((a, b) => b[1] - a[1]).map(([k, n]) => `<div title="${esc(k)}">${esc(k)}${n > 1 ? ` <span style="color:var(--dim)">×${fmt(n)}</span>` : ""}</div>`).join("")}</div></td></tr>`;
     }
   });
   $("out").className = ""; $("out").innerHTML = h + `</tbody></table>`;
@@ -146,30 +165,35 @@ function render() {
 }
 
 async function show() {
-  const name = $("suite").value, my = ++gen;
+  const name = $("lib").value, my = ++gen;
   D = null;
-  const note = msg => { if (my === gen) { $("out").className = "note"; $("out").textContent = msg; $("legend").innerHTML = ""; } };
-  if (!localStorage.getItem("github-dashboard-token")) return note("Add a GitHub token on the dashboard's Settings page.");
+  $("from").innerHTML = Checks.sourceHtml(ui.source);
+  $("back").href = `index.html?run=${encodeURIComponent(ui.source)}&lib=${encodeURIComponent(name)}&lang=${encodeURIComponent($("lang").value)}`;
+  const note = html => { if (my === gen) { $("out").className = "note"; $("out").innerHTML = html; } };
+  if (!token()) return note("Add a GitHub token on the dashboard's Settings page.");
+  if (ui.source && !Checks.parsePR(ui.source)) return note("That is not a pull request: use a URL, owner/repo#N, or #N for commons.");
+  Checks.showCi($("ci"), ui.source);
   ui.scope = null;
   if (ui.source) {
-    note("Reading what the PR changes…");
+    note(`<i class="spin"></i>Reading what the PR changes…`);
     // Without the PR's files, the view shows all the code.
     try { ui.scope = await Checks.scopeFor(ui.source); } catch (e) { console.warn("Couldn't read what the PR changes:", e); }
     if (my !== gen) return;
-    if (ui.scope && !Checks.gridOf(ui.scope, name).libs.length) return note(`This PR changes no ${name} code.`);
+    if (ui.scope && !Checks.gridOf(ui.scope, name).libs.length) return note("This PR changes none of the libraries' code.");
   }
-  const data = await Checks.summaries.tests.load(name, ui.source, d => { if (d.state === "load" && d.step) note(d.step); });
+  note(`<i class="spin"></i>Reading the test server run…`);
+  const data = await Checks.summaries.tests.load(name, ui.source, d => { if (d.state === "load" && d.step) note(`<i class="spin"></i>${esc(d.step)}`); });
   if (my !== gen) return;
-  if (data.state !== "done") return note("Couldn't read the run: " + (data.error || data.reason));
+  if (data.state !== "done") return note("Couldn't read the run: " + esc(data.error || data.reason));
   D = build(data.decl, data.results);
   ui.filter.clear(); ui.open = null;
   render();
 }
 
 // The Library box, without "All libraries": this view shows one library's test server.
-Checks.libraryBox($("suite"), show, Object.keys(PRODUCTS));
-$("suite").options[0].remove();
-if (!$("suite").value) $("suite").value = Object.keys(PRODUCTS)[0];
+Checks.libraryBox($("lib"), show, Object.keys(PRODUCTS));
+$("lib").options[0].remove();
+if (!$("lib").value) $("lib").value = Object.keys(PRODUCTS)[0];
 Checks.languageBox($("lang"), () => { ui.open = null; if (D) render(); });
 $("unit").onchange = e => { ui.unit = e.target.value; if (D) render(); };
 $("source").value = ui.source;

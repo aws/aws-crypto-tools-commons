@@ -5,24 +5,19 @@
 <title>Proofs · Crypto Tools Dashboard</title>
 <link rel="stylesheet" href="../checks.css">
 <style>
-  .bar label.check input { margin:0; }
-  /* The mark of a claim or threat. */
-  .m-proven { color:#56d364; } .m-model { color:#79c0ff; } .m-assumed { color:var(--dim); }
-  .marks { display:flex; gap:14px; flex-wrap:wrap; font-size:12px; color:var(--dim); margin:0 0 6px; }
-  .marks b { color:var(--text); font-weight:600; margin-left:3px; }
-  .marks i { font-style:normal; margin-right:4px; }
-  table.claims td.m { width:24px; text-align:center; font-size:14px; }
+  .filters[hidden] { display:none; }
+  .filters .tabs { margin:0; }
+  .counts { font-size:12px; color:var(--dim); margin:0 0 6px; }
   table.claims tr.group td { padding:14px 8px 4px; font-weight:600; border-bottom:0; }
-  table.claims tr.assumed td:not(.m), table.claims tr.bare td { color:var(--dim); }
+  table.claims td.r { width:1%; padding:2px 8px 2px 0; }
   table.claims td.w { width:38%; font-size:12px; }
   table.claims td.w a { margin-right:8px; display:inline-block; overflow-wrap:anywhere; }
   table.claims td.tid { width:220px; }
   table.claims td.tid small { display:block; }
-  .cl { display:flex; gap:6px; margin:1px 0; }
-  .cl b { flex:none; width:14px; text-align:center; font-weight:400; }
-  .cl a { color:var(--text); }
+  table.claims td.none { color:var(--dim); }
   details.fold > summary { cursor:pointer; font-size:12px; color:var(--dim); margin-top:14px; }
   details.fold code { display:block; }
+  h3.part { font-size:13px; font-weight:600; margin:18px 0 6px; }
   /* What Verus checks on each line, in By file and the source view. */
   .k-proven { background:rgba(46,160,67,.40); }
   .k-no_panic { background:rgba(46,160,67,.18); }
@@ -37,274 +32,241 @@
   .list tr.sel td { background:rgba(56,139,253,.12); }
   .stack { display:inline-flex; width:120px; height:8px; background:var(--line); border-radius:2px; overflow:hidden; vertical-align:middle; }
   .stack i { display:block; height:100%; }
-  .scroll { padding:14px 20px 40px; }
   .jump { margin:0 4px 4px 0; font-size:12px; padding:2px 8px; }
   .pane .close { background:var(--panel); border-radius:6px; z-index:2; }
-  .grid tbody th[data-lib], .grid td[data-cell] { cursor:pointer; }
-  .grid tbody th[data-lib]:hover { color:var(--blue); }
   .list tr[data-file] { cursor:pointer; }
   .list tr[data-file]:hover td { background:rgba(56,139,253,.08); }
 </style>
 </head>
 <body class="fill">
 <header class="bar">
-  <h1>Proofs</h1>
+  <h1 id="title">Proofs</h1>
   <label>Library <select id="lib"></select></label>
   <label>Language <select id="lang"></select></label>
   <label>PR <input type="text" id="source" placeholder="main, or paste a PR"></label>
-  <label>Find <input type="text" class="short" id="find" placeholder="e.g. frame"></label>
-  <label class="check" id="provenBox"><input type="checkbox" id="provenOnly"> Only proven files</label>
   <span class="from" id="from"></span>
 </header>
 <main class="split">
-  <div class="scroll" id="left">
-    <div class="status" id="status"><i class="spin"></i>Loading…</div>
-    <div id="gridBox"></div>
-    <div class="tabs" id="tabs">
-      <button data-view="claims">What is proven</button>
-      <button data-view="threats">By threat</button>
-      <button data-view="files">By file</button>
+  <div class="scroll page" id="left">
+    <div id="ci"></div>
+    <div id="grid"></div>
+    <div id="head"></div>
+    <div class="filters" id="filters" hidden>
+      <span class="tabs" id="tabs">
+        <button data-view="claims">What is proven</button>
+        <button data-view="threats">By threat</button>
+        <button data-view="files">By file</button>
+        <button data-view="runs">Verus runs</button>
+      </span>
+      <label id="findBox">Find <input type="text" class="short" id="find" placeholder="e.g. frame"></label>
+      <label id="provenBox"><input type="checkbox" id="provenOnly"> Only proven files</label>
     </div>
-    <div id="marks"></div>
     <div id="body"></div>
   </div>
   <div class="divider" id="divider" title="Drag to resize; double-click to reset"></div>
-  <aside class="pane" id="detail"></aside>
+  <aside class="pane" id="pane"></aside>
 </main>
 <script src="../test-servers/loader.js"></script>
 <script src="../checks.js"></script>
 <script src="../summaries/proofs.js"></script>
 <script>
 // Shows docs/verification-status.json from aws-crypto-tools-rust, written by `cargo xtask verification-status`.
-// Verus checks native Rust only, so the grid has one column, rust, and a row per library with a crate:
-// the esdk crate is the ESDK, the prim crate is Primitives. Checks.IMPLEMENTATIONS names each crate (proofs).
-// ../summaries/proofs.js reads the file and makes the cells, so they match All checks.
-//
-// - The status line says whether every Verus run passed when the file was written.
-// - A cell is the share of shipped fn lines that sit inside verus! blocks, the only code Verus checks.
-// - What is proven lists one plain sentence per proof, from docs/verification-claims.toml. The generator
-//   fails if a "proven" claim names a fn outside verus!, so a check mark always points at code Verus checked.
-// - By threat lists every threat in docs/threat-model.md with the claims that name it. A threat gets the
-//   best mark of its claims; a threat with no claim shows a dash.
-// - By file shows how the count was made: each source line colored by whether Verus checks it.
-// The grid's rows are the libraries that Checks.gridOf shows in rust:
-// the boxes pick them, and a PR keeps only the code it changes (Checks.scopeFor).
-// The three tabs show only those rows' crates.
-// Any language but rust shows one line instead.
-// Claims proven on a model (verification/) are models of ESDK code, so they count as the ESDK's.
-// Assumed claims name no code and show under every library.
+// The page is All checks' Proofs row, one layer down. The grid is that row, with All checks' columns: Verus
+// checks native Rust only, so the other languages' cells say doesn't apply, as they do there.
+// Checks.IMPLEMENTATIONS names each library's crate as proofs. ../summaries/proofs.js reads the file and
+// makes the cells, the same cells All checks shows.
+// A cell, or the Library box set to a library and the Language box to rust, shows that crate under the grid:
+// - What is proven: one plain sentence per proof, from docs/verification-claims.toml. The generator fails if
+//   a "proven" claim names a fn outside verus!, so "proven" always points at code Verus checked.
+// - By threat: every threat in docs/threat-model.md with the claims that name it. A threat gets the best
+//   result of its claims; a threat no claim names is "not proven".
+// - By file: how the cell's share is counted, each source line colored by what Verus checks on it.
+// - Verus runs: each run's verified count and errors, and for the ESDK the runs of its models.
+// Claims proven on a model (verification/) are models of ESDK code, so they count as the ESDK's. Assumed
+// claims name no code and show under every library. Every result word is the summary's (P.MARKS, P.KINDS).
 const $ = id => document.getElementById(id);
 const RUST = Checks.REPO_RUST, FILE = "docs/verification-status.json";
-const LIBS = ["ESDK", "MPL", "Primitives"];
+const P = Checks.summaries.proofs;
+const ROW = Checks.ROW.proofs;
+// The libraries with a crate Verus checks.
+const LIBS = Checks.IMPLEMENTATIONS.filter(i => i.proofs).map(i => i.lib);
 const crateOfLib = lib => Checks.implementationOf(lib, "rust")?.proofs || null;
-const MARKS = {
-  proven:["✓", "Proven", "Verus proves it about the code that ships."],
-  model:["◐", "On a model", "Verus proves it about a copy of the code in verification/, not the code that ships."],
-  assumed:["○", "Assumed", "The proofs rely on it. No tool checks it."],
+// Each mark of a claim as a cell, and what it means.
+const MARK_CELL = {
+  proven: { state: "pass", help: "Verus proves it about the code that ships." },
+  model: { state: "blue", help: "Verus proves it about a copy of the code in verification/, not the code that ships." },
+  assumed: { state: "zero", help: "The proofs rely on it. No tool checks it." },
 };
-const KIND_NAMES = { proven:"Proven", no_panic:"No panic only", ghost:"Spec and proof", trusted:"Trusted",
-  verus_item:"Types in verus!", unverified:"Not checked" };
-// Fn lines Verus checks over all fn lines that ship. Spec and proof fns do not ship, and types are not
-// fns, so neither counts.
-const CHECKED = ["proven", "no_panic"], SHIPPED = ["proven", "no_panic", "trusted", "unverified"];
+const markCell = (mark, attrs = "") => mark
+  ? Checks.cellHtml({ state: MARK_CELL[mark].state, text: P.MARKS[mark], title: MARK_CELL[mark].help }, attrs)
+  : Checks.cellHtml({ state: "zero", text: P.NOT_PROVEN, title: "No claim names this threat." }, attrs);
+const kindName = k => P.KINDS[k][0].toUpperCase() + P.KINDS[k].slice(1);
 
-const ui = { view:"claims", search:"", provenOnly:false, sort:"path", lib:"", lang:"", count:null, file:null, line:null };
+const ui = { lib: Checks.readLibrary(), lang: Checks.readLanguage(), source: readSource(),
+  view: "claims", search: "", provenOnly: false, sort: "path", file: null, line: null };
 // The code the PR box value is about (Checks.scopeFor): undefined while it is read, null on main.
-let scope = null;
-// data is the status file shown; sums holds each library's summary data, and prs the links under main's empty grid.
-const src = { state:"loading", note:"", data:null, ref:null, pr:null, source:"", sums:{}, prs:[], history:[] };
+let scope = null, scopeError = null;
+// sums holds each library's summary data. data is the status file, ref the commit it was read at, pr the
+// Rust PR, prs the open PRs that have a status file (named when main has none), history the earlier files.
+const src = { state: "loading", note: "", data: null, ref: null, sha: null, pr: null, sums: {}, prs: [], history: [] };
 const sources = {};
+let loadKey = null;
 
 // ---------- loading ----------
-// ../summaries/proofs.js reads the status file and makes the grid's cells, the same cells All checks shows.
 // Main is the default branch of aws-crypto-tools-rust. A PR box value shows the head of its Rust PR: a Rust
 // PR itself, or the Rust PR a commons PR's Test-Server-Override line names.
-const P = Checks.summaries.proofs;
 const readFile = async ref => JSON.parse(await ghRaw(RUST, FILE, ref));
 
-async function allOpenPRs() {
+async function openPRsWithFile() {
   const prs = [];
   for (let page = 1; ; page++) {
     const got = await ghJson(`repos/${RUST}/pulls?state=open&per_page=100&page=${page}`);
     prs.push(...got);
-    if (got.length < 100) return prs;
+    if (got.length < 100) break;
   }
-}
-
-// The open PRs whose head has a status file, newest first, for the links under main's empty grid.
-async function openPRsWithFile() {
-  const prs = await allOpenPRs();
   const found = await Promise.all(prs.map(p => readFile(p.head.sha).then(() => p, () => null)));
   return found.filter(Boolean).sort((a, b) => b.number - a.number);
 }
 
-// Earlier versions of the status file on the shown ref, for the line of fns proven over time.
+// Earlier versions of the status file on the shown commit, for the line of fns proven over time.
 // Versions written before the file had crate counts are skipped.
-async function loadHistory() {
-  const ref = src.ref;
+async function loadHistory(key) {
   try {
-    const commits = await ghJson(`repos/${RUST}/commits?path=${FILE}&sha=${ref}&per_page=20`);
+    const commits = await ghJson(`repos/${RUST}/commits?path=${FILE}&sha=${src.sha}&per_page=20`);
     const points = await Promise.all(commits.map(c => readFile(c.sha).then(d => d.crates ? d : null, () => null)));
-    if (src.ref !== ref) return;
+    if (loadKey !== key) return;
     src.history = points.filter(Boolean).sort((a, b) => a.generated.localeCompare(b.generated));
     render();
   } catch { /* the line over time is extra; the page works without it */ }
 }
 
 async function load() {
-  const text = $("source").value.trim();
-  // Only a pull request is a PR box value this page reads; anything else shows main.
-  const source = Checks.parsePR(text) ? text : "";
-  Object.assign(src, { state:"loading", note:"", data:null, ref:null, pr:null, source, sums:{}, prs:[], history:[] });
-  scope = source ? undefined : null;
+  const key = ui.source;
+  if (key === loadKey) return render();
+  loadKey = key;
+  Object.assign(src, { state: "loading", note: "", data: null, ref: null, sha: null, pr: null, sums: {}, prs: [], history: [] });
+  scope = ui.source ? undefined : null;
+  scopeError = null;
+  ui.file = ui.line = null;
   render();
-  try {
+  if (!token()) return;
+  Checks.showCi($("ci"), Checks.parsePR(ui.source) ? ui.source : "");
+  if (ui.source && !Checks.parsePR(ui.source)) return render();
+  if (ui.source) {
     // Without the PR's files, the grid shows all the code.
-    if (source) scope = await Checks.scopeFor(source).catch(() => null);
-    if (src.source !== source) return;
-    const sums = await Promise.all(LIBS.map(lib => P.load(lib, source)));
-    if (src.source !== source) return;
+    try { scope = await Checks.scopeFor(ui.source); } catch (e) { scopeError = e.message || String(e); scope = null; }
+    if (loadKey !== key) return;
+    render();
+  }
+  try {
+    const sums = await Promise.all(LIBS.map(lib => P.load(lib, ui.source)));
+    if (loadKey !== key) return;
     LIBS.forEach((lib, i) => { src.sums[lib] = sums[i]; });
     const s = sums[0];
     if (s.error) throw new Error(s.error);
-    Object.assign(src, { data:s.status, ref:s.ref, pr:s.pr && s.pr.pr });
-    if (s.status) { src.state = "done"; openFromBoxes(); }
-    else if (!source) {
+    // On main the file is read at the default branch; the detail names the commit that branch is at.
+    const sha = !s.ref ? null : s.pr ? s.ref : (await ghJson(`repos/${RUST}/commits/${s.ref}`)).sha;
+    if (loadKey !== key) return;
+    Object.assign(src, { data: s.status, ref: s.ref, sha, pr: s.pr && s.pr.pr });
+    if (s.status) src.state = "done";
+    else if (!ui.source) {
       src.state = "none"; src.note = "No proof status on main yet.";
       render();
       src.prs = await openPRsWithFile();
-    } else if (!s.pr) { src.state = "none"; src.note = `${text} has no Rust PR.`; }
+    } else if (!s.pr) { src.state = "none"; src.note = `${ui.source} has no Rust PR.`; }
     else { src.state = "none"; src.note = `PR #${s.pr.n} has no proof status.`; }
   } catch (err) {
     src.state = "error"; src.note = "Couldn't read: " + (err.message || err);
-  } finally {
-    if (src.source === source) {
-      render();
-      if (src.state === "done") loadHistory();
-    }
   }
+  if (loadKey !== key) return;
+  render();
+  if (src.state === "done") loadHistory(key);
 }
 
 // ---------- helpers ----------
 const blob = (f, line) => `https://github.com/${RUST}/blob/${src.data.commit}/${f}${line ? "#L" + line : ""}`;
 const sum = (c, ks) => ks.reduce((a, k) => a + (c[k] || 0), 0);
-const pct = c => { const n = sum(c, SHIPPED); return n ? sum(c, CHECKED) / n : null; };
-const fmtPct = p => p == null ? "–" : (p * 100).toFixed(p > 0 && p < 0.1 ? 1 : 0) + "%";
+const share = c => Checks.pctText(sum(c, P.CHECKED), sum(c, P.SHIPPED));
 const short = p => p.replace(/^(esdk|prim)\/src\//, "$1/");
-// The crate a path is in; a model in verification/ is a model of ESDK code.
-const crateOfPath = p => { const c = p.split("/")[0]; return c === "verification" ? "esdk" : c; };
-// The grid's rows: the libraries with a proofs crate that the boxes and the PR scope show in rust.
-const shownLibs = () => Checks.gridOf(scope || null, ui.lib, "rust").libs.filter(l => LIBS.includes(l));
-// The crates the tabs show: the grid's rows' crates, or null for every crate (no library picked, on main).
-const shownCrates = () => ui.lib || scope ? new Set(shownLibs().map(crateOfLib)) : null;
-const inCrates = path => { const s = shownCrates(); return !s || s.has(crateOfPath(path)); };
-const inLib = c => !c.places.length || c.places.some(p => inCrates(p.path));
-// A link with ?lib= and ?lang=rust, or a click on a cell, opens that library's Verus runs.
-function openFromBoxes() {
-  const name = ui.lib && ui.lang === "rust" ? crateOfLib(ui.lib) : null;
-  if (name && src.data?.counts?.some(c => c.name === name)) { ui.count = name; ui.file = null; }
-}
+// The grid's libraries and languages: All checks' columns, and the libraries whose block there has a Proofs row.
+const shown = () => {
+  const { libs, langs } = Checks.gridOf(scope || null, ui.lib, ui.lang);
+  return { libs: libs.filter(l => Checks.rowsOf(l, langs).includes(ROW)), langs };
+};
+const shownLibs = () => shown().libs;
+// The library the detail shows: the Library box's, when the Language box is rust and the grid shows it.
+const detailLib = () => ui.lib && ui.lang === "rust" && shownLibs().includes(ui.lib) ? ui.lib : null;
+const inCrate = path => P.crateOfPath(path) === crateOfLib(detailLib());
 
 // ---------- drawing ----------
 function render() {
-  $("from").innerHTML = fromLine();
-  $("status").className = "status";
-  document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.view === ui.view));
-  $("provenBox").style.display = ui.view === "files" ? "" : "none";
-  const why = emptyGrid();
-  if (why) {
-    $("status").style.display = "none";
-    $("gridBox").innerHTML = why;
-    for (const id of ["marks", "body"]) $(id).innerHTML = "";
-    $("tabs").style.display = "none";
-    document.querySelector("main").classList.remove("open");
+  $("from").innerHTML = Checks.sourceHtml(ui.source);
+  $("grid").innerHTML = gridArea();
+  const lib = detailLib();
+  const main = document.querySelector("main");
+  if (!lib) {
+    $("head").innerHTML = $("body").innerHTML = "";
+    $("filters").hidden = true;
+    main.classList.remove("open");
     return;
   }
+  $("head").innerHTML = Checks.detailHeadHtml(lib, "rust", headSources());
+  // The filters show while the file is read, so the tables don't push them down when they arrive.
+  const d = src.data;
+  $("filters").hidden = src.state !== "loading" && !(d && d.claims && d.crates && d.crates.some(c => c.name === crateOfLib(lib)));
+  document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.view === ui.view));
+  $("findBox").style.display = ui.view === "runs" ? "none" : "";
+  $("provenBox").style.display = ui.view === "files" ? "" : "none";
+  $("body").innerHTML = detailBody(lib);
+  renderPane();
+}
+
+// The detail's sources: the commit the file was read at, then the Verus run that wrote it. While they are
+// read, a line of the same height.
+function headSources() {
+  if (src.state === "loading") return [`<i class="spin"></i>Reading the proof status…`];
+  const out = [];
+  if (src.sha) out.push(Checks.commitHtml(RUST, src.sha));
+  if (src.data) out.push(Checks.runHtml({ url: `https://github.com/${RUST}/commit/${src.data.commit}`, at: src.data.generated, name: "Verus run" }));
+  return out.length ? out : ["&nbsp;"];
+}
+
+function gridArea() {
+  if (!token()) return `<div class="note">Add a GitHub token on the dashboard's Settings page.</div>`;
+  if (ui.source && !Checks.parsePR(ui.source)) return `<div class="note">That is not a pull request: use a URL, owner/repo#N, or #N for commons.</div>`;
+  if (scope === undefined) return `<div class="note"><i class="spin"></i>Reading what the PR changes…</div>`;
+  const errors = scopeError ? `<div class="errors">Couldn't read what the PR changes: ${escHtml(scopeError)}</div>` : "";
+  const { libs, langs } = shown();
+  if (!libs.length) {
+    const none = !Checks.gridOf(scope || null, ui.lib, ui.lang).libs.length;
+    return errors + `<div class="note">${none ? (ui.source ? "This PR changes none of the libraries' code." : "No code of this library in this language.")
+      : "Proofs check native Rust only."}</div>`;
+  }
+  const blocks = libs.map(lib => ({ lib, rows: [{
+    label: ROW.name, lines: ROW.lines, attrs: `data-pick-lib="${escHtml(lib)}"`,
+    cells: langs.map(lang => ({ cell: Checks.cellOf(Checks.summaries, { proofs: src.sums[lib] }, lib, lang, ROW) })),
+  }] }));
+  return errors + Checks.gridHtml({ langs, lang: ui.lang, named: libs.length > 1 || !ui.lib, blocks });
+}
+
+function detailBody(lib) {
+  if (src.state === "loading") return "";
   if (src.state !== "done") {
     const links = src.prs.map(p => `<a data-pick="${p.number}" title="${escHtml(p.title)}">#${p.number}</a>`).join(", ");
-    $("status").style.display = src.state === "loading" ? "" : "none";
-    $("status").innerHTML = src.state === "loading" ? `<i class="spin"></i>Loading…` : "";
-    $("gridBox").innerHTML = grid() + (src.state === "loading" ? ""
-      : `<div class="note">${escHtml(src.note)}${links ? ` Open PRs with one: ${links}` : ""}</div>`);
-    for (const id of ["marks", "body"]) $(id).innerHTML = "";
-    $("tabs").style.display = "none";
-    document.querySelector("main").classList.remove("open");
-    return;
+    return `<div class="note">${escHtml(src.note)}${links ? ` Open PRs with one: ${links}` : ""}</div>`;
   }
-  $("status").style.display = "";
   const d = src.data;
-  if (!d.claims || !d.crates) {
-    $("gridBox").innerHTML = grid();
-    $("status").innerHTML = `<span class="note">This status file is too old to show. Run <code>cargo xtask verification-status</code>.</span>`;
-    return;
-  }
-  $("tabs").style.display = "";
-  const runs = d.counts.flatMap(c => c.runs || []), errors = runs.reduce((a, r) => a + r.errors, 0);
-  const missing = d.counts.filter(c => !c.runs);
-  $("status").className = "status " + (errors || missing.length ? "bad" : "good");
-  $("status").innerHTML = (errors ? `✗ ${Checks.plural(errors, "Verus error")}`
-    : missing.length ? `✗ ${Checks.plural(missing.length, "Verus run")} couldn't be read` : "✓ All Verus proofs pass")
-    + ` <small>${Checks.plural(runs.length, "run")} · Verus ${escHtml(d.verus)}</small>`;
-  $("gridBox").innerHTML = grid();
-  const crates = shownCrates();
-  if (crates && !d.crates.some(c => crates.has(c.name))) {
-    $("tabs").style.display = "none";
-    $("marks").innerHTML = "";
-    $("body").innerHTML = `<div class="note">No ${escHtml(shownLibs().join(", "))} proofs yet.</div>`;
-  } else if (ui.view === "claims") {
-    const claims = d.claims.filter(inLib);
-    $("marks").innerHTML = marks(k => claims.filter(c => c.mark === k).length);
-    $("body").innerHTML = claimTable(claims) + undescribed();
-  } else if (ui.view === "threats") {
-    const rows = threatRows(), best = m => rows.filter(r => r.best === m).length;
-    $("marks").innerHTML = marks(best, `<span title="No claim names this threat."><i>–</i>Nothing<b>${best(null)}</b></span>`);
-    $("body").innerHTML = threatTable(rows);
-  } else {
-    $("marks").innerHTML = `<div class="legend">${Object.keys(KIND_NAMES).map(k =>
-      `<span title="${escHtml(d.line_kinds?.[k] || "")}"><i class="k-${k}"></i>${KIND_NAMES[k]}</span>`).join("")}</div>`;
-    $("body").innerHTML = fileTable();
-  }
-  renderDetail();
+  if (!d.claims || !d.crates) return `<div class="note">This status file is too old to show. Run <code>cargo xtask verification-status</code>.</div>`;
+  const crate = crateOfLib(lib);
+  if (!d.crates.some(c => c.name === crate)) return `<div class="note">No ${escHtml(lib)} proofs yet.</div>`;
+  if (ui.view === "claims") return claimView(P.claimsOf(d, new Set([crate])));
+  if (ui.view === "threats") return threatView(threatRows(P.claimsOf(d, new Set([crate]))));
+  if (ui.view === "files") return fileView();
+  return runsView(lib, crate);
 }
 
-function fromLine() {
-  if (src.state === "loading") return "";
-  const d = src.data;
-  // The status file's age links to the commit it was written at.
-  const at = d && { url: `https://github.com/${RUST}/commit/${d.commit}`, at: d.generated,
-    title: `${src.pr ? `aws-crypto-tools-rust#${src.pr.number} · ` : ""}${d.commit.slice(0, 7)}` };
-  return Checks.fromHtml(src.source, at);
-}
-
-// One .note line in place of the grid when it has nothing to show, or "".
-function emptyGrid() {
-  if (ui.lang && ui.lang !== "rust") return `<div class="note">Proofs check native Rust only.</div>`;
-  if (scope === undefined) return `<div class="note"><i class="spin"></i>Reading what the PR changes…</div>`;
-  if (!shownLibs().length) return `<div class="note">${scope ? "This PR changes no code Verus checks." : `Verus checks no ${escHtml(ui.lib)} code.`}</div>`;
-  return "";
-}
-
-// The grid: a row per library shown, one column, rust. The cells come from the summary.
-function grid() {
-  const d = src.data, states = new Set();
-  const rows = shownLibs().map(lib => {
-    const name = crateOfLib(lib);
-    const cell = P.cells(src.sums[lib] || { lib, loading:true }, "rust").proofs;
-    const open = d && d.counts && d.counts.some(c => c.name === name);
-    states.add(cell.state);
-    const go = `data-cell="${lib}"${open ? ` data-go="${name}"` : ""}`;
-    return `<tr><th data-lib="${lib}">${lib}</th>${Checks.cellHtml({ ...cell, sel: ui.count === name }, go)}</tr>`;
-  }).join("");
-  const models = d && d.counts && d.counts.find(c => c.name === "verification_models");
-  const showModels = models && shownLibs().includes("ESDK");
-  const passed = models ? (models.runs || []).filter(r => !r.errors).length : 0;
-  const modelLine = showModels ? `<div class="note"><a data-go="verification_models" title="Proofs about copies of ESDK code in verification/: ${escHtml(models.cmd)}">${passed} of ${(models.runs || []).length} models pass</a></div>` : "";
-  return `<table class="grid"><thead><tr><th></th><th>rust</th></tr></thead><tbody>${rows}</tbody></table>`
-    + Checks.legendHtml(states) + modelLine;
-}
-
-const marks = (n, extra = "") => `<div class="marks">${Object.entries(MARKS).map(([k, [icon, name, help]]) =>
-  `<span title="${escHtml(help)}"><i class="m-${k}">${icon}</i>${name}<b>${n(k)}</b></span>`).join("")}${extra}</div>`;
+// The number of claims with each mark, in the result words.
+const countsLine = n => `<div class="counts">${Object.keys(P.MARKS).map(m => `${Checks.fmt(n(m))} ${P.MARKS[m]}`).join(" · ")}</div>`;
 
 // A small line of fns proven over time, once there are two or more versions of the file.
 function spark(name) {
@@ -312,27 +274,27 @@ function spark(name) {
   if (pts.length < 2) return "";
   const w = 200, h = 28, max = Math.max(...pts), min = Math.min(...pts);
   const xy = pts.map((v, i) => `${(i / (pts.length - 1) * w).toFixed(1)},${(h - 2 - (max === min ? 0 : (v - min) / (max - min)) * (h - 4)).toFixed(1)}`);
-  return `<h4>Fns proven over time</h4><svg width="${w}" height="${h}"><polyline points="${xy.join(" ")}" fill="none" stroke="#56d364" stroke-width="1.5"/></svg>`;
+  return `<h3 class="part">Fns proven over time</h3><svg width="${w}" height="${h}"><polyline points="${xy.join(" ")}" fill="none" stroke="#56d364" stroke-width="1.5"/></svg>`;
 }
 
 // ---------- claims ----------
 const matches = text => !ui.search || text.toLowerCase().includes(ui.search.toLowerCase());
-function claimTable(claims) {
-  claims = claims.filter(c => matches(c.text + " " + c.area + " " + c.places.map(p => p.name || p.path).join(" ")));
-  if (!claims.length) return `<div class="note">No claim matches.</div>`;
+function claimView(all) {
+  const claims = all.filter(c => matches(c.text + " " + c.area + " " + c.places.map(p => p.name || p.path).join(" ")));
+  const head = countsLine(m => all.filter(c => c.mark === m).length);
+  if (!claims.length) return head + `<div class="note">No claim matches.</div>`;
   const areas = [...new Set(claims.map(c => c.area))];
-  return `<table class="list claims"><tbody>${areas.map(a => `<tr class="group"><td colspan="3">${escHtml(a)}</td></tr>` +
-    claims.filter(c => c.area === a).map(c => `<tr class="${c.mark}">
-      <td class="m m-${c.mark}" title="${escHtml(MARKS[c.mark][1] + ": " + MARKS[c.mark][2])}">${MARKS[c.mark][0]}</td>
+  return head + `<table class="list claims"><tbody>${areas.map(a => `<tr class="group"><td colspan="3">${escHtml(a)}</td></tr>` +
+    claims.filter(c => c.area === a).map(c => `<tr>${markCell(c.mark, 'class="r"')}
       <td>${escHtml(c.text)}</td>
       <td class="w">${c.places.map(p => p.name
         ? `<a data-open="${escHtml(p.path)}" data-at="${p.first}" title="${escHtml(p.path)}, lines ${p.first}-${p.last}">${escHtml(p.name)}</a>`
-        : `<a href="${blob(p.path)}" target="_blank">${escHtml(p.path.replace(/^verification\//, ""))}</a>`).join("") || (c.mark === "assumed" ? "not checked" : "")}</td>
-    </tr>`).join("")).join("")}</tbody></table>`;
+        : `<a href="${blob(p.path)}" target="_blank">${escHtml(p.path.replace(/^verification\//, ""))}</a>`).join("")}</td>
+    </tr>`).join("")).join("")}</tbody></table>` + undescribed();
 }
 
 function undescribed() {
-  const u = (src.data.undescribed || []).filter(id => inCrates(id));
+  const u = (src.data.undescribed || []).filter(id => inCrate(id));
   if (!u.length) return "";
   return `<details class="fold"><summary>${Checks.plural(u.length, "proven fn")} in no claim</summary>${u.map(id => {
     const [path, name] = id.split("::");
@@ -342,66 +304,86 @@ function undescribed() {
 
 // ---------- threats ----------
 const MARK_ORDER = ["proven", "model", "assumed"];
-function threatRows() {
+function threatRows(claims) {
   return (src.data.threats || []).map(t => {
-    const cs = src.data.claims.filter(c => inLib(c) && (c.threats || []).includes(t.id))
-      .sort((a, b) => MARK_ORDER.indexOf(a.mark) - MARK_ORDER.indexOf(b.mark));
-    return { ...t, claims:cs, best:cs[0]?.mark || null };
+    const cs = claims.filter(c => (c.threats || []).includes(t.id)).sort((a, b) => MARK_ORDER.indexOf(a.mark) - MARK_ORDER.indexOf(b.mark));
+    return { ...t, claims: cs, best: cs[0]?.mark || null };
   });
 }
-function threatTable(rows) {
-  rows = rows.filter(r => matches(r.id + " " + r.name + " " + r.claims.map(c => c.text).join(" ")));
-  if (!rows.length) return `<div class="note">No threat matches.</div>`;
+// A row per claim of each threat; the threat's result and name span its claims' rows.
+function threatView(all) {
+  const rows = all.filter(r => matches(r.id + " " + r.name + " " + r.claims.map(c => c.text).join(" ")));
+  const best = m => all.filter(r => r.best === m).length;
+  const head = `<div class="counts">${[...Object.keys(P.MARKS).map(m => `${Checks.fmt(best(m))} ${P.MARKS[m]}`),
+    `${Checks.fmt(best(null))} ${P.NOT_PROVEN}`].join(" · ")}</div>`;
+  if (!rows.length) return head + `<div class="note">No threat matches.</div>`;
   const cats = [...new Set(rows.map(r => r.category))];
   const place = c => c.places.find(p => p.name);
-  return `<table class="list claims"><tbody>${cats.map(cat => `<tr class="group"><td colspan="3">${escHtml(cat)}</td></tr>` +
-    rows.filter(r => r.category === cat).map(r => `<tr class="${r.best ? "" : "bare"}">
-      <td class="m ${r.best ? "m-" + r.best : ""}" title="${r.best ? escHtml(MARKS[r.best][1]) : "No claim names this threat"}">${r.best ? MARKS[r.best][0] : "–"}</td>
-      <td class="tid"><b>${escHtml(r.id)}</b><small>${escHtml(r.name)}</small></td>
-      <td>${r.claims.length ? r.claims.map(c => {
-        const p = place(c);
-        const text = p ? `<a data-open="${escHtml(p.path)}" data-at="${p.first}">${escHtml(c.text)}</a>` : escHtml(c.text);
-        return `<div class="cl"><b class="m-${c.mark}" title="${escHtml(MARKS[c.mark][1])}">${MARKS[c.mark][0]}</b><span>${text}</span></div>`;
-      }).join("") : "Nothing"}</td></tr>`).join("")).join("")}</tbody></table>`;
+  const claimTds = c => {
+    const p = place(c);
+    return markCell(c.mark, 'class="r"') + `<td>${p ? `<a data-open="${escHtml(p.path)}" data-at="${p.first}">${escHtml(c.text)}</a>` : escHtml(c.text)}</td>`;
+  };
+  return head + `<table class="list claims"><tbody>${cats.map(cat => `<tr class="group"><td colspan="4">${escHtml(cat)}</td></tr>` +
+    rows.filter(r => r.category === cat).map(r => {
+      const span = Math.max(1, r.claims.length);
+      const lead = markCell(r.best, `class="r" rowspan="${span}"`) + `<td class="tid" rowspan="${span}"><b>${escHtml(r.id)}</b><small>${escHtml(r.name)}</small></td>`;
+      if (!r.claims.length) return `<tr>${lead}<td class="none" colspan="2">No claim names it.</td></tr>`;
+      return r.claims.map((c, i) => `<tr>${i ? "" : lead}${claimTds(c)}</tr>`).join("");
+    }).join("")).join("")}</tbody></table>`;
 }
 
 // ---------- files ----------
-function totals(files) {
-  const t = {};
-  for (const f of files) for (const [k, n] of Object.entries(f.counts)) t[k] = (t[k] || 0) + n;
-  return t;
-}
 function stack(c) {
   const n = Object.values(c).reduce((a, b) => a + b, 0) || 1;
-  return `<span class="stack">${Object.keys(KIND_NAMES).map(k => c[k] ? `<i class="k-${k}" style="width:${c[k] / n * 100}%"></i>` : "").join("")}</span>`;
+  return `<span class="stack">${Object.keys(P.KINDS).map(k => c[k] ? `<i class="k-${k}" style="width:${c[k] / n * 100}%"></i>` : "").join("")}</span>`;
 }
-function fileTable() {
-  let fs = src.data.files.filter(f => inCrates(f.path) && matches(f.path)
-    && (!ui.provenOnly || sum(f.counts, CHECKED) > 0));
-  const key = { path:f => f.path, pct:f => -(pct(f.counts) ?? -1), unverified:f => -(f.counts.unverified || 0) }[ui.sort];
+function fileView() {
+  const d = src.data;
+  const legend = `<div class="legend">${Object.keys(P.KINDS).map(k =>
+    `<span title="${escHtml(d.line_kinds?.[k] || "")}"><i class="k-${k}"></i>${kindName(k)}</span>`).join("")}</div>`;
+  let fs = d.files.filter(f => inCrate(f.path) && matches(f.path) && (!ui.provenOnly || sum(f.counts, P.CHECKED) > 0));
+  const ratio = c => { const n = sum(c, P.SHIPPED); return n ? sum(c, P.CHECKED) / n : -1; };
+  const key = { path: f => f.path, pct: f => -ratio(f.counts), unverified: f => -(f.counts.unverified || 0) }[ui.sort];
   fs = [...fs].sort((a, b) => { const x = key(a), y = key(b); return x < y ? -1 : x > y ? 1 : a.path.localeCompare(b.path); });
-  if (!fs.length) return `<div class="note">No file matches.</div>`;
-  const cols = [["path", "File"], ["pct", "Checked"], ["", "Lines"], ...Object.keys(KIND_NAMES).map(k => [k === "unverified" ? k : "", KIND_NAMES[k]])];
+  if (!fs.length) return legend + `<div class="note">No file matches.</div>`;
+  const cols = [["path", "File"], ["pct", "Checked"], ["", "Lines"], ...Object.keys(P.KINDS).map(k => [k === "unverified" ? k : "", kindName(k)])];
   const head = `<thead><tr>${cols.map(([k, n]) => `<th ${k ? `data-sort="${k}"` : ""} class="${ui.sort === k ? "on" : ""}">${n}</th>`).join("")}</tr></thead>`;
-  const nums = c => Object.keys(KIND_NAMES).map(k => `<td class="n ${c[k] ? "" : "z"}">${c[k] || "·"}</td>`).join("");
+  const nums = c => Object.keys(P.KINDS).map(k => `<td class="n ${c[k] ? "" : "z"}">${c[k] ? Checks.fmt(c[k]) : "·"}</td>`).join("");
   const row = f => `<tr class="${ui.file === f.path ? "sel" : ""}" data-file="${escHtml(f.path)}">
-    <td class="path">${escHtml(f.path)}</td><td class="n">${fmtPct(pct(f.counts))}</td><td>${stack(f.counts)}</td>${nums(f.counts)}</tr>`;
-  if (ui.sort !== "path") return `<table class="list">${head}<tbody>${fs.map(row).join("")}</tbody></table>`;
+    <td class="path">${escHtml(f.path)}</td><td class="n">${share(f.counts)}</td><td>${stack(f.counts)}</td>${nums(f.counts)}</tr>`;
+  if (ui.sort !== "path") return legend + `<table class="list">${head}<tbody>${fs.map(row).join("")}</tbody></table>`;
   // Grouped by folder when sorted by path, so each folder shows its total.
   const dirOf = f => f.path.split("/").slice(0, -1).join("/");
   const body = [...new Set(fs.map(dirOf))].map(dir => {
-    const in_ = fs.filter(f => dirOf(f) === dir), t = totals(in_);
-    return `<tr class="dir"><td>${escHtml(dir)}/</td><td class="n">${fmtPct(pct(t))}</td><td>${stack(t)}</td>${nums(t)}</tr>` + in_.map(row).join("");
+    const in_ = fs.filter(f => dirOf(f) === dir), t = P.kindTotals(in_);
+    return `<tr class="dir"><td>${escHtml(dir)}/</td><td class="n">${share(t)}</td><td>${stack(t)}</td>${nums(t)}</tr>` + in_.map(row).join("");
   }).join("");
-  return `<table class="list">${head}<tbody>${body}</tbody></table>`;
+  return legend + `<table class="list">${head}<tbody>${body}</tbody></table>`;
 }
 
+// ---------- Verus runs ----------
+function runsTable(c) {
+  if (!c) return `<div class="note">No Verus runs.</div>`;
+  if (!c.runs) return `<table class="list"><tbody><tr>${Checks.cellHtml({ state: "err", text: "couldn't read", title: c.unavailable || "" }, 'class="r"')}
+    <td><code>${escHtml(c.cmd)}</code></td></tr></tbody></table>`;
+  return `<div class="note"><code>${escHtml(c.cmd)}</code></div><table class="list claims"><thead><tr><th></th><th>Run</th><th>Verified</th></tr></thead><tbody>${c.runs.map(r =>
+    `<tr>${Checks.cellHtml({ state: r.errors ? "fail" : "pass", text: Checks.plural(r.errors, "error") }, 'class="r"')}
+     <td>${escHtml(r.label)}</td><td class="n">${Checks.fmt(r.verified)}</td></tr>`).join("")}</tbody></table>`;
+}
+function runsView(lib, crate) {
+  const d = src.data, find = name => d.counts.find(c => c.name === name);
+  const models = lib === "ESDK" && find("verification_models");
+  return `<div class="counts">Verus ${escHtml(d.verus || "")}</div>` + runsTable(find(crate)) + spark(crate)
+    + (models ? `<h3 class="part" title="Proofs about copies of ESDK code in verification/">Models</h3>` + runsTable(models) : "");
+}
+
+// ---------- the pane: one file's source ----------
 async function sourceOf(path) {
   const key = src.data.commit + ":" + path;
   return sources[key] ??= ghRaw(RUST, path, src.data.commit);
 }
 function scrollToLine(n) {
-  const line = document.getElementById("L" + n), pane = $("detail");
+  const line = document.getElementById("L" + n), pane = $("pane");
   if (!line) return;
   document.querySelectorAll("table.code tr.sel").forEach(x => x.classList.remove("sel"));
   line.classList.add("sel");
@@ -410,89 +392,70 @@ function scrollToLine(n) {
 function fileDetail(f) {
   const kindAt = new Map();
   for (const [a, b, k] of f.runs) for (let l = a; l <= b; l++) kindAt.set(l, k);
-  const fns = f.fns.length ? f.fns.map(x => `<button class="btn jump k-${x.kind}" data-line="${x.first}" title="${KIND_NAMES[x.kind]}, lines ${x.first}-${x.last}">${escHtml(x.name)}</button>`).join("") : `<span class="note">No fns.</span>`;
-  $("detail").innerHTML = `<button class="close" data-close>×</button>
+  const fns = f.fns.length ? f.fns.map(x => `<button class="btn jump k-${x.kind}" data-line="${x.first}" title="${escHtml(kindName(x.kind))}, lines ${x.first}-${x.last}">${escHtml(x.name)}</button>`).join("") : `<span class="note">No fns.</span>`;
+  $("pane").innerHTML = `<button class="close" data-close>×</button>
     <h3><a href="${blob(f.path)}" target="_blank"><code>${escHtml(f.path)}</code></a></h3>
-    <div class="dim">${fmtPct(pct(f.counts))} of fn lines checked · ${Checks.plural(f.lines, "line")}</div>
-    <div class="legend">${Object.keys(KIND_NAMES).filter(k => f.counts[k]).map(k => `<span><i class="k-${k}"></i>${KIND_NAMES[k]} ${f.counts[k]}</span>`).join("")}</div>
+    <div class="dim">${share(f.counts)} of fn lines checked · ${Checks.plural(f.lines, "line")}</div>
+    <div class="legend">${Object.keys(P.KINDS).filter(k => f.counts[k]).map(k => `<span><i class="k-${k}"></i>${Checks.fmt(f.counts[k])} ${P.KINDS[k]}</span>`).join("")}</div>
     <h4>Fns</h4><div>${fns}</div><h4>Source</h4><div id="srcbody" class="note"><i class="spin"></i>Loading…</div>`;
   sourceOf(f.path).then(text => {
     if (ui.file !== f.path) return;
     $("srcbody").outerHTML = `<table class="code"><tbody>${text.split("\n").map((line, i) => {
       const k = kindAt.get(i + 1);
-      return `<tr id="L${i + 1}"${k ? ` title="${KIND_NAMES[k]}"` : ""}><td class="ln">${i + 1}</td><td class="src ${k ? "k-" + k : ""}">${escHtml(line) || " "}</td></tr>`;
+      return `<tr id="L${i + 1}"${k ? ` title="${escHtml(kindName(k))}"` : ""}><td class="ln">${i + 1}</td><td class="src ${k ? "k-" + k : ""}">${escHtml(line) || " "}</td></tr>`;
     }).join("")}</tbody></table>`;
     if (ui.line) scrollToLine(ui.line);
   }, err => { if (ui.file === f.path) $("srcbody").innerHTML = `<span class="errors">Couldn't read the source: ${escHtml(err.message || err)}</span>`; });
 }
-
-function countDetail(c) {
-  const lib = c.name === "verification_models" ? "Models" : LIBS.find(l => crateOfLib(l) === c.name) || c.name;
-  const body = c.runs
-    ? `<table class="list"><thead><tr><th>Run</th><th>Verified</th><th>Errors</th></tr></thead><tbody>${c.runs.map(r =>
-        `<tr><td>${escHtml(r.label)}</td><td class="n">${r.verified}</td><td class="n"${r.errors ? ' style="color:#ffa198"' : ""}>${r.errors}</td></tr>`).join("")}</tbody></table>`
-    : `<div class="errors">Couldn't read: ${escHtml(c.unavailable || "")}</div>`;
-  return `<button class="close" data-close>×</button><h3>${escHtml(lib)} · Verus runs</h3>
-    <div class="dim"><code>${escHtml(c.cmd)}</code></div>${body}${spark(c.name)}`;
-}
-
-function renderDetail() {
-  const main = document.querySelector("main"), d = src.data;
-  const c = ui.count && d?.counts.find(x => x.name === ui.count);
-  const f = ui.file && d?.files?.find(x => x.path === ui.file);
-  main.classList.toggle("open", !!(c || f));
-  if (f) {
-    if ($("detail").dataset.file !== f.path) { $("detail").dataset.file = f.path; fileDetail(f); }
-    else if (ui.line) scrollToLine(ui.line);
-    return;
-  }
-  $("detail").dataset.file = "";
-  if (c) $("detail").innerHTML = countDetail(c);
+function renderPane() {
+  const main = document.querySelector("main");
+  const f = ui.file && src.data?.files?.find(x => x.path === ui.file);
+  main.classList.toggle("open", !!f);
+  if (!f) { $("pane").dataset.file = ""; return; }
+  if ($("pane").dataset.file !== f.path) { $("pane").dataset.file = f.path; fileDetail(f); }
+  else if (ui.line) scrollToLine(ui.line);
 }
 
 // ---------- events ----------
-function pickLibrary(lib) {
+function pick(lib, lang) {
   ui.lib = lib; $("lib").value = lib; Checks.writeLibrary(lib);
-}
-function pickLanguage(lang) {
   ui.lang = lang; $("lang").value = lang; Checks.writeLanguage(lang);
+  ui.file = ui.line = null;
+  render();
 }
-document.body.addEventListener("click", e => {
+Checks.gridClicks($("grid"), {
+  pickLang: lang => pick(ui.lib, lang),
+  pickLib: lib => pick(lib, ui.lang),
+  cell: td => pick(td.dataset.lib, td.dataset.lang),
+});
+$("left").addEventListener("click", e => {
+  if (e.target.closest("#grid")) return;
   const pk = e.target.closest("[data-pick]");
-  if (pk) { $("source").value = `${RUST}#${pk.dataset.pick}`; writeSource($("source").value); load(); return; }
-  if (e.target.closest("[data-close]")) { ui.count = ui.file = ui.line = null; render(); return; }
+  if (pk) { ui.source = `${RUST}#${pk.dataset.pick}`; $("source").value = ui.source; writeSource(ui.source); load(); return; }
   const open = e.target.closest("[data-open]");
   if (open) {
     const f = src.data.files.find(x => x.path === open.dataset.open);
-    ui.file = open.dataset.open; ui.count = null;
+    ui.file = open.dataset.open;
     ui.line = +open.dataset.at || f?.fns.find(x => x.name === open.dataset.name)?.first || null;
     render(); return;
   }
-  const jump = e.target.closest("[data-line]");
-  if (jump) { ui.line = +jump.dataset.line; scrollToLine(ui.line); return; }
   const sort = e.target.closest("th[data-sort]");
   if (sort) { ui.sort = sort.dataset.sort; render(); return; }
   const file = e.target.closest("tr[data-file]");
-  if (file) { ui.file = file.dataset.file; ui.line = null; ui.count = null; render(); $("detail").scrollTop = 0; return; }
+  if (file) { ui.file = file.dataset.file; ui.line = null; render(); $("pane").scrollTop = 0; return; }
   const tab = e.target.closest("[data-view]");
-  if (tab) { ui.view = tab.dataset.view; render(); return; }
-  // A cell sets both boxes to its library and rust, and opens its Verus runs.
-  const cell = e.target.closest("[data-cell]");
-  if (cell) {
-    pickLibrary(cell.dataset.cell); pickLanguage("rust");
-    ui.count = cell.dataset.go || null; ui.file = null; render(); return;
-  }
-  // The models line opens the model runs.
-  const go = e.target.closest("[data-go]");
-  if (go) { ui.count = ui.count === go.dataset.go ? null : go.dataset.go; ui.file = null; render(); return; }
-  const row = e.target.closest("th[data-lib]");
-  if (row) { pickLibrary(ui.lib === row.dataset.lib ? "" : row.dataset.lib); render(); }
+  if (tab) { ui.view = tab.dataset.view; render(); }
+});
+$("pane").addEventListener("click", e => {
+  if (e.target.closest("[data-close]")) { ui.file = ui.line = null; render(); return; }
+  const jump = e.target.closest("[data-line]");
+  if (jump) { ui.line = +jump.dataset.line; scrollToLine(ui.line); }
 });
 $("provenOnly").onchange = e => { ui.provenOnly = e.target.checked; render(); };
 let typing; $("find").oninput = e => { clearTimeout(typing); typing = setTimeout(() => { ui.search = e.target.value.trim(); render(); }, 200); };
-$("source").onchange = e => { writeSource(e.target.value.trim()); load(); };
-ui.lib = Checks.libraryBox($("lib"), lib => { ui.lib = lib; ui.count = ui.file = null; openFromBoxes(); render(); }, LIBS);
-ui.lang = Checks.languageBox($("lang"), lang => { ui.lang = lang; ui.count = ui.file = null; openFromBoxes(); render(); });
+$("source").addEventListener("change", () => { ui.source = $("source").value.trim(); writeSource(ui.source); load(); });
+Checks.libraryBox($("lib"), lib => { ui.lib = lib; ui.file = ui.line = null; render(); });
+Checks.languageBox($("lang"), lang => { ui.lang = lang; ui.file = ui.line = null; render(); });
 
 // Drag the divider to resize the two panes; shares the other pages' width.
 (() => {
@@ -512,12 +475,8 @@ ui.lang = Checks.languageBox($("lang"), lang => { ui.lang = lang; ui.count = ui.
   div.addEventListener("dblclick", () => { localStorage.removeItem("leftPane"); set(0); });
 })();
 
-if (!localStorage.getItem("github-dashboard-token")) {
-  $("status").innerHTML = `<span class="note">Add a GitHub token on the Settings page.</span>`;
-} else {
-  $("source").value = readSource();
-  load();
-}
+$("source").value = ui.source;
+load();
 </script>
 </body>
 </html>

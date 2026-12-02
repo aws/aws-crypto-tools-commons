@@ -57,3 +57,52 @@ test("a commons PR is about the PRs its Test-Server-Override line names, or all 
   assert.strictEqual((await C.scopeFor("#6")).size, C.IMPLEMENTATIONS.length);
   assert.strictEqual(await C.scopeFor(""), null);
 });
+
+// ---------- the checks and the grid ----------
+test("a library's block leaves out a row that applies to none of its code", () => {
+  const rows = lib => C.rowsOf(lib).map(r => r.id);
+  assert.ok(rows("ESDK").includes("proofs") && rows("ESDK").includes("conformance"));
+  assert.ok(!rows("DB-ESDK").includes("proofs") && !rows("DB-ESDK").includes("conformance"));
+  assert.ok(!rows("Primitives").includes("duvet") && !rows("Primitives").includes("reach"));
+  assert.ok(rows("S3EC").includes("tests"));
+});
+
+test("a language the library has no code in is empty, and a summary that has not answered is loading", () => {
+  const summaries = { tests: { cells: (data, lang) => (data.ready && lang === "rust" ? { tests: { state: "pass", text: "9 passed" } } : {}) } };
+  const ready = { tests: { ready: true } };
+  assert.deepStrictEqual(C.cellOf(summaries, ready, "DB-ESDK", "c", C.ROW.tests), { state: "empty" });
+  assert.strictEqual(C.cellOf(summaries, {}, "DB-ESDK", "rust", C.ROW.tests).state, "load");
+  assert.strictEqual(C.cellOf(summaries, ready, "DB-ESDK", "rust", C.ROW.tests).text, "9 passed");
+});
+
+test("the newest check run of each name counts, and the PR's line says how many failed", () => {
+  const run = (id, name, status, conclusion) => ({ id, name, status, conclusion });
+  const ci = C.ciOf([run(1, "Build", "completed", "failure"), run(2, "Build", "completed", "success"), run(3, "Lint", "completed", "failure"),
+    run(4, "Fuzz", "in_progress", null)]);
+  assert.deepStrictEqual([ci.failed.map(c => c.name), ci.running, ci.total], [["Lint"], 1, 3]);
+  assert.deepStrictEqual(C.ciLine([{ name: "rust#1", ci }]), { good: false, text: "✗ 1 check failed", sub: "", title: "rust#1: Lint" });
+  assert.deepStrictEqual(C.ciLine([{ name: "commons#2", ci: C.ciOf([]) }, { name: "rust#1", ci }]).sub, "in 1 PR");
+  assert.strictEqual(C.ciLine([{ name: "rust#1", ci: C.ciOf([run(1, "Build", "completed", "success")]) }]).text, "✓ All 1 checks pass");
+});
+
+test("every grid has a column head per language, a block per library and room for a second line", () => {
+  const cell = state => ({ cell: { state, text: state === "pass" ? "9 passed" : "" } });
+  const blocks = [{ lib: "MPL", rows: [{ label: "Test servers", lines: 2, cells: [cell("pass"), cell("load")] },
+    { heading: "Keyrings", depth: 1 }, { label: "raw-aes", depth: 1, cells: [cell("pass"), cell("empty")] }] }];
+  const named = C.gridHtml({ langs: ["java", "rust"], blocks });
+  assert.match(named, /<th data-pick-lang="java" title="Show only java">java<\/th>/);
+  assert.match(named, /<th class="group" colspan="3" data-pick-lib="MPL" title="Show only MPL">MPL<\/th>/);
+  assert.match(named, /<tr class="two"><th class="d1">Test servers<\/th>/);
+  assert.match(named, /<th class="heading d2" colspan="3">Keyrings<\/th>/);
+  assert.match(named, /<th class="d2">raw-aes<\/th>/);
+  // A cell with no code gets no attributes, so a click on it does nothing.
+  assert.match(named, /<td ><span class="cell v-empty">no code<\/span><\/td>/);
+  assert.match(named, /<td data-lib="MPL" data-lang="java" ><span class="cell v-pass">9 passed<\/span><\/td>/);
+  // While every cell loads, the legend is there with no names in it.
+  assert.match(C.gridHtml({ langs: ["rust"], blocks: [{ lib: "MPL", rows: [{ label: "x", cells: [cell("load")] }] }] }), /<div class="legend"><\/div>$/);
+  // With the Library box on MPL, the block has no name and its rows are not indented.
+  const unnamed = C.gridHtml({ langs: ["rust"], lang: "rust", named: false, blocks });
+  assert.doesNotMatch(unnamed, /class="group"/);
+  assert.match(unnamed, /<th class="d0">Test servers<\/th>/);
+  assert.match(unnamed, /<th data-pick-lang="" class="on" title="Show every language">rust<\/th>/);
+});

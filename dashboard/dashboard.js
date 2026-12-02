@@ -55,9 +55,12 @@ class GitHubDashboard {
     }
 
     init() {
-        // A link's ?pr= becomes the PR box that every check page shares.
-        const pr = new URLSearchParams(window.location.search).get('pr');
-        if (pr) sessionStorage.setItem('testServerSource', pr);
+        // A link's ?pr=, ?lib= and ?lang= become the PR, Library and Language boxes that every check page
+        // shares, over the ones picked last in this tab.
+        const link = new URLSearchParams(window.location.search);
+        if (link.get('pr')) sessionStorage.setItem('testServerSource', link.get('pr'));
+        if (link.has('lib')) sessionStorage.setItem('checksLibrary', link.get('lib'));
+        if (link.has('lang')) sessionStorage.setItem('checksLanguage', link.get('lang'));
 
         // Load session token if available
         this.loadSessionToken();

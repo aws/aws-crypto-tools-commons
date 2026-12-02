@@ -5,14 +5,9 @@
 <title>Duvet · Crypto Tools Dashboard</title>
 <link rel="stylesheet" href="../checks.css">
 <style>
-  .bar input[type=checkbox] { margin:0; }
   main.split.open { --left:minmax(0, .8fr); }
-  .grid thead th a { color:var(--text); }
-  .grid thead th.on, .grid thead th.on a { color:var(--blue); }
-  .grid thead th small { display:block; font-weight:400; }
-  .grid tfoot th { padding-top:8px; }
-  .filters { display:flex; gap:14px; flex-wrap:wrap; font-size:12px; color:var(--dim); margin:4px 0 10px; }
-  .filters label { display:flex; gap:5px; align-items:center; }
+  .pane .filters { font-size:12px; margin:4px 0 10px; }
+  .filters[hidden] { display:none; }
   details.fold { margin-top:18px; }
   details.fold > summary { cursor:pointer; font-size:13px; font-weight:600; }
   details.fold > summary small { font-weight:400; }
@@ -78,12 +73,11 @@
   .ldhead { display:flex; gap:3px; justify-content:flex-end; font-size:10px; color:var(--dim); }
   .ldhead span { width:12px; writing-mode:vertical-rl; transform:rotate(180deg); height:64px; }
   .pane h2 { margin-top:4px; }
-  body.reach .duvet-only { display:none; }
-  #crumbs:not(:empty) { margin-top:18px; }
 
-  /* The test reach list: one row per test annotation. */
-  .res { font-size:11px; white-space:nowrap; }
-  .res.bad { color:#e3b341; } .res.ok { color:#56d364; } .res.dim { color:var(--dim); }
+  /* One requirement's test reach in the side pane: a cell, then the test annotation. */
+  table.rlist { border-collapse:separate; border-spacing:2px; font-size:12px; margin:2px 0; }
+  .rlist td { height:1px; padding:0 6px 0 0; color:var(--dim); }
+  .rlist td:has(> .cell) { padding:0; }
   .list td.req { min-width:240px; max-width:420px; }
   .list td.test code { word-break:break-all; }
   .list td.req .q { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
@@ -95,18 +89,18 @@
   <label>Library <select id="lib"></select></label>
   <label>Language <select id="lang"></select></label>
   <label>PR <input type="text" id="source" placeholder="main, or paste a PR"></label>
-  <label class="duvet-only">Find requirement <input type="text" class="short" id="search" placeholder="frame length"></label>
-  <label class="duvet-only"><input type="checkbox" id="mustOnly"> MUST only</label>
   <span class="from" id="from"></span>
 </header>
 <main class="split">
   <div class="scroll" id="left"><div class="page">
+    <div id="ci"></div>
     <div id="msg"></div>
-    <div id="prline"></div>
-    <table class="grid" id="grid"></table>
-    <div id="legend"></div>
-    <div id="crumbs"></div>
-    <table class="grid" id="matrix"></table>
+    <div id="grid"></div>
+    <div id="head"></div>
+    <div class="filters" id="filters" hidden>
+      <label>Find requirement <input type="text" class="short" id="search" placeholder="frame length"></label>
+      <label><input type="checkbox" id="mustOnly"> MUST only</label>
+    </div>
     <div id="lists"></div>
   </div></div>
   <div class="divider" id="divider"></div>
@@ -115,6 +109,7 @@
 <script src="../test-servers/loader.js"></script>
 <script src="../checks.js"></script>
 <script src="../summaries/duvet.js"></script>
+<script src="../summaries/tests.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const esc = escHtml;
@@ -123,13 +118,17 @@ const KIND = { C:"code", T:"test", I:"implied", E:"exception", D:"todo" };
 
 // This file is two pages, which both read the Duvet summary (../summaries/duvet.js), the same code that
 // draws All checks' Duvet and Duvet test reach rows:
-//   Duvet (no ?view=)            the grid's cells are the summary's duvet cells. A library's detail is a
-//                                table of its specs, and a spec opens its requirements in the side pane.
-//   Duvet test reach (?view=reach) the grid's cells are the summary's reach cells. A library's detail lists
-//                                its test annotations and whether each test runs the code it cites.
-// The grid has a row per library and a column per language, picked by the Library and Language boxes and,
-// for a PR, cut to the code the PR is about (Checks.scopeFor). A library's spec table has a column per
-// duvet report, so the languages built from one Dafny repository share one column, dafny.
+//   Duvet (no ?view=)              the check's row is the summary's duvet cells. With a library picked, a
+//                                  row per spec follows it, and a spec's cell opens its requirements in
+//                                  the side pane.
+//   Duvet test reach (?view=reach) the check's row is the summary's reach cells. With a library and a
+//                                  language picked, a table under the grid lists the test annotations and
+//                                  whether each one's test reaches the code it cites.
+// The grid is the one All checks draws (Checks.gridHtml): a block per library, a column per language, picked
+// by the Library and Language boxes and, for a PR, cut to the code the PR is about (Checks.scopeFor). Each
+// block's first row is the check's row of All checks, made by the same Checks.cellOf call. A spec's row
+// draws its cells with the summary's duvetCell, as the check's row does, so a Dafny report's number shows
+// in every language built from it.
 const VIEW = new URLSearchParams(location.search).get("view") === "reach" ? "reach" : "duvet";
 const TITLE = VIEW === "reach" ? "Duvet test reach" : "Duvet";
 document.title = `${TITLE} · Crypto Tools Dashboard`;
@@ -143,30 +142,64 @@ const hasSpec = lib => Checks.implementationsOf(lib).some(hasDuvet);
 const LANGS = [...new Set(Checks.IMPLEMENTATIONS.filter(hasDuvet).map(i => i.lang))];
 
 // ---------- loading ----------
-// source is the PR box's pull request, or "" for main. scope is the code the PR is about: undefined while
-// it is read, null on main. datas[lib] is the summary's data for the library.
-let source = "", scope = null, scopeError = null, loadKey = 0;
+// ui.source is the PR box. scope is the code the PR is about: undefined while it is read, null on main.
+// datas[lib] is the summary's data for the library.
+let scope = null, scopeError = null, loadKey = 0;
 const datas = {};
 async function loadAll() {
   const key = ++loadKey;
   for (const k of Object.keys(datas)) delete datas[k];
-  scope = source ? undefined : null;
+  scope = ui.source ? undefined : null;
   scopeError = null;
   render();
-  if (source) {
+  if (!token()) return;
+  Checks.showCi($("ci"), Checks.parsePR(ui.source) ? ui.source : "");
+  if (ui.source && !Checks.parsePR(ui.source)) return render();
+  if (ui.source) {
     // Without the PR's files, the grid shows all the code.
-    try { scope = await Checks.scopeFor(source); } catch (e) { scopeError = e.message || String(e); scope = null; }
+    try { scope = await Checks.scopeFor(ui.source); } catch (e) { scopeError = e.message || String(e); scope = null; }
     if (key !== loadKey) return;
   }
-  for (const lib of Checks.gridOf(scope).libs.filter(hasSpec))
-    D.load(lib, source, d => { if (key === loadKey) { datas[lib] = d; draw(); } });
+  for (const lib of Checks.gridOf(scope).libs.filter(hasSpec)) {
+    D.load(lib, ui.source, d => { if (key === loadKey) { datas[lib] = d; draw(); } });
+    // Duvet test reach also names why a test didn't run, from the same run's test server results.
+    if (VIEW === "reach") Checks.summaries.tests.load(lib, ui.source, d => { if (key === loadKey) { tests[lib] = d; draw(); } });
+  }
   render();
 }
-// The libraries and languages the grid shows.
-function grid() {
-  const impls = Checks.gridOf(scope || null, ui.lib, ui.lang).impls.filter(hasDuvet);
-  return { libs: LIBS.filter(l => impls.some(i => i.lib === l)), langs: [...new Set(impls.map(i => i.lang))].sort(), impls };
+// The Test servers summary's data, by library. A reach report says only that a test was skipped; the
+// test server's results say why, for each test case and language.
+const tests = {};
+const WHY = new WeakMap();
+// run is a reach finding's run name, like "a.b.AwsKmsKeyringTest#the KMS key ID must be provided rust-v1":
+// the class, the test case and the server, as the test server's JUnit names it.
+function skipReasons(lib, run, lang) {
+  const d = tests[lib];
+  const at = String(run || "").indexOf("#");
+  if (!d || !d.results || at < 0) return [];
+  if (!WHY.has(d)) {
+    const idx = new Map();
+    for (const c of d.results.cases) for (const [why, by] of Object.entries(c.why))
+      for (const [l, n] of Object.entries(by)) if (n) {
+        const k = `${c.c}#${c.n}|${l}`;
+        (idx.get(k) || idx.set(k, new Set()).get(k)).add(why);
+      }
+    WHY.set(d, idx);
+  }
+  const name = run.slice(at + 1), m = name.match(TARGETS);
+  const cls = run.slice(0, at).split(".").pop(), testCase = m ? name.slice(0, m.index) : name;
+  return [...(WHY.get(d).get(`${cls}#${testCase}|${m ? langOf(m[1]) : lang}`) || [])];
 }
+// The libraries and languages the grid shows: Checks.gridOf's, without the libraries the check's row
+// applies to none of, as All checks leaves the row out of their blocks (Primitives has no spec).
+function grid() {
+  const g = Checks.gridOf(scope || null, ui.lib, ui.lang);
+  const libs = g.libs.filter(lib => Checks.rowsOf(lib, g.langs).includes(Checks.ROW[VIEW]));
+  const impls = g.impls.filter(i => libs.includes(i.lib));
+  return { libs, langs: [...new Set(impls.map(i => i.lang))].sort(), impls, all: g.libs };
+}
+// Whether the open library's reports have all been read, so its spec rows and detail can be drawn whole.
+const loaded = () => !!datas[ui.lib] && !datas[ui.lib].loading;
 // A column of the open library. r is its key once its report has loaded.
 const view = col => ({ ...col, lang:col.label, r:col.state === "done" ? col.key : undefined, isPR:!!col.n });
 // Every column of the open library, and the ones for the languages the grid shows.
@@ -179,8 +212,9 @@ function cols() {
 const columnOf = (lib, lang) => (datas[lib]?.columns || D.columnsOf(lib)).find(c => c.key === lang || c.label === lang || c.langs.includes(lang)) || null;
 
 // ---------- shared helpers ----------
-// lib and lang are the boxes. col is the spec table's column the reader looked at last.
-const ui = { lib:"", lang:"", col:null, sel:null, req:null, open:null, lang:null, search:"", mustOnly:false, gapsOnly:false, changedOnly:false, conflictsOnly:false, reachOnly:false };
+// lib, lang and source are the boxes. col is the report the reader looked at last: the key of a column
+// of the summary's data. sel is the spec open in the side pane.
+const ui = { lib:"", lang:"", source:"", col:null, sel:null, req:null, open:null, search:"", mustOnly:false, gapsOnly:false, changedOnly:false, conflictsOnly:false, reachOnly:false };
 const state = D.state, isDone = D.isDone;
 // Spec quotes carry markdown links; show only the link text.
 const plain = q => q.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1");
@@ -224,86 +258,71 @@ function change(c, k) {
 }
 const CHANGE = { new:"new requirement", removed:"removed requirement", gained:"done in this PR", lost:"no longer done", changed:"annotations changed" };
 
-// ---------- cells ----------
-// Every grid cell is the summary's. put draws one and notes its state for the legend.
-const states = new Set();
-const put = (cell, attrs = "") => { if (cell.state !== "empty") states.add(cell.state); return Checks.cellHtml(cell, attrs); };
-const naCell = () => put({ state:"na", text:"—", title:"doesn't apply" });
+// ---------- the grid ----------
+const NA = { state:"na", text:"—", title:"doesn't apply" };
+// The open library's report that holds one language: a Dafny-built language reads its repository's report.
+const colOf = lang => allCols().find(c => c.langs.includes(lang)) || null;
 
-// ---------- the grid: a row per library, a column per language ----------
-// One row per library: the summary's duvet cells, or its reach cells on Duvet test reach. A click on a cell
-// sets both boxes to it.
-function renderGrid(g) {
-  const row = VIEW === "reach" ? "reach" : "duvet";
-  let h = `<thead><tr><th></th>${g.langs.map(l => `<th>${esc(l)}</th>`).join("")}</tr></thead><tbody>`;
-  for (const lib of g.libs) {
-    h += `<tr><th data-go data-lib="${esc(lib)}">${esc(lib)}</th>`;
-    for (const l of g.langs) {
-      const cell = !Checks.implementationOf(lib, l) ? { state:"empty" } : datas[lib] ? D.cells(datas[lib], l)[row] : { state:"load", text:"" };
-      h += put(cell, cell.state === "empty" ? "" : `data-go data-lib="${esc(lib)}" data-lang="${esc(l)}"`);
-    }
-    h += `</tr>`;
-  }
-  $("grid").innerHTML = h + `</tbody>`;
-}
-
-// The bar's source, and the line under it for a commons PR's override PRs and any problem.
-function renderSource() {
-  const all = LIBS.map(l => datas[l]).filter(Boolean);
-  const going = all.some(d => d.loading);
-  const prs = all.find(d => d.prs.length)?.prs || [];
-  const head = prs[0];
-  $("from").innerHTML = (going ? `<i class="spin"></i>` : "") + Checks.sourceHtml(source);
-  const parts = [];
-  if (prs.length > 1) parts.push(`Override PRs: ${prs.slice(1).map(p => `<a href="${p.url}" target="_blank">${esc(p.repo.split("/")[1])}#${p.n}</a>`).join(", ")}`);
-  const err = all.find(d => d.error)?.error;
-  if (err) parts.push(`<span class="errors">Could not load the PR: ${esc(err)}</span>`);
-  else if (source && !going && all.length && VIEW === "duvet" && !all.some(d => d.columns.some(c => c.n))) parts.push(`No duvet report from this PR yet.`);
-  else if (source && !going && all.length && VIEW === "reach" && !all.some(d => d.columns.some(c => c.reach?.state === "done"))) parts.push(`No test reach report from this PR yet.`);
-  $("prline").className = parts.length ? "note" : "";
-  $("prline").innerHTML = parts.join(" · ");
-}
-
-// ---------- one library: spec × report ----------
-function specCell(c, s) {
-  if (!c.r) return put(D.duvetCell(c));
-  if (!c.specs[s] && !c.base?.specs?.[s]) return naCell();
+// One spec's cell in one language: the share of the spec's requirements done, from the same duvetCell as
+// the check's row. A spec the language's report doesn't cover doesn't apply to it.
+function specCell(lib, lang, s) {
+  if (!Checks.implementationOf(lib, lang)) return { cell:{ state:"empty" } };
+  const c = colOf(lang);
+  if (!c) return { cell:NA, attrs:"data-part" };
+  if (!c.r) return { cell:D.duvetCell(c), attrs:"data-part" };
+  if (!c.specs[s] && !c.base?.specs?.[s]) return { cell:NA, attrs:"data-part" };
   // A spec with no requirement to show: none kept by MUST only, or none in this report.
-  if (!statsOf(c.specs, s).n && !(c.base && statsOf(c.base.specs, s).n)) return naCell();
-  const on = ui.sel && ui.sel.s === s && ui.sel.c === c.r ? ` class="sel"` : "";
-  return put(D.duvetCell(c, keep, s), `data-go data-s="${esc(s)}" data-c="${esc(c.r)}"${on}`);
+  if (!statsOf(c.specs, s).n && !(c.base && statsOf(c.base.specs, s).n)) return { cell:NA, attrs:"data-part" };
+  return { cell:D.duvetCell(c, keep, s), attrs:`data-part data-s="${esc(s)}" data-c="${esc(c.key)}"` };
 }
-
-function renderMatrix() {
-  const C = cols(), specs = specsAll(), group = s => s.split("/")[0];
-  const groups = [...new Set(specs.map(group))];
-  const tag = c => c.n ? `<small>PR #${c.n}</small>` : "";
-  const head = c => {
-    const on = ui.col === c.key ? ` class="on"` : "";
-    const where = `${c.repo.split("/")[1]}${c.dir ? "/" + c.dir : ""}${c.label === "dafny" ? ` (${c.langs.join(", ")})` : ""}`;
-    return c.r
-      ? `<th${on} title="${esc(`${where}\n${c.branch} · ${c.ref.slice(0, 7)} · ${c.created.slice(0, 10)}`)}"><a href="${c.run}" target="_blank">${c.lang}</a>${tag(c)}</th>`
-      : `<th${on} title="${esc(where)}">${c.lang}</th>`;
-  };
-  let h = `<thead><tr><th></th>${C.map(head).join("")}</tr></thead><tbody>`;
+// The rows under the check's row once a library is picked: one per spec, under a heading per spec folder
+// when there is more than one.
+function specRows(langs) {
+  const specs = specsAll(), group = s => s.split("/")[0], groups = [...new Set(specs.map(group))], out = [];
   for (const g of groups) {
-    if (groups.length > 1) h += `<tr><th class="group" colspan="${C.length + 1}">${g}</th></tr>`;
+    if (groups.length > 1) out.push({ heading:g, depth:1 });
     for (const s of specs.filter(x => group(x) === g))
-      h += `<tr><th data-go data-spec="${esc(s)}" title="${esc(s)}">${esc(titleOf(s))}</th>${C.map(c => specCell(c, s)).join("")}</tr>`;
+      out.push({ label:titleOf(s), title:s, depth:1, attrs:`data-open="" data-spec="${esc(s)}"`, cells:langs.map(lang => specCell(ui.lib, lang, s)) });
   }
-  // With MUST only off, this row is the summary's cells, the same as on All checks.
-  h += `</tbody><tfoot><tr><th>All specs</th>${C.map(c => put(D.duvetCell(c, keep))).join("")}</tr></tfoot>`;
-  $("matrix").innerHTML = h;
+  return out;
+}
+function gridHtml(g) {
+  const row = Checks.ROW[VIEW];
+  const blocks = g.libs.map(lib => {
+    const rows = [{ label:row.name, lines:row.lines, attrs:`data-pick-lib="${esc(lib)}"`, title:`Show only ${lib}`,
+      cells:g.langs.map(lang => ({ cell:Checks.cellOf(Checks.summaries, { duvet:datas[lib] }, lib, lang, row) })) }];
+    // The spec rows show once every report of the library is read, so the grid grows once, at its end.
+    if (VIEW === "duvet" && lib === ui.lib && loaded()) rows.push(...specRows(g.langs));
+    return { lib, rows };
+  });
+  return Checks.gridHtml({ langs:g.langs, lang:ui.lang, named:g.libs.length > 1 || !ui.lib, blocks });
 }
 
-function renderTop() {
-  const C = cols(), withRep = C.filter(hasSpecs);
-  const keys = new Set(specsAll().flatMap(s => reqsOf(s).map(r => rkey(s, r))));
-  const tested = withRep.flatMap(c => [...index(c).values()].filter(r => keep(r) && r.ann.some(a => a[0] === "T")));
-  const shared = tested.filter(r => r.ann.some(a => a[0] === "T" && fromServer(a[1]))).length;
-  $("crumbs").className = "crumbs";
-  $("crumbs").innerHTML = `<a data-home>All libraries</a><span>›</span><b>${esc(ui.lib)}</b><span>·</span>${Checks.plural(keys.size, "requirement")}`
-    + (tested.length ? `<span>·</span><span title="Requirements with a test annotation in shared test server code">${Checks.fmt(shared)} of ${Checks.fmt(tested.length)} tested by the test server</span>` : "");
+// ---------- the detail head ----------
+// Where the open library's numbers come from: each report's commit and CI run. On Duvet, then how many
+// requirements the library has and how many of the tested ones the test server tests.
+function headHtml() {
+  const C = cols(), sources = [], seen = new Set();
+  const add = (key, html) => { if (!seen.has(key)) { seen.add(key); sources.push(html); } };
+  const commit = (repo, sha) => add(repo + "@" + sha, Checks.commitHtml(repo, sha));
+  for (const c of C) {
+    if (VIEW === "duvet" && c.r) {
+      commit(c.repo, c.ref);
+      add(c.run, Checks.runHtml({ url:c.run, at:c.created, name:"duvet run" }));
+    }
+    if (VIEW === "reach" && c.reach?.state === "done") {
+      if (c.reach.commit) commit(c.reach.repository || c.repo, c.reach.commit);
+      if (c.reach.run) add(c.reach.run, Checks.runHtml({ url:c.reach.run, at:c.reach.created, name:"test reach run" }));
+    }
+  }
+  if (VIEW === "duvet") {
+    const keys = new Set(specsAll().flatMap(s => reqsOf(s).map(r => rkey(s, r))));
+    const tested = C.filter(hasSpecs).flatMap(c => [...index(c).values()].filter(r => keep(r) && r.ann.some(a => a[0] === "T")));
+    const shared = tested.filter(r => r.ann.some(a => a[0] === "T" && fromServer(a[1]))).length;
+    sources.push(Checks.plural(keys.size, "requirement"));
+    if (tested.length) sources.push(`<span title="Requirements with a test annotation in shared test server code">${Checks.fmt(shared)} of ${Checks.fmt(tested.length)} tested by the test server</span>`);
+  }
+  return Checks.detailHeadHtml(ui.lib, ui.lang || "all languages", sources);
 }
 
 const dotsFor = (s, r) => `<span class="ldots">${cols().map(c => {
@@ -375,17 +394,28 @@ function reachLines(c, s, r) {
   if (c.reach.state === "err") return `<div class="msg">Test reach: couldn't read</div>`;
   const fs = reachOf(c, s, r);
   if (!fs.length) return c.reach.mode === "changed" ? `<div class="msg">Test reach: not checked, the PR did not change these annotations</div>` : "";
-  return fs.map(f => {
+  return `<table class="rlist">` + fs.map(f => {
     const t = f.test_annotation;
     const at = `<a href="${blobLink(t.repository, t.commit, t.path, t.line, t.end)}" target="_blank"><code>${esc(t.path.split("/").pop())}:${t.line}</code></a>`;
-    const code = f.implementations.filter(i => i.region).map(i =>
-      `<a href="${blobLink(c.reach.repository, c.reach.commit, i.path, i.region[0], i.region[1])}" target="_blank"><code>${esc(i.path.split("/").pop())}:${i.region[0]}–${i.region[1]}</code></a>`).join(", ");
-    if (f.state === "ok") return `<div class="msg ok">✓ ${at} runs the code</div>`;
-    if (f.state === "never-reaches") return `<div class="msg bad">⚠ test at ${at} never runs the code at ${code}</div>`;
-    if (f.state === "no-region") return `<div class="msg bad">⚠ ${at}: ${esc(f.detail || "no code under the implementation annotation")}</div>`;
-    if (f.state === "not-run") return `<div class="msg">${at} not run: ${esc(f.detail || "skipped")}</div>`;
-    return `<div class="msg">${at}: no per-test coverage yet</div>`;
-  }).join("");
+    return `<tr>${Checks.cellHtml(reachResult(f, c.lang))}<td>Test reach of ${at}${f.state === "never-reaches" ? ` to ${codeLinks(c, f)}` : ""}</td></tr>`;
+  }).join("") + `</table>`;
+}
+// The code a finding's implementation annotations sit over, as links.
+const codeLinks = (c, f) => f.implementations.filter(i => i.region).map(i =>
+  `<a href="${blobLink(c.reach.repository, c.reach.commit, i.path, i.region[0], i.region[1])}" target="_blank"><code>${esc(i.path.split("/").pop())}:${i.region[0]}–${i.region[1]}</code></a>`).join(", ");
+// One finding's result as a cell, in the words of the check's row (all reached / N not reached): reached,
+// not reached, or not run, whose tooltip says why the test didn't run, in lang's results.
+function reachResult(f, lang) {
+  if (f.state === "ok") return { state:"pass", text:"reached", title:f.hit ? `${f.hit.test} reaches it` : "" };
+  if (f.state === "never-reaches") return { state:"fail", text:"not reached", title:"the test never runs the code under the implementation annotation" };
+  if (f.state === "no-region") return { state:"fail", text:"not reached", title:f.detail || "no code under the implementation annotation" };
+  if (f.state === "no-coverage") return { state:"zero", text:"not run", title:"not checked: no per-test coverage yet" };
+  const reasons = f.detail && f.detail !== "skipped" ? [f.detail] : [...new Set((f.runs || []).flatMap(r => skipReasons(ui.lib, r.test, lang)))];
+  if (!reasons.length) return { state:"zero", text:"not run", title:"not run: the reach report doesn't say why" };
+  const bugs = reasons.filter(r => r.startsWith("KNOWN BUG ")).map(r => r.slice("KNOWN BUG ".length));
+  // A known bug is amber here as in every grid.
+  return bugs.length ? { state:"warn", text:"not run", title:`skipped for a known bug: ${bugs.join(", ")}` }
+    : { state:"zero", text:"not run", title:`skipped for another reason: ${reasons.join("; ")}` };
 }
 function lintLines(s, r) {
   const { conflicts, notes } = D.lint(s, r);
@@ -399,7 +429,7 @@ function rmCell(c, s, r) {
   const on = c.r && c.r === ui.col ? " on" : "";
   if (!c.r) return `<td class="rm none${on}" title="${c.lang}: not set up"></td>`;
   const k = rkey(s, r), x = index(c).get(k), st = state(x), ch = change(c, k), L = D.lint(s, x), R = reachBad(c, s, x);
-  const tip = [STATE_LABEL[st], ...L.conflicts.map(m => "⚠ " + m), R ? "⚠ a test doesn't run its code" : "", ...L.notes.map(m => "note: " + m), ch ? "PR: " + CHANGE[ch] : ""].filter(Boolean).join("\n");
+  const tip = [STATE_LABEL[st], ...L.conflicts.map(m => "⚠ " + m), R ? "⚠ a test annotation: not reached" : "", ...L.notes.map(m => "note: " + m), ch ? "PR: " + CHANGE[ch] : ""].filter(Boolean).join("\n");
   return `<td class="rm ${st}${on}${ch ? " chg chg-" + ch : ""}${L.conflicts.length ? " conflict" : ""}${R ? " noreach" : ""}" title="${esc(c.lang + ": " + tip)}">${letters(x)}${L.notes.length && !L.conflicts.length ? `<i class="notedot"></i>` : ""}</td>`;
 }
 // Section header: how much of the section each language has done.
@@ -494,42 +524,32 @@ function renderLists() {
   $("lists").innerHTML = h;
 }
 
-// ---------- Duvet test reach: one library's test annotations ----------
+// ---------- Duvet test reach: one library's test annotations in one language ----------
 // Each finding of a reach report is one test annotation: whether its test runs the code under the
-// implementation annotation of the requirement it cites. The ones that don't come first.
+// implementation annotation of the requirement it cites. The ones not reached come first.
 const REACH_ORDER = { "never-reaches":0, "no-region":1, "not-run":2, "no-coverage":3, ok:4 };
-const REACH_LABEL = { "never-reaches":"doesn't run the code", "no-region":"no code to run", "not-run":"not run",
-  "no-coverage":"no coverage yet", ok:"runs the code" };
-const reachClass = st => D.REACH_BAD.has(st) ? "bad" : st === "ok" ? "ok" : "dim";
 // "spec/client-apis/encrypt.md#behavior" -> "client-apis/encrypt#behavior".
 const targetName = t => t.replace(/^(spec|specification|aws-encryption-sdk-specification)\//, "").replace(/\.md#/, "#");
-function renderReach() {
-  if (!ui.lib) { $("lists").innerHTML = ""; return; }
-  const C = cols().filter(c => c.reach);
-  if (!C.length) { $("lists").innerHTML = `<div class="note">No test reach check for this code.</div>`; return; }
-  const waiting = C.filter(c => c.reach.state !== "done").map(c => `${c.lang}: ${c.reach.state === "load" ? "loading"
-    : c.reach.state === "err" ? "couldn't read" : c.reach.why || "not set up"}`);
-  const rows = C.flatMap(c => c.reach.state === "done" ? c.reach.findings.map(f => ({ c, f })) : [])
-    .sort((a, b) => REACH_ORDER[a.f.state] - REACH_ORDER[b.f.state] || a.f.test_annotation.path.localeCompare(b.f.test_annotation.path) || a.f.test_annotation.line - b.f.test_annotation.line);
-  const many = C.length > 1;
-  let h = waiting.length ? `<div class="note">${esc(waiting.join(" · "))}</div>` : "";
-  if (rows.length) {
-    h += `<h2>Test annotations <small>${Checks.fmt(rows.length)}</small></h2><table class="list"><tr>${many ? "<th>Language</th>" : ""}<th>Result</th><th>Test annotation</th><th>Test</th><th>Requirement</th><th>Code</th></tr>`
-      + rows.map(({ c, f }) => {
-        const t = f.test_annotation, rep = c.reach;
-        const code = f.state === "ok" || f.state === "never-reaches"
-          ? f.implementations.filter(i => i.region).map(i => `<a href="${blobLink(rep.repository, rep.commit, i.path, i.region[0], i.region[1])}" target="_blank"><code>${esc(i.path.split("/").pop())}:${i.region[0]}–${i.region[1]}</code></a>`).join(", ")
-          : `<span class="why">${esc(f.detail || "")}</span>`;
-        return `<tr>${many ? `<td>${esc(c.lang)}</td>` : ""}<td><span class="res ${reachClass(f.state)}">${REACH_LABEL[f.state] || esc(f.state)}</span></td>`
-          + `<td><a href="${blobLink(t.repository, t.commit, t.path, t.line, t.end)}" target="_blank"><code>${esc(t.path.split("/").pop())}:${t.line}</code></a></td>`
-          + `<td class="test"><code>${esc((f.tests || []).join(", "))}</code></td>`
-          + `<td class="req"><div class="dim">${esc(targetName(f.requirement.target))}</div><div class="q" title="${esc(f.requirement.quote)}">${esc(plain(f.requirement.quote))}</div></td>`
-          + `<td>${code}</td></tr>`;
-      }).join("") + `</table>`;
-  } else if (!waiting.length) {
-    h += `<div class="note">${C.some(c => c.reach.mode === "changed") ? "The PR changes no test annotation." : "No test annotation to check."}</div>`;
-  }
-  $("lists").innerHTML = h;
+function reachListHtml() {
+  const c = colOf(ui.lang);
+  if (!c || !c.reach) return `<div class="note">No test reach check for this code.</div>`;
+  // The grid's cell already says why a report is missing.
+  if (c.reach.state !== "done") return "";
+  const rows = c.reach.findings.slice().sort((a, b) => REACH_ORDER[a.state] - REACH_ORDER[b.state]
+    || a.test_annotation.path.localeCompare(b.test_annotation.path) || a.test_annotation.line - b.test_annotation.line);
+  if (!rows.length) return `<div class="note">${c.reach.mode === "changed" ? "The PR changes no test annotation." : "No test annotation to check."}</div>`;
+  return `<h2>Test annotations <small>${Checks.fmt(rows.length)}</small></h2><table class="list"><tr><th>Result</th><th>Test annotation</th><th>Test</th><th>Requirement</th><th>Code</th></tr>`
+    + rows.map(f => {
+      const t = f.test_annotation;
+      const res = reachResult(f, ui.lang);
+      // A finding with no code to link says why in the words of its cell's tooltip.
+      const code = f.state === "ok" || f.state === "never-reaches" ? codeLinks(c, f) : `<span class="why">${esc(res.title)}</span>`;
+      return `<tr>${Checks.cellHtml(res)}`
+        + `<td><a href="${blobLink(t.repository, t.commit, t.path, t.line, t.end)}" target="_blank"><code>${esc(t.path.split("/").pop())}:${t.line}</code></a></td>`
+        + `<td class="test"><code>${esc((f.tests || []).join(", "))}</code></td>`
+        + `<td class="req"><div class="dim">${esc(targetName(f.requirement.target))}</div><div class="q" title="${esc(f.requirement.quote)}">${esc(plain(f.requirement.quote))}</div></td>`
+        + `<td>${code}</td></tr>`;
+    }).join("") + `</table>`;
 }
 
 // Loads finish one by one; draw at most once a frame.
@@ -539,36 +559,34 @@ function draw() {
   queued = true;
   requestAnimationFrame(() => { queued = false; render(); });
 }
-function clearBody() { for (const id of ["grid", "legend", "crumbs", "matrix", "lists"]) $(id).innerHTML = ""; }
+// What shows under the grid: on Duvet, once a library is picked; on Duvet test reach, once both boxes are.
+// Either waits until the library's reports are read, and Duvet test reach for its test server results too,
+// so it is drawn once, whole.
+function showsDetail() {
+  if (!ui.lib || !loaded() || !grid().libs.includes(ui.lib)) return false;
+  return VIEW === "duvet" ? cols().length > 0 : !!ui.lang && !!tests[ui.lib] && tests[ui.lib].state !== "load";
+}
 function render() {
-  $("search").disabled = !ui.lib;
-  states.clear();
-  renderSource();
-  $("msg").className = "";
+  $("from").innerHTML = Checks.sourceHtml(ui.source);
+  const detail = showsDetail();
+  $("filters").hidden = !(detail && VIEW === "duvet");
   $("msg").innerHTML = scopeError ? `<div class="errors">Couldn't read what the PR changes: ${esc(scopeError)}</div>` : "";
-  if (scope === undefined) {
-    clearBody();
-    $("msg").innerHTML = `<div class="note"><i class="spin"></i>Reading what the PR changes…</div>`;
-    renderDetail();
-    return;
-  }
+  const only = html => { $("grid").innerHTML = html; $("head").innerHTML = $("lists").innerHTML = ""; renderDetail(); };
+  if (!token()) return only(`<div class="note">Add a GitHub token on the dashboard's Settings page.</div>`);
+  if (ui.source && !Checks.parsePR(ui.source)) return only(`<div class="note">That is not a pull request: use a URL, owner/repo#N, or #N for commons.</div>`);
+  if (scope === undefined) return only(`<div class="note"><i class="spin"></i>Reading what the PR changes…</div>`);
   const g = grid();
-  if (!g.libs.length) {
-    clearBody();
-    const none = source && !Checks.gridOf(scope).impls.some(hasDuvet);
-    $("msg").innerHTML += `<div class="note">${none ? "This PR changes none of the code that has a spec." : "No code of this library in this language."}</div>`;
-    renderDetail();
-    return;
-  }
-  renderGrid(g);
-  if (VIEW === "reach") { $("crumbs").innerHTML = ""; $("matrix").innerHTML = ""; renderReach(); }
-  else if (!ui.lib || !cols().length) { $("crumbs").innerHTML = ""; $("matrix").innerHTML = ""; $("lists").innerHTML = ""; }
-  else { renderTop(); renderMatrix(); renderLists(); }
-  $("legend").innerHTML = Checks.legendHtml(states);
+  // A PR that changes only code with no spec, like Primitives, gets its own sentence.
+  if (!g.libs.length) return only(`<div class="note">${ui.source ? g.all.length ? "This PR changes none of the code that has a spec." : "This PR changes none of the libraries' code." : "No code of this library in this language."}</div>`);
+  $("grid").innerHTML = gridHtml(g);
+  $("head").innerHTML = detail ? headHtml() : "";
+  if (!detail) $("lists").innerHTML = "";
+  else if (VIEW === "reach") $("lists").innerHTML = reachListHtml();
+  else renderLists();
   renderDetail();
 }
 
-// Sets the Library and Language boxes, as a click on a grid cell does, and shows what they pick.
+// Sets the Library and Language boxes, as a click on a cell of the check's row does, and shows what they pick.
 function setBoxes(lib, lang) {
   ui.lib = lib; ui.lang = lang;
   $("lib").value = lib; $("lang").value = lang;
@@ -577,23 +595,23 @@ function setBoxes(lib, lang) {
   ui.sel = ui.req = ui.open = null; ui.search = ""; $("search").value = "";
   render();
 }
+// Opens one spec's requirements in the side pane; col is the report whose cell the reader clicked.
+function openSpec(s, col) {
+  ui.sel = { s, c:col }; ui.col = col || ui.col; ui.open = ui.req = null; ui.search = ""; $("search").value = "";
+  renderDetail();
+}
 
 ui.lib = Checks.libraryBox($("lib"), lib => setBoxes(lib, ui.lang), LIBS.filter(hasSpec));
 ui.lang = Checks.languageBox($("lang"), lang => setBoxes(ui.lib, lang), LANGS);
 ui.col = ui.lib && ui.lang ? columnOf(ui.lib, ui.lang)?.key || null : null;
-$("grid").onclick = e => {
-  const t = e.target.closest("[data-lib]");
-  if (t) setBoxes(t.dataset.lib, t.dataset.lang || ui.lang);
-};
-$("matrix").onclick = e => {
-  const c = e.target.closest("[data-s]"), th = e.target.closest("th[data-spec]");
-  const s = c ? c.dataset.s : th && th.dataset.spec;
-  if (!s) return;
-  ui.sel = { s, c:c && c.dataset.c }; ui.col = c ? c.dataset.c : ui.col; ui.open = null; ui.req = null; ui.search = ""; $("search").value = "";
-  render();
-};
+Checks.gridClicks($("grid"), {
+  pickLang: lang => setBoxes(ui.lib, lang),
+  pickLib: lib => setBoxes(lib, ui.lang),
+  // A cell of the check's row sets both boxes; a spec's cell opens that spec in that report.
+  cell: td => "part" in td.dataset ? td.dataset.s && openSpec(td.dataset.s, td.dataset.c) : setBoxes(td.dataset.lib, td.dataset.lang),
+  row: th => th.dataset.spec && openSpec(th.dataset.spec, null),
+});
 document.body.addEventListener("click", e => {
-  if (e.target.closest("[data-home]")) { setBoxes("", ""); return; }
   if (e.target.closest("[data-close]")) { ui.sel = ui.req = null; ui.search = ""; $("search").value = ""; render(); return; }
   if (e.target.closest("[data-back]")) {
     // Back from a requirement opened from the lists goes to its spec.
@@ -615,15 +633,12 @@ document.body.addEventListener("change", e => {
 });
 let t; $("search").oninput = e => { clearTimeout(t); t = setTimeout(() => { ui.search = e.target.value.trim(); ui.req = null; renderDetail(); }, 200); };
 $("mustOnly").onchange = e => { ui.mustOnly = e.target.checked; render(); };
-// The PR box is shared with the test server pages. Anything that is not a
-// pull request (a commit or a run) is for those pages and is ignored here.
-const prOnly = v => Checks.parsePR(v) ? v : "";
-$("source").onchange = e => {
-  const v = e.target.value.trim();
-  writeSource(v);
-  source = prOnly(v); ui.sel = ui.req = ui.open = null;
+$("source").addEventListener("change", () => {
+  ui.source = $("source").value.trim();
+  writeSource(ui.source);
+  ui.sel = ui.req = ui.open = null;
   loadAll();
-};
+});
 
 // The divider between the grid and the pane drags to resize them.
 $("divider").addEventListener("mousedown", e => {
@@ -636,14 +651,9 @@ $("divider").addEventListener("mousedown", e => {
   addEventListener("mousemove", move); addEventListener("mouseup", up);
 });
 
-if (!localStorage.getItem("github-dashboard-token")) {
-  $("msg").innerHTML = `<div class="note">Add a GitHub token on the dashboard's Settings page.</div>`;
-} else {
-  const start = readSource();
-  $("source").value = start;
-  source = prOnly(start);
-  loadAll();
-}
+ui.source = readSource();
+$("source").value = ui.source;
+loadAll();
 </script>
 </body>
 </html>

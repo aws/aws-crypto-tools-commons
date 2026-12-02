@@ -78,7 +78,7 @@ function cells(data, lang) {
   if (r.status === "none") return { mutants: { state: "none", text: "", title: r.why || "not set up" } };
   const n = r.counts;
   const killed = (n.killed || 0) + (n.timed_out || 0), survived = n.survived || 0, uncovered = n.not_covered || 0;
-  const title = `${C.fmt(killed)} caught, ${C.fmt(survived)} survived, ${C.fmt(uncovered)} not covered`;
+  const title = `${C.fmt(killed)} caught, ${C.fmt(survived)} survive, ${C.fmt(uncovered)} not covered`;
   if (r.scope === "changed") {
     if (survived + uncovered) return { mutants: { state: "fail", text: `${C.fmt(survived + uncovered)} survive`, title } };
     if (killed) return { mutants: { state: "pass", text: "all caught", title } };
@@ -87,7 +87,12 @@ function cells(data, lang) {
   return { mutants: C.shareCell(killed, killed + survived + uncovered, title) };
 }
 
-const summary = { load, cells, tally, scopeOf };
+// The word for a mutant's status in results.json, the same word the cells' tooltips use. A mutant that
+// timed out is caught: a test hung on it.
+const WORDS = { killed: "caught", timed_out: "caught", survived: "survive", unviable: "unviable", not_covered: "not covered" };
+const word = status => WORDS[status] || String(status).replace(/_/g, " ");
+
+const summary = { load, cells, tally, scopeOf, word };
 if (typeof module !== "undefined") module.exports = summary;
 else Checks.summaries.mutation = summary;
 })();

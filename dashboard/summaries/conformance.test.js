@@ -10,7 +10,7 @@ test("every crate passing with no open finding passes", () => {
   const c = S.cells({ crates: { rust: [crate("esdk", "PASS")] } }, "rust").conformance;
   assert.strictEqual(c.state, "pass");
   assert.strictEqual(c.text, "pass");
-  assert.strictEqual(c.title, "esdk: PASS");
+  assert.strictEqual(c.title, "esdk: pass");
 });
 
 test("a failing crate, or one with an open finding, fails the cell", () => {
@@ -18,7 +18,20 @@ test("a failing crate, or one with an open finding, fails the cell", () => {
   const c = S.cells(data, "rust").conformance;
   assert.strictEqual(c.state, "fail");
   assert.strictEqual(c.text, "2 of 3 fail");
-  assert.strictEqual(c.title, "esdk: PASS, 1 open finding\nprim: FAIL\nmpl: PASS");
+  assert.strictEqual(c.title, "esdk: fail, 1 open finding\nprim: fail\nmpl: pass");
+});
+
+test("a report with no result line can't be read, unless another crate fails", () => {
+  assert.deepStrictEqual(S.cells({ crates: { rust: [crate("esdk", "PASS"), crate("mpl", null)] } }, "rust").conformance,
+    { state: "err", text: "couldn't read", title: "esdk: pass\nmpl: couldn't read" });
+  assert.strictEqual(S.cells({ crates: { rust: [crate("prim", "FAIL"), crate("mpl", null)] } }, "rust").conformance.state, "fail");
+});
+
+test("a crate's cell in the detail uses the grid's words", () => {
+  assert.deepStrictEqual(S.crateCell(crate("esdk", "PASS")), { state: "pass", text: "pass", title: "esdk: pass" });
+  assert.deepStrictEqual(S.crateCell(crate("esdk", "PASS", [{ id: "E1", message: "x" }])),
+    { state: "fail", text: "fail", title: "esdk: fail, 1 open finding" });
+  assert.deepStrictEqual(S.crateCell(crate("prim", "FAIL")), { state: "fail", text: "fail", title: "prim: fail" });
 });
 
 test("loading, no report, a failed read, and code with no check", () => {

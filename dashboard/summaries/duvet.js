@@ -18,7 +18,8 @@ const C = typeof Checks !== "undefined" ? Checks : require("../checks.js");
 //     state    load, none, done or err; why is the reason for none or the error for err
 //     specs    the report's requirements by spec (see parseReport); branch, ref, created and run say where
 //              the report is from. For a PR, n and url name the PR, and base is main's report to compare with.
-//     reach    null when the code has no reach check, else {state, why, findings, mode, repository, commit}
+//     reach    null when the code has no reach check, else {state, why, findings, mode, repository, commit,
+//              created, run}: created and run are when the first report's artifact was made and its CI run
 // A library with no spec folders (Primitives) has no entries.
 const loads = new Map();
 
@@ -232,7 +233,8 @@ function load(lib, source = "", onUpdate = () => {}) {
           const reports = (await Promise.all(arts.map(a => readJson(col.repo, a)))).filter(Boolean);
           col.reach = reports.length
             ? { state: "done", findings: reports.flatMap(r => r.findings || []), mode: reports[0].mode,
-              repository: reports[0].repository, commit: reports[0].commit }
+              repository: reports[0].repository, commit: reports[0].commit, created: arts[0].created_at,
+              run: `https://github.com/${col.repo}/actions/runs/${arts[0].workflow_run ? arts[0].workflow_run.id : arts[0].run}` }
             : { state: "none", why: noneWhy(col, source, prs) };
         } catch (e) {
           col.reach = { state: "err", why: e.message || String(e) };

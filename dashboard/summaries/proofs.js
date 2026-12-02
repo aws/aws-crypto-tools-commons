@@ -51,6 +51,35 @@ function load(lib, source = "", onUpdate = () => {}) {
 // The Verus errors over all of one crate's runs.
 const runErrors = count => (count.runs || []).reduce((a, r) => a + (r.errors || 0), 0);
 
+// The words for what Verus checks, the same in the cell's tooltip and on the Proofs page.
+// A claim in docs/verification-claims.toml is proven about the code that ships, proven on a model of it
+// (a copy in verification/), or assumed; a threat that no claim names is not proven.
+const MARKS = { proven: "proven", model: "on a model", assumed: "assumed" };
+const NOT_PROVEN = "not proven";
+// What Verus checks on each fn line. Lines of the first four kinds ship; "checked" lines are proven or
+// no panic only, and the cell's share is checked lines over shipped lines.
+const KINDS = { proven: "proven", no_panic: "no panic only", trusted: "trusted", unverified: "not checked",
+  ghost: "spec and proof", verus_item: "types in verus!" };
+const CHECKED = ["proven", "no_panic"], SHIPPED = ["proven", "no_panic", "trusted", "unverified"];
+// The crate a path is in; a model in verification/ is a model of ESDK code.
+const crateOfPath = path => { const c = path.split("/")[0]; return c === "verification" ? "esdk" : c; };
+// The claims about the code of a set of crates. An assumed claim names no code, so it is every crate's.
+const claimsOf = (status, crates) => (status.claims || []).filter(c => !c.places.length || c.places.some(p => crates.has(crateOfPath(p.path))));
+// Each kind's line count over the files of a set of crates.
+function kindTotals(files) {
+  const t = {};
+  for (const f of files) for (const [k, n] of Object.entries(f.counts || {})) t[k] = (t[k] || 0) + n;
+  return t;
+}
+// The cell's tooltip: its main number, what the shipped lines are, and how many claims each mark has.
+function cellTitle(status, crate) {
+  const kinds = kindTotals((status.files || []).filter(f => crateOfPath(f.path) === crate.name && !f.path.startsWith("verification/")));
+  const claims = claimsOf(status, new Set([crate.name]));
+  return `${C.fmt(crate.lines_checked)} of ${C.fmt(crate.lines_shipped)} fn lines checked in ${crate.name}/src`
+    + `\n${SHIPPED.map(k => `${C.fmt(kinds[k] || 0)} ${KINDS[k]}`).join(" · ")}`
+    + (claims.length ? `\nclaims: ${Object.keys(MARKS).map(m => `${C.fmt(claims.filter(c => c.mark === m).length)} ${MARKS[m]}`).join(" · ")}` : "");
+}
+
 function cells(data, lang) {
   const impl = data && C.implementationOf(data.lib, lang);
   if (!impl) return { proofs: { state: "empty" } };
@@ -66,11 +95,10 @@ function cells(data, lang) {
   const errors = count ? runErrors(count) : 0;
   if (errors) return { proofs: { state: "fail", text: C.plural(errors, "error"), sub,
     title: `${C.plural(errors, "Verus error")} in ${impl.proofs}` } };
-  return { proofs: { ...C.shareCell(crate.lines_checked, crate.lines_shipped,
-    `${C.fmt(crate.lines_checked)} of ${C.fmt(crate.lines_shipped)} fn lines checked in ${impl.proofs}/src`), sub } };
+  return { proofs: { ...C.shareCell(crate.lines_checked, crate.lines_shipped, cellTitle(status, crate)), sub } };
 }
 
-const summary = { FILE, load, cells, runErrors };
+const summary = { FILE, load, cells, runErrors, MARKS, NOT_PROVEN, KINDS, CHECKED, SHIPPED, crateOfPath, claimsOf, kindTotals };
 if (typeof module !== "undefined") module.exports = summary;
 else Checks.summaries.proofs = summary;
 })();

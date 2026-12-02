@@ -5,70 +5,53 @@
 <title>Fuzz · Crypto Tools Dashboard</title>
 <link rel="stylesheet" href="../checks.css">
 <style>
-  .bar .from .warn { color:#e3b341; font-weight:500; }
-  .grid th small { margin-left:6px; font-family:system-ui, sans-serif; font-weight:400; }
-  .grid tbody th.mono { font-size:12px; }
   #detail { margin-top:18px; }
-  #families table.list { width:auto; min-width:640px; }
-  #families .list td.n { padding-left:28px; }
-  .filters { display:flex; gap:14px; flex-wrap:wrap; margin:0 0 10px; }
-  .filters label { display:flex; gap:6px; align-items:center; color:var(--dim); font-size:13px; }
+  #lists table.list { width:auto; min-width:640px; margin-bottom:18px; }
+  #lists .list td.n { padding-left:28px; }
   .filters select { background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:4px 8px; font:inherit; font-size:13px; }
-  /* The Families list: a family, its lists under it, and the test classes under each list. */
+  /* The lists table: a family, its lists under it, and the test classes under each list. */
   .list tr.family th { color:var(--text); font-weight:600; }
   .list tr.lst th { padding-left:22px; font-family:ui-monospace, monospace; font-size:12px; color:var(--text); font-weight:400; }
   .list tr.test th { padding-left:40px; font-family:ui-monospace, monospace; font-size:12px; font-weight:400; }
   .list tbody th { border-bottom:1px solid #1c2029; }
-  .list td.bad { color:#ffa198; } .list td.warn { color:#e3b341; } .list td.zero { color:var(--faint); }
+  .list td.zero { color:var(--faint); }
   .list td.value { font-family:ui-monospace, monospace; font-size:12px; white-space:pre-wrap; word-break:break-all; max-width:520px; }
   .list td.value i { color:var(--dim); }
-  .list td.chip { text-align:center; padding:3px 2px; }
-  .list td.chip .cell { display:inline-block; min-width:34px; padding:1px 6px; font-size:11px; }
+
   .list tr.open td { background:var(--panel); }
   .list tr.detail td { background:var(--panel); padding:6px 12px 14px 24px; }
   .detail .meta { color:var(--dim); margin-bottom:8px; }
   .detail .meta code { color:var(--text); }
   .detail .cmd { display:flex; gap:8px; align-items:center; margin:0 0 10px; }
   .detail .cmd code { background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:3px 8px; user-select:all; }
-  .cases { border-collapse:collapse; font-size:12px; }
-  .cases td, .cases th { padding:3px 8px; border-bottom:1px solid var(--line); text-align:left; vertical-align:top; }
-  .cases th { color:var(--dim); font-weight:500; }
   .cases td.m { font-family:ui-monospace, monospace; }
-  .cases pre { margin:0; white-space:pre-wrap; word-break:break-word; font-size:11px; max-width:700px; }
-  .cases pre.bad { color:#ffa198; } .cases pre.skip { color:var(--dim); }
-  .cases .bad { color:#ffa198; } .cases .warn { color:#e3b341; } .cases .good { color:#56d364; }
+  .cases pre { margin:0; white-space:pre-wrap; word-break:break-word; font-size:11px; max-width:700px; color:var(--dim); }
   .more { padding:6px; color:var(--blue); cursor:pointer; font-size:12px; }
 </style>
 </head>
 <body>
 <header class="bar">
-  <h1>Fuzz</h1>
+  <h1 id="title">Fuzz</h1>
   <label>Library <select id="lib"></select></label>
   <label>Language <select id="lang"></select></label>
   <label>PR <input type="text" id="source" placeholder="main, or paste a PR"></label>
   <span class="from" id="from"></span>
 </header>
 <div class="page">
-  <div id="top"></div>
+  <div id="ci"></div>
   <div id="grid"></div>
-  <div id="empty"></div>
-  <div id="detail">
-    <div class="tabs" id="tabs">
-      <button data-view="families">Families</button><button data-view="servers">Servers</button><button data-view="values">Random values</button>
+  <div id="detail" style="display:none">
+    <div id="dhead"></div>
+    <div class="filters" id="filters">
+      <label>Family <select id="family"></select></label>
+      <label>List <select id="list"></select></label>
+      <label>Result <select id="status-filter">
+        <option value="">any</option><option value="fail">failed</option><option value="bug">skipped for a known bug</option>
+        <option value="other">skipped for another reason</option><option value="pass">passed</option><option value="none">none ran</option>
+      </select></label>
     </div>
-    <div id="families"></div>
-    <div id="matrix"></div>
-    <div id="values-view">
-      <div class="filters">
-        <label>Family <select id="family"></select></label>
-        <label>List <select id="list"></select></label>
-        <label>Status <select id="status-filter">
-          <option value="">any</option><option value="fail">failed</option><option value="skip">skipped</option>
-          <option value="pass">passed</option><option value="none">not run</option>
-        </select></label>
-      </div>
-      <div id="values"></div>
-    </div>
+    <div id="lists"></div>
+    <div id="values"></div>
   </div>
 </div>
 
@@ -76,126 +59,90 @@
 <script src="../checks.js"></script>
 <script src="../summaries/fuzz.js"></script>
 <script>
+// The fuzz check: the random values each library's test server run made, and the cases that ran them.
+// The grid is All checks' Fuzz row, drawn from the same summary (../summaries/fuzz.js). With a library
+// picked, a row per family of values follows it, with the same cells over that family's cases. With a
+// language picked too, the lists and values of that library and language follow the grid.
+
 const $ = id => document.getElementById(id);
-const FUZZ = Checks.summaries.fuzz, { tally } = FUZZ;
-const FUZZ_PAGE = `https://github.com/${COMMONS}/actions/workflows/${FUZZ.FUZZ_WORKFLOW}`;
-// The libraries that have a test server, so the only ones fuzz can run.
-const FUZZ_LIBS = Checks.LIBRARIES.map(l => l.name);
+const FUZZ = Checks.summaries.fuzz, ROW = Checks.ROW.fuzz;
 
-// lib and lang: the Library and Language boxes ("" for all). view: the detail tab shown.
-// scope: Checks.scopeFor's code of the PR box value (null on main); scoped says it is known.
-const ui = { source:readSource(), lib:"", lang:"", scope:null, scoped:false, scopeError:"",
-  view:"families", family:"", list:"", status:"", open:null, shown:200 };
-// LIBS: library label -> the fuzz summary's data for the PR box value shown.
+// lib and lang: the Library and Language boxes ("" for all). family, list, status: the filters.
+// open: the value whose cases show. shown: how many values the values table shows.
+const ui = { source:readSource(), lib:Checks.readLibrary(), lang:Checks.readLanguage(),
+  family:"", list:"", status:"", open:null, shown:200 };
+// LIBS: library -> the fuzz summary's data for the PR box value. scope: the code a PR is about
+// (Checks.scopeFor): undefined while it is read, null on main.
 const LIBS = {};
+let scope = null, scopeError = "";
 
-// ---------- what is shown ----------
-// The grid's libraries and languages, from the boxes and the PR's code. Every view below shows only these.
-const grid = () => Checks.gridOf(ui.scope, ui.lib, ui.lang);
-// Library -> the Set of its languages in the grid, worked out once per draw.
-let shownLangs = new Map();
-function measure() {
-  shownLangs = new Map();
-  for (const i of grid().impls) (shownLangs.get(i.lib) || shownLangs.set(i.lib, new Set()).get(i.lib)).add(i.lang);
-}
-// The cases of a library that a server in the grid took part in.
-const inLang = (cases, lib) => { const langs = shownLangs.get(lib) || new Set(); return cases.filter(c => c.labels.some(l => langs.has(langOf(l)))); };
-const statusOf = e => { const [p, f, k] = tally(inLang(e.cases, e.lib)); return f ? "fail" : k ? "skip" : p ? "pass" : "none"; };
-const RANK = { fail:0, skip:1, none:2, pass:3 };
+const grid = () => Checks.gridOf(scope || null, ui.lib, ui.lang);
 const shortClass = cls => cls.split(".").pop();
+const dataOf = () => ui.lib && LIBS[ui.lib];
 
-// A count of fuzz cases as a grid cell: the number failed in red, else the number passed.
-function countCell([p, f, k], title) {
-  if (f) return { state:"fail", text:`${Checks.fmt(f)} failed`, title };
-  if (!p) return { state:"zero", text:"none ran", title };
-  return { state:"pass", text:`${Checks.fmt(p)} passed`, title };
+// ---------- a value's result on one server ----------
+// fail if a case failed, else bug or other if a case was skipped for a known bug or for another reason,
+// else pass, or none when the server ran no case of the value.
+function resultOf(cases, lang) {
+  const { t:[p, f, k], bugRuns } = FUZZ.countsOf(cases, lang);
+  return f ? "fail" : bugRuns ? "bug" : k ? "other" : p ? "pass" : "none";
 }
-const countTitle = (what, [p, f, k]) => `${what}: ${Checks.fmt(p)} passed, ${Checks.fmt(f)} failed, ${Checks.fmt(k)} skipped`;
+const RANK = { fail:0, bug:1, other:2, none:3, pass:4 };
+const RESULT_CELL = { fail:{ state:"fail", text:"failed" }, bug:{ state:"warn", text:"skipped for a known bug" },
+  other:{ state:"zero", text:"skipped for another reason" }, pass:{ state:"pass", text:"passed" }, none:{ state:"zero", text:"none ran" } };
+const chip = (result, title = "") => Checks.cellHtml({ ...RESULT_CELL[result], title }, `class="chip"`);
+const caseResult = c => c.st === "fail" ? "fail" : c.st === "pass" ? "pass" : FUZZ.bugOf(c) ? "bug" : "other";
 
-const libsInScope = () => grid().libs.filter(l => FUZZ_LIBS.includes(l));
-const loaded = () => libsInScope().filter(l => LIBS[l]?.fuzz).map(l => LIBS[l].fuzz);
-const entriesInScope = () => loaded().flatMap(d => d.entries).filter(e => inLang(e.cases, e.lib).length);
-const langsInScope = () => grid().langs;
-const stillLoading = () => !ui.scoped || libsInScope().some(l => !LIBS[l] || LIBS[l].phase === "loading");
-
-// The seeds in a library's log and the most examples any one list got, which is TESTSERVER_FUZZ.
-function seedAndCount(d) {
-  const seeds = [...new Set(d.entries.map(e => e.seed))];
-  const count = d.entries.reduce((n, e) => Math.max(n, e.index + 1), 0);
-  return { seeds, count };
-}
-
-// ---------- rendering ----------
-// Every library of one PR box value shares one place, so the first one known names the source.
-function renderFrom() {
-  const place = FUZZ_LIBS.map(l => LIBS[l]?.place).find(Boolean);
-  const going = FUZZ_LIBS.some(l => LIBS[l]?.phase === "running") ? ` · <b class="warn">still running</b>` : "";
-  const run = place && place.run;
-  $("from").innerHTML = Checks.fromHtml(ui.source, run && { url: run.url, at: run.createdAt, title: runTitle(run) })
-    + (run ? (run.going ? ` · <b class="warn">still running</b>` : "") : going);
+// ---------- drawing ----------
+function draw() {
+  $("from").innerHTML = Checks.sourceHtml(ui.source);
+  $("grid").innerHTML = gridHtml();
+  drawDetail();
 }
 
-function renderTop() {
-  renderFrom();
-  if (ui.scopeError) { $("top").innerHTML = `<div class="note">Couldn't read the PR: ${escHtml(ui.scopeError)}</div>`; $("empty").innerHTML = ""; return; }
-  if (ui.scoped && !libsInScope().length) {
-    $("top").innerHTML = "";
-    $("empty").innerHTML = `<div class="note">${ui.scope && !Checks.gridOf(ui.scope).libs.length ? "This PR changes none of these libraries." : "No code in this library and language."}</div>`;
+function gridHtml() {
+  if (!token()) return `<div class="note">Add a GitHub token on the dashboard's Settings page.</div>`;
+  if (scope === undefined) return `<div class="note"><i class="spin"></i>Reading what the PR changes…</div>`;
+  const { libs, langs } = grid();
+  const err = scopeError ? `<div class="errors">Couldn't read what the PR changes: ${escHtml(scopeError)}</div>` : "";
+  if (!libs.length) return err + `<div class="note">${ui.source ? "This PR changes none of the libraries' code." : "No code of this library in this language."}</div>`;
+  const blocks = libs.map(lib => {
+    const data = LIBS[lib];
+    const rows = [{ label:ROW.name, lines:ROW.lines, attrs:`data-pick-lib="${escHtml(lib)}"`,
+      cells:langs.map(lang => ({ cell:Checks.cellOf(Checks.summaries, { fuzz:data }, lib, lang, ROW) })) }];
+    // A picked library's families, each with the Fuzz row's cells over its own cases.
+    if (ui.lib) for (const family of FUZZ.familiesOf(data)) rows.push({ label:family, depth:1, lines:2,
+      cells:langs.map(lang => ({ cell:Checks.implementationOf(lib, lang) ? FUZZ.familyCell(data, family, lang) : { state:"empty" },
+        attrs:`data-family="${escHtml(family)}"` })) });
+    return { lib, rows };
+  });
+  return err + Checks.gridHtml({ langs, lang:ui.lang, named:libs.length > 1 || !ui.lib, blocks });
+}
+
+// Under the grid, once both boxes are set: the head, the filters, the lists and the values.
+function drawDetail() {
+  const lib = ui.lib, lang = ui.lang, data = dataOf();
+  const show = !!(token() && scope !== undefined && lib && lang && Checks.implementationOf(lib, lang) && grid().libs.includes(lib));
+  $("detail").style.display = show ? "" : "none";
+  if (!show) return;
+  if (!data || data.phase === "loading") {
+    // The line under the head holds the place of the sources line that replaces it.
+    $("dhead").innerHTML = Checks.detailHeadHtml(lib, lang, [`<i class="spin"></i>Reading the fuzz reports…`]);
+    $("filters").style.display = "none";
+    $("lists").innerHTML = $("values").innerHTML = "";
     return;
   }
-  if (stillLoading()) { $("top").innerHTML = ""; $("empty").innerHTML = ""; return; }
-  const any = libsInScope().some(l => LIBS[l]?.phase === "done");
-  $("empty").innerHTML = any || libsInScope().some(l => /^(running|error)$/.test(LIBS[l]?.phase)) ? ""
-    : `<div class="note">No fuzz run on ${ui.source ? escHtml(ui.source) : "main"} yet. <a href="${FUZZ_PAGE}" target="_blank">Start one</a></div>`;
-  const [p, f] = tally(loaded().flatMap(d => inLang(d.cases, d.lib)));
-  $("top").innerHTML = f ? `<div class="status bad">✗ ${Checks.plural(f, "fuzz case")} failed</div>`
-    : p ? `<div class="status good">✓ ${Checks.plural(p, "fuzz case")} passed</div>` : "";
-}
-
-// The grid: a row per library, a column per language, each cell the fuzz summary's cell for that server.
-function renderGrid() {
-  const libs = ui.scoped ? libsInScope() : [], langs = langsInScope();
-  if (!libs.length) { $("grid").innerHTML = ""; return; }
-  const states = new Set();
-  let h = `<table class="grid"><thead><tr><th></th>${langs.map(l => `<th>${l}</th>`).join("")}</tr></thead><tbody>`;
-  for (const lib of libs) {
-    h += `<tr><th>${lib}</th>`;
-    for (const lang of langs) {
-      const c = FUZZ.cells(LIBS[lib] || { lib, phase:"loading" }, lang).fuzz;
-      if (c.state !== "empty") states.add(c.state);
-      c.sel = ui.lib === lib && ui.lang === lang;
-      h += Checks.cellHtml(c, c.state === "empty" ? "" : `data-lib="${lib}" data-lang="${lang}"`);
-    }
-    h += `</tr>`;
-  }
-  $("grid").innerHTML = h + `</tbody></table>` + Checks.legendHtml(states);
-}
-
-function renderFamilies() {
-  const libs = loaded().filter(d => d.entries.length);
-  if (!libs.length) { $("families").innerHTML = `<div class="note">No random values.</div>`; return; }
-  const num = (n, cls) => `<td class="n ${n ? cls : "zero"}">${Checks.fmt(n)}</td>`;
-  const row = (cls, name, entries, cases, title = "") => {
-    const [p, f, k] = tally(inLang(cases, entries[0].lib));
-    return `<tr class="${cls}"><th title="${escHtml(title)}">${escHtml(name)}</th><td class="n">${Checks.fmt(entries.length)}</td><td class="n">${Checks.fmt(p + f + k)}</td>${num(f, "bad")}${num(k, "warn")}</tr>`;
-  };
-  let h = `<table class="list"><thead><tr><th>Family</th><th>values</th><th>cases</th><th>failed</th><th>skipped</th></tr></thead><tbody>`;
-  for (const d of libs) {
-    const entries = d.entries.filter(e => inLang(e.cases, d.lib).length);
-    if (!entries.length) continue;
-    if (libs.length > 1) h += `<tr><th colspan="5" class="group">${d.lib}</th></tr>`;
-    for (const [family, inFamily] of groupBy(entries, e => e.family)) {
-      h += row("family", family, inFamily, inFamily.flatMap(e => e.cases));
-      for (const [list, inList] of groupBy(inFamily, e => e.list)) {
-        h += row("lst", list, inList, inList.flatMap(e => e.cases));
-        for (const t of [...new Set(inList.flatMap(e => e.tests))].sort()) {
-          const used = inList.filter(e => e.tests.includes(t));
-          h += row("test", shortClass(t), used, inList.flatMap(e => e.cases.filter(c => c.cls === t)), t);
-        }
-      }
-    }
-  }
-  $("families").innerHTML = h + `</tbody></table>`;
+  const entries = data.fuzz ? data.fuzz.entries.filter(e => e.cases.some(c => FUZZ.servedBy(c, lang))) : [];
+  const sources = [];
+  if (data.commit) sources.push(Checks.commitHtml(data.commit.repo, data.commit.sha));
+  if (data.run) sources.push(Checks.runHtml(data.run));
+  if (!sources.length) sources.push(escHtml(FUZZ.cells(data, lang).fuzz.title || "not set up"));
+  $("dhead").innerHTML = Checks.detailHeadHtml(lib, lang, sources);
+  $("filters").style.display = entries.length ? "" : "none";
+  if (!entries.length) { $("lists").innerHTML = `<div class="note">No random values ran on ${escHtml(lang)}.</div>`; $("values").innerHTML = ""; return; }
+  fillFilters(entries);
+  drawLists(entries, lang);
+  drawValues(data, entries, lang);
 }
 
 const groupBy = (items, key) => {
@@ -204,167 +151,143 @@ const groupBy = (items, key) => {
   return [...m].sort((a, b) => a[0].localeCompare(b[0]));
 };
 
-// Servers: a row per test class and list, a column per server.
-function renderMatrix() {
-  const libs = loaded().filter(d => d.entries.length), langs = langsInScope();
-  if (!libs.length) { $("matrix").innerHTML = `<div class="note">No random cases.</div>`; return; }
-  const states = new Set();
-  let h = `<table class="grid"><thead><tr><th></th>${langs.map(l => `<th>${l}</th>`).join("")}</tr></thead><tbody>`;
-  for (const d of libs) {
-    if (libs.length > 1) h += `<tr><th colspan="${langs.length + 1}" class="group">${d.lib}</th></tr>`;
-    const rows = new Map();
-    for (const e of d.entries) for (const t of e.tests) {
-      const k = shortClass(t) + "\u0000" + e.list;
-      const r = rows.get(k) || rows.set(k, { t, list:e.list, cases:[] }).get(k);
-      r.cases.push(...e.cases.filter(c => c.cls === t));
-    }
-    for (const r of [...rows.values()].sort((a, b) => shortClass(a.t).localeCompare(shortClass(b.t)) || a.list.localeCompare(b.list))) {
-      if (!inLang(r.cases, d.lib).length) continue;
-      h += `<tr><th class="mono sub" title="${escHtml(r.t)}">${escHtml(shortClass(r.t))}<small>${escHtml(r.list)}</small></th>`;
-      for (const l of langs) {
-        const t = tally(r.cases, l), n = t[0] + t[1] + t[2];
-        const c = n ? countCell(t, countTitle(`${l}, ${shortClass(r.t)}, ${r.list}`, t)) : { state:"na", text:"—", title:`${l} ran no random cases of ${r.list}` };
-        states.add(c.state);
-        h += Checks.cellHtml(c);
+// A row per family, per list in it, and per test class that used the list, with what the language's cases
+// of those values add up to.
+function drawLists(entries, lang) {
+  const num = n => `<td class="n${n ? "" : " zero"}">${Checks.fmt(n)}</td>`;
+  const row = (cls, name, inRow, cases, title = "") => {
+    const { t:[p, f, k], bugRuns, bugs } = FUZZ.countsOf(cases, lang);
+    return `<tr class="${cls}"><th title="${escHtml(title)}">${escHtml(name)}</th><td class="n">${Checks.fmt(inRow.length)}</td>`
+      + num(p) + num(f) + `<td class="n${bugs.length ? "" : " zero"}"${bugs.length ? ` title="${escHtml(bugs.join("\n"))}"` : ""}>${Checks.fmt(bugs.length)}</td>` + num(k - bugRuns) + `</tr>`;
+  };
+  let h = `<table class="list"><thead><tr><th>Family</th><th>values</th><th>passed</th><th>failed</th><th>known bugs</th><th>skipped for another reason</th></tr></thead><tbody>`;
+  for (const [family, inFamily] of groupBy(entries.filter(e => !ui.family || e.family === ui.family), e => e.family)) {
+    h += row("family", family, inFamily, FUZZ.casesOf(inFamily));
+    for (const [list, inList] of groupBy(inFamily.filter(e => !ui.list || e.list === ui.list), e => e.list)) {
+      h += row("lst", list, inList, FUZZ.casesOf(inList));
+      for (const t of [...new Set(inList.flatMap(e => e.tests))].sort()) {
+        const used = inList.filter(e => e.tests.includes(t));
+        h += row("test", shortClass(t), used, FUZZ.casesOf(inList).filter(c => c.cls === t), t);
       }
-      h += `</tr>`;
     }
   }
-  $("matrix").innerHTML = h + `</tbody></table>` + Checks.legendHtml(states);
+  $("lists").innerHTML = h + `</tbody></table>`;
 }
 
-function fillFilters() {
-  const entries = entriesInScope();
-  const opts = (values, chosen, all) => `<option value="">${all}</option>` + values.map(v => `<option ${v === chosen ? "selected" : ""}>${escHtml(v)}</option>`).join("");
+function fillFilters(entries) {
+  const opts = (values, chosen) => `<option value="">all</option>` + values.map(v => `<option ${v === chosen ? "selected" : ""}>${escHtml(v)}</option>`).join("");
   const families = [...new Set(entries.map(e => e.family))].sort();
   if (!families.includes(ui.family)) ui.family = "";
   const lists = [...new Set(entries.filter(e => !ui.family || e.family === ui.family).map(e => e.list))].sort();
   if (!lists.includes(ui.list)) ui.list = "";
-  $("family").innerHTML = opts(families, ui.family, "all");
-  $("list").innerHTML = opts(lists, ui.list, "all");
+  $("family").innerHTML = opts(families, ui.family);
+  $("list").innerHTML = opts(lists, ui.list);
+  $("status-filter").value = ui.status;
 }
 
-// A chip for one value on one server: ✓ passed, ✗ failed, skip, or — when that server did not run it.
-function chip(e, l) {
-  const t = tally(e.cases, l), [p, f, k] = t;
-  if (!(p + f + k)) return `<td class="chip"><span class="cell v-na" title="${l} ran no testcase for this value">—</span></td>`;
-  const state = f ? "fail" : !p ? "zero" : k ? "warn" : "pass";
-  return `<td class="chip"><span class="cell v-${state}" title="${escHtml(countTitle(l, t))}">${f ? "✗" : !p ? "skip" : k ? "!" : "✓"}</span></td>`;
-}
-
-function renderValues() {
-  fillFilters();
-  const langs = langsInScope();
-  const rows = entriesInScope()
+// A row per random value, worst first, with its result on the language's server.
+function drawValues(data, entries, lang) {
+  const rows = entries
     .filter(e => (!ui.family || e.family === ui.family) && (!ui.list || e.list === ui.list))
-    .map(e => ({ e, st:statusOf(e) }))
-    .filter(x => !ui.status || (ui.status === "skip" ? tally(inLang(x.e.cases, x.e.lib))[2] > 0 : x.st === ui.status))
-    .sort((a, b) => RANK[a.st] - RANK[b.st] || a.e.lib.localeCompare(b.e.lib) || a.e.list.localeCompare(b.e.list) || a.e.index - b.e.index);
+    .map(e => ({ e, r:resultOf(e.cases, lang) }))
+    .filter(x => !ui.status || x.r === ui.status)
+    .sort((a, b) => RANK[a.r] - RANK[b.r] || a.e.list.localeCompare(b.e.list) || a.e.index - b.e.index);
   if (!rows.length) { $("values").innerHTML = `<div class="note">No random values.</div>`; return; }
-  const oneLib = libsInScope().length === 1;
-  const width = 4 + (oneLib ? 0 : 1) + (ui.list ? 0 : 1) + langs.length;
-  let h = `<table class="list"><thead><tr>${oneLib ? "" : "<th>library</th>"}${ui.list ? "" : "<th>list</th>"}<th>#</th><th>what changed</th><th>value</th><th>length</th>${langs.map(l => `<th style="text-align:center">${l}</th>`).join("")}</tr></thead><tbody>`;
-  for (const { e } of rows.slice(0, ui.shown)) {
-    const id = `${e.lib}|${e.list}|${e.index}`, open = ui.open === id;
+  const width = ui.list ? 5 : 6;
+  let h = `<table class="list"><thead><tr>${ui.list ? "" : "<th>list</th>"}<th>#</th><th>what changed</th><th>value</th><th>length</th><th>result</th></tr></thead><tbody>`;
+  for (const { e, r } of rows.slice(0, ui.shown)) {
+    const id = `${e.list}|${e.index}`, open = ui.open === id;
     const value = e.value === "" ? "<i>empty</i>" : e.value == null ? "<i>null</i>" : escHtml(e.value);
-    h += `<tr class="${open ? "open" : ""}" data-open="${escHtml(id)}">${oneLib ? "" : `<td>${e.lib}</td>`}${ui.list ? "" : `<td class="path">${escHtml(e.list)}</td>`}
-      <td class="n">${e.index}</td><td>${escHtml(e.what)}</td><td class="value">${value}</td><td class="n">${e.length ?? ""}</td>${langs.map(l => chip(e, l)).join("")}</tr>`;
-    if (open) h += `<tr class="detail"><td colspan="${width}">${valueDetail(e)}</td></tr>`;
+    const { t:[p, f, k], bugRuns } = FUZZ.countsOf(e.cases, lang);
+    const title = `${Checks.fmt(p)} passed, ${Checks.fmt(f)} failed, ${Checks.fmt(bugRuns)} skipped for a known bug, ${Checks.fmt(k - bugRuns)} skipped for another reason`;
+    h += `<tr class="${open ? "open" : ""}" data-open="${escHtml(id)}">${ui.list ? "" : `<td class="path">${escHtml(e.list)}</td>`}
+      <td class="n">${e.index}</td><td>${escHtml(e.what)}</td><td class="value">${value}</td><td class="n">${e.length ?? ""}</td>${chip(r, title)}</tr>`;
+    if (open) h += `<tr class="detail"><td colspan="${width}">${valueDetail(data, e, lang)}</td></tr>`;
   }
-  if (rows.length > ui.shown) h += `<tr><td colspan="${width}"><div class="more" data-more>Show ${Math.min(500, rows.length - ui.shown)} more of ${Checks.fmt(rows.length - ui.shown)}</div></td></tr>`;
+  if (rows.length > ui.shown) h += `<tr><td colspan="${width}"><div class="more" data-more>Show ${Checks.fmt(Math.min(500, rows.length - ui.shown))} more of ${Checks.fmt(rows.length - ui.shown)}</div></td></tr>`;
   $("values").innerHTML = h + `</tbody></table>`;
 }
 
 // The command that makes this value again: the run's count and this value's seed, on the library's test server.
-function repeatCommand(e) {
-  const d = LIBS[e.lib]?.fuzz, count = d ? seedAndCount(d).count : e.index + 1;
+// TESTSERVER_FUZZ is the most values any one list got.
+function repeatCommand(data, e) {
+  const count = data.fuzz.entries.reduce((n, x) => Math.max(n, x.index + 1), 0);
   return `TESTSERVER_FUZZ=${count} TESTSERVER_FUZZ_SEED=${e.seed} make -C ${PRODUCTS[e.lib]}/test-server orchestrate`;
 }
 
-function valueDetail(e) {
-  const word = { pass:`<span class="good">passed</span>`, fail:`<span class="bad">failed</span>`, skip:`<span class="warn">skipped</span>` };
+// One value's cases on the language's server, and how to make the value again when one failed.
+function valueDetail(data, e, lang) {
+  const cases = e.cases.filter(c => FUZZ.servedBy(c, lang));
   let h = `<div class="meta">${escHtml(e.family)} · ${escHtml(e.list)} · <code>${escHtml(e.name)}</code> · used by ${e.tests.map(t => `<code title="${escHtml(t)}">${escHtml(shortClass(t))}</code>`).join(", ") || "no test class"}</div>`;
-  if (e.cases.some(c => c.st === "fail")) {
-    const cmd = repeatCommand(e);
+  if (cases.some(c => c.st === "fail")) {
+    const cmd = repeatCommand(data, e);
     h += `<div class="cmd"><span class="dim">Repeat it, from a commons checkout:</span><code>${escHtml(cmd)}</code><button class="btn" data-copy="${escHtml(cmd)}">Copy</button></div>`;
   }
-  if (!e.cases.length) return h + `<div class="note">No testcase in this run ran this value.</div>`;
-  h += `<table class="cases"><tr><th>test method</th><th>server or pair</th><th>status</th><th>message</th></tr>`;
-  const sorted = [...inLang(e.cases, e.lib)].sort((a, b) => RANK[a.st] - RANK[b.st] || a.method.localeCompare(b.method) || a.labels.join().localeCompare(b.labels.join()));
+  if (!cases.length) return h + `<div class="note">No testcase in this run ran this value on ${escHtml(lang)}.</div>`;
+  h += `<table class="list cases"><tr><th>test method</th><th>server or pair</th><th>result</th><th>message</th></tr>`;
+  const sorted = [...cases].sort((a, b) => RANK[caseResult(a)] - RANK[caseResult(b)] || a.method.localeCompare(b.method) || a.labels.join().localeCompare(b.labels.join()));
   for (const c of sorted)
-    h += `<tr><td class="m" title="${escHtml(c.cls)}">${escHtml(shortClass(c.cls))}.${escHtml(c.method || "(no method name)")}</td><td>${escHtml(c.labels.join(" → ") || "—")}</td><td>${word[c.st]}</td>
-      <td>${c.msg ? `<pre class="${c.st === "fail" ? "bad" : "skip"}">${escHtml(c.msg)}</pre>` : ""}</td></tr>`;
+    h += `<tr><td class="m" title="${escHtml(c.cls)}">${escHtml(shortClass(c.cls))}.${escHtml(c.method || "(no method name)")}</td><td>${escHtml(c.labels.join(" → ") || "—")}</td>${chip(caseResult(c))}
+      <td>${c.msg ? `<pre>${escHtml(c.msg)}</pre>` : ""}</td></tr>`;
   return h + `</table>`;
 }
 
-function renderDetail() {
-  const any = loaded().some(d => d.entries.length);
-  $("detail").style.display = any ? "" : "none";
-  if (!any) return;
-  for (const b of $("tabs").querySelectorAll("button")) b.classList.toggle("on", b.dataset.view === ui.view);
-  $("families").style.display = ui.view === "families" ? "" : "none";
-  $("matrix").style.display = ui.view === "servers" ? "" : "none";
-  $("values-view").style.display = ui.view === "values" ? "" : "none";
-  if (ui.view === "families") renderFamilies();
-  else if (ui.view === "servers") renderMatrix();
-  else renderValues();
-}
-
-// Progress messages arrive often; draw at most once a frame.
-let drawQueued = false;
-function redraw() {
-  if (drawQueued) return;
-  drawQueued = true;
-  requestAnimationFrame(() => { drawQueued = false; render(); });
-}
-function render() { measure(); renderTop(); renderGrid(); renderDetail(); }
-
-// Sets both boxes to one cell's library and language, so the grid and the views show only that cell.
-function pick(lib, lang) {
-  ui.lib = lib; ui.lang = lang; ui.open = null; ui.shown = 200;
-  $("lib").value = lib; $("lang").value = lang;
-  Checks.writeLibrary(lib); Checks.writeLanguage(lang);
-  render();
+// Summaries report often while they load; draw at most once a frame.
+let pending = false;
+function later() {
+  if (pending) return;
+  pending = true;
+  requestAnimationFrame(() => { pending = false; draw(); });
 }
 
 // ---------- loading ----------
 // Updates from an earlier PR box value are dropped once the reader types a new one.
-let shown = 0;
+let loadKey = null;
 async function load() {
-  const mine = ++shown;
-  $("detail").style.display = "none";
+  const key = ui.source;
+  if (key === loadKey) return draw();
+  loadKey = key;
   for (const k in LIBS) delete LIBS[k];
   ui.open = null; ui.shown = 200;
-  ui.scope = null; ui.scoped = false; ui.scopeError = "";
-  if (!token()) { $("grid").innerHTML = ""; $("top").innerHTML = `<div class="note">Add a GitHub token on the dashboard's Settings page.</div>`; return; }
-  render();
-  try { ui.scope = await Checks.scopeFor(ui.source); }
-  catch (err) { ui.scopeError = err.message || String(err); }
-  if (shown !== mine) return;
-  ui.scoped = true;
-  render();
-  if (ui.scopeError) return;
-  // Every library of the PR's code at once; each one's downloads are cached by artifact id.
-  const libs = Checks.gridOf(ui.scope).libs.filter(l => FUZZ_LIBS.includes(l));
-  await Promise.all(libs.map(lib => FUZZ.load(lib, ui.source, d => { if (shown === mine) { LIBS[lib] = d; redraw(); } })));
+  scope = Checks.parsePR(ui.source) ? undefined : null;
+  scopeError = "";
+  draw();
+  if (!token()) return;
+  Checks.showCi($("ci"), Checks.parsePR(ui.source) ? ui.source : "");
+  if (scope === undefined) {
+    // Without the PR's files, the grid shows all the code.
+    try { scope = await Checks.scopeFor(ui.source); } catch (e) { scopeError = e.message || String(e); scope = null; }
+    if (loadKey !== key) return;
+    draw();
+  }
+  // Every library of the PR's code at once, so picking another library shows it at once.
+  for (const lib of Checks.gridOf(scope).libs) {
+    const update = d => { if (loadKey === key) { LIBS[lib] = d; later(); } };
+    FUZZ.load(lib, ui.source, update).then(update);
+  }
 }
 
-ui.lib = Checks.libraryBox($("lib"), lib => { ui.lib = lib; ui.open = null; ui.shown = 200; render(); }, FUZZ_LIBS);
-ui.lang = Checks.languageBox($("lang"), lang => { ui.lang = lang; ui.open = null; ui.shown = 200; render(); });
+// ---------- events ----------
+// Sets both boxes, so the grid and the detail show only that library and language.
+function pick(lib, lang, family = "") {
+  ui.lib = lib; $("lib").value = lib; Checks.writeLibrary(lib);
+  ui.lang = lang; $("lang").value = lang; Checks.writeLanguage(lang);
+  ui.family = family; ui.list = ""; ui.open = null; ui.shown = 200;
+  draw();
+}
+Checks.gridClicks($("grid"), {
+  pickLang: lang => pick(ui.lib, lang, ui.family),
+  pickLib: lib => pick(lib, ui.lang),
+  // A Fuzz cell picks its library and language; a family's cell also shows only that family below.
+  cell: td => pick(td.dataset.lib, td.dataset.lang, td.dataset.family || ""),
+});
+Checks.libraryBox($("lib"), lib => { ui.lib = lib; ui.family = ui.list = ""; ui.open = null; ui.shown = 200; draw(); });
+Checks.languageBox($("lang"), lang => { ui.lang = lang; ui.open = null; ui.shown = 200; draw(); });
 $("source").value = ui.source;
-$("source").onchange = e => { ui.source = e.target.value.trim(); writeSource(ui.source); load(); };
-$("tabs").addEventListener("click", e => {
-  const b = e.target.closest("[data-view]");
-  if (b) { ui.view = b.dataset.view; renderDetail(); }
-});
-$("grid").addEventListener("click", e => {
-  const c = e.target.closest("[data-lang]");
-  if (!c) return;
-  pick(c.dataset.lib, c.dataset.lang);
-});
-$("family").onchange = e => { ui.family = e.target.value; ui.list = ""; ui.shown = 200; renderValues(); };
-$("list").onchange = e => { ui.list = e.target.value; ui.shown = 200; renderValues(); };
-$("status-filter").onchange = e => { ui.status = e.target.value; ui.shown = 200; renderValues(); };
+$("source").addEventListener("change", () => { ui.source = $("source").value.trim(); writeSource(ui.source); load(); });
+$("family").onchange = e => { ui.family = e.target.value; ui.list = ""; ui.shown = 200; drawDetail(); };
+$("list").onchange = e => { ui.list = e.target.value; ui.shown = 200; drawDetail(); };
+$("status-filter").onchange = e => { ui.status = e.target.value; ui.shown = 200; drawDetail(); };
 $("values").addEventListener("click", async e => {
   // The clipboard can be blocked inside the dashboard's frame; then the command is selected for a manual copy.
   const b = e.target.closest("[data-copy]");
@@ -375,9 +298,9 @@ $("values").addEventListener("click", async e => {
     return;
   }
   if (e.target.closest(".detail")) return;
-  if (e.target.closest("[data-more]")) { ui.shown += 500; renderValues(); return; }
+  if (e.target.closest("[data-more]")) { ui.shown += 500; drawDetail(); return; }
   const tr = e.target.closest("tr[data-open]");
-  if (tr) { ui.open = ui.open === tr.dataset.open ? null : tr.dataset.open; renderValues(); }
+  if (tr) { ui.open = ui.open === tr.dataset.open ? null : tr.dataset.open; drawDetail(); }
 });
 
 load();

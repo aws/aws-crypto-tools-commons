@@ -5,6 +5,8 @@
   --green:#2ea043; --red:#da3633; --amber:#d29922; --blue:#388bfd; --purple:#a371f7;
 }
 * { box-sizing:border-box; }
+/* A page's rules give some elements a display, like .filters' flex; hidden still hides them. */
+[hidden] { display:none !important; }
 html, body { height:100%; }
 body { margin:0; font:14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--text); }
 a { color:var(--blue); text-decoration:none; cursor:pointer; }
@@ -13,6 +15,8 @@ code, pre, .mono { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; f
 small, .dim { color:var(--dim); }
 h2 { font-size:14px; font-weight:600; margin:22px 0 8px; }
 h2:first-child { margin-top:4px; }
+/* The head of what a page shows under its grid sits the same distance under the legend on every page. */
+h2.detail-head { margin:18px 0 6px; }
 
 /* ---------- the bar ---------- */
 .bar { display:flex; gap:12px; align-items:center; flex-wrap:wrap; padding:10px 20px; background:var(--panel); border-bottom:1px solid var(--line); }
@@ -52,13 +56,21 @@ table.grid { border-collapse:separate; border-spacing:2px; }
 .grid thead th { text-align:center; color:var(--dim); font-size:12px; font-weight:600; }
 .grid tbody th { font-size:13px; }
 .grid th.group { padding:14px 8px 2px; font-size:13px; font-weight:600; color:var(--text); }
-.grid th.sub { padding-left:14px; color:var(--dim); }
-.grid [data-go], .grid [data-open] { cursor:pointer; }
-.grid th[data-go]:hover, .grid th[data-open]:hover { color:var(--blue); }
-/* A row's cells are all as tall as its tallest one, with their text in the middle. */
+/* A row's name is indented one step per layer: a library's checks, then the parts of a check. */
+.grid th.d1 { padding-left:14px; color:var(--dim); }
+.grid th.d2 { padding-left:28px; color:var(--dim); }
+.grid th.d3 { padding-left:42px; color:var(--dim); }
+.grid th.heading { padding-top:10px; font-size:11px; font-weight:600; color:var(--faint); text-transform:uppercase; letter-spacing:.04em; }
+.grid [data-go], .grid [data-open], .grid [data-pick-lang], .grid [data-pick-lib] { cursor:pointer; }
+.grid th[data-go]:hover, .grid th[data-open]:hover, .grid th[data-pick-lang]:hover, .grid th[data-pick-lib]:hover { color:var(--blue); }
+.grid thead th.on { color:var(--blue); }
+/* A row's cells are all as tall as its tallest one, with their text in the middle. Every cell is as wide
+   as every other, and a row with a second line holds room for it, so a cell doesn't change size as its
+   numbers arrive. */
 .grid td { padding:0; height:1px; }
-.cell { display:flex; flex-direction:column; justify-content:center; height:100%; min-width:88px; min-height:30px; padding:5px 5px;
-  border-radius:6px; text-align:center; font-size:12px; line-height:18px; white-space:nowrap; }
+.cell { display:flex; flex-direction:column; justify-content:center; height:100%; width:100px; min-height:30px; padding:5px 5px;
+  border-radius:6px; text-align:center; font-size:12px; line-height:18px; white-space:nowrap; overflow:hidden; }
+.grid tr.two .cell { min-height:46px; }
 .cell small { display:block; font-size:11px; color:inherit; opacity:.8; }
 [data-go] > .cell:hover, .cell[data-go]:hover, .cell[data-open]:hover { outline:2px solid var(--blue); outline-offset:-2px; cursor:pointer; }
 /* The cell the reader clicked. */
@@ -77,7 +89,12 @@ table.grid { border-collapse:separate; border-spacing:2px; }
 .v-err { color:#e3b341; border:1px dashed rgba(210,153,34,.7); }
 .v-empty { color:var(--faint); background:transparent; box-shadow:inset 0 0 0 1px #1f232c; }
 
-.legend { display:flex; gap:14px; flex-wrap:wrap; font-size:12px; color:var(--dim); margin:8px 0 4px; }
+.legend { display:flex; gap:14px; flex-wrap:wrap; font-size:12px; color:var(--dim); margin:8px 0 4px; min-height:18px; }
+
+/* A page's own filters, under the head of what it shows for one library and language. */
+.filters { display:flex; gap:14px; flex-wrap:wrap; align-items:center; font-size:13px; color:var(--dim); margin:4px 0 12px; }
+.filters label { display:flex; gap:6px; align-items:center; }
+.filters input[type=checkbox] { margin:0; }
 .legend i { display:inline-block; width:14px; height:10px; border-radius:3px; margin-right:5px; vertical-align:-1px; }
 .legend i.v-empty { border:1px solid var(--line); }
 
@@ -89,6 +106,10 @@ table.list { border-collapse:collapse; width:100%; font-size:13px; }
 .list td { padding:4px 8px; border-bottom:1px solid #1c2029; vertical-align:top; }
 .list td.path { font-family:ui-monospace, monospace; font-size:12px; word-break:break-all; }
 .list td.n { text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; }
+/* A result in a list is the grid's cell, the same size, with less padding around it than text gets. */
+.list td:has(> .cell) { padding:2px 8px; }
+.list .cell { height:auto; }
+.list tr:has(> td > .cell) > td { vertical-align:middle; }
 .list td.on { background:rgba(56,139,253,.06); }
 .list tr[data-go], .list tr[data-open] { cursor:pointer; }
 .list tr[data-go]:hover td, .list tr[data-open]:hover td { background:rgba(56,139,253,.08); }

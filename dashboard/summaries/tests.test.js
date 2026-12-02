@@ -18,10 +18,11 @@ const results = {
 };
 const done = servers => ({ lib: "ESDK", source: "", state: "done", servers });
 
-test("serversOf adds up each server and counts distinct known bugs, stale ones included", () => {
+test("serversOf adds up each server and counts the known bugs that skipped tests, and stale ones", () => {
   const s = T.serversOf(decl, results);
   assert.deepStrictEqual(Object.keys(s), ["java", "rust"]);
-  assert.deepStrictEqual(s.java, { t: [8, 0, 1, 0, 2], bugRuns: 2, bugs: ["b1", "b2", "b3"] });
+  // b2 is declared but skipped nothing in this run, so it is not counted.
+  assert.deepStrictEqual(s.java, { t: [8, 0, 1, 0, 2], bugRuns: 2, bugs: ["b1", "b3"] });
   assert.deepStrictEqual(s.rust, { t: [7, 1, 0, 0, 0], bugRuns: 0, bugs: [] });
 });
 
@@ -30,7 +31,7 @@ test("a server with known bugs is amber with the bug count; a failure is red", (
   const java = T.cells(data, "java").tests;
   assert.strictEqual(java.state, "warn");
   assert.strictEqual(java.text, "8 passed");
-  assert.strictEqual(java.sub, "3 known bugs");
+  assert.strictEqual(java.sub, "2 known bugs");
   const rust = T.cells(data, "rust").tests;
   assert.deepStrictEqual([rust.state, rust.text, rust.sub], ["fail", "1 failed", "0 known bugs"]);
 });
@@ -64,4 +65,42 @@ test("loading, failed and missing runs", () => {
 test("S3EC has no test server", async () => {
   const data = await T.load("S3EC", "");
   assert.deepStrictEqual(T.cells(data, "go").tests, { state: "none", text: "", title: "no test server" });
+});
+
+// Three cases: one needs no feature, one needs raw-aes-keyring (in the catalog), and one needs
+// aws-kms-keyring, which the catalog lacks. The kms case was skipped for known bug b1 on java.
+const fdecl = { catalog: ["raw-aes-keyring"], servers: decl.servers };
+const fresults = {
+  langs: ["java", "rust"],
+  cases: [
+    { f: [], r: [[1, 0, 0, 0, 0], [1, 0, 0, 0, 0]], why: {} },
+    { f: ["raw-aes-keyring"], r: [[2, 0, 0, 0, 0], [0, 1, 0, 0, 0]], why: {} },
+    { f: ["aws-kms-keyring"], r: [[0, 0, 0, 0, 3], [4, 0, 0, 0, 0]], why: { "KNOWN BUG b1": { java: 3 } } },
+  ],
+};
+
+test("every feature the run's cases name gets a row, also one the catalog lacks", () => {
+  const { features, byFeature } = T.featuresOf(fdecl, fresults);
+  assert.deepStrictEqual(features, [T.NONE, "raw-aes-keyring", "aws-kms-keyring"]);
+  assert.strictEqual(byFeature["aws-kms-keyring"].length, 1);
+  assert.strictEqual(byFeature[T.NONE].length, 1);
+});
+
+test("a feature's cell counts only the known bugs whose skips fall in it, never more than its row", () => {
+  const { byFeature } = T.featuresOf(fdecl, fresults);
+  const kms = T.featureTotals(fresults, byFeature["aws-kms-keyring"], "aws-kms-keyring", "java");
+  assert.deepStrictEqual(kms, { t: [0, 0, 0, 0, 3], bugRuns: 3, bugs: ["b1"] });
+  const aes = T.casesCell(T.featureTotals(fresults, byFeature["raw-aes-keyring"], "raw-aes-keyring", "java"), "java", "ESDK");
+  assert.deepStrictEqual([aes.state, aes.text, aes.sub], ["pass", "2 passed", "0 known bugs"]);
+  const row = T.serversOf(fdecl, fresults).java;
+  for (const f of Object.keys(byFeature))
+    assert.ok(T.featureTotals(fresults, byFeature[f], f, "java").bugs.every(id => row.bugs.includes(id)));
+});
+
+test("with the feature-gate log, a feature's cell counts only the runs that needed it", () => {
+  const c = { f: ["a", "b"], r: [[3, 0, 0, 0, 0]], why: {}, lf: { java: { "E|a": [2, 0, 0, 0, 0], "D|b": [1, 0, 0, 0, 0] } } };
+  const r = { langs: ["java"], cases: [c] };
+  assert.deepStrictEqual(T.featureTotals(r, [c], "a", "java").t, [2, 0, 0, 0, 0]);
+  assert.deepStrictEqual(T.caseCounts(r, c, "java", "b", "E"), [0, 0, 0, 0, 0]);
+  assert.deepStrictEqual(T.caseCounts(r, c, "java"), [3, 0, 0, 0, 0]);
 });

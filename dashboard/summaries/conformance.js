@@ -4,9 +4,9 @@
 "use strict";
 const C = typeof Checks !== "undefined" ? Checks : require("../checks.js");
 
-// data: {loading, error, crates: {lang: [{crate, result, open: [{id, message}], run, at}] | null}}. A language's
+// data: {loading, error, crates: {lang: [{crate, result, open: [{id, message}], run, at, sha}] | null}}. A language's
 // list is null while it loads, and [] when its CI uploaded no report. run is the URL of the CI run that uploaded
-// the report and at is when it did.
+// the report, at is when it did, and sha is the commit that run tested.
 const loads = new Map();
 
 // One smithy-conformance-<crate> artifact: its report's result line and the findings nobody accepted or deferred.
@@ -37,7 +37,8 @@ function load(lib, source, onUpdate = () => {}) {
       try {
         const arts = (await Promise.all(impl.conformance.map(name => C.artifactFor(impl.repo, name, source)))).filter(Boolean);
         data.crates[impl.lang] = await Promise.all(arts.map(async art => ({ crate: art.name.replace(/^smithy-conformance-/, ""),
-          ...await readReport(impl.repo, art), run: runUrl(impl.repo, art), at: art.created_at })));
+          ...await readReport(impl.repo, art), run: runUrl(impl.repo, art), at: art.created_at,
+          sha: (art.workflow_run && art.workflow_run.head_sha) || null })));
       } catch (e) {
         data.error = e.message || String(e);
         data.crates[impl.lang] = [];
@@ -52,14 +53,28 @@ function load(lib, source, onUpdate = () => {}) {
   return done;
 }
 
+// One crate's result in the grid's words: "fail" when its report fails or a finding is still open, "pass"
+// when it passes, and "couldn't read" when the report has no result line.
+const resultOf = c => c.result === "FAIL" || c.open.length ? "fail" : c.result === "PASS" ? "pass" : "couldn't read";
+// One crate's line in a cell's tooltip, like "esdk: fail, 1 open finding".
+const crateTitle = c => `${c.crate}: ${resultOf(c)}${c.open.length ? `, ${C.plural(c.open.length, "open finding")}` : ""}`;
+// One crate's result as a cell, the same state and word as the grid's cell.
+const crateCell = c => {
+  const r = resultOf(c);
+  return { state: r === "pass" ? "pass" : r === "fail" ? "fail" : "err", text: r, title: crateTitle(c) };
+};
+
 function cells(data, lang) {
   const crates = data && data.crates ? data.crates[lang] : undefined;
   if (crates === undefined) return { conformance: { state: "na", text: "—", title: "doesn't apply" } };
   if (crates === null) return { conformance: { state: "load", text: "" } };
   if (!crates.length) return { conformance: data.error ? { state: "err", text: "couldn't read", title: data.error } : { state: "none", text: "", title: "not set up" } };
-  const failed = crates.filter(c => c.result === "FAIL" || c.open.length);
-  const title = crates.map(c => `${c.crate}: ${c.result || "?"}${c.open.length ? `, ${C.plural(c.open.length, "open finding")}` : ""}`).join("\n");
-  return { conformance: failed.length ? { state: "fail", text: `${failed.length} of ${crates.length} fail`, title } : { state: "pass", text: "pass", title } };
+  const failed = crates.filter(c => resultOf(c) === "fail").length;
+  const unread = crates.filter(c => resultOf(c) === "couldn't read").length;
+  const title = crates.map(crateTitle).join("\n");
+  if (failed) return { conformance: { state: "fail", text: `${failed} of ${crates.length} fail`, title } };
+  if (unread) return { conformance: { state: "err", text: "couldn't read", title } };
+  return { conformance: { state: "pass", text: "pass", title } };
 }
 
 // The libraries and languages the Smithy conformance page's grid shows: Checks.gridOf's, less the libraries
@@ -71,7 +86,7 @@ function gridOf(scope, lib = "", lang = "") {
   return { libs, langs: [...new Set(impls.map(i => i.lang))].sort(), impls };
 }
 
-const summary = { load, cells, gridOf, runUrl };
+const summary = { load, cells, gridOf, runUrl, resultOf, crateTitle, crateCell };
 if (typeof module !== "undefined") module.exports = summary;
 else Checks.summaries.conformance = summary;
 })();

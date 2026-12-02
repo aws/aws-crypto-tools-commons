@@ -13,7 +13,6 @@
   .code td.mk { color:var(--faint); text-align:right; }
   .code tr.chg td.ln { box-shadow:inset 2px 0 var(--text); color:var(--text); font-weight:600; }
   .code-head td { position:sticky; top:-10px; background:var(--panel); color:var(--dim); font:11px system-ui, sans-serif; padding:4px 6px; }
-  .grid .cell.v-none, .grid .cell.v-load { min-height:31px; }
   .list thead th { position:sticky; top:0; background:var(--bg); }
   .list tr.on td { background:rgba(56,139,253,.14); }
   .list tr.sum td { color:var(--dim); font-weight:600; }
@@ -31,11 +30,16 @@
   <label>Library <select id="lib"></select></label>
   <label>Language <select id="lang"></select></label>
   <label>PR <input type="text" id="source" placeholder="main, or paste a PR"></label>
-  <label>Find file <input type="text" class="short" id="find" placeholder="e.g. decrypt"></label>
   <span class="from" id="from"></span>
 </header>
 <main class="split" id="main">
-  <div class="scroll"><div class="page" id="left"></div></div>
+  <div class="scroll"><div class="page" id="left">
+    <div id="ci"></div>
+    <div id="grid"></div>
+    <div id="head"></div>
+    <div class="filters" id="filters" hidden><label>Find file <input type="text" class="short" id="find" placeholder="e.g. decrypt"></label></div>
+    <div id="files"></div>
+  </div></div>
   <div class="divider" id="divider" title="Drag to resize; double-click to reset"></div>
   <div class="pane" id="detail"></div>
 </main>
@@ -47,26 +51,31 @@
 const $ = id => document.getElementById(id);
 const esc = escHtml;
 const fmt = Checks.fmt;
-// This file is two pages: Line coverage, and Branch coverage with ?view=branches. Each grid shows only its
-// own number, the summary's lines or branches cell. The detail below it and the code view lead with it too.
+// This file is two pages: Line coverage, and Branch coverage with ?view=branches. Each grid is that
+// check's row of All checks, the summary's lines or branches cell. The detail below it and the code view
+// lead with the same number.
 const BRANCHES = new URLSearchParams(location.search).get("view") === "branches";
-const VIEW = BRANCHES ? "branches" : "lines";
-const NAME = BRANCHES ? "Branch coverage" : "Line coverage";
-document.title = NAME + " · Crypto Tools Dashboard";
-$("title").textContent = NAME;
+const ROW = BRANCHES ? Checks.ROW.branches : Checks.ROW.lines;
+document.title = ROW.name + " · Crypto Tools Dashboard";
+$("title").textContent = ROW.name;
 // lib and lang: the Library and Language boxes ("" for all). With both set, the grid is that one cell and
 // its files show below it.
 const ui = { source:readSource(), lib:"", lang:"", file:null, sort:BRANCHES ? "untaken" : "gap", search:"", serverCode:false };
 // The reading and the counting are in ../summaries/coverage.js, which All checks reads too.
 const S = Checks.summaries.coverage;
-const { totals, pctText, noBranchTip } = S;
+const { totals, noBranchTip } = S;
+const pctText = Checks.pctText;
+const hasToken = () => !!localStorage.getItem("github-dashboard-token");
 // Generated code is counted like any other file, but tagged so a big
 // generated file does not look like hand-written code with a gap.
 const isGenerated = f => /(^|\/|_)generated\b/i.test(f);
 
 const pct = (n, d) => d ? 100 * n / d : 0;
-const barCell = (n, d, color) =>
-  `<td class="n">${pctText(n, d)}<span class="bar-n"><b style="width:${pct(n, d)}%;background:${color}"></b></span></td>`;
+const barCell = (n, d, color, title = "") =>
+  `<td class="n"${title ? ` title="${esc(title)}"` : ""}>${pctText(n, d)}<span class="bar-n"><b style="width:${pct(n, d)}%;background:${color}"></b></span></td>`;
+// The page's own share in a table, drawn with the grid's cell, so a file's share looks like the grid's.
+// what names what is counted, like "changed lines", as the grid's tooltip does.
+const shareTd = (n, d, what) => d ? Checks.cellHtml(Checks.shareCell(n, d, `${fmt(n)} of ${fmt(d)} ${what}`), `class="c"`) : `<td class="n dim">–</td>`;
 
 // ---------- loading ----------
 // library -> the summary's data for ui.source, or a stand-in until its first update.
@@ -74,8 +83,9 @@ const ALL = {};
 // scope: the code the PR box's PR is about (Checks.scopeFor), undefined while it is read, null on main.
 let scope = null, scopeError = null;
 async function readScope() {
-  const source = ui.source;
-  scope = source && Checks.parsePR(source) ? undefined : null;
+  const source = ui.source, pr = !!Checks.parsePR(source);
+  if (hasToken()) Checks.showCi($("ci"), pr ? source : "");
+  scope = source && pr ? undefined : null;
   scopeError = null;
   if (scope === undefined) {
     // Without the PR's files, the grid shows all the code.
@@ -87,7 +97,7 @@ async function readScope() {
   ensureLoaded(); redraw();
 }
 function ensureLoaded() {
-  if (scope === undefined) return;
+  if (scope === undefined || !hasToken() || (ui.source && !Checks.parsePR(ui.source))) return;
   for (const l of grid().libs) {
     if (ALL[l]) continue;
     const source = ui.source;
@@ -111,61 +121,63 @@ const covOf = (lib, lang) => S.covOf(ALL[lib], lang);
 const opened = () => ui.lib && ui.lang ? { lib:ui.lib, lang:ui.lang } : null;
 
 function gridHtml() {
+  if (!hasToken()) return `<div class="note">Add a GitHub token on the dashboard's Settings page.</div>`;
+  if (ui.source && !Checks.parsePR(ui.source)) return `<div class="note">That is not a pull request: use a URL, owner/repo#N, or #N for commons.</div>`;
   if (scope === undefined) return `<div class="note"><i class="spin"></i>Reading what the PR changes…</div>`;
-  const { libs, langs } = grid(), states = new Set();
   const err = scopeError ? `<div class="errors">Couldn't read what the PR changes: ${esc(scopeError)}</div>` : "";
-  if (!libs.length) return err + `<div class="note">${scope && !Checks.gridOf(scope).libs.length
-    ? "This PR changes none of the libraries' code." : `No code of this library in this language${scope ? " in this PR" : ""}.`}</div>`;
-  const rows = libs.map(lib => {
-    const a = ALL[lib] || {};
-    const tip = a.run ? `${a.run.repo.split("/")[1]}@${a.run.branch} · ${a.run.headSha.slice(0, 7)} · ${a.run.conclusion}` : a.step || "";
-    const cells = langs.map(lang => {
-      const c = S.cells(ALL[lib], lang)[VIEW];
-      states.add(c.state);
-      return Checks.cellHtml(c, c.state === "empty" ? "" : `data-lib="${esc(lib)}" data-lang="${esc(lang)}"`);
-    }).join("");
-    return `<tr><th title="${esc(tip)}">${esc(lib)}</th>${cells}</tr>`;
-  }).join("");
-  return err + `<table class="grid"><thead><tr><th></th>${langs.map(l => `<th>${esc(l)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table>`
-    + Checks.legendHtml(states);
+  const { libs, langs } = grid();
+  if (!libs.length) return err + `<div class="note">${ui.source ? "This PR changes none of the libraries' code." : "No code of this library in this language."}</div>`;
+  // Each block's row is All checks' row of this check, from the same Checks.cellOf call.
+  const blocks = libs.map(lib => ({ lib, rows: [{ label: ROW.name, lines: ROW.lines, attrs: `data-pick-lib="${esc(lib)}"`,
+    cells: langs.map(lang => ({ cell: Checks.cellOf(Checks.summaries, { coverage: ALL[lib] }, lib, lang, ROW) })) }] }));
+  return err + Checks.gridHtml({ langs, lang: ui.lang, named: libs.length > 1 || !ui.lib, blocks });
 }
 
 // ---------- one library and language ----------
 // For a PR in the language's repository, the files it changes, counted over the lines it adds or changes.
 const filesOf = cov => cov.changedFiles || cov.files;
 
-function detailHtml(cov) {
+// The detail head, then the totals of the library's files with the page's own number first, as a cell.
+function headHtml(cov) {
   const { lib } = opened(), a = ALL[lib];
   const pr = !!cov.changedFiles;
-  const libFiles = filesOf(cov).filter(x => !x.code), srvFiles = filesOf(cov).filter(x => x.code);
-  const t = totals(libFiles);
-  const sources = [`<a href="https://github.com/${cov.repository}/tree/${cov.commit}" target="_blank">${esc(cov.repository)}@${cov.commit.slice(0, 7)}</a>`];
-  if (!cov.localOnly && a.run) sources.push(`<a href="${a.run.url}" target="_blank">test server run</a>`);
-  if (cov.pendingLocal) sources.push(`<span><i class="spin"></i>local tests loading</span>`);
-  else if (cov.local) sources.push(`<a href="${esc(cov.local.from)}" target="_blank" title="${esc(cov.local.artifacts.join(", "))}">local tests run</a>`);
-  else sources.push(`no local test coverage for this commit`);
+  const t = totals(filesOf(cov).filter(x => !x.code));
+  const sources = [Checks.commitHtml(cov.repository, cov.commit)];
+  if (!cov.localOnly && a.run) sources.push(Checks.runHtml({ url: a.run.url, at: a.run.createdAt, name: "test server run" }));
+  if (cov.pendingLocal) sources.push(`<span><i class="spin"></i>local tests run</span>`);
+  else if (cov.local) sources.push(Checks.runHtml({ url: cov.local.from, at: cov.local.at, name: "local tests run" }));
+  else sources.push(`no local tests run for this commit`);
   if (cov.localMissing && cov.localMissing.length && cov.local) sources.push(`missing ${esc(cov.localMissing.join(", "))}`);
-  // The page's own number comes first, with a bar; the other one follows it.
-  const plain = (n, d) => `<td class="n">${pctText(n, d)}</td>`;
-  const lineNum = n => BRANCHES ? plain(n, t.total) : barCell(n, t.total, "var(--green)");
-  const branchNum = n => BRANCHES && t.bt ? barCell(n, t.bt, "var(--green)") : plain(n, t.bt);
+  const h = Checks.detailHeadHtml(lib, cov.language, sources);
+  // With none of the library's lines in the coverage, the grid's cell says not set up, and why.
+  if (!totals(cov.files.filter(x => !x.code)).total) return h + `<div class="note">${esc(S.cells(a, cov.language)[ROW.id].title || "not set up")}.</div>`;
+  if (pr && !t.total) return h + `<div class="note">This PR changes no lines that this coverage counts.</div>`;
+  const ch = pr ? "changed " : "";
+  const lineNum = n => BRANCHES ? `<td class="n">${pctText(n, t.total)}</td>` : shareTd(n, t.total, ch + "lines");
+  const branchNum = n => BRANCHES ? shareTd(n, t.bt, ch + "branch sides") : `<td class="n">${pctText(n, t.bt)}</td>`;
   const numRow = (name, n, bn) => `<tr><td>${name}</td>${BRANCHES ? branchNum(bn) + lineNum(n) : lineNum(n) + branchNum(bn)}</tr>`;
   const lineHead = `<th>Line coverage</th>`, branchHead = `<th title="${t.bt ? "" : esc(noBranchTip(cov.language))}">Branch coverage</th>`;
-  const ch = pr ? "changed " : "";
-  const counts = BRANCHES ? `${fmt(t.bt)} ${ch}branches · ${fmt(t.total)} ${ch}lines` : `${fmt(t.total)} ${ch}lines${t.bt ? ` · ${fmt(t.bt)} ${ch}branches` : ""}`;
-  let h = `<h2>${esc(lib)} · ${esc(cov.language)}${cov.libPath ? ` <span class="dim mono">${esc(cov.libPath)}/</span>` : ""}</h2>
-    <div class="note">${sources.join(" · ")}</div>`;
-  if (pr && !t.total) return h + `<div class="note">This PR changes no lines that this coverage counts.</div>`;
+  // These counts are the first line of the grid cell's tooltip.
+  const lineCount = `${fmt(t.b)} of ${fmt(t.total)} ${ch}lines`, branchCount = t.bt ? `${fmt(t.bb)} of ${fmt(t.bt)} ${ch}branch sides` : "";
   // A PR's changed lines can hold no branch even when the library's other lines do.
-  const noBranches = pr && totals(cov.files.filter(x => !x.code)).bt ? "This PR changes no lines with branches."
+  const noBranches = pr && totals(cov.files.filter(x => !x.code)).bt ? "This PR changes no branches that this coverage counts."
     : `No branch counts: ${esc(noBranchTip(cov.language))}`;
-  h += `${pr ? `<div class="note">Only the lines this PR adds or changes count.</div>` : ""}
-    <table class="list nums"><thead><tr><th></th>${BRANCHES ? branchHead + lineHead : lineHead + branchHead}</tr></thead><tbody>
+  const counts = BRANCHES ? (t.bt ? `${branchCount} · ${lineCount}` : noBranches) : [lineCount, branchCount].filter(Boolean).join(" · ");
+  return h + `<table class="list nums"><thead><tr><th></th>${BRANCHES ? branchHead + lineHead : lineHead + branchHead}</tr></thead><tbody>
       ${cov.localOnly ? "" : numRow("Test server", t.s, t.bs)}
       ${numRow("Local tests", t.l, t.bl)}
       ${cov.localOnly ? "" : numRow("Both", t.b, t.bb)}
     </tbody></table>
-    <div class="note">${BRANCHES && !t.bt ? noBranches : counts}</div>`;
+    <div class="note">${counts}</div>`;
+}
+
+// The file list, filtered by the Find file box. "" when a PR changes none of the counted lines.
+function filesHtml(cov) {
+  const pr = !!cov.changedFiles;
+  const files = filesOf(cov);
+  if (!totals(files.filter(x => !x.code)).total || !totals(cov.files.filter(x => !x.code)).total) return "";
+  const libFiles = files.filter(x => !x.code), srvFiles = files.filter(x => x.code);
+  const ch = pr ? "changed " : "";
   const q = ui.search.toLowerCase();
   const keyOf = { file:x => x.f, lines:x => -x.total, server:x => pct(x.s, x.total), local:x => pct(x.l, x.total), both:x => pct(x.b, x.total),
     branches:x => x.bt ? pct(x.bb, x.bt) : 101, gap:x => -(x.b - x.s), srvonly:x => -(x.b - x.l),
@@ -174,33 +186,36 @@ function detailHtml(cov) {
     const k = keyOf[ui.sort], va = k(p), vb = k(r);
     return va < vb ? -1 : va > vb ? 1 : p.f.localeCompare(r.f);
   });
-  const branchCell = x => x.bt ? barCell(x.bb, x.bt, "var(--green)").replace(`<td class="n">`, `<td class="n" title="${x.bb} of ${x.bt} branches taken">`) : `<td class="n dim">–</td>`;
+  const branchCell = x => x.bt ? barCell(x.bb, x.bt, "var(--green)", `${fmt(x.bb)} of ${fmt(x.bt)} ${ch}branch sides`) : `<td class="n dim">–</td>`;
   // Paths are shown from the library's folder; the full path is in the tooltip.
   const shortPath = f => cov.libPath && f.startsWith(cov.libPath + "/") ? f.slice(cov.libPath.length + 1) : f;
   const fileStart = x => `<tr data-open data-file="${esc(x.f)}"${x.f === ui.file ? ` class="on"` : ""}><td class="path" title="${esc(x.f)}">${esc(shortPath(x.f))}${isGenerated(x.f) ? `<span class="tag">generated</span>` : ""}</td>`;
   // Branch coverage: the file's branch sides, the share each side took, the sides neither took, then its line coverage.
   const sideCell = (n, d, color) => d ? barCell(n, d, color) : `<td class="n dim">–</td>`;
+  const count = n => n ? fmt(n) : "";
+  // The Both column is the grid's number, so it is a cell for the library's code. The test server's own
+  // code is not counted, so its share stays plain text.
+  const mainTd = (n, d, what, server) => server ? `<td class="n">${pctText(n, d)}</td>` : shareTd(n, d, what);
   const fileRow = BRANCHES
-    ? x => fileStart(x) + `<td class="n">${x.bt || ""}</td>${sideCell(x.bs, x.bt, "var(--purple)")}${sideCell(x.bl, x.bt, "var(--blue)")}${sideCell(x.bb, x.bt, "var(--green)")}<td class="n">${x.bt - x.bb || ""}</td><td class="n">${pctText(x.b, x.total)}</td></tr>`
-    : x => fileStart(x) + `<td class="n">${x.total}</td>${barCell(x.s, x.total, "var(--purple)")}${barCell(x.l, x.total, "var(--blue)")}${barCell(x.b, x.total, "var(--green)")}${branchCell(x)}<td class="n">${x.b - x.s || ""}</td><td class="n">${x.b - x.l || ""}</td></tr>`;
+    ? x => fileStart(x) + `<td class="n">${count(x.bt)}</td>${sideCell(x.bs, x.bt, "var(--purple)")}${sideCell(x.bl, x.bt, "var(--blue)")}${mainTd(x.bb, x.bt, ch + "branch sides", x.code)}<td class="n">${count(x.bt - x.bb)}</td><td class="n">${pctText(x.b, x.total)}</td></tr>`
+    : x => fileStart(x) + `<td class="n">${fmt(x.total)}</td>${barCell(x.s, x.total, "var(--purple)")}${barCell(x.l, x.total, "var(--blue)")}${mainTd(x.b, x.total, ch + "lines", x.code)}${branchCell(x)}<td class="n">${count(x.b - x.s)}</td><td class="n">${count(x.b - x.l)}</td></tr>`;
   const sumRow = BRANCHES
-    ? (title, tt, attrs = "") => `<tr class="sum" ${attrs}><td>${title}</td><td class="n">${fmt(tt.bt)}</td>${["bs", "bl", "bb"].map(k => `<td class="n">${pctText(tt[k], tt.bt)}</td>`).join("")}<td class="n">${fmt(tt.bt - tt.bb)}</td><td class="n">${pctText(tt.b, tt.total)}</td></tr>`
-    : (title, tt, attrs = "") => `<tr class="sum" ${attrs}><td>${title}</td><td class="n">${fmt(tt.total)}</td>${["s", "l", "b"].map(k => `<td class="n">${pctText(tt[k], tt.total)}</td>`).join("")}<td class="n">${pctText(tt.bb, tt.bt)}</td><td class="n">${fmt(tt.b - tt.s)}</td><td class="n">${fmt(tt.b - tt.l)}</td></tr>`;
+    ? (title, tt, server, attrs = "") => `<tr class="sum" ${attrs}><td>${title}</td><td class="n">${fmt(tt.bt)}</td>${["bs", "bl"].map(k => `<td class="n">${pctText(tt[k], tt.bt)}</td>`).join("")}${mainTd(tt.bb, tt.bt, ch + "branch sides", server)}<td class="n">${fmt(tt.bt - tt.bb)}</td><td class="n">${pctText(tt.b, tt.total)}</td></tr>`
+    : (title, tt, server, attrs = "") => `<tr class="sum" ${attrs}><td>${title}</td><td class="n">${fmt(tt.total)}</td>${["s", "l"].map(k => `<td class="n">${pctText(tt[k], tt.total)}</td>`).join("")}${mainTd(tt.b, tt.total, ch + "lines", server)}<td class="n">${pctText(tt.bb, tt.bt)}</td><td class="n">${fmt(tt.b - tt.s)}</td><td class="n">${fmt(tt.b - tt.l)}</td></tr>`;
   const libShown = sorted(libFiles), srvShown = sorted(srvFiles);
-  let body = libShown.length ? sumRow(pr ? "Changed lines" : "Library", totals(libShown)) + libShown.map(fileRow).join("") : "";
+  let body = libShown.length ? sumRow(pr ? `<span title="The lines this PR adds or changes">Changed lines</span>` : "Library", totals(libShown), false) + libShown.map(fileRow).join("") : "";
   // The test server's own code is folded away: it is not library coverage.
   if (srvShown.length)
-    body += sumRow(`${ui.serverCode ? "▾" : "▸"} Test server's own code (not counted)`, totals(srvShown), `data-toggle`)
+    body += sumRow(`${ui.serverCode ? "▾" : "▸"} Test server's own code (not counted)`, totals(srvShown), true, `data-toggle`)
       + (ui.serverCode ? srvShown.map(fileRow).join("") : "");
   const head = (BRANCHES
-    ? [["file", "File"], ["sides", "Branches"], ["bserver", "Test server"], ["blocal", "Local tests"], ["branches", "Both"],
+    ? [["file", "File"], ["sides", "Branch sides"], ["bserver", "Test server"], ["blocal", "Local tests"], ["branches", "Both"],
       ["untaken", "Not taken", "Branch sides neither the test server nor local tests took"], ["both", "Line coverage"]]
     : [["file", "File"], ["lines", "Lines"], ["server", "Test server"], ["local", "Local tests"], ["both", "Both"],
-      ["branches", "Branches", "Branches the test server or local tests took"],
+      ["branches", "Branch coverage", "Branch sides the test server or local tests took"],
       ["gap", "Only local", "Lines only local tests run: the ones to cover from the test server"], ["srvonly", "Only server", "Lines only the test server runs"]])
     .map(([k, n, tip]) => `<th data-sort="${k}"${ui.sort === k ? ` class="on"` : ""} title="${tip || "Sort"}">${n}${ui.sort === k ? " ▾" : ""}</th>`).join("");
-  h += `<h2>${pr ? "Files this PR changes" : "Files"}</h2>` + (body ? `<table class="list"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>` : `<div class="note">No files${q ? ` match "${esc(ui.search)}"` : ""}.</div>`);
-  return h;
+  return `<h2>${pr ? "Files this PR changes" : "Files"}</h2>` + (body ? `<table class="list"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>` : `<div class="note">No files${q ? ` match "${esc(ui.search)}"` : ""}.</div>`);
 }
 
 // Progress messages arrive often; draw at most once a frame.
@@ -209,28 +224,23 @@ function redraw() {
   if (drawQueued) return;
   drawQueued = true;
   requestAnimationFrame(() => {
-    drawQueued = false; renderLeft(); renderFrom();
+    drawQueued = false; renderLeft();
     // Local coverage can arrive after a file is open: redraw its lines then.
     const o = opened(), cov = o && covOf(o.lib, o.lang);
     if (ui.file && cov && filesOf(cov).find(x => x.f === ui.file) !== shownFile) renderDetail();
   });
 }
 
+// The grid, then for one library and language its head, the Find file box and its files. The box is
+// static markup that is only shown or hidden, so typing in it keeps its focus.
 function renderLeft() {
-  if (!localStorage.getItem("github-dashboard-token")) {
-    $("left").innerHTML = `<div class="note">Add a GitHub token on the dashboard's Settings page.</div>`; return;
-  }
-  const o = opened(), cov = o && covOf(o.lib, o.lang);
-  $("left").innerHTML = gridHtml() + (cov ? detailHtml(cov) : "");
-}
-
-function renderFrom() {
-  const runs = (scope === undefined ? [] : grid().libs).map(l => ALL[l] && ALL[l].run).filter(Boolean);
-  const tip = runs.map(r => `${r.name || "run"}: ${r.repo.split("/")[1]}@${r.branch} · ${r.headSha.slice(0, 7)} · ${r.conclusion}${r.note ? " · " + r.note : ""}`).join("\n");
-  // With one run, its age links to it; with several, the tooltip names them.
-  const one = runs.length === 1 ? runs[0] : null;
-  $("from").innerHTML = Checks.fromHtml(ui.source, one && { url: one.url, at: one.createdAt, title: tip });
-  $("from").title = tip;
+  $("from").innerHTML = Checks.sourceHtml(ui.source);
+  $("grid").innerHTML = gridHtml();
+  const o = opened(), cov = hasToken() && scope !== undefined && o && covOf(o.lib, o.lang);
+  $("head").innerHTML = cov ? headHtml(cov) : "";
+  const files = cov ? filesHtml(cov) : "";
+  $("filters").hidden = !files;
+  $("files").innerHTML = files;
 }
 
 // ---------- the code of one file ----------
@@ -258,9 +268,9 @@ async function renderDetail() {
     const n = i + 1, inS = x.server.has(n), inL = x.local.has(n);
     const a = x.server.get(n) > 0, b = x.local.get(n) > 0;
     const cls = !inS && !inL ? "" : a && b ? "c-both" : a ? "c-srv" : b ? "c-loc" : "c-miss";
-    // Branches taken of the line's branches; amber when one was never taken.
+    // Branch sides taken of the line's branch sides; amber when one was never taken.
     const [taken, of] = x.branchLines.get(n) || [0, 0];
-    const br = !of ? "" : `<span class="${taken < of ? "m-br" : ""}" title="${taken} of ${of} branches taken">${taken}/${of}</span>`;
+    const br = !of ? "" : `<span class="${taken < of ? "m-br" : ""}" title="${taken} of ${of} branch sides taken">${taken}/${of}</span>`;
     const untaken = of && taken < of ? " br-untaken" : "";
     const chg = x.changed && x.changed.has(n) ? " chg" : "";
     const marks = [`<td class="mk">${hits(x.server, n)}</td>`, `<td class="mk">${hits(x.local, n)}</td>`, `<td class="mk">${br}</td>`];
@@ -268,12 +278,12 @@ async function renderDetail() {
   }).join("");
   const has = cls => rows.includes(cls) ? "" : "disabled";
   const ch = x.changed ? "changed " : "";
-  const lineText = `${cov.localOnly ? "" : `test server ${pctText(x.s, x.total)} · `}local tests ${pctText(x.l, x.total)}${cov.localOnly ? "" : ` · both ${pctText(x.b, x.total)}`} of ${x.total} ${ch}lines`;
-  const branchText = x.bt ? `${ch}branches ${pctText(x.bb, x.bt)} (${x.bb} of ${x.bt})`
+  const lineText = `${cov.localOnly ? "" : `test server ${pctText(x.s, x.total)} · `}local tests ${pctText(x.l, x.total)}${cov.localOnly ? "" : ` · both ${pctText(x.b, x.total)}`} of ${fmt(x.total)} ${ch}lines`;
+  const branchText = x.bt ? `both ${pctText(x.bb, x.bt)} of ${fmt(x.bt)} ${ch}branch sides`
     : BRANCHES ? (x.changed ? "no branches on the changed lines" : "no branch counts") : "";
   const counts = (BRANCHES ? [branchText, lineText] : [lineText, branchText]).filter(Boolean).join(" · ");
   d.innerHTML = `<button class="close" data-close title="Close">×</button>
-    <h3><a href="https://github.com/${cov.repository}/blob/${cov.commit}/${x.f}" target="_blank">${esc(x.f)}</a></h3>
+    <h3><a href="https://github.com/${esc(cov.repository)}/blob/${esc(cov.commit)}/${esc(x.f)}" target="_blank">${esc(x.f)}</a></h3>
     <div class="note">${counts}</div>
     <div class="legend">${order([
       `<span><i style="background:rgba(46,160,67,.5)"></i>both</span>`,
@@ -290,12 +300,12 @@ async function renderDetail() {
 }
 
 // ---------- controls ----------
-// Sets both boxes, as a click on a cell does: the grid then shows that one cell and its files.
+// Sets both boxes, as on All checks: the grid then shows only what they pick, and with both set, its files.
 function pick(lib, lang) {
   ui.lib = lib; ui.lang = lang; ui.file = null;
   $("lib").value = lib; $("lang").value = lang;
   Checks.writeLibrary(lib); Checks.writeLanguage(lang);
-  ensureLoaded(); renderLeft(); renderFrom(); renderDetail();
+  ensureLoaded(); renderLeft(); renderDetail();
 }
 ui.lib = Checks.libraryBox($("lib"), v => pick(v, ui.lang));
 ui.lang = Checks.languageBox($("lang"), v => pick(ui.lib, v));
@@ -305,11 +315,12 @@ $("source").onchange = e => { ui.source = e.target.value.trim(); writeSource(ui.
 let findTimer;
 $("find").oninput = e => { clearTimeout(findTimer); findTimer = setTimeout(() => { ui.search = e.target.value.trim(); renderLeft(); }, 200); };
 
-$("left").addEventListener("click", e => {
-  const cellEl = e.target.closest("td[data-lib]");
-  if (cellEl) {
-    pick(cellEl.dataset.lib, cellEl.dataset.lang); return;
-  }
+Checks.gridClicks($("grid"), {
+  pickLang: lang => pick(ui.lib, lang),
+  pickLib: lib => pick(lib, ui.lang),
+  cell: td => pick(td.dataset.lib, td.dataset.lang),
+});
+$("files").addEventListener("click", e => {
   if (e.target.closest("[data-toggle]")) { ui.serverCode = !ui.serverCode; renderLeft(); return; }
   const th = e.target.closest("[data-sort]");
   if (th) { ui.sort = th.dataset.sort; renderLeft(); return; }

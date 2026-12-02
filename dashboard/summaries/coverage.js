@@ -71,7 +71,8 @@ function totals(files) {
   for (const x of files) for (const k in t) t[k] += x[k];
   return t;
 }
-const pctText = (n, d) => d ? (100 * n / d).toFixed(1) + "%" : "–";
+// Whole percent, rounded down, as every page writes a share.
+const pctText = C.pctText;
 
 // Why a report can have no branch records.
 const NO_BRANCH = {
@@ -124,7 +125,8 @@ function localArtifacts(repo, commit, run) {
 
 // The library's own test coverage for one language at a commit, from the artifacts Checks.IMPLEMENTATIONS
 // names for it (every local-coverage-* one when it names none).
-// -> {files, branches, from, artifacts, missing}, with files null when none was found.
+// -> {files, branches, from, at, artifacts, missing}, with files null when none was found. from is the run that
+// uploaded the newest of the artifacts and at is when.
 async function localCoverageFor(repo, commit, run, names, progress) {
   const newest = await localArtifacts(repo, commit, run);
   const chosen = names && names.length ? names.filter(n => newest.has(n)).map(n => newest.get(n)) : [...newest.values()];
@@ -137,7 +139,8 @@ async function localCoverageFor(repo, commit, run, names, progress) {
     return { files: m, branches: b };
   }, "cov3")));
   for (const p of parts) { mergeLines(files, p.files); mergeBranches(branches, p.branches); }
-  return { files, branches, from: chosen[0].runUrl, artifacts: chosen.map(a => a.name).sort(), missing };
+  const newestArt = chosen.reduce((p, a) => a.created_at > p.created_at ? a : p);
+  return { files, branches, from: newestArt.runUrl, at: newestArt.created_at, artifacts: chosen.map(a => a.name).sort(), missing };
 }
 
 // The commit to read a language's local coverage at when it has no test server: for a PR box value, the head

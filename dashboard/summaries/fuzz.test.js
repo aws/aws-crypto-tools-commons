@@ -34,16 +34,43 @@ function open(replies = {}) {
 const kase = (st, ...labels) => ({ cls: "T", name: `n fuzz 0 seed=1: x ${labels.join("->")}`, method: "n", labels, st, msg: "" });
 const done = (lib, cases) => ({ lib, phase: "done", fuzz: { lib, logged: true, entries: [], cases, langs: [...new Set(cases.flatMap(c => c.labels.map(l => l.replace(/-v\d+$/, ""))))].sort() } });
 
+// The tooltip of a cell that ran, with the same lines as the test servers cell.
+const tip = (where, p, f, bug, other, bugs = []) => `${where}\n${p} passed, ${f} failed\n${bug} skipped for a known bug\n${other} skipped for another reason`
+  + (bugs.length ? `\nKnown bugs: ${bugs.join(", ")}` : "");
+// A case that a known bug skipped, with the message the test servers write for it.
+const bugged = (id, ...labels) => ({ ...kase("skip", ...labels), msg: `KNOWN BUG ${id} — declared for ${labels[0]}` });
+
 test("a server's cell counts the random cases it took part in, on either side of a pair", () => {
   const { fuzz } = open();
   const data = done("MPL", [kase("pass", "rust-v1"), kase("pass", "rust-v1", "java-v1"), kase("fail", "java-v1", "go-v1"), kase("skip", "python-v1")]);
-  assert.deepStrictEqual(fuzz.cells(data, "rust").fuzz, { state: "pass", text: "2 passed", title: "2 passed, 0 failed" });
-  assert.deepStrictEqual(fuzz.cells(data, "java").fuzz, { state: "fail", text: "1 failed", title: "1 passed, 1 failed" });
+  assert.deepStrictEqual(fuzz.cells(data, "rust").fuzz, { state: "pass", text: "2 passed", sub: "0 known bugs", title: tip("rust in MPL", 2, 0, 0, 0) });
+  assert.deepStrictEqual(fuzz.cells(data, "java").fuzz, { state: "fail", text: "1 failed", sub: "0 known bugs", title: tip("java in MPL", 1, 1, 0, 0) });
   // Every case python took part in was skipped.
-  assert.deepStrictEqual(fuzz.cells(data, "python").fuzz, { state: "zero", text: "none ran", title: "0 passed, 0 failed, 1 skipped" });
+  assert.deepStrictEqual(fuzz.cells(data, "python").fuzz, { state: "zero", text: "none ran", title: tip("python in MPL", 0, 0, 0, 1) });
   // net has MPL code but ran no fuzz case; the C ESDK has no MPL code at all.
   assert.deepStrictEqual(fuzz.cells(data, "net").fuzz, { state: "none", text: "", title: "not set up" });
   assert.deepStrictEqual(fuzz.cells(data, "c").fuzz, { state: "empty" });
+});
+
+test("a cell with cases a known bug skipped is amber and counts the distinct bugs; a failure stays red", () => {
+  const { fuzz } = open();
+  const data = done("MPL", [kase("pass", "rust-v1"), bugged("b1", "rust-v1"), bugged("b1", "rust-v1"), bugged("b2", "rust-v1"), kase("skip", "rust-v1"),
+    kase("pass", "java-v1"), kase("fail", "java-v1"), bugged("b3", "java-v1")]);
+  assert.deepStrictEqual(fuzz.cells(data, "rust").fuzz, { state: "warn", text: "1 passed", sub: "2 known bugs", title: tip("rust in MPL", 1, 0, 3, 1, ["b1", "b2"]) });
+  assert.deepStrictEqual(fuzz.cells(data, "java").fuzz, { state: "fail", text: "1 failed", sub: "1 known bug", title: tip("java in MPL", 1, 1, 1, 0, ["b3"]) });
+});
+
+test("a family's cell is the Fuzz cell over the cases that ran the family's values", () => {
+  const { fuzz } = open();
+  const a = kase("pass", "rust-v1"), b = bugged("b1", "rust-v1");
+  const data = done("MPL", [a, b]);
+  data.fuzz.entries = [{ family: "Arns", cases: [a] }, { family: "Arns", cases: [a] }, { family: "Keys", cases: [b] }];
+  assert.deepStrictEqual(fuzz.familiesOf(data), ["Arns", "Keys"]);
+  // A case two values of the family share counts once.
+  assert.deepStrictEqual(fuzz.familyCell(data, "Arns", "rust"), { state: "pass", text: "1 passed", sub: "0 known bugs", title: tip("rust in MPL, Arns", 1, 0, 0, 0) });
+  assert.deepStrictEqual(fuzz.familyCell(data, "Keys", "rust"), { state: "zero", text: "none ran", title: tip("rust in MPL, Keys", 0, 0, 1, 0, ["b1"]) });
+  // Until the reports are read, a family's cell loads like the Fuzz cell.
+  assert.deepStrictEqual(fuzz.familyCell({ lib: "MPL", phase: "loading" }, "Arns", "rust"), { state: "load", text: "" });
 });
 
 test("a cell says when the reports are loading, still running, unreadable, missing, or can't exist", () => {
@@ -91,8 +118,11 @@ test("on a PR, the fuzz reports come from any workflow on the head commit", asyn
   assert.deepStrictEqual(data.place.pr, { repo: RUST, n: 179, sha: SHA, url: `https://github.com/${RUST}/pull/179` });
   // The plain test is not a random case; both random cases ran the logged value.
   assert.strictEqual(data.fuzz.entries[0].cases.length, 2);
-  assert.deepStrictEqual(fuzz.cells(data, "rust").fuzz, { state: "fail", text: "1 failed", title: "1 passed, 1 failed" });
-  assert.deepStrictEqual(fuzz.cells(data, "java").fuzz, { state: "pass", text: "1 passed", title: "1 passed, 0 failed" });
+  assert.deepStrictEqual(fuzz.cells(data, "rust").fuzz, { state: "fail", text: "1 failed", sub: "0 known bugs", title: tip("rust in MPL", 1, 1, 0, 0) });
+  assert.deepStrictEqual(fuzz.cells(data, "java").fuzz, { state: "pass", text: "1 passed", sub: "0 known bugs", title: tip("java in MPL", 1, 0, 0, 0) });
+  // The detail's head links the run that uploaded the reports and the commit it ran.
+  assert.deepStrictEqual(data.commit, { repo: RUST, sha: SHA });
+  assert.strictEqual(data.run.url, `https://github.com/${RUST}/actions/runs/10`);
   // No library's load asks for the fuzz workflow's runs on a PR.
   assert.ok(!asked.some(p => p.includes("test-server-fuzz.yml")));
   // ESDK shares the PR's lookups and finds no report of its own.

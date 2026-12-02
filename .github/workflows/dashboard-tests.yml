@@ -23,7 +23,7 @@ jobs:
       - name: Rules every check page shares
         run: node --test dashboard/checks.test.js
       - name: All checks page
-        run: node --test dashboard/all-checks/facts.test.js
+        run: node --test dashboard/all-checks/index.test.js
       - name: Fuzz summary
         run: node --test dashboard/summaries/fuzz.test.js
       - name: Mutation testing summary

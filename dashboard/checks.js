@@ -156,24 +156,127 @@ function cellHtml(c, attrs = "") {
   c = c || { state: "empty" };
   const style = c.state === "part" ? ` style="--f:${(+c.f || 0).toFixed(2)}"` : "";
   const title = c.title ? ` title="${escHtml(c.title)}"` : "";
-  const spin = c.state === "load" ? '<i class="spin"></i>' : "";
   const sub = c.sub ? `<small>${escHtml(c.sub)}</small>` : "";
-  // A loading cell with no text keeps the height of one line.
+  // A loading cell with no text keeps the height of one line. Its spinner sits on that line: the cell
+  // stacks its children, so a spinner on its own would add a line.
   const text = STATE_TEXT[c.state] || (c.text ? escHtml(c.text) : "&nbsp;");
-  return `<td ${attrs}><span class="cell v-${c.state}${c.sel ? " sel" : ""}"${style}${title}>${spin}${text}${sub}</span></td>`;
+  const main = c.state === "load" ? `<span><i class="spin"></i>${text}</span>` : text;
+  return `<td ${attrs}><span class="cell v-${c.state}${c.sel ? " sel" : ""}"${style}${title}>${main}${sub}</span></td>`;
 }
-// One line naming the states the cells on screen are in, in a fixed order.
+// One line naming the states the cells on screen are in, in a fixed order. While every cell loads the
+// line is empty, but it keeps its height, so the page under it doesn't move when the names arrive.
 function legendHtml(states) {
   const order = ["pass", "part", "zero", "warn", "fail", "blue", "none", "na", "empty", "err"];
   const shown = order.filter(s => states.has(s));
-  return shown.length ? `<div class="legend">${shown.map(s => `<span><i class="v-${s}"${s === "part" ? ' style="--f:.5"' : ""}></i>${STATE_NAMES[s]}</span>`).join("")}</div>` : "";
+  return `<div class="legend">${shown.map(s => `<span><i class="v-${s}"${s === "part" ? ' style="--f:.5"' : ""}></i>${STATE_NAMES[s]}</span>`).join("")}</div>`;
 }
+// A share as every page writes it: whole percent, rounded down, so 99.8% of lines is 99% and not 100%.
+const pctText = (n, of) => of ? `${Math.floor((100 * n) / of)}%` : "–";
 // A count of passing things as a cell: 100% passes, more is brighter, 0 is dark.
 function shareCell(n, of, title = "") {
   if (!of) return { state: "zero", text: "0 to check", title };
-  const p = Math.floor((100 * n) / of);
-  return { state: n === of ? "pass" : n ? "part" : "zero", f: n / of, text: `${p}%`, title: title || `${fmt(n)} of ${fmt(of)}` };
+  return { state: n === of ? "pass" : n ? "part" : "zero", f: n / of, text: pctText(n, of), title: title || `${fmt(n)} of ${fmt(of)}` };
 }
+
+// ---------- the checks ----------
+// All checks' rows, in order, and every check page's own row. summary names the file in summaries/ that
+// fills the row, and page is the dashboard section of the row's own page. lines is 2 for a row whose
+// cells have a second line.
+const ROWS = [
+  { id: "tests", name: "Test servers", summary: "tests", page: "test-servers", lines: 2 },
+  { id: "fuzz", name: "Fuzz", summary: "fuzz", page: "fuzz", lines: 2 },
+  { id: "duvet", name: "Duvet", summary: "duvet", page: "duvet" },
+  { id: "reach", name: "Duvet test reach", summary: "duvet", page: "duvet-test-reach" },
+  { id: "lines", name: "Line coverage", summary: "coverage", page: "line-coverage" },
+  { id: "branches", name: "Branch coverage", summary: "coverage", page: "branch-coverage" },
+  { id: "mutants", name: "Mutation testing", summary: "mutation", page: "mutation" },
+  { id: "proofs", name: "Proofs", summary: "proofs", page: "proofs", lines: 2 },
+  { id: "conformance", name: "Smithy conformance", summary: "conformance", page: "smithy-conformance" },
+];
+const ROW = Object.fromEntries(ROWS.map(r => [r.id, r]));
+const SUMMARIES = [...new Set(ROWS.map(r => r.summary))];
+
+// Whether a row can apply to one implementation: Proofs only to code Verus checks, Smithy conformance only
+// to code built from a Smithy model by hand, and Duvet only to a library with a spec.
+function applies(row, impl) {
+  if (row.id === "proofs") return impl.proofs !== undefined;
+  if (row.id === "conformance") return impl.conformance !== undefined;
+  if (row.id === "duvet" || row.id === "reach") return (impl.duvetSpecs || LIBRARY[impl.lib].specs).length > 0;
+  return true;
+}
+// The rows a library's block shows: a row that applies to none of the code shown is left out, like Proofs
+// for a library with no native Rust code. langs, when given, is the languages shown.
+const rowsOf = (lib, langs = null) => ROWS.filter(row => implementationsOf(lib).some(impl => (!langs || langs.includes(impl.lang)) && applies(row, impl)));
+
+// One row's cell. datas maps a summary id to what it read for the library (undefined before it starts).
+function cellOf(summaries, datas, lib, lang, row) {
+  if (!implementationOf(lib, lang)) return { state: "empty" };
+  const data = datas[row.summary];
+  if (data === undefined) return { state: "load", text: "" };
+  return summaries[row.summary].cells(data, lang)[row.id] || { state: "load", text: "" };
+}
+
+// ---------- the grid ----------
+// All checks and every check page draw their grids with gridHtml, so a grid looks and clicks the same at
+// every layer: a column per language and a block of rows per library.
+//   langs   the languages, in column order
+//   lang    the language that the Language box picks, or ""
+//   named   whether each block starts with its library's name; a page leaves the names out when the
+//           Library box picks the library
+//   blocks  [{lib, rows}], and each row is one of
+//             {label, cells, depth, lines, attrs, title}
+//               cells  one {cell, attrs} per language, drawn with cellHtml
+//               depth  0 for a check's own row, 1 for a part of it, like one feature of the test servers
+//               lines  2 when its cells have a second line, so a loading cell is as tall as a loaded one
+//               attrs  more attributes for the row's name, like data-open
+//             {heading, depth}  a name over the rows under it, like a group of features
+function gridHtml({ langs, lang = "", named = true, blocks }) {
+  const states = new Set();
+  const span = langs.length + 1;
+  const head = langs.map(l => l === lang
+    ? `<th data-pick-lang="" class="on" title="Show every language">${escHtml(l)}</th>`
+    : `<th data-pick-lang="${escHtml(l)}" title="Show only ${escHtml(l)}">${escHtml(l)}</th>`).join("");
+  let h = `<table class="grid"><thead><tr><th></th>${head}</tr></thead><tbody>`;
+  for (const b of blocks) {
+    if (named) h += `<tr><th class="group" colspan="${span}" data-pick-lib="${escHtml(b.lib)}" title="Show only ${escHtml(b.lib)}">${escHtml(b.lib)}</th></tr>`;
+    for (const r of b.rows) {
+      const d = `d${(named ? 1 : 0) + (r.depth || 0)}`;
+      if (r.heading) { h += `<tr><th class="heading ${d}" colspan="${span}">${escHtml(r.heading)}</th></tr>`; continue; }
+      const title = r.title ? ` title="${escHtml(r.title)}"` : "";
+      h += `<tr${r.lines === 2 ? ' class="two"' : ""}><th class="${d}"${r.attrs ? " " + r.attrs : ""}${title}>${escHtml(r.label)}</th>`;
+      r.cells.forEach(({ cell, attrs = "" }, i) => {
+        states.add(cell.state);
+        h += cellHtml(cell, cell.state === "empty" ? "" : `data-lib="${escHtml(b.lib)}" data-lang="${escHtml(langs[i])}" ${attrs}`);
+      });
+      h += "</tr>";
+    }
+  }
+  return h + "</tbody></table>" + legendHtml(states);
+}
+// Clicks on a grid that gridHtml drew, inside el. A language's column head calls pickLang with that
+// language, or with "" when the Language box already picks it. A library's name calls pickLib. A cell
+// calls cell(td) and a row's name calls row(th), so the page reads the attributes it gave them.
+function gridClicks(el, { pickLang, pickLib, cell, row }) {
+  el.addEventListener("click", e => {
+    const t = e.target.closest("[data-pick-lang], [data-pick-lib], .grid td[data-lib], .grid tbody th[data-open]");
+    if (!t) return;
+    if ("pickLang" in t.dataset) pickLang(t.dataset.pickLang);
+    else if ("pickLib" in t.dataset) pickLib(t.dataset.pickLib);
+    else if (t.tagName === "TD") { if (cell) cell(t); }
+    else if (row) row(t);
+  });
+}
+
+// What a page shows under its grid for one library and language starts with this: their names, then
+// where the numbers come from, as links.
+const detailHeadHtml = (lib, lang, sources = []) =>
+  `<h2 class="detail-head">${escHtml(lib)} · ${escHtml(lang)}</h2>` + (sources.length ? `<div class="note">${sources.join(" · ")}</div>` : "");
+// A link to one commit, as repository@sha7.
+const commitHtml = (repo, sha) =>
+  `<a href="https://github.com/${escHtml(repo)}/commit/${escHtml(sha)}" target="_blank">${escHtml(repo.split("/")[1])}@${escHtml(String(sha).slice(0, 7))}</a>`;
+// A link to one CI run, with how long ago it ran: run is {url, at, name}.
+const runHtml = run => `<a href="${escHtml(run.url || "")}" target="_blank">${escHtml(run.name || "CI run")}</a>`
+  + (run.at && typeof ago === "function" ? ` ${escHtml(ago(run.at))}` : "");
 const fmt = n => (+n || 0).toLocaleString("en-US");
 const plural = (n, one, many = one + "s") => `${fmt(n)} ${n === 1 ? one : many}`;
 
@@ -185,14 +288,15 @@ function parsePR(text) {
   const m = t.match(/github\.com\/([^/\s]+\/[^/\s]+)\/pull\/(\d+)/) || t.match(/^(?:([\w.-]+\/[\w.-]+))?#(\d+)$/);
   return m ? { repo: m[1] || COMMONS_REPO, n: +m[2] } : null;
 }
-// The bar's source line, the same on every check page: "main" or a link to the PR, then, when one run
-// made what the page shows, how old it is, linking to that run. run is {url, at, title}.
+// The bar's source line, the same on every check page: "main" or a link to the PR.
 function sourceHtml(source) {
   if (!source) return "main";
   const pr = parsePR(source);
   if (!pr) return escHtml(source);
   return `<a href="https://github.com/${escHtml(pr.repo)}/pull/${pr.n}" target="_blank">${escHtml(pr.repo.split("/")[1])}#${pr.n}</a>`;
 }
+// The API types page's source line: sourceHtml, then how old the run is that made the page, linking to it.
+// run is {url, at, title}.
 function fromHtml(source, run = null) {
   if (!run || !run.at) return sourceHtml(source);
   const age = typeof ago === "function" ? ago(run.at) : run.at;
@@ -217,6 +321,47 @@ function prsFor(source) {
     return out;
   })());
   return prsOnce.get(key);
+}
+
+// ---------- the PR's CI checks ----------
+const FAILED = new Set(["failure", "timed_out", "cancelled", "action_required", "startup_failure", "stale"]);
+// What the CI checks on one PR's head say: {failed: [check], running, total}. A rerun adds a check run with
+// the same name, so the newest one of each name counts.
+function ciOf(checkRuns) {
+  const latest = new Map();
+  for (const c of checkRuns) if (!latest.has(c.name) || c.id > latest.get(c.name).id) latest.set(c.name, c);
+  const runs = [...latest.values()];
+  return { failed: runs.filter(c => FAILED.has(c.conclusion)), running: runs.filter(c => c.status !== "completed").length, total: runs.length };
+}
+// The status line for a PR's checks: {good, text, sub, title}. prs is [{name, ci}], the PR first. With
+// more than one PR, sub says how many of them have a failed check, and title lists each one's.
+function ciLine(prs) {
+  const failed = prs.reduce((t, p) => t + p.ci.failed.length, 0), running = prs.reduce((t, p) => t + p.ci.running, 0);
+  const total = prs.reduce((t, p) => t + p.ci.total, 0);
+  const bad = prs.filter(p => p.ci.failed.length);
+  const title = prs.flatMap(p => p.ci.failed.map(c => `${p.name}: ${c.name}`)).join("\n");
+  if (failed) return { good: false, text: `✗ ${plural(failed, "check")} failed`, sub: prs.length > 1 ? `in ${plural(bad.length, "PR")}` : "", title };
+  if (running) return { good: null, text: `${plural(running, "check")} still running`, sub: "", title: "" };
+  return { good: true, text: total ? `✓ All ${fmt(total)} checks pass` : "No checks ran", sub: prs.length > 1 ? `in ${plural(prs.length, "PR")}` : "", title: "" };
+}
+// The CI checks on the head of each PR that a PR box value is about: [{name, ci}].
+const ciFor = source => memo("ci:" + source, async () => Promise.all((await prsFor(source)).map(async p =>
+  ({ name: `${p.repo.split("/")[1]}#${p.n}`, ci: ciOf(await pages(`repos/${p.repo}/commits/${p.pr.head.sha}/check-runs`, "check_runs", 30)) }))));
+// Every page shows the same line under its bar: what the CI checks of the PR box's PRs say, or nothing on
+// main. A line that is still being read has the same height as the one that replaces it.
+async function showCi(el, source) {
+  el.dataset.source = source;
+  if (!source || !parsePR(source)) { el.innerHTML = ""; return; }
+  el.innerHTML = `<div class="status"><i class="spin"></i><small>Reading the PR's checks…</small></div>`;
+  let html;
+  try {
+    const line = ciLine(await ciFor(source));
+    html = `<div class="status ${line.good === true ? "good" : line.good === false ? "bad" : ""}"${line.title ? ` title="${escHtml(line.title)}"` : ""}>`
+      + escHtml(line.text) + (line.sub ? ` <small>${escHtml(line.sub)}</small>` : "") + "</div>";
+  } catch (err) {
+    html = `<div class="status"><small class="errors">Couldn't read the PR's checks: ${escHtml(err.message || err)}</small></div>`;
+  }
+  if (el.dataset.source === source) el.innerHTML = html;
 }
 
 // The files one of prsFor's PRs changes: GitHub's list of {filename, patch}. GitHub leaves out the patch
@@ -325,8 +470,10 @@ const summaries = {};
 
 const Checks = { REPO_RUST, REPO_ESDK, REPO_MPL, REPO_DBESDK, SPEC_REPORT, LIBRARIES, LIBRARY, IMPLEMENTATIONS, implementationsOf,
   implementationOf, ownsFile, readLibrary, writeLibrary, libraryBox, LANGUAGES, readLanguage, writeLanguage, languageBox, gridOf,
-  addedLines, prChanges, isLibraryCode, scopeFor, openCheck, STATE_NAMES, cellHtml, legendHtml,
-  shareCell, fmt, plural, COMMONS_REPO, parsePR, sourceHtml, fromHtml, prsFor, defaultBranch, artifactOnMain, artifactsOnCommit, artifactFor, summaries };
+  addedLines, prChanges, isLibraryCode, scopeFor, openCheck, STATE_NAMES, cellHtml, legendHtml, pctText, shareCell, fmt, plural,
+  ROWS, ROW, SUMMARIES, applies, rowsOf, cellOf, gridHtml, gridClicks, detailHeadHtml, commitHtml, runHtml,
+  COMMONS_REPO, parsePR, sourceHtml, fromHtml, prsFor, ciOf, ciLine, ciFor, showCi,
+  defaultBranch, artifactOnMain, artifactsOnCommit, artifactFor, summaries };
 if (typeof module !== "undefined") module.exports = Checks;
 else window.Checks = Checks;
 })();

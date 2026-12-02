@@ -14,7 +14,7 @@ const cell = (lib, lang, r, loading = false) => M.cells({ lib, loading, langs: r
 test("main: the share of caught mutants, leaving out unviable and not sampled", () => {
   const c = cell("ESDK", "rust", done("full", ["killed", "killed", "timed_out", "survived", "not_covered", "unviable", "not_sampled"]));
   assert.deepStrictEqual([c.state, c.text], ["part", "60%"]);
-  assert.strictEqual(c.title, "3 caught, 1 survived, 1 not covered");
+  assert.strictEqual(c.title, "3 caught, 1 survive, 1 not covered");
 });
 
 test("main: every mutant caught is solid green", () => {
@@ -53,4 +53,9 @@ test("no results, loading, errors, and code without mutation testing", () => {
 test("missing data gives cells, not an exception", () => {
   assert.strictEqual(M.cells(undefined, "rust").mutants.state, "empty");
   assert.strictEqual(M.cells({ lib: "ESDK" }, "rust").mutants.state, "load");
+});
+
+test("each status has the cells' word", () => {
+  assert.deepStrictEqual(["killed", "timed_out", "survived", "unviable", "not_covered", "build_failed"].map(M.word),
+    ["caught", "caught", "survive", "unviable", "not covered", "build failed"]);
 });
