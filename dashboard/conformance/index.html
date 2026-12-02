@@ -5,10 +5,30 @@
 <title>Smithy conformance · Crypto Tools Dashboard</title>
 <link rel="stylesheet" href="../checks.css">
 <style>
-  .detail h4 { margin:14px 0 4px; font-size:13px; color:var(--dim); font-weight:600; }
-  .list td.id { white-space:nowrap; }
   .detail table.list { width:auto; min-width:520px; }
   .detail .list th.n { text-align:right; }
+  /* A crate's line saying what the check compares, with the crate's result beside it. */
+  .what { display:flex; gap:10px; align-items:center; margin:12px 0 8px; font-size:13px; max-width:1180px; }
+  .what .cell { min-width:80px; }
+  /* The tree under each crate's line: a row per section; under an open section, a row per reason or kind of
+     check; under an open row, its findings. Rows that open light up on hover, as on the Fuzz page. */
+  table.tree { width:auto; min-width:720px; max-width:1180px; margin-bottom:16px; }
+  .tree th, .tree td { vertical-align:middle; }
+  .tree tbody th { border-bottom:1px solid #1c2029; font-weight:400; white-space:nowrap; }
+  .tree .tw { display:inline-block; width:16px; color:var(--dim); }
+  .tree tr.section th { color:var(--text); font-weight:600; }
+  .tree tr.group th { padding-left:30px; color:var(--text); white-space:normal; max-width:640px; }
+  .tree tr.group th code { color:var(--dim); margin-left:6px; }
+  .tree tr[data-toggle]:hover > * { background:rgba(56,139,253,.08); }
+  .tree td.ok { color:#56d364; }
+  .tree tr.found > td { background:var(--panel); padding:4px 12px 12px 30px; }
+  .found table.list { width:100%; min-width:0; }
+  .found td { font-size:12px; }
+  .found td.m { font-family:ui-monospace, monospace; overflow-wrap:anywhere; max-width:420px; }
+  .found td.ty { font-family:ui-monospace, monospace; overflow-wrap:anywhere; max-width:260px; }
+  .found td.doc { max-width:360px; }
+  .found td.k { white-space:nowrap; }
+  #find { width:240px; }
 </style>
 </head>
 <body>
@@ -22,24 +42,35 @@
 <div class="page">
   <div id="ci"></div>
   <div id="body"></div>
+  <div class="detail">
+    <div class="filters" id="filters" hidden>
+      <label>Find <input type="search" id="find" placeholder="a shape or Rust name"></label>
+      <span class="dim">Click a row to open it.</span>
+    </div>
+    <div id="tree"></div>
+  </div>
 </div>
 
 <script src="../test-servers/loader.js"></script>
 <script src="../checks.js"></script>
 <script src="../summaries/conformance.js"></script>
 <script>
-// Each native implementation's CI uploads a smithy-conformance-<crate> artifact per crate, with the crate's
-// result and its findings. ../summaries/conformance.js reads them and makes the cells, and the grid draws its
-// Smithy conformance row the way All checks does, so the two pages show the same cells. With both boxes set,
-// by hand or by a click on a cell, the page shows under the grid each crate's result and its open findings,
-// with the CI runs that uploaded the reports in the detail's head.
+// Each native implementation's CI uploads a smithy-conformance-<crate> artifact per crate: report.md with the
+// totals, accepted reasons and review questions, and findings.json with one entry per difference between the
+// Smithy model and the crate's public Rust API. ../summaries/conformance.js reads and groups them and makes the
+// cells, and the grid draws its Smithy conformance row the way All checks does, so the two pages show the same
+// cells. With both boxes set, by hand or by a click on a cell, the page shows under the grid, for each crate, a
+// line saying what the check compares and a tree that opens on click: the differences nobody accepted, the
+// accepted ones by reason, all of them by kind of check, and the review questions. The find box above the tree
+// keeps only the findings and questions whose shape or Rust name has its text in it.
 
 const $ = id => document.getElementById(id);
 const esc = escHtml;
 const S = Checks.summaries.conformance;
 const ROW = Checks.ROW.conformance;
 
-const ui = { lib: Checks.readLibrary(), lang: Checks.readLanguage(), source: readSource() };
+// open: the tree rows open, keyed "<crate>|<section>" or "<crate>|<section>|<group>". find: the find box's text.
+const ui = { lib: Checks.readLibrary(), lang: Checks.readLanguage(), source: readSource(), open: new Set(), find: "" };
 // datas[lib] is what the summary read for one library. scope is the code a PR is about: undefined while it is
 // read, null on main.
 let datas = {}, loadKey = null, scope = null, scopeError = null;
@@ -49,6 +80,7 @@ async function load() {
   if (key === loadKey) return draw();
   loadKey = key;
   datas = {};
+  ui.open.clear();
   scope = ui.source ? undefined : null;
   scopeError = null;
   draw();
@@ -81,6 +113,9 @@ function later() {
 // ---------- drawing ----------
 function draw() {
   $("from").innerHTML = Checks.sourceHtml(ui.source);
+  const crates = shownCrates();
+  $("filters").hidden = !(crates && crates.length);
+  $("tree").innerHTML = crates && crates.length ? crates.map(crateHtml).join("") : "";
   if (!token()) return void ($("body").innerHTML = `<div class="note">Add a GitHub token on the dashboard's Settings page.</div>`);
   if (ui.source && !Checks.parsePR(ui.source)) return void ($("body").innerHTML = `<div class="note">That is not a pull request: use a URL, owner/repo#N, or #N for commons.</div>`);
   if (scope === undefined) return void ($("body").innerHTML = `<div class="note"><i class="spin"></i>Reading what the PR changes…</div>`);
@@ -111,7 +146,15 @@ function sourcesOf(repo, crates) {
   return [...commits, ...[...runs.values()].map(r => Checks.runHtml({ url: r.url, at: r.at, name: many ? `${r.crates.join(", ")} conformance run` : "conformance run" }))];
 }
 
-// The detail of the cell both boxes pick: each crate's result and its open findings.
+// The crates of the cell both boxes pick, once their reports are read; null when no cell is picked or it loads.
+function shownCrates() {
+  if (!token() || scope === undefined || !ui.lib || !ui.lang || !grid().libs.includes(ui.lib)) return null;
+  const data = datas[ui.lib];
+  return (data && data.crates[ui.lang]) || null;
+}
+
+// The head of the detail of the cell both boxes pick, with where its numbers come from. The tree under it is
+// crateHtml's.
 function detailHtml() {
   if (!ui.lib || !ui.lang || !grid().libs.includes(ui.lib)) return "";
   const impl = Checks.implementationOf(ui.lib, ui.lang);
@@ -123,12 +166,80 @@ function detailHtml() {
   if (!crates) return wrap([`<i class="spin"></i>Loading…`], "");
   if (!crates.length) return wrap([], data.error ? `<div class="errors">Couldn't read: ${esc(data.error)}</div>`
     : `<div class="note">No report on ${ui.source ? "this PR" : "main"} yet.</div>`);
-  const rows = crates.map(c => `<tr><td class="path">${esc(c.crate)}</td>${Checks.cellHtml(S.crateCell(c), 'class="cellcol"')}`
-    + `<td class="n">${Checks.fmt(c.open.length)}</td></tr>`).join("");
-  const findings = crates.filter(c => c.open.length).map(c => `<h4>${esc(S.crateTitle(c))}</h4>
-    <table class="list"><tbody>${c.open.map(f => `<tr><td class="id"><code>${esc(f.id)}</code></td><td>${esc(f.message)}</td></tr>`).join("")}</tbody></table>`).join("");
-  return wrap(sourcesOf(impl.repo, crates), `<table class="list"><thead><tr><th>Crate</th><th>Result</th><th class="n">Open findings</th></tr></thead>`
-    + `<tbody>${rows}</tbody></table>${findings}`);
+  return wrap(sourcesOf(impl.repo, crates), "");
+}
+
+// ---------- the tree ----------
+const dash = s => s ? esc(s) : `<span class="dim">—</span>`;
+const twisty = key => `<span class="tw">${ui.open.has(key) || ui.find ? "▾" : "▸"}</span>`;
+// With text in the find box, every row with a match shows open, so the matches are on screen.
+const isOpen = key => ui.open.has(key) || !!ui.find;
+// A row that opens: its label, its count, and its result as a cell.
+const toggleRow = (cls, key, label, count, cell) => `<tr class="${cls}" data-toggle="${esc(key)}"><th>${twisty(key)}${label}</th>`
+  + `<td class="n">${count}</td>${Checks.cellHtml(cell)}</tr>`;
+// The open row's findings or questions, as one table across the tree's three columns.
+const foundRow = (head, rows) => `<tr class="found"><td colspan="3"><table class="list"><thead><tr>${head.map(h => `<th>${h}</th>`).join("")}</tr></thead>`
+  + `<tbody>${rows.join("")}</tbody></table></td></tr>`;
+// A finding's cells: the model shape, the Rust path, and the type the model expects beside the one Rust has. A
+// missing doc comment shows the model's doc text as what it expects.
+const shapeCells = f => `<td class="m">${esc(f.subject)}</td><td class="m">${dash(f.path)}</td>`;
+// A list where no finding names a type, like members the model has and Rust lacks, has no type columns.
+const typed = list => list.some(f => f.expected || f.observed);
+const TYPE_HEAD = ["model expects", "Rust has"];
+const typeCells = (f, list) => !typed(list) ? ""
+  : `<td class="${f.check === "doc_missing" ? "doc" : "ty"}">${dash(f.expected)}</td><td class="ty">${dash(f.observed)}</td>`;
+const typeHead = list => typed(list) ? TYPE_HEAD : [];
+
+function crateHtml(c) {
+  const q = ui.find, findings = S.find(c.findings, q), questions = S.find(c.questions, q);
+  const k = s => `${c.crate}|${s}`;
+  let h = `<table class="list tree"><thead><tr><th>Differences between the model and the Rust API</th><th class="n">count</th><th>result</th></tr></thead><tbody>`;
+
+  // 1. The differences nobody accepted.
+  const allOpen = S.notAccepted(c.findings), open = S.notAccepted(findings);
+  if (!allOpen.length) h += `<tr><td colspan="3" class="ok">No open differences.</td></tr>`;
+  else if (!open.length) h += `<tr><td colspan="3" class="dim">No open difference matches "${esc(q)}".</td></tr>`;
+  else {
+    h += toggleRow("section", k("open"), "Open, proposed and deferred differences", Checks.plural(open.length, "difference"), S.groupCell(open));
+    if (isOpen(k("open"))) h += foundRow(["shape", "Rust path", ...typeHead(open), "what's wrong", "result"],
+      open.map(f => `<tr>${shapeCells(f)}${typeCells(f, open)}<td>${esc(f.message)}</td>${Checks.cellHtml(S.statusCell(f))}</tr>`));
+  }
+
+  // 2. The accepted differences, a row per reason.
+  const reasons = S.byReason(findings);
+  if (reasons.length) {
+    const n = reasons.reduce((s, g) => s + g.findings.length, 0);
+    h += toggleRow("section", k("reasons"), "Accepted differences, by reason", Checks.plural(n, "difference"), S.groupCell(reasons.flatMap(g => g.findings)));
+    if (isOpen(k("reasons"))) for (const g of reasons) {
+      const key = k("reasons|" + g.key);
+      h += toggleRow("group", key, esc(g.key), Checks.fmt(g.findings.length), S.groupCell(g.findings));
+      if (isOpen(key)) h += foundRow(["shape", "Rust path", "check", ...typeHead(g.findings)],
+        g.findings.map(f => `<tr>${shapeCells(f)}<td class="k">${esc(S.checkWords(f.check))}</td>${typeCells(f, g.findings)}</tr>`));
+    }
+  }
+
+  // 3. Every difference, a row per kind of check.
+  const kinds = S.byCheck(findings);
+  if (kinds.length) {
+    h += toggleRow("section", k("checks"), "By kind of check", Checks.plural(findings.length, "difference"), S.groupCell(findings));
+    if (isOpen(k("checks"))) for (const g of kinds) {
+      const key = k("checks|" + g.key);
+      h += toggleRow("group", key, `${esc(S.checkWords(g.key))}<code>${esc(g.key)}</code>`, Checks.fmt(g.findings.length), S.groupCell(g.findings));
+      if (isOpen(key)) h += foundRow(["shape", "Rust path", ...typeHead(g.findings), "result"],
+        g.findings.map(f => `<tr>${shapeCells(f)}${typeCells(f, g.findings)}${Checks.cellHtml(S.statusCell(f))}</tr>`));
+    }
+  }
+
+  // 4. The questions the check can't answer by itself.
+  if (questions.length) {
+    h += toggleRow("section", k("questions"), "Review questions", Checks.plural(questions.length, "question"),
+      { state: "zero", text: "to answer", title: "Answer each with file:line in the report" });
+    if (isOpen(k("questions"))) h += foundRow(["kind", "shape", "Rust type", "question"],
+      questions.map(x => `<tr><td class="k">${dash(x.kind.replace(/_/g, " "))}</td><td class="m">${dash(x.subject)}</td><td class="m">${dash(x.rust)}</td><td>${esc(x.question)}</td></tr>`));
+  } else if (!q) h += `<tr><td colspan="3" class="ok">No review questions.</td></tr>`;
+
+  if (q && !findings.length && !questions.length) h += `<tr><td colspan="3" class="dim">Nothing else matches "${esc(q)}".</td></tr>`;
+  return `<div class="what">${Checks.cellHtml(S.crateCell(c)).replace(/^<td >|<\/td>$/g, "")}<span>${esc(S.describe(c))}</span></div>${h}</tbody></table>`;
 }
 
 // ---------- events ----------
@@ -142,6 +253,14 @@ Checks.gridClicks($("body"), {
   pickLib: lib => pick(lib, ui.lang),
   cell: td => pick(td.dataset.lib, td.dataset.lang),
 });
+$("tree").addEventListener("click", e => {
+  const t = e.target.closest("[data-toggle]");
+  if (!t || ui.find) return;
+  const key = t.dataset.toggle;
+  ui.open.has(key) ? ui.open.delete(key) : ui.open.add(key);
+  draw();
+});
+$("find").addEventListener("input", () => { ui.find = $("find").value.trim(); draw(); });
 $("source").addEventListener("change", () => {
   ui.source = $("source").value.trim();
   writeSource(ui.source);
