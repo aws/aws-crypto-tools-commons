@@ -51,18 +51,19 @@
 const $ = id => document.getElementById(id);
 const T = window.CodeTree;
 
-const ui = { lib: Checks.readLibrary(), lang: Checks.readLanguage(), source: readSource(), open: new Map(), serverOpen: false, file: null };
-// What each summary read, by library: datas[lib][summary id]. scope is the code a PR is about: undefined
-// while it is read, null on main. changes is what the PR changes in the picked code's repository:
-// Checks.prChanges' Map, null when the tree shows every file, undefined while it is read. sha is the
-// commit whose files the code pane shows.
-let datas = {}, loadKey = null, scope = null, scopeError = null, changes = null, sha = null;
+// all: show every check of a PR's code in the grid, also those the PR doesn't touch.
+const ui = { lib: Checks.readLibrary(), lang: Checks.readLanguage(), source: readSource(), open: new Map(), serverOpen: false, file: null, all: false };
+// What each summary read, by library: datas[lib][summary id], and for a PR mains[lib][summary id], what it
+// read on main to compare with. scope is Checks.prScope's for a PR: undefined while it is read, null on
+// main. changes is what the PR changes in the picked code's repository: Checks.prChanges' Map, null when
+// the tree shows every file, undefined while it is read. sha is the commit whose files the code pane shows.
+let datas = {}, mains = {}, loadKey = null, scope = null, scopeError = null, changes = null, sha = null;
 
 async function load() {
   const key = ui.lib + "|" + ui.lang + "|" + ui.source;
   if (key === loadKey) return draw();
   loadKey = key;
-  datas = {};
+  datas = {}; mains = {};
   scope = ui.source ? undefined : null;
   scopeError = null;
   changes = undefined; sha = null;
@@ -72,14 +73,19 @@ async function load() {
   if (ui.source && !Checks.parsePR(ui.source)) return draw();
   if (ui.source) {
     // Without the PR's files, the grid shows all the code.
-    try { scope = await Checks.scopeFor(ui.source); } catch (e) { scopeError = e.message || String(e); scope = null; }
+    try { scope = await Checks.prScope(ui.source); } catch (e) { scopeError = e.message || String(e); scope = null; }
     if (loadKey !== key) return;
   }
   for (const lib of grid().libs) {
     datas[lib] = {};
+    mains[lib] = {};
     for (const id of Checks.SUMMARIES) {
       const update = data => { if (loadKey === key) { datas[lib][id] = data; later(); } };
       Checks.summaries[id].load(lib, ui.source, update).then(update, e => update({ error: e.message || String(e) }));
+      // Main's results of the same code, to say which of the PR's results are new.
+      if (!scope) continue;
+      const main = data => { if (loadKey === key) { mains[lib][id] = data; later(); } };
+      Checks.summaries[id].load(lib, "", main).then(main, () => {});
     }
   }
   const impl = picked();
@@ -99,7 +105,7 @@ async function readChanges(impl) {
   return [p ? await Checks.prChanges(p) : new Map(), at];
 }
 
-const grid = () => Checks.gridOf(scope || null, ui.lib, ui.lang);
+const grid = () => Checks.gridOf(scope ? scope.all : null, ui.lib, ui.lang);
 // The code the boxes pick, once both are set.
 const picked = () => ui.lib && ui.lang ? Checks.implementationOf(ui.lib, ui.lang) : null;
 
@@ -128,11 +134,21 @@ function draw() {
 function gridHtml() {
   const { libs, langs } = grid();
   if (!libs.length) return `<div class="note">${ui.source ? "This PR changes none of the libraries' code." : "No code of this library in this language."}</div>`;
-  const blocks = libs.map(lib => ({ lib, rows: Checks.rowsOf(lib, langs).map(row => ({
-    label: row.name, lines: row.lines, attrs: `data-open="${row.page}" data-lib="${escHtml(lib)}"`,
-    cells: langs.map(lang => ({ cell: Checks.cellOf(Checks.summaries, datas[lib] || {}, lib, lang, row), attrs: `data-open="${row.page}"` })),
-  })) }));
-  return Checks.gridHtml({ langs, lang: ui.lang, named: libs.length > 1 || !ui.lib, blocks });
+  // On a PR, a library's block shows the checks that matter for the code the PR changes or tests, each
+  // against main; a line stands for the rest, and a click on it shows them. This is All checks' grid.
+  const changesLib = lib => langs.some(l => scope.changed.has(lib + "|" + l));
+  const blocks = libs.map(lib => {
+    const { rows, hidden } = Checks.prRowsOf(lib, langs, ui.all ? null : scope);
+    const out = rows.map(row => ({
+      label: row.name, lines: scope ? 2 : row.lines, attrs: `data-open="${row.page}" data-lib="${escHtml(lib)}"`,
+      cells: langs.map(lang => ({ cell: Checks.prCellOf(Checks.summaries, datas[lib] || {}, mains[lib], lib, lang, row, scope), attrs: `data-open="${row.page}"` })),
+    }));
+    if (hidden) out.push({ fold: `▸ ${Checks.plural(hidden, "more check")}: ${changesLib(lib) ? "this PR doesn't touch what they check"
+      : `this PR changes no ${lib} code, so only its test servers and fuzz matter`}`, attrs: `data-toggle="all"` });
+    return { lib, rows: out };
+  });
+  return (scope && ui.all ? `<div class="note"><a data-toggle="all">Show only what this PR touches</a></div>` : "")
+    + Checks.gridHtml({ langs, lang: ui.lang, named: libs.length > 1 || !ui.lib, blocks });
 }
 
 // ---------- the tree ----------
@@ -210,6 +226,7 @@ Checks.gridClicks($("body"), {
   row: th => Checks.openCheck(th.dataset.open, { lib: th.dataset.lib, lang: ui.lang }),
 });
 $("body").addEventListener("click", e => {
+  if (e.target.closest('[data-toggle="all"]')) { ui.all = !ui.all; return draw(); }
   const tr = e.target.closest("tr[data-toggle]");
   if (tr) {
     if (tr.dataset.toggle === "server") ui.serverOpen = !ui.serverOpen;
