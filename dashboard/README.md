@@ -22,6 +22,7 @@ The page calls the GitHub API from your browser. Paste a classic GitHub token (`
 ├── duvet/            # Duvet and Duvet test reach
 ├── conformance/      # Smithy conformance
 ├── proofs/           # Proofs: Verus status from aws-crypto-tools-rust's docs/verification-status.json
+├── examples/         # Examples: which keyrings have an example in each language, from examples/catalog.json
 └── api-examples/     # API types
 ```
 
@@ -36,6 +37,8 @@ The Checks section of the sidebar has a page per check, and All checks. Each pag
 The Library, Language and PR boxes are shared by every check page. An empty PR box shows main: the newest test server and fuzz runs on commons main, and the newest artifacts on each repository's default branch. A pull request shows what its CI uploaded, for the code it changes and the code whose tests its CI ran, like the ESDK for an MPL change. When it changes only tests, test servers or examples, it shows the code whose folders hold them.
 
 All checks has a column beside the grid that shows only what is wrong. With a PR, it lists what fails and why: each finding its CI wrote, with its line of code, each known bug that skips tests, and each failed check that no finding explains. A "code" link opens the file with each line marked: run by a test or not, branch sides not taken, mutants that survive. With one language picked, or a PR, each repository gets a card of its problems: failed checks on main, daily CI that failed or stopped, and what each library's code still lacks.
+
+The Examples page has a row per keyring and a column per language: ✓ when the language has an example of the keyring, which a click opens, and ✗ when it doesn't. `examples/catalog.json` lists the keyrings by their test server feature, and the folders each language's examples are in. On All checks, main's Examples cell counts the keyrings with an example; a PR's cell is ✓ when every keyring it adds has an example, ✗ when one doesn't, and – when it adds none. A PR adds a keyring when it turns the keyring's feature on in a test server's `feature-config.json`. `test-server-common/tools/pr_findings.py` reads the same catalog and fails such a PR with a "No example for the …" finding. To add a keyring or a language's examples folder, change the catalog.
 
 ## Tests
 

@@ -14,7 +14,6 @@
   <span class="from" id="from"></span>
 </header>
 <div class="page">
-  <div id="ci"></div>
   <div class="with-side" id="split"><div class="main" id="body"></div><div class="drag-edge side-edge" id="sideEdge" title="Drag to change the width. Double-click for the default."></div><aside class="side" id="side"></aside></div>
 </div>
 <aside class="code-pane" id="codePane"></aside>
@@ -28,6 +27,7 @@
 <script src="../summaries/duvet.js"></script>
 <script src="../summaries/proofs.js"></script>
 <script src="../summaries/conformance.js"></script>
+<script src="../summaries/examples.js"></script>
 <script src="../code/tree.js"></script>
 <script src="../code/pane.js"></script>
 <script src="../code/lines.js"></script>
@@ -57,7 +57,6 @@ async function load() {
   scopeError = null;
   draw();
   if (!token()) return;
-  Checks.showCi($("ci"), Checks.parsePR(ui.source) ? ui.source : "");
   if (ui.source && !Checks.parsePR(ui.source)) return draw();
   if (ui.source) {
     // Without the PR's files, the grid shows all the code.

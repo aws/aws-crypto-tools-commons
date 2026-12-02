@@ -98,7 +98,6 @@
 </header>
 <main class="split" id="main">
   <section class="scroll page" id="left">
-    <div id="ci"></div>
     <div id="view"></div>
     <div id="legend"></div>
   </section>
@@ -1037,7 +1036,6 @@ function useProposals(found) {
   foot();
 }
 
-if (token()) Checks.showCi($("ci"), Checks.parsePR(SOURCE) ? SOURCE : "");
 findRustPr().then(() => Promise.all([loadPart("rust"), loadPart("others"), loadPart("usage"), json("expectations.json")])).then(([r, o, u, x]) => {
   if (!r && !o) {
     $("view").textContent = "Could not load types-rust.json or types-others.json.";

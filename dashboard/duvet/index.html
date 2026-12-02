@@ -79,9 +79,30 @@
   table.rlist { border-collapse:separate; border-spacing:2px; font-size:12px; margin:2px 0; }
   .rlist td { height:1px; padding:0 6px 0 0; color:var(--dim); }
   .rlist td:has(> .cell) { padding:0; }
-  .list td.req { min-width:240px; max-width:420px; }
-  .list td.test code { word-break:break-all; }
-  .list td.req .q { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+
+  /* Duvet test reach: a row per requirement, which opens to its tests. */
+  .list.reach tr.rreq { cursor:pointer; }
+  .list.reach tr.rreq:hover > td, .list.reach tr.rreq.opened > td { background:rgba(56,139,253,.08); }
+  .list.reach td.rq-text { position:relative; padding-left:24px; }
+  .list.reach td.rq-text .dim { font-size:11px; margin-top:1px; }
+  .list.reach .tw { position:absolute; left:8px; top:4px; color:var(--dim); font-size:11px; }
+  .list.reach tr.rtests > td { padding:4px 8px 8px 24px; background:var(--bg); }
+  .rtest { display:flex; gap:10px; align-items:baseline; flex-wrap:wrap; font-size:12px; padding:2px 0; }
+  .rtest code { word-break:break-all; }
+  .rres { font-size:11px; }
+  .r-pass { color:#56d364; } .r-fail { color:#ff7b72; } .r-warn { color:#e3b341; } .r-zero { color:var(--dim); }
+  /* An open requirement: each annotation's kind and where it is, then a few lines of its file. The
+     requirement table's own cell padding and background stay off the snippet's lines. */
+  .snip { margin:6px 0 10px; }
+  .snip-head { display:flex; gap:8px; align-items:baseline; flex-wrap:wrap; font-size:12px; margin-bottom:3px; }
+  .snip-head code { font-size:11px; word-break:break-all; }
+  .snip-code { overflow-x:auto; border:1px solid var(--line); border-radius:6px; }
+  .snip-wait { height:58px; box-sizing:border-box; padding:6px 8px; border:1px solid var(--line); border-radius:6px; font-size:12px; color:var(--dim); }
+  .snip-links { display:flex; gap:14px; font-size:11px; margin-top:3px; }
+  .snip table.code td, .reqm .snip table.code td { padding:0 6px; border-radius:0; background:none; }
+  .snip table.code tr.gap td, .reqm .snip table.code tr.gap td { background:var(--panel); }
+  /* The code pane here marks only the lines a link is about, so its legend and line hint say nothing. */
+  .code-pane .code-head .legend, .code-pane .code-head > div.dim:last-child { display:none; }
 </style>
 </head>
 <body class="fill">
@@ -94,7 +115,6 @@
 </header>
 <main class="split">
   <div class="scroll" id="left"><div class="page">
-    <div id="ci"></div>
     <div id="msg"></div>
     <div id="grid"></div>
     <div id="head"></div>
@@ -107,10 +127,14 @@
   <div class="divider" id="divider"></div>
   <aside class="pane" id="detail"></aside>
 </main>
+<aside class="code-pane" id="codePane"></aside>
 <script src="../test-servers/loader.js"></script>
 <script src="../checks.js"></script>
 <script src="../summaries/duvet.js"></script>
 <script src="../summaries/tests.js"></script>
+<script src="../code/tree.js"></script>
+<script src="../code/pane.js"></script>
+<script src="../code/lines.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const esc = escHtml;
@@ -121,7 +145,8 @@ const KIND = { C:"code", T:"test", I:"implied", E:"exception", D:"todo" };
 // draws All checks' Duvet and Duvet test reach rows:
 //   Duvet (no ?view=)              the check's row is the summary's duvet cells. With a library picked, a
 //                                  row per spec follows it, and a spec's cell opens its requirements in
-//                                  the side pane.
+//                                  the side pane. A requirement there opens to a snippet of the code
+//                                  each annotation sits on, in every language or the one picked.
 //   Duvet test reach (?view=reach) the check's row is the summary's reach cells. With a library and a
 //                                  language picked, a table under the grid lists the test annotations and
 //                                  whether each one's test reaches the code it cites.
@@ -155,7 +180,6 @@ async function loadAll() {
   scopeError = null;
   render();
   if (!token()) return;
-  Checks.showCi($("ci"), Checks.parsePR(ui.source) ? ui.source : "");
   if (ui.source && !Checks.parsePR(ui.source)) return render();
   if (ui.source) {
     // Without the PR's files, the grid shows all the code.
@@ -228,7 +252,6 @@ const fromServer = f => /test-server|commons/.test(f);
 const keep = r => !ui.mustOnly || r.lvl === "MUST";
 // The same requirement in two reports: same spec, section and quote.
 const rkey = (s, r) => s + "|" + r.sec + "|" + r.q;
-const link = (c, f, n) => `https://github.com/${c.repo}/blob/${c.ref}/${c.dir ? c.dir + "/" : ""}${f}#L${n}`;
 const specKeys = c => [...Object.keys(c.specs || {}), ...Object.keys(c.base?.specs || {})];
 const specsAll = () => [...new Set(cols().flatMap(specKeys))].sort();
 const hasSpecs = c => c.r && specKeys(c).length > 0;
@@ -398,13 +421,176 @@ const dotsFor = (s, r) => `<span class="ldots">${cols().map(c => {
 const dotsHead = () => `<div class="ldhead">${cols().map(c => `<span>${c.lang}</span>`).join("")}</div>`;
 const reqRow = (s, r, where = "") => `<div class="rq" data-req="${esc(rkey(s, r))}"><span class="pill">${r.lvl || "—"}</span>${where}<span class="q" title="${esc(r.q)}">${esc(plain(r.q))}</span>${dotsFor(s, r)}</div>`;
 
-function annLines(c, r) {
-  if (!r.ann.length) return `<div class="ann why">No annotation cites this.</div>`;
-  return `<div class="ann">` + r.ann.map(([k, f, n, why]) =>
-    `<div><span class="kind k-${k}">${KIND[k]}</span><a href="${link(c, f, n)}" target="_blank"><code>${esc(f)}:${n}</code></a>`
-    + (k === "T" && fromServer(f) ? ` <span class="pill">test server</span>` : "")
-    + (why ? ` <span class="why">${esc(why)}</span>` : "") + `</div>`).join("") + `</div>`;
+// ---------- code snippets ----------
+// An open requirement shows each of its annotations as a few lines of the file it is in: the annotation,
+// then the code right under it, up to the end of that statement or block. An annotation is a "//=" line
+// naming the spec section, "//= key=value" lines like "//= type=test", and "//#" lines quoting the spec
+// ("# //=" in Python). Annotations of other requirements stacked between it and the code fold into one line.
+const ANN = /^\s*(?:#\s*)?\/\/[=#]/, META = /^\s*(?:#\s*)?\/\/=\s*[\w-]+=/, QUOTE = /^\s*(?:#\s*)?\/\/#/;
+const isTarget = t => ANN.test(t) && !META.test(t) && !QUOTE.test(t);
+const SNIPPET_LINES = 12;
+// lines is the file and n the 1-based line duvet names. Returns {start, blockEnd, code, end, more}, all
+// 1-based: start to blockEnd is the annotation, code to end the code under it (end < code when there is
+// none), and more says the code goes on past the snippet. The code stops at a blank line or another
+// annotation when no bracket is open, at a ";", "}" or "," that closes every bracket it opened, before a
+// "}" that closes the block around the annotation, or after the lines that fit in SNIPPET_LINES (at least
+// 4 lines of code). null when the file has no line n.
+function snippetRange(lines, n, max = SNIPPET_LINES) {
+  let start = n - 1;
+  if (start < 0 || start >= lines.length) return null;
+  while (start > 0 && ANN.test(lines[start]) && !isTarget(lines[start]) && ANN.test(lines[start - 1])) start--;
+  let blockEnd = start;
+  while (blockEnd + 1 < lines.length && ANN.test(lines[blockEnd + 1]) && !isTarget(lines[blockEnd + 1])) blockEnd++;
+  let code = blockEnd + 1;
+  // The code starts past other annotations, blank lines and empty "//" lines.
+  while (code < lines.length && (ANN.test(lines[code]) || /^\s*(?:\/\/)?\s*$/.test(lines[code]))) code++;
+  // depth counts the brackets the code opened and has not closed, leaving out strings and // comments.
+  const room = Math.max(4, max - (blockEnd - start + 1));
+  let depth = 0, end = code - 1, more = false;
+  for (let k = code; k < lines.length; k++) {
+    const t = lines[k];
+    if (depth <= 0 && (ANN.test(t) || !t.trim())) break;
+    if (k - code >= room) { more = true; break; }
+    const bare = t.replace(/"(?:\\.|[^"\\])*"/g, '""').replace(/\/\/.*$/, "");
+    let d = depth;
+    for (const ch of bare) d += "{([".includes(ch) ? 1 : ")}]".includes(ch) ? -1 : 0;
+    if (d < 0) break;
+    depth = d; end = k;
+    if (depth === 0 && /[;},]\s*$/.test(bare)) break;
+  }
+  return { start:start + 1, blockEnd:blockEnd + 1, code:code + 1, end:end + 1, more };
 }
+// The annotations in a file: [{line, target, quote, cls}]. line is the "//=" line naming the section,
+// and cls is the class of the "// Class#test" line above it, which only the test server's generated
+// file has.
+function blocksOf(lines) {
+  const out = [];
+  let cls = "", cur = null;
+  lines.forEach((t, k) => {
+    const named = !ANN.test(t) && t.match(/^\s*\/\/ ([\w$]+)#\S/);
+    if (named) cls = named[1];
+    if (isTarget(t)) out.push(cur = { line:k + 1, target:t.replace(/^\s*(?:#\s*)?\/\/=\s*/, "").trim(), quote:"", cls });
+    else if (cur && QUOTE.test(t)) cur.quote += " " + t.replace(/^\s*(?:#\s*)?\/\/#/, "");
+    else if (!META.test(t)) cur = null;
+  });
+  return out;
+}
+// Whether an annotation cites requirement r: the same section, and one quote holds the other, compared by
+// their letters without markdown links, as the test reach list does.
+function cites(block, r) {
+  const at = block.target.lastIndexOf("#");
+  if (at < 0 || block.target.slice(at + 1).toLowerCase() !== String(r.sec).toLowerCase()) return false;
+  const a = letterOnly(plain(block.quote)), b = letterOnly(plain(r.q));
+  return !!a && !!b && (a.includes(b) || b.includes(a));
+}
+
+// ---------- code snippets: reading ----------
+// A file is read once per repository, commit and path, and only when a requirement that cites it opens.
+const FILES = new Map(), TREES = new Map(), GENERATED = new Map(), SNIPS = new Map();
+const once = (m, key, read) => m.get(key) || m.set(key, read()).get(key);
+const fileLines = (repo, sha, path) => once(FILES, `${repo}@${sha}:${path}`, () => ghRaw(repo, path, sha).then(t => t.split("\n")));
+// The test server's tests live in commons, under <product>/test-server/. A language's CI writes the
+// annotations of the ones that run for it into one generated file, build/test-server-duvet/<product>.java,
+// and its duvet report cites that file. The same CI run uploads the file as an artifact whose name ends
+// in test-server-duvet.
+const GENERATED_SRC = /(^|\/)build\/test-server-duvet\/[^/]+$/;
+// The generated files of report c's CI run, by file name.
+const generatedOf = c => once(GENERATED, c.run, async () => {
+  const id = c.run.split("/").pop(), arts = [];
+  for (let page = 1; ; page++) {
+    const got = (await ghJson(`repos/${c.repo}/actions/runs/${id}/artifacts?per_page=100&page=${page}`)).artifacts;
+    arts.push(...got);
+    if (got.length < 100) break;
+  }
+  const files = {};
+  for (const a of arts.filter(a => a.name.endsWith("test-server-duvet") && !a.expired))
+    Object.assign(files, await cachedArtifact(c.repo, a, () => {}, async (zip, entries) => {
+      const m = {};
+      for (const e of entries) if (e.name.endsWith(".java")) m[e.name.split("/").pop()] = await zipText(zip, e);
+      return m;
+    }, "tsduvet1"));
+  return files;
+});
+const treeOf = (repo, sha) => once(TREES, `${repo}@${sha}`, async () =>
+  (await ghJson(`repos/${repo}/git/trees/${encodeURIComponent(sha)}?recursive=1`)).tree.map(x => x.path));
+// The commons commit report c's test reach check read the tests at, else commons main.
+const commonsSha = c => (c.reach?.findings || []).map(f => f.test_annotation).find(t => t && t.repository === COMMONS)?.commit || "main";
+
+// Where annotation i of requirement r in report c is: {repo, sha, path, line, lines}, lines being the file.
+async function placeOf(c, r, i) {
+  const [, src, line] = r.ann[i];
+  if (!GENERATED_SRC.test(src)) {
+    const path = window.CodeTree.repoPath(c.dir, src);
+    return { repo:c.repo, sha:c.ref, path, line, lines:await fileLines(c.repo, c.ref, path) };
+  }
+  const name = src.split("/").pop(), text = (await generatedOf(c))[name];
+  if (!text) throw new Error(`the CI run has no ${name}`);
+  // The generated file names the test's class over each annotation. One class may cite r more than once,
+  // so the nth such annotation in the generated file is the nth in the class's own file.
+  const gen = blocksOf(text.split("\n")), mine = gen.find(b => b.line === line);
+  if (!mine || !mine.cls) throw new Error(`${name}:${line} names no test`);
+  const nth = gen.filter(b => b.cls === mine.cls && cites(b, r)).indexOf(mine);
+  const product = name.replace(/\.java$/, ""), sha = commonsSha(c);
+  const path = (await treeOf(COMMONS, sha)).find(p => p.startsWith(product + "/test-server/") && p.endsWith("/" + mine.cls + ".java"));
+  if (!path) throw new Error(`commons has no ${mine.cls}.java`);
+  const lines = await fileLines(COMMONS, sha, path), hits = blocksOf(lines).filter(b => cites(b, r));
+  const hit = hits[Math.max(0, nth)] || hits[0];
+  if (!hit) throw new Error(`${mine.cls}.java no longer cites this`);
+  return { repo:COMMONS, sha, path, line:hit.line, lines };
+}
+// Annotation i of requirement k (r in report c) as a snippet: {state:"load"}, {state:"err", why}, or
+// {state:"done", repo, sha, path, lines, start, blockEnd, code, end, more}. The first call starts reading
+// it and draws the side pane again once it is read.
+function snippetOf(c, k, r, i) {
+  const key = `${c.repo}@${c.ref}|${c.key}|${k}|${i}`;
+  if (!SNIPS.has(key)) {
+    SNIPS.set(key, { state:"load" });
+    placeOf(c, r, i).then(p => {
+      const at = snippetRange(p.lines, p.line);
+      SNIPS.set(key, at ? { state:"done", ...p, ...at } : { state:"err", why:`${p.path} has no line ${p.line}` });
+    }, e => SNIPS.set(key, { state:"err", why:e.message || String(e) })).then(drawDetail);
+  }
+  return SNIPS.get(key);
+}
+function snipHtml(c, k, r, i) {
+  const [kind, src, line, why] = r.ann[i], sn = snippetOf(c, k, r, i);
+  const server = kind === "T" && fromServer(src) ? `<span class="pill">test server</span>` : "";
+  const where = sn.state === "done" ? `${sn.path}:${sn.start}` : `${src}:${line}`;
+  let body;
+  if (sn.state === "load") body = `<div class="snip-wait"><i class="spin"></i>reading…</div>`;
+  else if (sn.state === "err") body = `<div class="msg bad">Couldn't read it: ${esc(sn.why)}</div>`;
+  else {
+    const row = n => `<tr><td class="ln">${n}</td><td class="src">${esc(sn.lines[n - 1]) || " "}</td></tr>`;
+    const gap = text => `<tr class="gap"><td></td><td class="src">${text}</td></tr>`;
+    let rows = "";
+    for (let n = sn.start; n <= sn.blockEnd; n++) rows += row(n);
+    // Other requirements' annotations between this one and its code fold into one line; blank lines show.
+    const between = sn.lines.slice(sn.blockEnd, sn.code - 1);
+    if (between.some(t => ANN.test(t))) rows += gap(`⋯ ${Checks.plural(between.length, "line")} of other annotations`);
+    else for (let n = sn.blockEnd + 1; n < sn.code; n++) rows += row(n);
+    for (let n = sn.code; n <= sn.end; n++) rows += row(n);
+    if (sn.more) rows += gap("⋯");
+    const last = Math.max(sn.end, sn.blockEnd);
+    body = `<div class="snip-code"><table class="code"><tbody>${rows}</tbody></table></div><div class="snip-links">`
+      + `<a data-code="${esc(sn.path)}" data-repo="${esc(sn.repo)}" data-sha="${esc(sn.sha)}" data-line="${sn.start}" data-end="${last}">open</a>`
+      + `<a href="https://github.com/${esc(sn.repo)}/blob/${esc(sn.sha)}/${esc(sn.path)}#L${sn.start}-L${last}" target="_blank">GitHub ↗</a></div>`;
+  }
+  return `<div class="snip"><div class="snip-head"><span class="kind k-${kind}">${KIND[kind]}</span>${server}<code class="dim">${esc(where)}</code>`
+    + `${why ? `<span class="why">${esc(why)}</span>` : ""}</div>${body}</div>`;
+}
+// One language's part of an open requirement: its state, what the PR changed, the checks' notes, and a
+// snippet of each annotation. A Dafny report names the languages built from it.
+function langHtml(c, s, k) {
+  const name = esc(c.label === "dafny" ? `dafny (${c.langs.join(", ")})` : c.lang);
+  if (!c.r) return `<div class="msg">${name}: not set up</div>`;
+  const x = index(c).get(k);
+  if (!x) return `<div class="msg">${name}: not in this report</div>${changeLine(c, k)}`;
+  if (!x.ann.length) return `<div class="msg">${name}: not annotated</div>${changeLine(c, k)}${lintLines(s, x)}`;
+  const st = state(x);
+  return `<div class="lang"><h4>${name}${c.isPR ? ` <span class="pill">PR #${c.n}</span>` : ""} <span class="st ${st}">${STATE_LABEL[st]}</span></h4>`
+    + `${changeLine(c, k)}${lintLines(s, x)}${reachLines(c, s, x)}${x.ann.map((a, i) => snipHtml(c, k, x, i)).join("")}</div>`;
+}
+
 // What a PR changed for one requirement in one column, as a short line.
 function changeLine(c, k) {
   const ch = change(c, k);
@@ -419,13 +605,7 @@ function compareView(s, r) {
   let h = `<a data-back>← ${esc(titleOf(s))}</a>
     <h2>${esc(r.sec)}</h2><div class="dim">${esc(s)} · <span class="pill">${r.lvl}</span></div>
     <div class="quote">${esc(plain(r.q))}</div>`;
-  for (const c of allCols()) {
-    if (!c.r) { h += `<div class="lang"><h4>${c.lang} <span class="st none">not set up</span></h4></div>`; continue; }
-    const x = index(c).get(k), st = state(x);
-    h += `<div class="lang"><h4>${c.lang}${c.isPR ? ` <span class="pill">PR #${c.n}</span>` : ""} <span class="st ${st}">${STATE_LABEL[st]}</span></h4>${changeLine(c, k)}${lintLines(s, x)}${reachLines(c, s, x)}`
-      + (x ? annLines(c, x) : "") + `</div>`;
-  }
-  return h;
+  return h + allCols().map(c => langHtml(c, s, k)).join("");
 }
 
 // ---------- duvet test reach ----------
@@ -477,13 +657,18 @@ function reachResult(f, lang) {
   if (f.state === "never-reaches") return { state:"fail", text:"not reached", title:"the test never runs the code under the implementation annotation" };
   if (f.state === "no-region") return { state:"fail", text:"not reached", title:f.detail || "no code under the implementation annotation" };
   if (f.state === "no-coverage") return { state:"zero", text:"not run", title:"not checked: no per-test coverage yet" };
-  const reasons = f.detail && f.detail !== "skipped" ? [f.detail] : [...new Set((f.runs || []).flatMap(r => skipReasons(ui.lib, r.test, lang)))];
+  const reasons = skipsOf(f, lang);
   if (!reasons.length) return { state:"zero", text:"not run", title:"not run: the reach report doesn't say why" };
-  const bugs = reasons.filter(r => r.startsWith("KNOWN BUG ")).map(r => r.slice("KNOWN BUG ".length));
+  const bugs = bugsOf(reasons);
   // A known bug is amber here as in every grid.
   return bugs.length ? { state:"warn", text:"not run", title:`skipped for a known bug: ${bugs.join(", ")}` }
     : { state:"zero", text:"not run", title:`skipped for another reason: ${reasons.join("; ")}` };
 }
+// Why a finding's test didn't run: the reach report's words, or the test server's for each of its runs.
+const skipsOf = (f, lang) => f.detail && f.detail !== "skipped" ? [f.detail]
+  : [...new Set((f.runs || []).flatMap(r => skipReasons(ui.lib, r.test, lang)))];
+// The names of the known bugs among those reasons.
+const bugsOf = reasons => reasons.filter(r => r.startsWith("KNOWN BUG ")).map(r => r.slice("KNOWN BUG ".length));
 function lintLines(s, r) {
   const { conflicts, notes } = D.lint(s, r);
   return conflicts.map(x => `<div class="msg bad">⚠ ${esc(x)}</div>`).join("")
@@ -508,17 +693,14 @@ function secCell(c, s, list) {
   const d = xs.filter(isDone).length;
   return `<td class="rm ${d === xs.length ? "done" : d ? "progress" : "missing"} sec${on}">${d}/${xs.length}</td>`;
 }
-// The open row: what the chosen language has, with tabs for the others.
+// The open row: the code of each language the Language box picks (all of them when it is empty) that has
+// a duvet report. With one picked, a link opens the requirement in every language.
 function rowDetail(s, r) {
-  const C = allCols(), withR = C.filter(c => c.r), k = rkey(s, r);
-  const c = withR.find(x => x.r === ui.col) || withR[0];
-  const tabs = C.map(o => o.r
-    ? `<span class="ptab${o === c ? " on" : ""}" data-col="${esc(o.r)}"><i class="ld ${state(index(o).get(k))}"></i>${o.lang}</span>`
-    : `<span class="ptab off"><i class="ld none"></i>${o.lang}</span>`).join("");
-  const x = c && index(c).get(k);
-  const body = !c ? "" : changeLine(c, k) + lintLines(s, x) + reachLines(c, s, x) + (x ? annLines(c, x) : `<div class="ann why">${c.lang}: not in this report.</div>`);
-  return `<tr class="open"><td colspan="${cols().length + 1}"><div class="quote">${esc(plain(r.q))}</div>
-    <div class="ptabs">${tabs}<span class="ptab cmp" data-req="${esc(k)}">Compare all ⤢</span></div>${body}</td></tr>`;
+  const k = rkey(s, r), C = cols().filter(c => c.r);
+  const body = C.length ? C.map(c => langHtml(c, s, k)).join("") : `<div class="msg">No duvet report for ${esc(ui.lang || ui.lib)} yet.</div>`;
+  const every = ui.lang && allCols().some(c => c.r && !C.some(x => x.key === c.key))
+    ? `<div class="ptabs"><span class="ptab cmp" data-req="${esc(k)}">Every language ⤢</span></div>` : "";
+  return `<tr class="open"><td colspan="${cols().length + 1}"><div class="quote">${esc(plain(r.q))}</div>${every}${body}</td></tr>`;
 }
 const LETTER_LEGEND = `<div class="legend"><span><i class="done"></i>done</span><span><i class="part"></i>code or test only</span><span><i class="exception"></i>exception</span><span><i class="missing"></i>nothing</span><span>C code · T test · I implied · E exception · D todo</span></div>`;
 function specView(s) {
@@ -591,31 +773,74 @@ function renderLists() {
   $("lists").innerHTML = h;
 }
 
-// ---------- Duvet test reach: one library's test annotations in one language ----------
+// ---------- Duvet test reach: one library's requirements in one language ----------
 // Each finding of a reach report is one test annotation: whether its test runs the code under the
-// implementation annotation of the requirement it cites. The ones not reached come first.
-const REACH_ORDER = { "never-reaches":0, "no-region":1, "not-run":2, "no-coverage":3, ok:4 };
-// "spec/client-apis/encrypt.md#behavior" -> "client-apis/encrypt#behavior".
-const targetName = t => t.replace(/^(spec|specification|aws-encryption-sdk-specification)\//, "").replace(/\.md#/, "#");
+// implementation annotation of the requirement it cites. The list has a row per requirement, made of
+// the findings that name the same spec, section and quote. A row opens in place to its tests, and each
+// test's "test" and "code" links open the test annotation and the requirement's code in the code pane.
+// A finding's rank, worst first: not reached, not run, reached.
+const RANK = { "never-reaches":0, "no-region":0, "not-run":1, "no-coverage":1, ok:2 };
+// The keys of the open rows.
+const reachOpen = new Set();
+// The findings of report c as requirements, worst first, then in spec order:
+// [{key, s, sec, q, fs, rank, at}]. at is [spec, requirement] place in the duvet report.
+function reachReqs(c) {
+  const specs = specsAll(), m = new Map();
+  for (const f of c.reach.findings) {
+    const t = f.requirement.target.replace(/^(spec|specification|aws-encryption-sdk-specification)\//, "");
+    const i = t.lastIndexOf("#"), s = i < 0 ? t : t.slice(0, i), sec = i < 0 ? "" : t.slice(i + 1);
+    const key = s + "#" + sec + "|" + letterOnly(f.requirement.quote);
+    if (!m.has(key)) {
+      const reqs = c.specs?.[s]?.reqs || [], l = letterOnly(f.requirement.quote);
+      const n = reqs.findIndex(r => r.sec === sec && letterOnly(r.q) === l);
+      const si = specs.indexOf(s);
+      m.set(key, { key, s, sec, q:f.requirement.quote, fs:[], at:[si < 0 ? specs.length : si, n < 0 ? reqs.length : n] });
+    }
+    m.get(key).fs.push(f);
+  }
+  const out = [...m.values()];
+  for (const x of out) x.rank = Math.min(...x.fs.map(f => RANK[f.state] ?? 0));
+  return out.sort((a, b) => a.rank - b.rank || a.at[0] - b.at[0] || a.at[1] - b.at[1]);
+}
+// A requirement's cell: its worst finding's, with a known bug's amber over a plain "not run". With more
+// than one test, the text counts the ones that reach the code.
+function reqResult(x) {
+  const rs = x.fs.map(f => ({ f, res:reachResult(f, ui.lang) }));
+  const worst = rs.filter(y => (RANK[y.f.state] ?? 0) === x.rank);
+  const cell = (worst.find(y => y.res.state === "warn") || worst[0]).res;
+  if (rs.length === 1) return cell;
+  const ok = x.fs.filter(f => f.state === "ok").length;
+  return { ...cell, text:`${ok} of ${rs.length} reached`, title:rs.map(y => `${(y.f.tests || []).join(", ")}: ${y.res.title || y.res.text}`).join("\n") };
+}
+// A link that opens lines a to b of a file at a commit in the code pane.
+const paneLink = (word, repo, sha, file, a, b) =>
+  `<a data-code="${esc(file)}" data-repo="${esc(repo)}" data-sha="${esc(sha)}" data-line="${a}" data-end="${b || a}">${word}</a>`;
+// One test under an open requirement: its name and result, the known bug that keeps it from running,
+// and its two links.
+function reachTestHtml(c, f) {
+  const res = reachResult(f, ui.lang), t = f.test_annotation, code = f.implementations.find(i => i.region);
+  const bugs = f.state === "not-run" ? bugsOf(skipsOf(f, ui.lang)) : [];
+  const why = bugs.length ? `known bug: ${bugs.join(", ")}` : res.state === "fail" && !code ? res.title : "";
+  return `<div class="rtest"><code>${esc((f.tests || []).join(", ") || t.path.split("/").pop())}</code>`
+    + `<span class="rres r-${res.state}" title="${esc(res.title || "")}">${res.text}</span>`
+    + (why ? `<span class="why">${esc(why)}</span>` : "")
+    + paneLink("test", t.repository, t.commit, t.path, t.line, t.end)
+    + (code ? paneLink("code", c.reach.repository, c.reach.commit, code.path, code.region[0], code.region[1]) : "") + `</div>`;
+}
 function reachListHtml() {
   const c = colOf(ui.lang);
   if (!c || !c.reach) return `<div class="note">No test reach check for this code.</div>`;
   // The grid's cell already says why a report is missing.
   if (c.reach.state !== "done") return "";
-  const rows = c.reach.findings.slice().sort((a, b) => REACH_ORDER[a.state] - REACH_ORDER[b.state]
-    || a.test_annotation.path.localeCompare(b.test_annotation.path) || a.test_annotation.line - b.test_annotation.line);
-  if (!rows.length) return `<div class="note">${c.reach.mode === "changed" ? "The PR changes no test annotation." : "No test annotation to check."}</div>`;
-  return `<h2>Test annotations <small>${Checks.fmt(rows.length)}</small></h2><table class="list"><tr><th>Result</th><th>Test annotation</th><th>Test</th><th>Requirement</th><th>Code</th></tr>`
-    + rows.map(f => {
-      const t = f.test_annotation;
-      const res = reachResult(f, ui.lang);
-      // A finding with no code to link says why in the words of its cell's tooltip.
-      const code = f.state === "ok" || f.state === "never-reaches" ? codeLinks(c, f) : `<span class="why">${esc(res.title)}</span>`;
-      return `<tr>${Checks.cellHtml(res)}`
-        + `<td><a href="${blobLink(t.repository, t.commit, t.path, t.line, t.end)}" target="_blank"><code>${esc(t.path.split("/").pop())}:${t.line}</code></a></td>`
-        + `<td class="test"><code>${esc((f.tests || []).join(", "))}</code></td>`
-        + `<td class="req"><div class="dim">${esc(targetName(f.requirement.target))}</div><div class="q" title="${esc(f.requirement.quote)}">${esc(plain(f.requirement.quote))}</div></td>`
-        + `<td>${code}</td></tr>`;
+  const reqs = reachReqs(c);
+  if (!reqs.length) return `<div class="note">${c.reach.mode === "changed" ? "The PR changes no test annotation." : "No test annotation to check."}</div>`;
+  return `<h2>Requirements <small>${Checks.fmt(reqs.length)}</small></h2><table class="list reach"><tr><th>Result</th><th>Requirement</th></tr>`
+    + reqs.map(x => {
+      const open = reachOpen.has(x.key);
+      const where = `${x.s.split("/").pop().replace(/\.md$/, "")}${x.sec ? ` · ${x.sec}` : ""}`;
+      return `<tr class="rreq${open ? " opened" : ""}" data-rreq="${esc(x.key)}">${Checks.cellHtml(reqResult(x))}`
+        + `<td class="rq-text"><span class="tw">${open ? "▾" : "▸"}</span><div>${esc(plain(x.q).replace(/^\s*[-*]\s+/, ""))}</div><div class="dim">${esc(where)}</div></td></tr>`
+        + (open ? `<tr class="rtests"><td colspan="2">${x.fs.map(f => reachTestHtml(c, f)).join("")}</td></tr>` : "");
     }).join("") + `</table>`;
 }
 
@@ -625,6 +850,13 @@ function draw() {
   if (queued) return;
   queued = true;
   requestAnimationFrame(() => { queued = false; render(); });
+}
+// A snippet read draws only the side pane, at most once a frame.
+let detailQueued = false;
+function drawDetail() {
+  if (detailQueued) return;
+  detailQueued = true;
+  requestAnimationFrame(() => { detailQueued = false; renderDetail(); });
 }
 // What shows under the grid: on Duvet, once a library is picked; on Duvet test reach, once both boxes are.
 // Either waits until the library's reports are read, and Duvet test reach for its test server results too,
@@ -699,6 +931,12 @@ document.body.addEventListener("click", e => {
   }
   const lt = e.target.closest("[data-col]");
   if (lt && $("detail").contains(lt)) { ui.col = lt.dataset.col; renderDetail(); return; }
+  const rr = e.target.closest("[data-rreq]");
+  if (rr) {
+    const k = rr.dataset.rreq;
+    if (!reachOpen.delete(k)) reachOpen.add(k);
+    $("lists").innerHTML = reachListHtml(); return;
+  }
   const row = e.target.closest("[data-row]");
   if (row) { ui.open = ui.open === row.dataset.row ? null : row.dataset.row; renderDetail(); return; }
   const rq = e.target.closest("[data-req]");
@@ -718,6 +956,11 @@ $("source").addEventListener("change", () => {
   ui.sel = ui.req = ui.open = null;
   loadAll();
 });
+
+// A "test" or "code" link of Duvet test reach, and a snippet's "open" link in the side pane, open the
+// file in the code pane at its lines. The pane has no check marks here: the lines the link is about are
+// what it shows.
+if (window.CodePane) CodePane.attach(document.querySelector("main"), $("codePane"), () => ({ marks:new Map(), proofs:false, note:"" }));
 
 // The divider between the grid and the pane drags to resize them.
 $("divider").addEventListener("mousedown", e => {

@@ -34,7 +34,6 @@
 </header>
 <main class="split" id="main">
   <div class="scroll"><div class="page" id="left">
-    <div id="ci"></div>
     <div id="toggle"></div>
     <div id="grid"></div>
     <div id="head"></div>
@@ -101,7 +100,6 @@ const ALL = {};
 let scope = null, scopeError = null;
 async function readScope() {
   const source = ui.source, pr = !!Checks.parsePR(source);
-  if (hasToken()) Checks.showCi($("ci"), pr ? source : "");
   scope = source && pr ? undefined : null;
   scopeError = null;
   if (scope === undefined) {

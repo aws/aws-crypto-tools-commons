@@ -141,6 +141,18 @@ a, button, select, summary, label:has(input[type=checkbox]), input[type=checkbox
 .card pre.src { margin:4px 0 0; padding:4px 8px; background:var(--bg); border:1px solid var(--line); border-radius:4px;
   font-size:12px; white-space:pre-wrap; word-break:break-word; }
 .card a.code-link code { color:var(--blue); }
+/* One finding: where, its code, then its facts as name and value, and a spec quote in its own box. */
+.card ul.findings { list-style:none; padding-left:0; }
+.card li.finding { margin:0 0 12px; padding:8px 10px; background:var(--bg); border:1px solid var(--line); border-radius:6px; }
+.card li.finding .at { margin-bottom:4px; }
+.card li.finding pre.src { margin:0 0 6px; border-left:3px solid #f85149; }
+.card .fact { display:flex; gap:10px; align-items:baseline; margin:3px 0; font-size:13px; }
+.card .fact .k { flex:none; width:110px; color:var(--dim); font-size:12px; text-transform:uppercase; letter-spacing:.03em; }
+.card .fact .v { flex:1; min-width:0; color:var(--text); }
+.card blockquote.spec { margin:8px 0 2px; padding:8px 12px; border-left:3px solid var(--blue); background:rgba(56,139,253,.08);
+  border-radius:0 6px 6px 0; color:var(--text); font-size:14px; line-height:1.5; }
+.card blockquote.spec b { color:#ffa657; }
+.card blockquote.spec .where { margin-top:4px; font-size:12px; }
 
 /* A file of the PR, opened from a "code" link, over the right part of the page. */
 .code-pane { display:none; position:fixed; top:0; right:0; bottom:0; width:min(900px, 70vw); z-index:20; overflow:auto;
@@ -250,7 +262,7 @@ body.fill > main > .scroll, body.fill > main > .pane { overflow:auto; min-height
 /* The pane keeps which file and line it shows in data-file, data-line and data-cell. Those match the
    pointer rule for clickable things above, and the whole pane would inherit the pointer. */
 aside.code-pane { cursor:auto; }
-.code-pane table.code tr[data-line] td.ln, .code-pane table.code tr[data-line] td.mk { cursor:pointer; }
+.code-pane table.code tr[data-line] td { cursor:pointer; }
 .code-pane table.code tr[data-line] td.ln:hover { color:var(--blue); text-decoration:underline; }
 .code-pane tr.here td.src { background:rgba(56,139,253,.16) !important; }
 .code-pane .line-info { display:none; flex:none; width:360px; box-sizing:border-box; position:sticky; top:var(--head, 0px);
@@ -289,3 +301,29 @@ aside.code-pane { cursor:auto; }
 .with-side > .side-edge:has(+ .side:empty) { display:none; }
 /* The small ↗ after a part of a line's details that opens its check page there. */
 .code-pane .line-info a.go { margin-left:4px; font-size:12px; text-transform:none; }
+/* The ⚠ after a language's name in a grid's head: what it was built from is not on main. */
+.grid thead .mark { color:var(--amber); cursor:help; }
+/* Code page: a cell's details */
+/* A folder's row opens it only from its name, so the rule above for [data-toggle] doesn't hold for the row. */
+.tree tr[data-toggle] { cursor:auto; }
+.tree td[data-cell-col] { cursor:pointer; }
+.tree td[data-cell-col]:hover > .cell { outline:2px solid var(--blue); outline-offset:-2px; }
+/* A folder's cell: its column fills the pane, with no code beside it. */
+.code-pane.dir .line-info { display:block; flex:1; width:auto; position:static; max-height:none; border-left:0; }
+.code-pane .line-info a.li-jump { cursor:pointer; color:var(--blue); }
+.code-pane .line-info .li-note { margin-bottom:6px; }
+.code-pane .line-info code { font-size:12px; word-break:break-all; }
+/* All checks: the PR card's line that says the PR changes public API. */
+.card .pr-api { margin:2px 0 4px; font-size:13px; }
+.card .pr-api a.api-link { color:var(--blue); cursor:pointer; white-space:nowrap; }
+/* Examples */
+/* A ✓ cell opens its example; a ✗ cell does nothing. */
+.examples-page .grid td[data-lib]:not([data-code]) { cursor:auto; }
+.examples-page .grid td[data-lib]:not([data-code]) > .cell:hover { outline:none; }
+/* An example has no check results, so its lines have no marks and no details to open. */
+.examples-page .code-pane table.code tr[data-line] td { cursor:auto; }
+.examples-page .code-pane table.code tr[data-line] td.ln:hover { color:inherit; text-decoration:none; }
+.examples-page .code-pane .code-head .legend, .examples-page .code-pane .code-head > .dim:last-child { display:none; }
+/* Code pane: a click anywhere on a line opens its details */
+.code-pane table.code tr[data-line]:not(.here):hover td.src { background:rgba(56,139,253,.06); }
+.examples-page .code-pane table.code tr[data-line]:hover td.src { background:none; }

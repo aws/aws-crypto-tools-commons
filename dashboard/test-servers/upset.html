@@ -44,7 +44,6 @@
   <span class="from" id="from"></span>
 </header>
 <div class="page">
-  <div id="ci"></div>
   <div id="dhead"></div>
   <div class="filters" id="filters">
     <label>Count <select id="unit"><option value="cases">test cases</option><option value="runs">test runs</option></select></label>
@@ -172,7 +171,6 @@ async function show() {
   const note = html => { if (my === gen) { $("out").className = "note"; $("out").innerHTML = html; } };
   if (!token()) return note("Add a GitHub token on the dashboard's Settings page.");
   if (ui.source && !Checks.parsePR(ui.source)) return note("That is not a pull request: use a URL, owner/repo#N, or #N for commons.");
-  Checks.showCi($("ci"), ui.source);
   ui.scope = null;
   if (ui.source) {
     note(`<i class="spin"></i>Reading what the PR changes…`);

@@ -48,7 +48,9 @@ async function open(runs, query) {
       const d = { lib, source, state: "done", run: r.results.run, decl: r.decl, results: r.results, servers: Checks.summaries.tests.serversOf(r.decl, r.results) };
       tell(d);
       return d;
-    };`;
+    };
+    perTestCoverage = async () => structuredClone(RUNS.perTest || []);
+    Checks.summaries.tests.readCitations = async () => ({ classes: RUNS.classes || {} });`;
   const code = read("loader.js") + "\n" + read("../checks.js") + "\nconst Checks = window.Checks;\n" + read("../summaries/tests.js") + "\n" + load + "\n" + inline;
   new Function("window", "document", "fetch", "location", "localStorage", "sessionStorage", "history", "requestAnimationFrame", code)(
     { parent: { postMessage() {} }, postMessage() {} }, { getElementById: el }, fetch, { search: query, origin: "http://x" },
@@ -147,7 +149,7 @@ test("the library's Test servers cell opens every feature on its language, about
   assert.match(els.pane.innerHTML, /<h3>MPL on rust<\/h3>/);
   // rust's runs come first, failed before passed, and the other server's columns fold away.
   assert.match(els.pane.innerHTML, /<h4 id="runsHead">Runs: every feature on rust<\/h4>/);
-  assert.match(els.pane.innerHTML, /data-reveal="0" data-labels="rust"[^>]*><span class="label">roundTrip<\/span><span class="pill">rust<\/span><span class="pill bad">failed<\/span><span class="pill">passed<\/span><span class="why bad">boom<\/span>/);
+  assert.match(els.pane.innerHTML, /data-reveal="0" data-labels="rust"[^>]*><span class="label">roundTrip<\/span><span class="pill">rust<\/span><span class="pill bad">failed<\/span><span class="pill">passed<\/span><span class="ran">.*?<\/span><\/span><span class="why bad">boom<\/span>/);
   assert.match(els.pane.innerHTML, /<details class="pfold" ><summary data-fold="others">Other languages <small>· java<\/small>/);
   // A feature's cell opens that feature on rust.
   click({ "data-pick-f": { pickF: "aws-kms-keyring", pickS: "rust" } }, "TD", "pane");
@@ -166,4 +168,31 @@ test("with no language picked, a pair's cell lists its runs, and a run opens in 
   click({ "data-reveal": { reveal: "0", labels: "rust,java" } }, "DIV", "pane");
   assert.match(els.pane.innerHTML, /<div class="test hit" data-case="0">/);
   assert.match(els.pane.innerHTML, /<li class="hit">rust encrypts, java decrypts: 1 failed<\/li>/);
+});
+
+test("a test that cites the spec gets a duvet chip and a link to the lines it ran, and Duvet annotation only keeps it", async () => {
+  const ran = { test: "a.b.KmsTest#roundTrip java-v1->rust-v1", language: "rust", repository: "aws/aws-crypto-tools-rust", commit: "c".repeat(40),
+    files: { "mpl/src/b.rs": [3], "mpl/src/a.rs": [7, 8, 9] } };
+  const runs = { main: pairRun(), perTest: [ran], classes: { KmsTest: [{ method: "roundTrip", name: "", cites: ["spec/a.md#b"] }] } };
+  const { els, click } = await open(runs, "?lib=MPL&run=&test=" + encodeURIComponent("a.b.KmsTest#roundTrip java-v1->rust-v1"));
+  await wait();
+  assert.match(els.pane.innerHTML, /<span class="label" title="roundTrip">roundTrip<\/span><span class="duvet-chip" title="A duvet test annotation in this test cites:\nspec\/a.md#b">duvet<\/span>/);
+  assert.match(els.pane.innerHTML, /<div>Cites the spec: spec\/a.md#b<\/div>/);
+  // The link opens the file it ran the most lines of, at its first line.
+  assert.match(els.pane.innerHTML, /<a data-ran="0" data-code="mpl\/src\/a.rs" data-repo="aws\/aws-crypto-tools-rust" data-sha="c{40}" data-line="7" [^>]*>Lines it runs ↗<\/a>/);
+  assert.match(els.pane.innerHTML, /1 case · 1 cite the spec/);
+  // rust encrypting and java decrypting wrote no per-test coverage, so its run says so.
+  click({ "data-runs": { runs: "pair", enc: "rust", dec: "java" } }, "TD", "pane");
+  assert.match(els.pane.innerHTML, /<span class="ran"><span class="dim">No line data for this test.<\/span><\/span>/);
+  els.onlyCited.onchange({ target: { checked: true } });
+  assert.match(els.pane.innerHTML, /data-reveal="0"/);
+});
+
+test("with Duvet annotation only, a test that cites nothing is left out, and one with no per-test data says so", async () => {
+  const { els } = await open({ main: pairRun() }, "?lib=MPL&run=&test=" + encodeURIComponent("a.b.KmsTest#roundTrip java-v1->rust-v1"));
+  await wait();
+  assert.match(els.pane.innerHTML, /<div><span class="dim">No line data for this test.<\/span><\/div>/);
+  assert.doesNotMatch(els.pane.innerHTML, /duvet-chip/);
+  els.onlyCited.onchange({ target: { checked: true } });
+  assert.doesNotMatch(els.pane.innerHTML, /data-case="0"/);
 });

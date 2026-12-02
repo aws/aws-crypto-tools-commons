@@ -10,7 +10,9 @@
   .tree td.path span { display:inline-block; }
   .tree tr.dir td.path { color:var(--dim); font-weight:600; }
   .tree tr.sum td.path { color:var(--dim); font-weight:600; font-family:system-ui, sans-serif; }
-  .tree tr[data-toggle]:hover td, .tree tr[data-code]:hover td { background:rgba(56,139,253,.08); }
+  .tree tr[data-toggle]:hover td, .tree tr.file:hover td { background:rgba(56,139,253,.08); }
+  /* Only a name opens its folder or file; the cells that open their column get the pointer in checks.css. */
+  .tree tr[data-toggle] > td.path, .tree td.path[data-code] { cursor:pointer; }
   .tree tr.on td { background:rgba(56,139,253,.14); }
   .tree thead th { position:sticky; top:0; background:var(--bg); z-index:1; }
 </style>
@@ -24,7 +26,6 @@
   <span class="from" id="from"></span>
 </header>
 <div class="page">
-  <div id="ci"></div>
   <div id="body"></div>
 </div>
 <aside class="code-pane" id="codePane"></aside>
@@ -38,6 +39,7 @@
 <script src="../summaries/duvet.js"></script>
 <script src="../summaries/proofs.js"></script>
 <script src="../summaries/conformance.js"></script>
+<script src="../summaries/examples.js"></script>
 <script src="tree.js"></script>
 <script src="pane.js"></script>
 <script src="lines.js"></script>
@@ -47,7 +49,8 @@
 // sets both. Then it shows that cell's block of All checks: every check, for the whole code. Under it, a
 // tree of the code's folders and files with a column per check that has results per file, counted by
 // tree.js from the same summaries. A click on a file opens it in the code pane (pane.js), with a mark per
-// check on each line. A PR shows only the files it changes, and coverage counts only its changed lines.
+// check on each line. A click on a file's or folder's cell opens the column of what that check found in
+// it (lines.js). A PR shows only the files it changes, and coverage counts only its changed lines.
 
 const $ = id => document.getElementById(id);
 const T = window.CodeTree;
@@ -72,7 +75,6 @@ async function load() {
   changes = undefined; sha = null; allFiles = undefined;
   draw();
   if (!token()) return;
-  Checks.showCi($("ci"), Checks.parsePR(ui.source) ? ui.source : "");
   if (ui.source && !Checks.parsePR(ui.source)) return draw();
   if (ui.source) {
     // Without the PR's files, the grid shows all the code.
@@ -183,6 +185,12 @@ function cellCtx(impl) {
   return { cov, pr: !!ui.source, changed: !!(cov && cov.changedFiles) && !ui.all, mutScope: m && m.scope, whole };
 }
 
+// The tree of the library's files, without the test server's own code.
+function treeOf(impl, got, ctx) {
+  const root = (impl.dirs || [""])[0].replace(/\/$/, "") || (ctx.cov && ctx.cov.libPath) || "";
+  return T.buildTree([...got.files.values()].filter(f => !f.server), root);
+}
+
 function treeHtml(impl) {
   const got = filesOf(impl), only = scoped();
   const ctx = cellCtx(impl), cols = T.columnsOf(impl, ctx.cov);
@@ -196,15 +204,22 @@ function treeHtml(impl) {
     return `<h2>Files</h2>${note}<div class="note">${loading ? `<i class="spin"></i>Reading…` : only ? "This PR changes none of this code's files."
       : allFiles === null ? "Couldn't read the commit's files, and no check found any file of this code." : "This code has no library files at this commit."}</div>`;
   }
-  const root = (impl.dirs || [""])[0].replace(/\/$/, "") || (ctx.cov && ctx.cov.libPath) || "";
-  const tree = T.buildTree(all.filter(f => !f.server), root);
+  const tree = treeOf(impl, got, ctx);
   const server = all.filter(f => f.server).sort(T.byWorstLines);
-  const cells = counts => { const c = T.cellsOf(counts, ctx); return cols.map(col => Checks.cellHtml(c[col.id])).join(""); };
+  // A file's name opens it in the code pane (data-code). A cell with something to explain opens its
+  // column there too: a file's with data-code, a folder's (at.dir) with data-code-dir. Other cells do
+  // nothing on a click.
+  const commit = `data-repo="${escHtml(impl.repo)}" data-sha="${escHtml(sha || "")}"`;
+  const cells = (counts, at) => {
+    const c = T.cellsOf(counts, ctx);
+    return cols.map(col => Checks.cellHtml(c[col.id], !at || !T.explains(c[col.id]) ? "" : `data-cell-col="${col.id}" ${commit} `
+      + (at.dir === undefined ? `data-code="${escHtml(at.file)}"` : `data-code-dir="${escHtml(at.dir)}"`))).join("");
+  };
   // On a PR, a file it doesn't change is faded, like the lines it doesn't change in the code pane.
-  const rowClass = f => { const c = [ui.file === f.f ? "on" : "", changes && !changes.has(f.f) ? "same" : ""].filter(Boolean).join(" "); return c ? ` class="${c}"` : ""; };
+  const rowClass = f => { const c = ["file", ui.file === f.f ? "on" : "", changes && !changes.has(f.f) ? "same" : ""].filter(Boolean).join(" "); return ` class="${c}"`; };
   const pad = depth => `padding-left:${depth * 16}px`;
-  const fileRow = (f, depth, name = f.f.split("/").pop()) => `<tr data-code="${escHtml(f.f)}" data-repo="${escHtml(impl.repo)}" data-sha="${escHtml(sha || "")}"${rowClass(f)}>`
-    + `<td class="path" title="${escHtml(f.f)}"><span style="${pad(depth)}">${escHtml(name)}</span></td>${cells(f.counts)}</tr>`;
+  const fileRow = (f, depth, name = f.f.split("/").pop()) => `<tr${rowClass(f)}>`
+    + `<td class="path" title="${escHtml(f.f)}" data-code="${escHtml(f.f)}" ${commit}><span style="${pad(depth)}">${escHtml(name)}</span></td>${cells(f.counts, { file: f.f })}</tr>`;
   const rows = [];
   // A folder is open when the reader opened it, and at first when it is the only folder beside its files,
   // or the tree shows a PR's few files.
@@ -213,7 +228,7 @@ function treeHtml(impl) {
     for (const sub of dirs) {
       const open = ui.open.has(sub.path) ? ui.open.get(sub.path) : !!only || dirs.length === 1;
       rows.push(`<tr class="dir" data-toggle="${escHtml(sub.path)}" data-open-now="${open ? 1 : 0}"><td class="path" title="${escHtml(sub.path)}/">`
-        + `<span style="${pad(depth)}">${open ? "▾" : "▸"} ${escHtml(sub.name)}/</span></td>${cells(sub.counts)}</tr>`);
+        + `<span style="${pad(depth)}">${open ? "▾" : "▸"} ${escHtml(sub.name)}/</span></td>${cells(sub.counts, { dir: sub.path })}</tr>`);
       if (open) walk(sub, depth + 1);
     }
     for (const f of files) rows.push(fileRow(f, depth));
@@ -248,13 +263,14 @@ Checks.gridClicks($("body"), {
 $("body").addEventListener("click", e => {
   const all = e.target.closest('[data-toggle="all"]');
   if (all) { ui.all = Checks.pickAll(all); ui.open = new Map(); return draw(); }
-  const tr = e.target.closest("tr[data-toggle]");
+  // A folder's name opens or closes it. Its cells open their column instead (CodePane.attach).
+  const tr = e.target.closest("tr[data-toggle] > td.path") && e.target.closest("tr[data-toggle]");
   if (tr) {
     if (tr.dataset.toggle === "server") ui.serverOpen = !ui.serverOpen;
     else ui.open.set(tr.dataset.toggle, tr.dataset.openNow !== "1");
     return draw();
   }
-  const file = e.target.closest("tr[data-code]");
+  const file = e.target.closest(".tree [data-code]");
   if (file) { ui.file = file.dataset.code; draw(); }
 });
 $("source").addEventListener("change", () => {
@@ -265,12 +281,23 @@ $("source").addEventListener("change", () => {
 });
 
 // A click on a file opens it with a mark per check on each line, from the same counts as its row.
+// A click on a file's or folder's cell also opens that cell's column, from the same counts.
 CodePane.attach($("body"), $("codePane"), want => {
   const impl = picked(), got = impl && filesOf(impl);
+  const ctx = impl && cellCtx(impl);
+  const base = { impl, data: impl && datas[impl.lib], source: ui.source, onPr: !!changes,
+    colName: want.col && (T.COLUMNS.find(c => c.id === want.col) || {}).name, only: !!(ctx && ctx.changed && scoped()) };
+  const one = f => ({ entry: f, changed: (changes && changes.get(f.f)) || null });
+  if (want.dir !== undefined) {
+    const dir = got && T.findDir(treeOf(impl, got, ctx), want.dir);
+    if (!dir) return { ...base, files: [] };
+    return { ...base, files: T.filesUnder(dir).map(one), cell: T.cellsOf(dir.counts, ctx)[want.col], dirName: dir.name };
+  }
   const file = got && got.files.get(want.file);
-  const base = { impl, data: impl && datas[impl.lib], source: ui.source, onPr: !!changes };
-  if (!file) return { ...base, marks: new Map(), changed: null, proofs: false, cov: null };
-  const ctx = cellCtx(impl), c = T.cellsOf(file.counts, ctx);
+  if (!file) return { ...base, marks: new Map(), changed: null, proofs: false, cov: null, files: [] };
+  const c = T.cellsOf(file.counts, ctx);
+  base.files = [one(file)];
+  base.cell = c[want.col];
   const note = T.columnsOf(impl, ctx.cov).map(col => `${escHtml(col.name)} ${escHtml(c[col.id].text && c[col.id].text !== "—" ? c[col.id].text : Checks.STATE_NAMES[c[col.id].state])}`).join(" · ");
   // The pane marks the PR's changed lines in both toggle modes.
   return { ...base, marks: T.lineMarks(file), changed: changes ? changes.get(want.file) : undefined, proofs: impl.proofs !== undefined, note, cov: file.cov };

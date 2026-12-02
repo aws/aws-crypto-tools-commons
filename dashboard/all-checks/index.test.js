@@ -70,7 +70,7 @@ test("a click on a language's column head shows only that language, and a second
   assert.match(els.body.innerHTML, />java<\/th>/);
 });
 
-test("a PR's page starts with a line about its CI checks", async () => {
+test("a PR's side column lists its failed checks, and its grid only the code it changes", async () => {
   const sha = "a".repeat(40);
   const { els } = await open({}, "?lib=MPL&run=" + encodeURIComponent("aws/aws-crypto-tools-rust#7"), {
     "repos/aws/aws-crypto-tools-rust/pulls/7": { html_url: "https://github.com/x/pull/7", title: "feat: k", head: { sha, ref: "k" }, base: { ref: "main" },
@@ -80,7 +80,6 @@ test("a PR's page starts with a line about its CI checks", async () => {
       { id: 1, name: "Build", status: "completed", conclusion: "failure" }, { id: 2, name: "Lint", status: "completed", conclusion: "success" }] },
   });
   await new Promise(r => setTimeout(r, 50));
-  assert.match(els.ci.innerHTML, /<div class="status bad" title="aws-crypto-tools-rust#7: Build">✗ 1 check failed/);
   // The column beside the grid starts with the PR, and lists the failed check that no finding explains.
   assert.match(els.side.innerHTML, /<h2><a href="https:\/\/github.com\/x\/pull\/7" target="_blank">feat: k<\/a><\/h2>/);
   assert.match(els.side.innerHTML, />Build<\/a> failed<\/h3>/);

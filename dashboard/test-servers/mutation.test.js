@@ -27,7 +27,6 @@ const stubs = scope => `
     update(d);
     return d;
   };
-  Checks.showCi = async () => {};
   Checks.scopeFor = async source => source ? new Set(["MPL|rust"]) : null;
   Checks.prsFor = async () => [{ repo: "aws/aws-crypto-tools-rust", n: 7 }];
   Checks.prChanges = async () => new Map([["mpl/src/k.rs", new Set([3])]]);`;
@@ -45,9 +44,11 @@ async function open(scope, query) {
   const history = { replaceState: (s, t, url) => { urls.push(url); location.search = url.split("#")[0]; } };
   const document = { getElementById: el,
     querySelector: s => s === "#detail tr.sel" && /<tr class="sel">/.test(els.detail.innerHTML) ? { scrollIntoView: o => scrolls.push(o) } : null };
-  const code = read("loader.js") + "\n" + read("../checks.js") + "\nconst Checks = window.Checks;\n" + read("../summaries/mutation.js") + "\n" + stubs(scope) + "\n" + inline;
+  const code = read("loader.js") + "\n" + read("../checks.js") + "\nconst Checks = window.Checks;\n" + ["../summaries/coverage.js", "../summaries/mutation.js", "../summaries/duvet.js", "../summaries/proofs.js", "../code/tree.js", "../code/pane.js", "../code/lines.js"].map(read).join("\n")
+    + "\n" + stubs(scope) + "\n" + inline + "\nwindow.paneCtx = paneCtx;";
+  const win = { parent: { postMessage() {} }, postMessage() {} };
   new Function("window", "document", "fetch", "location", "localStorage", "sessionStorage", "history", "requestAnimationFrame", "addEventListener", code)(
-    { parent: { postMessage() {} }, postMessage() {} }, document, async () => ({ ok: false, status: 404 }),
+    win, document, async () => ({ ok: false, status: 404 }),
     location, storage(), session, history, f => setTimeout(f, 0), (type, f) => { if (type === "click") winClicks.push(f); });
   await wait();
   // A click on the toggle, which then reaches the window, as in a browser.
@@ -56,10 +57,10 @@ async function open(scope, query) {
     els.toggle.on.click.forEach(f => f(e));
     winClicks.forEach(f => f(e));
   };
-  return { els, pickAll, session, urls, scrolls };
+  return { els, pickAll, session, urls, scrolls, win };
 }
 
-const mutantLines = html => [...html.matchAll(/#L(\d+)"/g)].map(m => +m[1]);
+const mutantLines = html => [...html.matchAll(/data-line="(\d+)"/g)].map(m => +m[1]);
 
 test("a PR whose run mutated only its changed lines has nothing more to show, so its second button is off", async () => {
   const { els } = await open("changed", "?lib=MPL&lang=rust&run=" + encodeURIComponent(PR));
@@ -99,7 +100,7 @@ test("a link to a file and line lists that file's mutants with the line's marked
   assert.equal(session.getItem("checksAll"), null);
   assert.match(els.detail.innerHTML, /<h2>Mutants in this file \(2\)<\/h2>/);
   assert.deepStrictEqual(mutantLines(els.detail.innerHTML), [3, 9]);
-  assert.deepStrictEqual([...els.detail.innerHTML.matchAll(/<tr class="sel"><td class="n"><a href="[^"]*#L(\d+)"/g)].map(m => +m[1]), [9]);
+  assert.deepStrictEqual([...els.detail.innerHTML.matchAll(/<tr class="sel"><td class="n"><a [^>]*data-line="(\d+)"/g)].map(m => +m[1]), [9]);
   assert.equal(scrolls.length, 1);
 
   // A click on the toggle goes back to the lists of mutants no test caught, and takes the link out of the address bar.
@@ -114,4 +115,16 @@ test("a link to a file and line lists that file's mutants with the line's marked
 test("a link to a file with no mutants says so", async () => {
   const { els } = await open("full", "?lib=MPL&lang=rust&run=&file=mpl/src/other.rs&line=1");
   assert.match(els.detail.innerHTML, /This run made no mutants in mpl\/src\/other\.rs\./);
+});
+
+test("a mutant's line and its file's row open the code pane, with the mutant marked on its line", async () => {
+  const { els, win } = await open("full", "?lib=MPL&lang=rust&run=");
+  const sha = "a".repeat(40);
+  assert.match(els.detail.innerHTML, new RegExp(`<td colspan="5" class="path" data-code="mpl/src/k.rs" data-repo="aws/aws-crypto-tools-rust" data-sha="${sha}">`));
+  assert.match(els.detail.innerHTML, new RegExp(`<a data-code="mpl/src/k.rs" data-repo="aws/aws-crypto-tools-rust" data-sha="${sha}" data-line="3" data-line-open>3</a>`));
+  assert.doesNotMatch(els.detail.innerHTML, /href="https:\/\/github\.com\/[^"]*\/blob\//);
+  const marks = win.paneCtx({ file: "mpl/src/k.rs" }).marks;
+  assert.deepStrictEqual([...marks.keys()].sort((a, b) => a - b), [3, 9]);
+  assert.strictEqual(marks.get(3).mutants[0].status, "survived");
+  assert.match(win.CodePane.marksHtml(marks.get(3)), /<i class="m-bad" title="mutant survive: d">M<\/i>/);
 });

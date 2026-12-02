@@ -22,20 +22,28 @@
   <span class="from" id="from"></span>
 </header>
 <div class="page">
-  <div id="ci"></div>
   <div id="toggle"></div>
   <div id="grid"></div>
   <div id="detail" class="detail"></div>
 </div>
+<aside class="code-pane" id="codePane"></aside>
 
 <script src="loader.js"></script>
 <script src="../checks.js"></script>
+<script src="../summaries/coverage.js"></script>
 <script src="../summaries/mutation.js"></script>
+<script src="../summaries/duvet.js"></script>
+<script src="../summaries/proofs.js"></script>
+<script src="../code/tree.js"></script>
+<script src="../code/pane.js"></script>
+<script src="../code/lines.js"></script>
 <script>
 // The Mutation testing page: All checks' Mutation testing row, one layer down. ../summaries/mutation.js
 // reads each library's results and makes the grid's cells, the same ones All checks shows. With both
 // boxes set, the detail under the grid lists the mutants of that one library and language that no test
 // caught. A PR shows only the code it is about (Checks.scopeFor), the same rows and columns as All checks.
+// A mutant's line, or a file's row, opens that file in the code pane (../code/pane.js), as on the Code
+// page: a mark per check on each line, and a mutant's line opens with its details.
 
 const $ = id => document.getElementById(id);
 const esc = escHtml;
@@ -69,6 +77,7 @@ async function load() {
   const mine = ui.source;
   datas = {};
   prLines = {};
+  covs = {};
   problem = null;
   scope = mine ? undefined : null;
   scopeError = null;
@@ -76,7 +85,6 @@ async function load() {
   else if (mine && !Checks.parsePR(mine)) problem = "That is not a pull request: use a URL, owner/repo#N, or #N for commons.";
   draw();
   if (problem) return;
-  Checks.showCi($("ci"), mine);
   if (mine) {
     // Without the PR's files, the grid shows all the code.
     try { scope = await Checks.scopeFor(mine); } catch (e) { scopeError = e.message || String(e); scope = null; }
@@ -126,6 +134,33 @@ function linesIn(repo) {
   return prLines[repo];
 }
 
+// ---------- the code pane ----------
+// covs[lib]: the coverage summary's data, for the S and L marks and the line details in the code pane.
+// It is read once the detail shows a library: undefined while nothing is read yet.
+let covs = {};
+function coverageOf(lib) {
+  if (!(lib in covs)) {
+    covs[lib] = undefined;
+    const mine = ui.source;
+    const update = d => { if (ui.source === mine) { covs[lib] = d; later(); } };
+    Checks.summaries.coverage.load(lib, mine, update).then(update, e => update({ error: e.message || String(e) }));
+  }
+  return covs[lib];
+}
+// What the code pane shows of a file of the picked library and language: CodePane.attach's ctx. data
+// reads datas and covs when the line details draw, so they show what has been read by then.
+function paneCtx(want) {
+  const impl = Checks.implementationOf(ui.lib, ui.lang);
+  if (!impl) return { marks: new Map(), changed: undefined, proofs: false };
+  const lib = ui.lib;
+  const data = { get mutation() { return datas[lib]; }, get coverage() { return coverageOf(lib); } };
+  const file = window.CodeTree.collect(impl, { mutation: datas[lib], coverage: coverageOf(lib) }).files.get(want.file);
+  const lines = ui.source ? linesIn(impl.repo) : null;
+  const changes = lines instanceof Map && lines.size ? lines : null;
+  return { impl, data, source: ui.source, onPr: !!changes, marks: file ? window.CodeTree.lineMarks(file) : new Map(),
+    changed: changes ? changes.get(want.file) : undefined, proofs: false, cov: file ? file.cov : null };
+}
+
 // One language's result as the page shows it, for the toggle's pick.
 function shownResult(r) {
   if (!ui.source || ui.all || !r || r.status !== "done" || r.scope !== "full") return r;
@@ -164,8 +199,10 @@ function gridHtml() {
 const STATE_OF = { caught: "pass", unviable: "zero" };
 const resultCell = m => Checks.cellHtml({ state: STATE_OF[M.word(m.status)] || "fail", text: M.word(m.status) });
 
-// The rows on the linked line get the sel class.
+// The rows on the linked line get the sel class. A file's row opens the file in the code pane, and a
+// mutant's line opens it at that line with the line's details.
 function mutantTable(title, mutants, repo, commit) {
+  const at = f => `data-code="${esc(f)}" data-repo="${esc(repo)}" data-sha="${esc(commit || "HEAD")}"`;
   let h = `<h2>${esc(title)} (${Checks.fmt(mutants.length)})</h2>`;
   h += `<table class="list"><thead><tr><th>Line</th><th>Result</th><th>Mutation</th><th>Code</th><th>Function</th></tr></thead><tbody>`;
   let file = null;
@@ -173,11 +210,10 @@ function mutantTable(title, mutants, repo, commit) {
     if (m.file !== file) {
       file = m.file;
       const n = mutants.filter(x => x.file === file).length;
-      h += `<tr class="file"><td colspan="5" class="path">${esc(file)} <span class="dim">(${Checks.fmt(n)})</span></td></tr>`;
+      h += `<tr class="file"><td colspan="5" class="path" ${at(file)}>${esc(file)} <span class="dim">(${Checks.fmt(n)})</span></td></tr>`;
     }
-    const link = `https://github.com/${repo}/blob/${commit || "HEAD"}/${m.file}#L${m.line}`;
     const sel = deep && m.file === deep.file && m.line === deep.line;
-    h += `<tr${sel ? ` class="sel"` : ""}><td class="n"><a href="${link}" target="_blank">${Checks.fmt(m.line)}</a></td>${resultCell(m)}`
+    h += `<tr${sel ? ` class="sel"` : ""}><td class="n"><a ${at(m.file)} data-line="${m.line}" data-line-open>${Checks.fmt(m.line)}</a></td>${resultCell(m)}`
       + `<td><span class="kind">${esc(m.kind || "")}</span>${esc(m.description || "")}</td>`
       + `<td class="code">${esc(m.source_line || "")}</td><td class="mono">${esc(m.function || "")}</td></tr>`;
   }
@@ -251,6 +287,12 @@ function draw() {
   // The linked line's first mutant scrolls into the middle of the page once; later draws keep the scroll.
   const row = deep && !deep.scrolled && document.querySelector && document.querySelector("#detail tr.sel");
   if (row) { deep.scrolled = true; row.scrollIntoView({ block: "center" }); }
+  // The code pane's marks need the coverage, so it is read while the reader looks at the list. A link's
+  // line opens in the pane once the coverage is read.
+  if (!$("detail").innerHTML || !Checks.implementationOf(ui.lib, ui.lang)) return;
+  const cov = coverageOf(ui.lib);
+  const sel = deep && !deep.opened && cov && cov.phase !== "loading" && document.querySelector && document.querySelector("#detail tr.sel a[data-code]");
+  if (sel) { deep.opened = true; sel.click(); }
 }
 
 // ---------- events ----------
@@ -279,8 +321,10 @@ $("source").addEventListener("change", () => {
 
 ui.lib = Checks.libraryBox($("lib"), v => { ui.lib = v; dropDeep(); draw(); });
 ui.lang = Checks.languageBox($("lang"), v => { ui.lang = v; dropDeep(); draw(); });
-// Any click on the page ends a link's mark. The page's own handlers run first, on the element clicked.
-addEventListener("click", dropDeep);
+window.CodePane.attach($("detail"), $("codePane"), paneCtx);
+// Any click on the page ends a link's mark, but not one that opens the code pane or is inside it. The
+// page's own handlers run first, on the element clicked.
+addEventListener("click", e => { if (!(e.target.closest && e.target.closest("[data-code], #codePane"))) dropDeep(); });
 $("source").value = ui.source;
 load();
 </script>

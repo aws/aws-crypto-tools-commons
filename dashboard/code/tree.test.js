@@ -132,3 +132,38 @@ test("a line's marks keep every mutant on it, caught ones too", () => {
   assert.deepStrictEqual(marks.get(2).allMutants.map(y => y.status), ["killed"]);
   assert.deepStrictEqual([marks.get(2).mutants.length, marks.get(3).allMutants.length], [0, 1]);
 });
+
+test("a cell's column reads each file's requirements, reach findings and folder from collect", () => {
+  const { files } = T.collect(impl, data());
+  const a = files.get("mpl/src/k/a.rs");
+  assert.deepStrictEqual(a.notes.filter(n => n.kind === "C").map(n => [n.line, n.done]), [[1, true], [3, false]]);
+  assert.deepStrictEqual(a.reach.map(x => [x.ok, x.quote, x.line, x.end]), [[true, "", 1, 2], [false, "r2 MUST", 3, 4]]);
+  const tree = T.buildTree([...files.values()].filter(f => !f.server), "mpl");
+  const src = T.findDir(tree, "mpl/src");
+  assert.deepStrictEqual(T.filesUnder(src).map(f => f.f).sort(), ["mpl/src/b.rs", "mpl/src/k/a.rs"]);
+  assert.strictEqual(T.findDir(tree, "mpl/nope"), null);
+});
+
+test("only a cell with something to explain can be clicked", () => {
+  const c = T.cellsOf(T.collect(impl, data()).files.get("mpl/src/b.rs").counts, ctx);
+  assert.deepStrictEqual(Object.keys(c).filter(k => T.explains(c[k])), ["tests", "local", "lines", "mutants", "duvet", "proofs"]);
+  assert.ok(!T.explains({ state: "load", text: "" }));
+});
+
+test("a line with branch sides but no line count is marked from its sides", () => {
+  // Rust's coverage of an #[async_trait] fn: lines 1 and 9 have counts, the body's lines 5 and 6 only
+  // branch sides. The test server took a side of line 5 three times, the local tests once. No test took
+  // a side of line 6.
+  const c = { language: "rust", repository: impl.repo, commit: "abc",
+    server: lines({ "mpl/src/c.rs": { 1: 4, 9: 4 } }),
+    serverBranches: new Map([["mpl/src/c.rs", new Map([[5, new Map([["0,0", 3], ["0,1", 0]])], [6, new Map([["0,0", 0], ["0,1", 0]])]])]]),
+    local: { files: lines({ "mpl/src/c.rs": { 1: 1, 9: 1 } }), branches: new Map([["mpl/src/c.rs", new Map([[5, new Map([["0,0", 0], ["0,1", 1]])]])]]) } };
+  c.files = Cov.mergeFiles(c, "mpl");
+  const marks = T.lineMarks(T.collect(impl, { coverage: { covs: [c] } }).files.get("mpl/src/c.rs"));
+  const at = n => [marks.get(n).server, marks.get(n).local, marks.get(n).run];
+  assert.deepStrictEqual(at(5), [true, true, true]);
+  assert.deepStrictEqual(marks.get(5).fromSides, { server: 3, local: 1 });
+  assert.deepStrictEqual(at(6), [false, false, false]);
+  // A line with its own count keeps it.
+  assert.deepStrictEqual([...at(1), marks.get(1).fromSides], [true, true, true, undefined]);
+});
