@@ -289,7 +289,8 @@ function gridHtml({ langs, lang = "", named = true, blocks }) {
     for (const r of b.rows) {
       const d = `d${(named ? 1 : 0) + (r.depth || 0)}`;
       if (r.heading) { h += `<tr><th class="heading ${d}" colspan="${span}">${escHtml(r.heading)}</th></tr>`; continue; }
-      if (r.fold) { h += `<tr><th class="hidden-rows ${d}" colspan="${span}" ${r.attrs || ""}>${escHtml(r.fold)}</th></tr>`; continue; }
+      // The fold's words wrap inside the grid, so a long one doesn't widen it and move what is beside it.
+      if (r.fold) { h += `<tr><th class="hidden-rows ${d}" colspan="${span}" ${r.attrs || ""}><div class="fit">${escHtml(r.fold)}</div></th></tr>`; continue; }
       const title = r.title ? ` title="${escHtml(r.title)}"` : "";
       h += `<tr${r.lines === 2 ? ' class="two"' : ""}><th class="${d}"${r.attrs ? " " + r.attrs : ""}${title}>${escHtml(r.label)}</th>`;
       r.cells.forEach(({ cell, attrs = "" }, i) => {

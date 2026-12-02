@@ -82,7 +82,9 @@ a, button, select, summary, label:has(input[type=checkbox]), input[type=checkbox
 .cell.same { opacity:.45; }
 .cell.same:hover { opacity:1; }
 /* The fold of a library's checks that a PR doesn't touch. */
-.grid th.hidden-rows { font-weight:400; color:var(--dim); font-size:12px; padding-top:4px; }
+.grid th.hidden-rows { font-weight:400; color:var(--dim); font-size:12px; padding-top:4px; white-space:normal; }
+/* Takes the width the other rows give the cell, and adds none. */
+.grid .fit { width:0; min-width:100%; }
 /* On a PR: only what it touches, or everything on its branch. */
 .all-toggle { display:flex; align-items:center; gap:0; margin:0 0 10px; }
 .all-toggle button { font:inherit; font-size:12px; padding:4px 10px; background:var(--panel); color:var(--dim); border:1px solid var(--line); cursor:pointer; }

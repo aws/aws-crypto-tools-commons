@@ -68,7 +68,7 @@ test("on a PR, only the features whose result differs from main's show, and a fo
   const { els, click } = await open({ main: run([1, 1, 1]), pr: run([1, 1, 0]) }, "?lib=MPL&run=" + encodeURIComponent(PR));
   assert.deepStrictEqual(featureRows(els.grid.innerHTML), ["aws-kms-keyring"]);
   assert.match(els.grid.innerHTML, /data-f="aws-kms-keyring"><span class="cell v-fail"[^>]*>1 failed<small>main: all good<\/small><\/span>/);
-  assert.match(els.grid.innerHTML, /<th class="hidden-rows d1" colspan="2" data-toggle="all">▸ 2 features same as main<\/th>/);
+  assert.match(els.grid.innerHTML, /<th class="hidden-rows d1" colspan="2" data-toggle="all"><div class="fit">▸ 2 features same as main<\/div><\/th>/);
   assert.match(els.grid.innerHTML, /<button data-toggle="all" data-want="" class="on">Only what this PR touches<\/button>/);
 
   // A click on the fold row shows every feature, the same ones faded, and turns on the toggle's second button.
