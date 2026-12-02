@@ -14,13 +14,18 @@ const REPO_DBESDK = "aws/aws-database-encryption-sdk-dynamodb";
 const SPEC_REPORT = "specification_compliance_report";
 
 // The libraries, in the order every page shows them. product names the library's test server in
-// commons; S3EC has none. specs are the spec folders the library's duvet reports cover.
+// commons; S3EC has none. specs are the spec folders the library's duvet reports cover. about says what
+// the library is for, and uses names the libraries it calls, so a change to one of them can break it.
 const LIBRARIES = [
-  { name: "ESDK", product: "esdk", specs: ["client-apis", "data-format"] },
-  { name: "MPL", product: "mpl", specs: ["framework"] },
-  { name: "DB-ESDK", product: "dbesdk", specs: ["dynamodb-encryption-client", "searchable-encryption", "structured-encryption"] },
-  { name: "Primitives", product: "primitives", specs: [] },
-  { name: "S3EC", product: null, specs: ["s3-encryption"] },
+  { name: "ESDK", product: "esdk", specs: ["client-apis", "data-format"], uses: ["MPL", "Primitives"],
+    about: "Encrypts and decrypts data in the AWS Encryption SDK message format." },
+  { name: "MPL", product: "mpl", specs: ["framework"], uses: ["Primitives"],
+    about: "The keyrings and cryptographic materials managers (CMMs) that make and protect data keys." },
+  { name: "DB-ESDK", product: "dbesdk", specs: ["dynamodb-encryption-client", "searchable-encryption", "structured-encryption"],
+    uses: ["MPL", "Primitives"], about: "Encrypts and signs DynamoDB items, and makes searchable encryption beacons." },
+  { name: "Primitives", product: "primitives", specs: [], uses: [],
+    about: "The AES, HMAC, signing and key derivation calls the other libraries make." },
+  { name: "S3EC", product: null, specs: ["s3-encryption"], uses: [], about: "Encrypts and decrypts S3 objects on the client." },
 ];
 const LIBRARY = Object.fromEntries(LIBRARIES.map(l => [l.name, l]));
 
@@ -482,7 +487,7 @@ const summaries = {};
 
 const Checks = { REPO_RUST, REPO_ESDK, REPO_MPL, REPO_DBESDK, SPEC_REPORT, LIBRARIES, LIBRARY, IMPLEMENTATIONS, implementationsOf,
   implementationOf, ownsFile, readLibrary, writeLibrary, libraryBox, LANGUAGES, readLanguage, writeLanguage, languageBox, gridOf,
-  addedLines, prChanges, isLibraryCode, scopeFor, openCheck, STATE_NAMES, cellHtml, legendHtml, pctText, shareCell, fmt, plural,
+  addedLines, prFiles: prFileList, prChanges, isLibraryCode, scopeFor, openCheck, STATE_NAMES, cellHtml, legendHtml, pctText, shareCell, fmt, plural,
   ROWS, ROW, SUMMARIES, applies, rowsOf, cellOf, gridHtml, gridClicks, detailHeadHtml, commitHtml, runHtml,
   COMMONS_REPO, parsePR, sourceHtml, fromHtml, overridesOf, prsFor, ciOf, ciLine, ciFor, showCi,
   defaultBranch, artifactOnMain, artifactsOnCommit, artifactFor, summaries };

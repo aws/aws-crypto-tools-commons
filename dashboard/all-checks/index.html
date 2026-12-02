@@ -119,6 +119,7 @@ $("source").addEventListener("change", () => {
   load();
 });
 
+Side.keepOpen($("side"));
 Checks.libraryBox($("lib"), lib => { ui.lib = lib; load(); });
 Checks.languageBox($("lang"), lang => { ui.lang = lang; load(); });
 $("source").value = ui.source;

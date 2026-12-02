@@ -95,14 +95,27 @@ table.grid { border-collapse:separate; border-spacing:2px; }
    for both. Its width is fixed, so it doesn't move the grid as its facts arrive. */
 .with-side { display:flex; gap:28px; align-items:flex-start; flex-wrap:wrap; }
 .with-side > .main { flex:0 1 auto; min-width:0; }
-.side { flex:0 1 440px; min-width:320px; }
+.side { flex:1 1 560px; min-width:380px; max-width:900px; }
 .side:empty { display:none; }
-.card { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:10px 14px 12px; margin:0 0 14px; }
-.card h2 { margin:0 0 4px; }
+/* A card of context beside the grid: sentences to read, so larger and looser than the grid. */
+.card { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:16px 20px 18px; margin:0 0 16px;
+  font-size:14px; line-height:1.55; }
+.card h2 { margin:0 0 2px; font-size:18px; line-height:1.35; }
 .card h2 a { color:var(--text); }
-.card h3 { margin:14px 0 4px; font-size:13px; font-weight:600; color:var(--dim); }
-.card .list th { width:1%; white-space:nowrap; vertical-align:top; border-bottom-color:#1c2029; }
-.card .list td small { color:var(--dim); }
+.card .meta { color:var(--dim); font-size:13px; }
+.card h3 { margin:20px 0 6px; font-size:15px; font-weight:600; color:var(--text); border-top:1px solid var(--line); padding-top:14px; }
+.card h3 small { font-weight:400; font-size:13px; color:var(--dim); margin-left:6px; }
+.card p { margin:4px 0 8px; }
+.card code { background:var(--bg); border:1px solid var(--line); border-radius:4px; padding:0 4px; font-size:12px; }
+.card ul.findings, .card ul.plain { margin:4px 0 10px; padding-left:18px; }
+.card ul.findings li { margin:0 0 8px; }
+.card ul.plain li { margin:0 0 4px; }
+.card details summary { cursor:pointer; color:var(--blue); margin:4px 0; }
+.card table.ctx { margin:4px 0 10px; font-size:14px; }
+.card table.ctx td { vertical-align:middle; }
+.card table.ctx td:has(> .cell) { width:1%; }
+.card td.nowrap { white-space:nowrap; }
+.card .me { color:var(--blue); font-weight:600; font-size:12px; }
 /* The legend wraps at the grid's width, so a long legend doesn't push the column away from the grid. */
 .with-side > .main .legend { width:0; min-width:100%; }
 
