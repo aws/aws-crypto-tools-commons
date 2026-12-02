@@ -79,9 +79,20 @@
   table.rlist { border-collapse:separate; border-spacing:2px; font-size:12px; margin:2px 0; }
   .rlist td { height:1px; padding:0 6px 0 0; color:var(--dim); }
   .rlist td:has(> .cell) { padding:0; }
-  .list td.req { min-width:240px; max-width:420px; }
-  .list td.test code { word-break:break-all; }
-  .list td.req .q { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+
+  /* Duvet test reach: a row per requirement, which opens to its tests. */
+  .list.reach tr.rreq { cursor:pointer; }
+  .list.reach tr.rreq:hover > td, .list.reach tr.rreq.opened > td { background:rgba(56,139,253,.08); }
+  .list.reach td.rq-text { position:relative; padding-left:24px; }
+  .list.reach td.rq-text .dim { font-size:11px; margin-top:1px; }
+  .list.reach .tw { position:absolute; left:8px; top:4px; color:var(--dim); font-size:11px; }
+  .list.reach tr.rtests > td { padding:4px 8px 8px 24px; background:var(--bg); }
+  .rtest { display:flex; gap:10px; align-items:baseline; flex-wrap:wrap; font-size:12px; padding:2px 0; }
+  .rtest code { word-break:break-all; }
+  .rres { font-size:11px; }
+  .r-pass { color:#56d364; } .r-fail { color:#ff7b72; } .r-warn { color:#e3b341; } .r-zero { color:var(--dim); }
+  /* The code pane here marks only the lines a link is about, so its legend and line hint say nothing. */
+  .code-pane .code-head .legend, .code-pane .code-head > div.dim:last-child { display:none; }
 </style>
 </head>
 <body class="fill">
@@ -107,10 +118,14 @@
   <div class="divider" id="divider"></div>
   <aside class="pane" id="detail"></aside>
 </main>
+<aside class="code-pane" id="codePane"></aside>
 <script src="../test-servers/loader.js"></script>
 <script src="../checks.js"></script>
 <script src="../summaries/duvet.js"></script>
 <script src="../summaries/tests.js"></script>
+<script src="../code/tree.js"></script>
+<script src="../code/pane.js"></script>
+<script src="../code/lines.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const esc = escHtml;
@@ -477,13 +492,18 @@ function reachResult(f, lang) {
   if (f.state === "never-reaches") return { state:"fail", text:"not reached", title:"the test never runs the code under the implementation annotation" };
   if (f.state === "no-region") return { state:"fail", text:"not reached", title:f.detail || "no code under the implementation annotation" };
   if (f.state === "no-coverage") return { state:"zero", text:"not run", title:"not checked: no per-test coverage yet" };
-  const reasons = f.detail && f.detail !== "skipped" ? [f.detail] : [...new Set((f.runs || []).flatMap(r => skipReasons(ui.lib, r.test, lang)))];
+  const reasons = skipsOf(f, lang);
   if (!reasons.length) return { state:"zero", text:"not run", title:"not run: the reach report doesn't say why" };
-  const bugs = reasons.filter(r => r.startsWith("KNOWN BUG ")).map(r => r.slice("KNOWN BUG ".length));
+  const bugs = bugsOf(reasons);
   // A known bug is amber here as in every grid.
   return bugs.length ? { state:"warn", text:"not run", title:`skipped for a known bug: ${bugs.join(", ")}` }
     : { state:"zero", text:"not run", title:`skipped for another reason: ${reasons.join("; ")}` };
 }
+// Why a finding's test didn't run: the reach report's words, or the test server's for each of its runs.
+const skipsOf = (f, lang) => f.detail && f.detail !== "skipped" ? [f.detail]
+  : [...new Set((f.runs || []).flatMap(r => skipReasons(ui.lib, r.test, lang)))];
+// The names of the known bugs among those reasons.
+const bugsOf = reasons => reasons.filter(r => r.startsWith("KNOWN BUG ")).map(r => r.slice("KNOWN BUG ".length));
 function lintLines(s, r) {
   const { conflicts, notes } = D.lint(s, r);
   return conflicts.map(x => `<div class="msg bad">⚠ ${esc(x)}</div>`).join("")
@@ -591,31 +611,74 @@ function renderLists() {
   $("lists").innerHTML = h;
 }
 
-// ---------- Duvet test reach: one library's test annotations in one language ----------
+// ---------- Duvet test reach: one library's requirements in one language ----------
 // Each finding of a reach report is one test annotation: whether its test runs the code under the
-// implementation annotation of the requirement it cites. The ones not reached come first.
-const REACH_ORDER = { "never-reaches":0, "no-region":1, "not-run":2, "no-coverage":3, ok:4 };
-// "spec/client-apis/encrypt.md#behavior" -> "client-apis/encrypt#behavior".
-const targetName = t => t.replace(/^(spec|specification|aws-encryption-sdk-specification)\//, "").replace(/\.md#/, "#");
+// implementation annotation of the requirement it cites. The list has a row per requirement, made of
+// the findings that name the same spec, section and quote. A row opens in place to its tests, and each
+// test's "test" and "code" links open the test annotation and the requirement's code in the code pane.
+// A finding's rank, worst first: not reached, not run, reached.
+const RANK = { "never-reaches":0, "no-region":0, "not-run":1, "no-coverage":1, ok:2 };
+// The keys of the open rows.
+const reachOpen = new Set();
+// The findings of report c as requirements, worst first, then in spec order:
+// [{key, s, sec, q, fs, rank, at}]. at is [spec, requirement] place in the duvet report.
+function reachReqs(c) {
+  const specs = specsAll(), m = new Map();
+  for (const f of c.reach.findings) {
+    const t = f.requirement.target.replace(/^(spec|specification|aws-encryption-sdk-specification)\//, "");
+    const i = t.lastIndexOf("#"), s = i < 0 ? t : t.slice(0, i), sec = i < 0 ? "" : t.slice(i + 1);
+    const key = s + "#" + sec + "|" + letterOnly(f.requirement.quote);
+    if (!m.has(key)) {
+      const reqs = c.specs?.[s]?.reqs || [], l = letterOnly(f.requirement.quote);
+      const n = reqs.findIndex(r => r.sec === sec && letterOnly(r.q) === l);
+      const si = specs.indexOf(s);
+      m.set(key, { key, s, sec, q:f.requirement.quote, fs:[], at:[si < 0 ? specs.length : si, n < 0 ? reqs.length : n] });
+    }
+    m.get(key).fs.push(f);
+  }
+  const out = [...m.values()];
+  for (const x of out) x.rank = Math.min(...x.fs.map(f => RANK[f.state] ?? 0));
+  return out.sort((a, b) => a.rank - b.rank || a.at[0] - b.at[0] || a.at[1] - b.at[1]);
+}
+// A requirement's cell: its worst finding's, with a known bug's amber over a plain "not run". With more
+// than one test, the text counts the ones that reach the code.
+function reqResult(x) {
+  const rs = x.fs.map(f => ({ f, res:reachResult(f, ui.lang) }));
+  const worst = rs.filter(y => (RANK[y.f.state] ?? 0) === x.rank);
+  const cell = (worst.find(y => y.res.state === "warn") || worst[0]).res;
+  if (rs.length === 1) return cell;
+  const ok = x.fs.filter(f => f.state === "ok").length;
+  return { ...cell, text:`${ok} of ${rs.length} reached`, title:rs.map(y => `${(y.f.tests || []).join(", ")}: ${y.res.title || y.res.text}`).join("\n") };
+}
+// A link that opens lines a to b of a file at a commit in the code pane.
+const paneLink = (word, repo, sha, file, a, b) =>
+  `<a data-code="${esc(file)}" data-repo="${esc(repo)}" data-sha="${esc(sha)}" data-line="${a}" data-end="${b || a}">${word}</a>`;
+// One test under an open requirement: its name and result, the known bug that keeps it from running,
+// and its two links.
+function reachTestHtml(c, f) {
+  const res = reachResult(f, ui.lang), t = f.test_annotation, code = f.implementations.find(i => i.region);
+  const bugs = f.state === "not-run" ? bugsOf(skipsOf(f, ui.lang)) : [];
+  const why = bugs.length ? `known bug: ${bugs.join(", ")}` : res.state === "fail" && !code ? res.title : "";
+  return `<div class="rtest"><code>${esc((f.tests || []).join(", ") || t.path.split("/").pop())}</code>`
+    + `<span class="rres r-${res.state}" title="${esc(res.title || "")}">${res.text}</span>`
+    + (why ? `<span class="why">${esc(why)}</span>` : "")
+    + paneLink("test", t.repository, t.commit, t.path, t.line, t.end)
+    + (code ? paneLink("code", c.reach.repository, c.reach.commit, code.path, code.region[0], code.region[1]) : "") + `</div>`;
+}
 function reachListHtml() {
   const c = colOf(ui.lang);
   if (!c || !c.reach) return `<div class="note">No test reach check for this code.</div>`;
   // The grid's cell already says why a report is missing.
   if (c.reach.state !== "done") return "";
-  const rows = c.reach.findings.slice().sort((a, b) => REACH_ORDER[a.state] - REACH_ORDER[b.state]
-    || a.test_annotation.path.localeCompare(b.test_annotation.path) || a.test_annotation.line - b.test_annotation.line);
-  if (!rows.length) return `<div class="note">${c.reach.mode === "changed" ? "The PR changes no test annotation." : "No test annotation to check."}</div>`;
-  return `<h2>Test annotations <small>${Checks.fmt(rows.length)}</small></h2><table class="list"><tr><th>Result</th><th>Test annotation</th><th>Test</th><th>Requirement</th><th>Code</th></tr>`
-    + rows.map(f => {
-      const t = f.test_annotation;
-      const res = reachResult(f, ui.lang);
-      // A finding with no code to link says why in the words of its cell's tooltip.
-      const code = f.state === "ok" || f.state === "never-reaches" ? codeLinks(c, f) : `<span class="why">${esc(res.title)}</span>`;
-      return `<tr>${Checks.cellHtml(res)}`
-        + `<td><a href="${blobLink(t.repository, t.commit, t.path, t.line, t.end)}" target="_blank"><code>${esc(t.path.split("/").pop())}:${t.line}</code></a></td>`
-        + `<td class="test"><code>${esc((f.tests || []).join(", "))}</code></td>`
-        + `<td class="req"><div class="dim">${esc(targetName(f.requirement.target))}</div><div class="q" title="${esc(f.requirement.quote)}">${esc(plain(f.requirement.quote))}</div></td>`
-        + `<td>${code}</td></tr>`;
+  const reqs = reachReqs(c);
+  if (!reqs.length) return `<div class="note">${c.reach.mode === "changed" ? "The PR changes no test annotation." : "No test annotation to check."}</div>`;
+  return `<h2>Requirements <small>${Checks.fmt(reqs.length)}</small></h2><table class="list reach"><tr><th>Result</th><th>Requirement</th></tr>`
+    + reqs.map(x => {
+      const open = reachOpen.has(x.key);
+      const where = `${x.s.split("/").pop().replace(/\.md$/, "")}${x.sec ? ` · ${x.sec}` : ""}`;
+      return `<tr class="rreq${open ? " opened" : ""}" data-rreq="${esc(x.key)}">${Checks.cellHtml(reqResult(x))}`
+        + `<td class="rq-text"><span class="tw">${open ? "▾" : "▸"}</span><div>${esc(plain(x.q).replace(/^\s*[-*]\s+/, ""))}</div><div class="dim">${esc(where)}</div></td></tr>`
+        + (open ? `<tr class="rtests"><td colspan="2">${x.fs.map(f => reachTestHtml(c, f)).join("")}</td></tr>` : "");
     }).join("") + `</table>`;
 }
 
@@ -699,6 +762,12 @@ document.body.addEventListener("click", e => {
   }
   const lt = e.target.closest("[data-col]");
   if (lt && $("detail").contains(lt)) { ui.col = lt.dataset.col; renderDetail(); return; }
+  const rr = e.target.closest("[data-rreq]");
+  if (rr) {
+    const k = rr.dataset.rreq;
+    if (!reachOpen.delete(k)) reachOpen.add(k);
+    $("lists").innerHTML = reachListHtml(); return;
+  }
   const row = e.target.closest("[data-row]");
   if (row) { ui.open = ui.open === row.dataset.row ? null : row.dataset.row; renderDetail(); return; }
   const rq = e.target.closest("[data-req]");
@@ -718,6 +787,10 @@ $("source").addEventListener("change", () => {
   ui.sel = ui.req = ui.open = null;
   loadAll();
 });
+
+// A "test" or "code" link of Duvet test reach opens its file in the code pane at its lines. The pane
+// has no check marks here: the lines the link is about are what it shows.
+if (window.CodePane) CodePane.attach($("lists"), $("codePane"), () => ({ marks:new Map(), proofs:false, note:"" }));
 
 // The divider between the grid and the pane drags to resize them.
 $("divider").addEventListener("mousedown", e => {

@@ -102,3 +102,42 @@ test("?spec= for a spec the library has no report of says so in one line", async
   const els = await open("?run=&lib=MPL&lang=rust&spec=" + encodeURIComponent("framework/gone.md#x"), COLUMNS);
   assert.match(els.msg.innerHTML, /^<div class="note">MPL has no duvet report of framework\/gone.md#x.<\/div>/);
 });
+
+// The same report with a reach report: two tests cite the first requirement, one of which misses its
+// code, and one test cites the second.
+const finding = (quote, state, test, line) => ({ state, tests: [test],
+  requirement: { target: "spec/" + SPEC + "#ondecrypt", quote },
+  test_annotation: { repository: "aws/aws-crypto-tools-commons", commit: "c1", path: "mpl/T.java", line, end: line },
+  implementations: [{ path: "mpl/src/k.rs", line: 3, region: [4, 6] }] });
+const REACH = [{ ...COLUMNS[0], reach: { state: "done", mode: "all", repository: "aws/aws-crypto-tools-rust", commit: "r1", findings: [
+  finding("It MUST call [KMS](kms.md) Decrypt.", "ok", "T#calls", 20),
+  finding("The keyring MUST fail.", "ok", "T#fails", 10),
+  finding("The keyring MUST fail.", "never-reaches", "T#failsAgain", 12)] } }];
+
+test("test reach has a row per requirement, the ones not reached first, and no links in the rows", async () => {
+  const els = await open("?run=&view=reach&lib=MPL&lang=rust", REACH);
+  const h = els.lists.innerHTML;
+  assert.match(h, /<h2>Requirements <small>2<\/small><\/h2>/);
+  assert.match(h, /<tr><th>Result<\/th><th>Requirement<\/th><\/tr>/);
+  const rows = [...h.matchAll(/<tr class="rreq" data-rreq="[^"]*">([\s\S]*?)<\/tr>/g)].map(m => m[1]);
+  assert.strictEqual(rows.length, 2);
+  assert.match(rows[0], /1 of 2 reached[\s\S]*The keyring MUST fail\.<\/div><div class="dim">aws-kms-keyring · ondecrypt<\/div>/);
+  assert.match(rows[1], /reached[\s\S]*It MUST call KMS Decrypt\./);
+  assert.doesNotMatch(h, /<a |rtests/);
+});
+
+test("an open requirement lists its tests, each with a test and a code link to the code pane", async () => {
+  const els = await open("?run=&view=reach&lib=MPL&lang=rust", REACH);
+  const key = els.lists.innerHTML.match(/data-rreq="([^"]*)"/)[1].replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
+  const click = target => els.body.on.click.forEach(f => f({ target }));
+  click({ closest: sel => sel === "[data-rreq]" ? { dataset: { rreq: key } } : null });
+  const h = els.lists.innerHTML;
+  assert.match(h, /<tr class="rreq opened"/);
+  assert.match(h, /<code>T#failsAgain<\/code><span class="rres r-fail"[^>]*>not reached<\/span>/);
+  assert.match(h, /<a data-code="mpl\/T.java" data-repo="aws\/aws-crypto-tools-commons" data-sha="c1" data-line="12" data-end="12">test<\/a>/);
+  assert.match(h, /<a data-code="mpl\/src\/k.rs" data-repo="aws\/aws-crypto-tools-rust" data-sha="r1" data-line="4" data-end="6">code<\/a>/);
+  assert.doesNotMatch(h, /github\.com/);
+  // A second click closes it.
+  click({ closest: sel => sel === "[data-rreq]" ? { dataset: { rreq: key } } : null });
+  assert.doesNotMatch(els.lists.innerHTML, /rtests/);
+});
