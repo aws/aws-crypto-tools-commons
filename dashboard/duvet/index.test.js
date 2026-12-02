@@ -41,10 +41,15 @@ test("a spec with no report on main is not faded", () => {
 // Runs the whole page with a stand-in GitHub that knows nothing, and stand-ins for the page's elements.
 // query is the page's URL query. Returns the elements, for what the page drew in them.
 // columns, when given, are the Duvet summary's columns for every library, in place of what it reads.
-async function open(query, columns = null) {
+// files, when given, maps a part of a GitHub API URL to the text it returns.
+async function open(query, columns = null, files = {}) {
   const read = f => fs.readFileSync(path.join(__dirname, f), "utf8");
   const inline = html.split("<script>")[1].split("</script>")[0];
-  const fetch = async () => ({ ok: false, status: 404, json: async () => ({}), text: async () => "" });
+  const fetch = async url => {
+    const hit = Object.entries(files).find(([part]) => url.includes(part));
+    return hit ? { ok: true, status: 200, json: async () => JSON.parse(hit[1]), text: async () => hit[1] }
+      : { ok: false, status: 404, json: async () => ({}), text: async () => "" };
+  };
   const els = {};
   const node = () => ({ innerHTML: "", value: "", hidden: false, dataset: {}, on: {}, style: { setProperty() {} },
     classList: { add() {}, remove() {}, toggle() {} }, addEventListener(type, f) { (this.on[type] ??= []).push(f); } });
@@ -53,7 +58,7 @@ async function open(query, columns = null) {
   els.body = doc.body;
   const stub = columns ? `Checks.summaries.duvet.load = (lib, source, tell) => tell({ lib, source, loading: false, error: null, prs: [], columns: ${JSON.stringify(columns)} });` : "";
   const code = read("../test-servers/loader.js") + "\n" + read("../checks.js") + "\nconst Checks = window.Checks;\n"
-    + read("../summaries/duvet.js") + "\n" + read("../summaries/tests.js") + "\n" + stub + "\n" + inline;
+    + read("../summaries/duvet.js") + "\n" + read("../summaries/tests.js") + "\n" + read("../code/tree.js") + "\n" + stub + "\n" + inline;
   new Function("window", "document", "fetch", "location", "localStorage", "sessionStorage", "history", "requestAnimationFrame", code)(
     { parent: { postMessage() {} }, postMessage() {} }, doc, fetch, { search: query, origin: "http://x" },
     storage(), storage(), { replaceState() {} }, f => setTimeout(f, 0));
@@ -140,4 +145,103 @@ test("an open requirement lists its tests, each with a test and a code link to t
   // A second click closes it.
   click({ closest: sel => sel === "[data-rreq]" ? { dataset: { rreq: key } } : null });
   assert.doesNotMatch(els.lists.innerHTML, /rtests/);
+});
+
+// The page's "code snippets" section on its own, with the page's own plain and letterOnly.
+const helper = name => html.match(new RegExp(`^const ${name} = .*$`, "m"))[0];
+const snippets = html.split("// ---------- code snippets ----------")[1].split("// ---------- code snippets: reading ----------")[0];
+const { snippetRange, blocksOf, cites } = new Function(`${helper("plain")}\n${helper("letterOnly")}\n${snippets}\nreturn { snippetRange, blocksOf, cites };`)();
+
+// A file in the shape the MPL's rust code has: an annotation inside a function, over a call that spans
+// lines, and two annotations stacked over one line.
+const RUST = [
+  "fn on_decrypt() {",                                                   // 1
+  "    //= aws-encryption-sdk-specification/framework/aws-kms/aws-kms-keyring.md#ondecrypt", // 2
+  "    //# The keyring MUST fail.",                                      // 3
+  "    let e = decrypt(",                                                // 4
+  "        \"a ) string\",",                                             // 5
+  "    )?;",                                                             // 6
+  "    more();",                                                         // 7
+  "    //= aws-encryption-sdk-specification/framework/aws-kms/aws-kms-keyring.md#ondecrypt", // 8
+  "    //= type=implication",                                            // 9
+  "    //# It MUST call",                                                // 10
+  "    //# KMS Decrypt.",                                                // 11
+  "    //= aws-encryption-sdk-specification/framework/aws-kms/aws-kms-keyring.md#onencrypt", // 12
+  "    //# Something else.",                                             // 13
+  "    if ok {",                                                         // 14
+  "        go();",                                                       // 15
+  "    }",                                                               // 16
+  "}",                                                                  // 17
+];
+
+test("a snippet is the annotation and the statement under it, from any line of the annotation", () => {
+  const want = { start: 2, blockEnd: 3, code: 4, end: 6, more: false };
+  assert.deepStrictEqual(snippetRange(RUST, 2), want);
+  assert.deepStrictEqual(snippetRange(RUST, 3), want);
+});
+
+test("annotations stacked over the code are skipped, and a block runs to its closing brace", () => {
+  assert.deepStrictEqual(snippetRange(RUST, 8), { start: 8, blockEnd: 11, code: 14, end: 16, more: false });
+});
+
+test("the code under an annotation may start after blank lines and an empty comment line", () => {
+  const lines = ["//= a.md#s", "//# q", "//", "", "// why: a comment", "run();", "next();"];
+  assert.deepStrictEqual(snippetRange(lines, 1), { start: 1, blockEnd: 2, code: 5, end: 6, more: false });
+});
+
+test("a snippet stops before the brace that closes the block around it, and at its line limit", () => {
+  const lines = ["fn f() {", "    //= a.md#s", "    //# q", "}"];
+  assert.deepStrictEqual(snippetRange(lines, 2), { start: 2, blockEnd: 3, code: 4, end: 3, more: false });
+  const long = ["//= a.md#s", "//# q", "fn f() {", ...Array(20).fill("    x();"), "}"];
+  const got = snippetRange(long, 1);
+  assert.deepStrictEqual([got.code, got.end, got.more], [3, 12, true]);
+  assert.strictEqual(snippetRange(long, 99), null);
+});
+
+test("a generated file names each annotation's test class, and an annotation cites a requirement by section and quote", () => {
+  const gen = ["// Generated by test-server-common/tools/duvet_test_annotations.py from a", "// test-server dry run.", "",
+    "// KeyringContract#failsOnBadKey", "//= spec/framework/aws-kms/aws-kms-keyring.md#ondecrypt", "//= type=test", "//# The keyring MUST fail."];
+  const [b] = blocksOf(gen);
+  assert.deepStrictEqual([b.line, b.cls, b.target], [5, "KeyringContract", "spec/framework/aws-kms/aws-kms-keyring.md#ondecrypt"]);
+  assert.ok(cites(b, { sec: "ondecrypt", q: "The keyring MUST fail." }));
+  assert.ok(!cites(b, { sec: "onencrypt", q: "The keyring MUST fail." }));
+  assert.ok(cites(blocksOf(RUST)[1], { sec: "ondecrypt", q: "It MUST call [KMS](kms.md) Decrypt." }));
+});
+
+// The rust report next to a java one that has the same spec but no annotation on the open requirement.
+const TWO = [{ ...COLUMNS[0], specs: { [SPEC]: { title: "AWS KMS Keyring", reqs: [
+  { sec: "ondecrypt", lvl: "MUST", q: "The keyring MUST fail.", ann: [["C", "src/k.rs", 3, ""]] }] } } },
+{ ...COLUMNS[0], key: "java-native", label: "java-native", langs: ["java-native"], repo: "aws/aws-crypto-tools-java",
+  specs: { [SPEC]: { title: "AWS KMS Keyring", reqs: [{ sec: "ondecrypt", lvl: "MUST", q: "The keyring MUST fail.", ann: [] }] } } }];
+const FILE = { "repos/aws/aws-crypto-tools-rust/contents/mpl/src/k.rs?ref=r": RUST.join("\n") };
+const QUOTE = "&quote=" + encodeURIComponent("The keyring MUST fail.");
+const settle = () => new Promise(r => setTimeout(r, 50));
+
+test("an open requirement shows each annotation's code, with a code pane link and a GitHub link", async () => {
+  const els = await open(AT + QUOTE, TWO, FILE);
+  await settle();
+  const h = els.detail.innerHTML;
+  assert.match(h, /<span class="kind k-C">code<\/span><code class="dim">mpl\/src\/k.rs:2<\/code>/);
+  const rows = [...h.matchAll(/<td class="ln">(\d+)<\/td>/g)].map(m => +m[1]);
+  assert.deepStrictEqual(rows, [2, 3, 4, 5, 6]);
+  assert.match(h, /<a data-code="mpl\/src\/k.rs" data-repo="aws\/aws-crypto-tools-rust" data-sha="r" data-line="2" data-end="6">open<\/a>/);
+  assert.match(h, /href="https:\/\/github.com\/aws\/aws-crypto-tools-rust\/blob\/r\/mpl\/src\/k.rs#L2-L6" target="_blank">GitHub ↗<\/a>/);
+  // With rust picked, only rust shows, and a link opens every language.
+  assert.doesNotMatch(h, /java-native: not annotated/);
+  assert.match(h, /Every language ⤢/);
+});
+
+test("with the Language box empty, every language with a report shows, and one with no annotation says so", async () => {
+  const els = await open("?run=&lib=MPL&spec=" + encodeURIComponent(SPEC + "#ondecrypt") + QUOTE, TWO, FILE);
+  await settle();
+  const h = els.detail.innerHTML;
+  assert.match(h, /<h4>rust <span class="st part">code or test only<\/span><\/h4>/);
+  assert.match(h, /<div class="msg">java-native: not annotated<\/div>/);
+  assert.doesNotMatch(h, /Every language/);
+});
+
+test("a file that can't be read says so under its annotation", async () => {
+  const els = await open(AT + QUOTE, TWO);
+  await settle();
+  assert.match(els.detail.innerHTML, /<span class="kind k-C">code<\/span><code class="dim">src\/k.rs:3<\/code><\/div><div class="msg bad">Couldn't read it: GitHub 404/);
 });
