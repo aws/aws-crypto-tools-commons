@@ -1,0 +1,95 @@
+// dashboard/code/pane.js: one file of a commit over the right part of the page, with a column of marks
+// on each line for what the checks found there. The Code page and All checks' side column open it.
+// The marks come from CodeTree.lineMarks (tree.js); this file only draws them. Load it after
+// ../test-servers/loader.js, ../checks.js and tree.js.
+(() => {
+"use strict";
+const node = typeof module !== "undefined";
+const C = node ? require("../checks.js") : window.Checks;
+const P = node ? require("../summaries/proofs.js") : C.summaries.proofs;
+const M = node ? require("../summaries/mutation.js") : C.summaries.mutation;
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const md = s => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank">$1</a>');
+const reading = `<span class="dim"><i class="spin"></i>reading…</span>`;
+// The words for a duvet annotation's kind, as the report's letters.
+const NOTE_KIND = { C: "code", T: "test", I: "implied", E: "exception", D: "todo" };
+
+// The marks of one line, in the order the legend names them.
+function marksHtml(m, proofs) {
+  if (!m) return "";
+  const out = [];
+  if (m.run !== undefined) out.push(m.run
+    ? `${m.server ? `<i class="m-srv" title="the test server ran this line">S</i>` : ""}${m.local ? `<i class="m-loc" title="the local tests ran this line">L</i>` : ""}`
+    : `<i class="m-bad" title="no test runs this line">●</i>`);
+  if (m.br && m.br[0] < m.br[1]) out.push(`<i class="m-br" title="${m.br[0]} of ${m.br[1]} branch sides taken">◐</i>`);
+  if (m.mutants.length) out.push(`<i class="m-bad" title="${esc(m.mutants.map(y => `mutant ${M.word(y.status)}: ${y.description || ""}`).join("\n"))}">M</i>`);
+  if (m.notes.length) out.push(`<i class="m-duvet" title="${esc(m.notes.map(n => `duvet ${NOTE_KIND[n.kind] || n.kind}: ${n.text}`).join("\n"))}">D</i>`);
+  if (m.reach === false) out.push(`<i class="m-bad" title="${esc(`a duvet test never runs this code${m.reachWhy ? `: ${m.reachWhy}` : ""}`)}">R</i>`);
+  if (proofs && m.proof) out.push(`<i class="m-proof p-${esc(m.proof)}" title="Verus: ${esc(P.KINDS[m.proof] || m.proof)}">P</i>`);
+  return out.join("");
+}
+
+function legendHtml({ proofs, changed, findings }) {
+  return `<div class="legend"><span><i class="m-srv">S</i>the test server runs it</span><span><i class="m-loc">L</i>local tests run it</span>`
+    + `<span><i class="m-bad">●</i>no test runs it</span><span><i class="m-br">◐</i>branch side not taken</span>`
+    + `<span><i class="m-bad">M</i>mutant survives</span><span><i class="m-duvet">D</i>duvet annotation</span>`
+    + `<span><i class="m-bad">R</i>a duvet test never runs it</span>`
+    + (proofs ? Object.keys(P.KINDS).map(k => `<span><i class="m-proof p-${k}">P</i>${esc(P.KINDS[k])}</span>`).join("") : "")
+    + (findings ? `<span><i class="sw-found"></i>a finding</span>` : "")
+    + (changed ? `<span><i class="sw-changed"></i>changed in this PR</span><span><i class="sw-same"></i>not changed in this PR</span>` : "") + `</div>`;
+}
+
+// The pane's HTML for one file. marks is CodeTree.lineMarks' Map, changed the Set of lines the PR adds or
+// changes (or null), findings the PR's findings in the file (All checks only), note a line under the
+// file's name, like what the file's counts are.
+function html({ repo, sha, file, line, end, marks, changed, findings, proofs, note }, lines) {
+  const mine = (findings || []).filter(f => f.file === file && f.line);
+  const hit = n => mine.filter(f => n >= f.line && n <= (f.end_line || f.line));
+  const rows = lines.map((text, k) => {
+    const n = k + 1, fs = hit(n);
+    // On a PR, each line is either one it adds or changes, or one it leaves as it was, which is faded.
+    const pr = changed ? (changed.has(n) ? "changed" : "same") : "";
+    const cls = [fs.length ? "found" : "", pr, n === line ? "here" : ""].filter(Boolean).join(" ");
+    const after = fs.length && n === (end || line) ? `<tr class="note"><td></td><td></td><td>${fs.map(f => `<b>${esc(f.title)}</b> ${md(f.what || "")}`).join("<br>")}</td></tr>` : "";
+    return `<tr class="${cls}" id="code-L${n}"><td class="ln">${n}</td><td class="mk">${marksHtml(marks.get(n), proofs)}</td><td class="src">${esc(text) || " "}</td></tr>${after}`;
+  }).join("");
+  return `<div class="code-head"><button class="close" data-code-close title="Close">×</button>`
+    + `<h3><a href="https://github.com/${esc(repo)}/blob/${esc(sha)}/${esc(file)}${line ? `#L${line}` : ""}" target="_blank">${esc(file)}</a></h3>`
+    + legendHtml({ proofs, changed: !!changed, findings: findings !== undefined })
+    + `${note ? `<div class="dim">${note}</div>` : ""}</div><table class="code"><tbody>${rows}</tbody></table>`;
+}
+
+// Opens a file in pane when something inside root with data-code is clicked: data-code is the file,
+// data-repo and data-sha the commit, data-line and data-end the lines to show. ctx(want) returns
+// {marks, changed, findings, proofs, note}, or a promise of it, for the page as it is drawn now.
+function attach(root, pane, ctx) {
+  const close = () => { pane.classList.remove("open"); pane.innerHTML = ""; delete pane.dataset.file; };
+  root.addEventListener("click", async e => {
+    const a = e.target.closest("[data-code]");
+    if (!a) return;
+    e.preventDefault();
+    const want = { repo: a.dataset.repo, sha: a.dataset.sha, file: a.dataset.code, line: +a.dataset.line || 0, end: +a.dataset.end || 0 };
+    pane.classList.add("open");
+    pane.dataset.file = want.file;
+    pane.innerHTML = `<div class="code-head"><button class="close" data-code-close>×</button><h3>${esc(want.file)}</h3><p>${reading}</p></div>`;
+    let lines, got;
+    try {
+      [lines, got] = await Promise.all([ghRaw(want.repo, want.file, want.sha).then(t => t.split("\n")), ctx(want)]);
+    } catch (err) {
+      pane.innerHTML = `<div class="code-head"><button class="close" data-code-close>×</button><h3>${esc(want.file)}</h3>`
+        + `<p class="errors">Couldn't read it: ${esc(err.message || err)}</p></div>`;
+      return;
+    }
+    if (pane.dataset.file !== want.file) return;
+    pane.innerHTML = html({ ...want, ...got }, lines);
+    const at = pane.querySelector(`#code-L${want.line}`);
+    if (at) at.scrollIntoView({ block: "center" });
+  });
+  pane.addEventListener("click", e => { if (e.target.closest("[data-code-close]")) close(); });
+  if (typeof document !== "undefined" && document.addEventListener) document.addEventListener("keydown", e => { if (e.key === "Escape") close(); });
+}
+
+const CodePane = { html, attach, marksHtml };
+if (node) module.exports = CodePane;
+else window.CodePane = CodePane;
+})();

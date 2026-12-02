@@ -26,6 +26,8 @@ jobs:
         run: node --test dashboard/all-checks/index.test.js
       - name: All checks side column
         run: node --test dashboard/all-checks/side.test.js
+      - name: Code page's counts per file and folder
+        run: node --test dashboard/code/tree.test.js
       - name: Fuzz summary
         run: node --test dashboard/summaries/fuzz.test.js
       - name: Mutation testing summary

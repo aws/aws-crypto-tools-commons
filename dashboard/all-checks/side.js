@@ -317,59 +317,23 @@ function html({ source, lang, impls, datas, onRead }) {
 }
 
 // ---------- the code pane ----------
-// One file of a commit, with each line marked by what the checks found on it: whether a test ran it, a
-// branch side no test took, a mutant that survived, and the lines a finding is about. The marks come from
-// the data All checks already read for the code that holds the file.
-function codeHtml({ repo, sha, file, line, end, impls, datas, findings, changed }, lines) {
-  const impl = [...impls].filter(i => i.repo === repo && C.ownsFile(i, file))
-    .sort((a, b) => Math.max(0, ...(b.dirs || []).map(x => x.length)) - Math.max(0, ...(a.dirs || []).map(x => x.length)))[0];
-  const d = impl ? datas[impl.lib] || {} : {};
-  const cov = impl && d.coverage ? C.summaries.coverage.covOf(d.coverage, impl.lang) : null;
-  const x = cov && cov.files.find(y => y.f === file);
-  const m = impl && d.mutation && d.mutation.langs && d.mutation.langs[impl.lang];
-  const mutants = m && m.status === "done" ? m.parts.flatMap(p => p.results.mutants || []).filter(y => y.file === file && (y.status === "survived" || y.status === "not_covered")) : [];
-  const mine = (findings || []).filter(f => f.file === file && f.line);
-  const hit = n => mine.filter(f => n >= f.line && n <= (f.end_line || f.line));
-  const rows = lines.map((text, k) => {
-    const n = k + 1, ran = x && (x.server.get(n) > 0 || x.local.get(n) > 0), known = x && (x.server.has(n) || x.local.has(n));
-    const [taken, of] = (x && x.branchLines.get(n)) || [0, 0];
-    const ms = mutants.filter(y => y.line === n), fs = hit(n);
-    const marks = [known ? (ran ? `<i class="m-ok" title="a test runs this line">●</i>` : `<i class="m-bad" title="no test runs this line">●</i>`) : "",
-      of && taken < of ? `<i class="m-br" title="${taken} of ${of} branch sides taken">◐</i>` : "",
-      ms.length ? `<i class="m-bad" title="${esc(ms.map(y => `mutant ${C.summaries.mutation.word(y.status)}: ${y.description || ""}`).join("\n"))}">M</i>` : ""].join("");
-    const cls = [fs.length ? "found" : "", changed && changed.has(n) ? "changed" : "", n === line ? "here" : ""].filter(Boolean).join(" ");
-    const note = fs.length ? `<tr class="note"><td></td><td></td><td>${fs.map(f => `<b>${esc(f.title)}</b> ${md(f.what || "")}`).join("<br>")}</td></tr>` : "";
-    return `<tr class="${cls}" id="code-L${n}"><td class="ln">${n}</td><td class="mk">${marks}</td><td class="src">${esc(text) || " "}</td></tr>${n === (end || line) ? note : ""}`;
-  }).join("");
-  return `<div class="code-head"><button class="close" data-code-close title="Close">×</button>`
-    + `<h3><a href="https://github.com/${esc(repo)}/blob/${esc(sha)}/${esc(file)}${line ? `#L${line}` : ""}" target="_blank">${esc(file)}</a></h3>`
-    + `<div class="legend"><span><i class="m-ok">●</i>a test runs it</span><span><i class="m-bad">●</i>no test runs it</span>`
-    + `<span><i class="m-br">◐</i>branch side not taken</span><span><i class="m-bad">M</i>mutant survives</span><span><i class="sw-found"></i>a finding</span>`
-    + `${changed ? `<span><i class="sw-changed"></i>changed in this PR</span>` : ""}</div>`
-    + `${cov ? "" : `<div class="dim">No coverage for this file.</div>`}</div><table class="code"><tbody>${rows}</tbody></table>`;
-}
-
-// Makes the "code" links inside root open their file in pane. ctx() returns {impls, datas, findings, prs}
+// Makes the "code" links inside root open their file in pane (../code/pane.js), with each line marked by
+// what the checks found on it (../code/tree.js) and the lines a finding is about. The marks come from the
+// data All checks already read for the code that holds the file. ctx() returns {impls, datas, findings, prs}
 // for the page as it is now drawn.
 function codePane(root, pane, ctx) {
-  const close = () => { pane.classList.remove("open"); pane.innerHTML = ""; };
-  root.addEventListener("click", async e => {
-    const a = e.target.closest("[data-code]");
-    if (!a) return;
-    e.preventDefault();
-    const want = { repo: a.dataset.repo, sha: a.dataset.sha, file: a.dataset.code, line: +a.dataset.line || 0, end: +a.dataset.end || 0 };
-    pane.classList.add("open");
-    pane.innerHTML = `<div class="code-head"><button class="close" data-code-close>×</button><h3>${esc(want.file)}</h3><p>${reading}</p></div>`;
+  window.CodePane.attach(root, pane, async want => {
     const c = ctx();
+    // The code whose folder holds the file most closely, like esdk/shims/aws-esdk-cpp/ over esdk/.
+    const depth = i => Math.max(0, ...(i.dirs || []).map(x => x.length));
+    const impl = c.impls.filter(i => i.repo === want.repo && C.ownsFile(i, want.file)).sort((a, b) => depth(b) - depth(a))[0];
+    const T = window.CodeTree;
+    const file = impl && T.collect(impl, c.datas[impl.lib] || {}).files.get(want.file);
     const p = (c.prs || []).find(q => q.repo === want.repo);
-    const [lines, changes] = await Promise.all([ghRaw(want.repo, want.file, want.sha).then(t => t.split("\n")),
-      p ? C.prChanges(p).catch(() => null) : null]);
-    pane.innerHTML = codeHtml({ ...want, ...c, changed: changes && changes.get(want.file) }, lines);
-    const at = pane.querySelector(`#code-L${want.line}`);
-    if (at) at.scrollIntoView({ block: "center" });
+    const changes = p ? await C.prChanges(p).catch(() => null) : null;
+    return { marks: file ? T.lineMarks(file) : new Map(), changed: changes && changes.get(want.file), findings: c.findings || [],
+      proofs: !!(impl && impl.proofs !== undefined), note: file && file.cov ? "" : "No coverage for this file." };
   });
-  pane.addEventListener("click", e => { if (e.target.closest("[data-code-close]")) close(); });
-  if (document.addEventListener) document.addEventListener("keydown", e => { if (e.key === "Escape") close(); });
 }
 
 // The findings the code pane marks, once they are read: those of the PR in the PR box.
