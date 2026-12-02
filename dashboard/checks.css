@@ -199,7 +199,6 @@ table.code { border-collapse:collapse; width:100%; font:12px/1.55 ui-monospace, 
 .code td.ln { color:var(--dim); text-align:right; width:1%; user-select:none; }
 .code td.mk { width:1%; white-space:nowrap; user-select:none; font-family:system-ui, sans-serif; font-size:11px; }
 .code td.src { width:100%; }
-.code tr[data-line] { cursor:pointer; }
 .code td.src.run { box-shadow:inset 3px 0 var(--green); }
 .code td.src.miss { box-shadow:inset 3px 0 var(--red); }
 .code tr.add td.src { background:rgba(46,160,67,.10); }
@@ -248,8 +247,11 @@ body.fill > main > .scroll, body.fill > main > .pane { overflow:auto; min-height
 .code-pane.wide { width:min(1300px, 94vw); }
 .code-pane .code-body { display:flex; align-items:flex-start; }
 .code-pane .code-scroll { flex:1; min-width:0; overflow-x:auto; }
-.code-pane table.code tr[data-line] { cursor:pointer; }
-.code-pane table.code tr[data-line]:hover td.src { background:rgba(56,139,253,.08); }
+/* The pane keeps which file and line it shows in data-file, data-line and data-cell. Those match the
+   pointer rule for clickable things above, and the whole pane would inherit the pointer. */
+aside.code-pane { cursor:auto; }
+.code-pane table.code tr[data-line] td.ln, .code-pane table.code tr[data-line] td.mk { cursor:pointer; }
+.code-pane table.code tr[data-line] td.ln:hover { color:var(--blue); text-decoration:underline; }
 .code-pane tr.here td.src { background:rgba(56,139,253,.16) !important; }
 .code-pane .line-info { display:none; flex:none; width:360px; box-sizing:border-box; position:sticky; top:var(--head, 0px);
   max-height:calc(100vh - var(--head, 0px)); overflow:auto; border-left:1px solid var(--line); background:var(--panel);

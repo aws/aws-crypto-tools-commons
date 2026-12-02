@@ -100,7 +100,9 @@ function attach(root, pane, ctx) {
   pane.addEventListener("click", e => {
     if (e.target.closest("[data-code-close]")) return close();
     if (e.target.closest("[data-line-close]")) return codeLines() && codeLines().close(pane);
-    const tr = e.target.closest("table.code tr[data-line]");
+    // Only a line's number and marks open its details, so the code itself reads and selects as text.
+    const at = e.target.closest("table.code td.ln, table.code td.mk");
+    const tr = at && at.closest("tr[data-line]");
     if (tr && shown && codeLines() && !window.getSelection().toString()) codeLines().open(pane, shown, +tr.dataset.line);
   });
   // The pane's left edge sets the width of the code (--code-w), and the line column's left edge sets the
