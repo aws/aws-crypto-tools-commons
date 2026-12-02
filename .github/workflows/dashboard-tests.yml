@@ -24,6 +24,8 @@ jobs:
         run: node --test dashboard/checks.test.js
       - name: All checks page
         run: node --test dashboard/all-checks/index.test.js
+      - name: All checks side column
+        run: node --test dashboard/all-checks/side.test.js
       - name: Fuzz summary
         run: node --test dashboard/summaries/fuzz.test.js
       - name: Mutation testing summary

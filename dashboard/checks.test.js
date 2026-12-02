@@ -8,14 +8,24 @@ const C = require("./checks.js");
 
 const RUST = "aws/aws-crypto-tools-rust";
 const files = (...names) => names.map(filename => ({ filename }));
-// checks.js calls loader.js's ghJson, a global in the browser.
+const pr = n => ({ body: "", head: { sha: String(n).repeat(40) } });
+const artifact = name => ({ name, expired: false, created_at: "2026-12-01T00:00:00Z" });
+// checks.js calls loader.js's ghJson, a global in the browser. A PR with no reply for its head's runs
+// has no CI results yet.
 const REPLIES = {
-  [`repos/${RUST}/pulls/1`]: { body: "" },
+  [`repos/${RUST}/pulls/1`]: pr(1),
   [`repos/${RUST}/pulls/1/files?per_page=100&page=1`]: files("esdk/Makefile", "esdk/test-server/src/k.rs", "mpl/src/k.rs"),
-  [`repos/${RUST}/pulls/2`]: { body: "" },
+  [`repos/${RUST}/pulls/2`]: pr(2),
   [`repos/${RUST}/pulls/2/files?per_page=100&page=1`]: files("esdk/test-server/src/k.rs"),
-  [`repos/${RUST}/pulls/3`]: { body: "" },
+  [`repos/${RUST}/pulls/3`]: pr(3),
   [`repos/${RUST}/pulls/3/files?per_page=100&page=1`]: files(".github/workflows/ci.yml"),
+  // An MPL change whose CI also ran the ESDK's and the C++ shim's tests, and wrote every crate's
+  // conformance report.
+  [`repos/${RUST}/pulls/7`]: pr(7),
+  [`repos/${RUST}/pulls/7/files?per_page=100&page=1`]: files("mpl/src/k.rs"),
+  [`repos/${RUST}/actions/runs?head_sha=${"7".repeat(40)}&per_page=100&page=1`]: { workflow_runs: [{ id: 70 }] },
+  [`repos/${RUST}/actions/runs/70/artifacts?per_page=100&page=1`]: { artifacts: ["local-coverage-mpl", "local-coverage-esdk",
+    "mutation-results-esdk", "local-coverage-cpp-shim", "smithy-conformance-prim", "esdk-duvet-report"].map(artifact) },
   [`repos/${RUST}/pulls/4/files?per_page=100&page=1`]: [{ filename: "mpl/src/k.rs", patch: "@@ -1 +1 @@\n-a\n+b" }, { filename: "big.rs" }],
   [`repos/${C.COMMONS_REPO}/pulls/5`]: { body: "Tests.\n```\nTest-Server-Override: aws/aws-crypto-tools-rust#1\n```\n" },
   [`repos/${C.COMMONS_REPO}/pulls/6`]: { body: "" },
@@ -50,6 +60,17 @@ test("a PR is about the code whose source it changes, else the code whose folder
   assert.deepStrictEqual(await scope(`${RUST}#1`), ["MPL|rust"]);
   assert.deepStrictEqual(await scope(`${RUST}#2`), ["ESDK|rust"]);
   assert.deepStrictEqual(await scope(`${RUST}#3`), ["ESDK|rust", "ESDK|rust-cpp", "MPL|rust", "Primitives|rust"]);
+});
+
+test("a PR is also about the code whose tests its CI ran, but not about code with only a report", async () => {
+  // Conformance and duvet reports are written for every crate, so Primitives is left out.
+  assert.deepStrictEqual([...await C.scopeFor(`${RUST}#7`)].sort(), ["ESDK|rust", "ESDK|rust-cpp", "MPL|rust"]);
+});
+
+test("the Test-Server-Override line is read from the description's last code block", () => {
+  const body = "```\nTest-Server-Override: aws/a#1\n```\ntext\n```\nTest-Server-Override: aws/b#2, aws/c#3\n```\n";
+  assert.deepStrictEqual(C.overridesOf(body), [{ repo: "aws/b", n: 2 }, { repo: "aws/c", n: 3 }]);
+  assert.deepStrictEqual(C.overridesOf("no blocks"), []);
 });
 
 test("a commons PR is about the PRs its Test-Server-Override line names, or all of the code when it names none", async () => {

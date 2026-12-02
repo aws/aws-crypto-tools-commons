@@ -27,7 +27,8 @@ async function open(cells, query = "", replies = {}) {
   const win = { parent: null, postMessage: () => {} };
   win.parent = { postMessage: msg => posted.push(msg) };
   // checks.js puts its names on window, which is a plain object here.
-  const code = read("../test-servers/loader.js") + "\n" + read("../checks.js") + "\nconst Checks = window.Checks;\n" + SUMMARY_STUB(cells) + "\n" + inline;
+  const code = read("../test-servers/loader.js") + "\n" + read("../checks.js") + "\nconst Checks = window.Checks;\n" + SUMMARY_STUB(cells)
+    + "\n" + read("side.js") + "\nconst Side = window.Side;\n" + inline;
   new Function("window", "document", "fetch", "location", "localStorage", "sessionStorage", "history", "requestAnimationFrame", code)(
     win, { getElementById: el }, fetch, { search: query, origin: "http://x" }, storage(), storage(), { replaceState() {} }, f => setTimeout(f, 0));
   await new Promise(r => setTimeout(r, 50));
@@ -71,13 +72,17 @@ test("a click on a language's column head shows only that language, and a second
 test("a PR's page starts with a line about its CI checks", async () => {
   const sha = "a".repeat(40);
   const { els } = await open({}, "?lib=MPL&run=" + encodeURIComponent("aws/aws-crypto-tools-rust#7"), {
-    "repos/aws/aws-crypto-tools-rust/pulls/7": { html_url: "https://github.com/x/pull/7", title: "feat: k", head: { sha }, body: "" },
+    "repos/aws/aws-crypto-tools-rust/pulls/7": { html_url: "https://github.com/x/pull/7", title: "feat: k", head: { sha, ref: "k" }, base: { ref: "main" },
+      body: "", state: "open", draft: true, user: { login: "lucmcdon" }, updated_at: "2026-12-01T00:00:00Z", changed_files: 1, additions: 2, deletions: 0 },
     "repos/aws/aws-crypto-tools-rust/pulls/7/files?per_page=100&page=1": [{ filename: "mpl/src/k.rs" }],
     [`repos/aws/aws-crypto-tools-rust/commits/${sha}/check-runs?per_page=100&page=1`]: { check_runs: [
       { id: 1, name: "Build", status: "completed", conclusion: "failure" }, { id: 2, name: "Lint", status: "completed", conclusion: "success" }] },
   });
   await new Promise(r => setTimeout(r, 50));
   assert.match(els.ci.innerHTML, /<div class="status bad" title="aws-crypto-tools-rust#7: Build">✗ 1 check failed/);
+  // The column beside the grid starts with the PR, and its checks cell says the same as the line above.
+  assert.match(els.side.innerHTML, /<h2><a href="https:\/\/github.com\/x\/pull\/7" target="_blank">feat: k<\/a><\/h2>/);
+  assert.match(els.side.innerHTML, /<span class="cell v-fail" title="Build">1 failed<\/span>/);
   // The PR changes only mpl/, so only the MPL's rust code shows.
   assert.deepStrictEqual([...els.body.innerHTML.matchAll(/data-pick-lang="[^"]*"[^>]*>([^<]+)<\/th>/g)].map(m => m[1]), ["rust"]);
   assert.match(els.from.innerHTML, /aws-crypto-tools-rust#7<\/a>/);

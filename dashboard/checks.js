@@ -302,9 +302,15 @@ function fromHtml(source, run = null) {
   const age = typeof ago === "function" ? ago(run.at) : run.at;
   return `${sourceHtml(source)} · <a href="${escHtml(run.url || "")}" target="_blank"${run.title ? ` title="${escHtml(run.title)}"` : ""}>${escHtml(age)}</a>`;
 }
+// The PRs that a PR description's Test-Server-Override line names, in the last code block: [{repo, n}].
+function overridesOf(body) {
+  const blocks = [...String(body || "").matchAll(/```[^\n]*\n([\s\S]*?)```/g)];
+  const line = blocks.length && blocks[blocks.length - 1][1].match(/Test-Server-Override:([^\n]*)/);
+  return line ? [...line[1].matchAll(/([\w.-]+\/[\w.-]+)#(\d+)/g)].map(m => ({ repo: m[1], n: +m[2] })) : [];
+}
 // The pull requests a PR box value is about: the PR, and for a commons PR also the language PRs its
-// Test-Server-Override line names (the last code block of its description). [{repo, n, pr}], where pr
-// is GitHub's pull request. [] for main. Uses loader.js's ghJson, so it works in the browser only.
+// Test-Server-Override line names. [{repo, n, pr}], where pr is GitHub's pull request. [] for main.
+// Uses loader.js's ghJson, so it works in the browser only.
 const prsOnce = new Map();
 function prsFor(source) {
   const want = parsePR(source);
@@ -314,10 +320,7 @@ function prsFor(source) {
     const pr = await ghJson(`repos/${want.repo}/pulls/${want.n}`);
     const out = [{ ...want, pr }];
     if (want.repo !== COMMONS_REPO) return out;
-    const blocks = [...String(pr.body || "").matchAll(/```[^\n]*\n([\s\S]*?)```/g)];
-    const line = blocks.length && blocks[blocks.length - 1][1].match(/Test-Server-Override:([^\n]*)/);
-    const named = line ? [...line[1].matchAll(/([\w.-]+\/[\w.-]+)#(\d+)/g)].map(m => ({ repo: m[1], n: +m[2] })) : [];
-    out.push(...await Promise.all(named.map(async p => ({ ...p, pr: await ghJson(`repos/${p.repo}/pulls/${p.n}`) }))));
+    out.push(...await Promise.all(overridesOf(pr.body).map(async p => ({ ...p, pr: await ghJson(`repos/${p.repo}/pulls/${p.n}`) }))));
     return out;
   })());
   return prsOnce.get(key);
@@ -391,9 +394,18 @@ const SOURCE_FILE = /\.(rs|java|kt|py|js|mjs|ts|go|cs|c|h|cc|cpp|hpp|dfy|smithy)
 const NOT_SHIPPED = /(^|\/)([\w-]*test-server[\w-]*|tests?|test-?vectors|examples?|benches|benchmarks?|fuzz)\/|_test\.go$/i;
 const isLibraryCode = f => SOURCE_FILE.test(f) && !NOT_SHIPPED.test(f);
 
+// The code whose own tests ran on one of prsFor's PRs: CI uploaded its coverage, mutation or test reach
+// results for the PR's head. A change to the MPL runs the ESDK's tests too, because the ESDK uses the MPL.
+// Duvet and Smithy conformance reports don't count, because CI writes them for every library.
+async function testedOn(p, impls) {
+  let names;
+  try { names = new Set((await artifactsOnCommit(p.repo, p.pr.head.sha)).map(a => a.name)); } catch { return []; }
+  return impls.filter(i => [...i.coverage, ...(i.mutation || []), ...(i.reach || []), ...(i.perTest || [])].some(n => names.has(n)));
+}
+
 // The code a PR box value is about, as a Set of "library|language" keys, or null for main (all of it):
 // the code in the PR's repository and in the repositories of the PRs its Test-Server-Override line names.
-// In each repository, that is the code whose source files the PR changes.
+// In each repository, that is the code whose source files the PR changes, and the code whose tests its CI ran.
 // A PR that changes only tests, test servers or examples is about the code whose folders hold them.
 // One that changes no library's folder, like a CI change, is about all of the repository's code.
 // A commons PR that names no PRs changes the tests every language runs, so it is about all of it.
@@ -406,7 +418,7 @@ async function scopeFor(source) {
     const files = (await prFileList(p)).map(f => f.filename);
     const changing = test => impls.filter(i => files.some(f => ownsFile(i, f) && test(f)));
     const about = [changing(isLibraryCode), changing(() => true), impls].find(list => list.length);
-    for (const i of about) keys.add(i.lib + "|" + i.lang);
+    for (const i of [...about, ...await testedOn(p, impls)]) keys.add(i.lib + "|" + i.lang);
   }
   if (!keys.size && prs.length && prs[0].repo === COMMONS_REPO) for (const i of IMPLEMENTATIONS) keys.add(i.lib + "|" + i.lang);
   return keys;
@@ -472,7 +484,7 @@ const Checks = { REPO_RUST, REPO_ESDK, REPO_MPL, REPO_DBESDK, SPEC_REPORT, LIBRA
   implementationOf, ownsFile, readLibrary, writeLibrary, libraryBox, LANGUAGES, readLanguage, writeLanguage, languageBox, gridOf,
   addedLines, prChanges, isLibraryCode, scopeFor, openCheck, STATE_NAMES, cellHtml, legendHtml, pctText, shareCell, fmt, plural,
   ROWS, ROW, SUMMARIES, applies, rowsOf, cellOf, gridHtml, gridClicks, detailHeadHtml, commitHtml, runHtml,
-  COMMONS_REPO, parsePR, sourceHtml, fromHtml, prsFor, ciOf, ciLine, ciFor, showCi,
+  COMMONS_REPO, parsePR, sourceHtml, fromHtml, overridesOf, prsFor, ciOf, ciLine, ciFor, showCi,
   defaultBranch, artifactOnMain, artifactsOnCommit, artifactFor, summaries };
 if (typeof module !== "undefined") module.exports = Checks;
 else window.Checks = Checks;

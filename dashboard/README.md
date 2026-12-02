@@ -32,7 +32,9 @@ The Checks section of the sidebar has a page per check, and All checks. Each pag
 
 `checks.js` lists each library's code in each language, its repository, and the names of the artifacts its CI uploads for each check. To add a language or a check's artifact, change it there.
 
-The Library, Language and PR boxes are shared by every check page. An empty PR box shows main: the newest test server and fuzz runs on commons main, and the newest artifacts on each repository's default branch. A pull request shows what its CI uploaded, for only the code it changes: the libraries and languages whose source files it changes, or, when it changes only tests, test servers or examples, the ones whose folders hold them. On a PR, Line coverage and Branch coverage count only the lines it adds or changes. A commons PR shows the language PRs its `Test-Server-Override` line names, and all of the code when it names none.
+The Library, Language and PR boxes are shared by every check page. An empty PR box shows main: the newest test server and fuzz runs on commons main, and the newest artifacts on each repository's default branch. A pull request shows what its CI uploaded, for the code it changes and the code whose tests its CI ran, like the ESDK for an MPL change. When it changes only tests, test servers or examples, it shows the code whose folders hold them.
+
+All checks has a column beside the grid. With a PR, it shows the PR: its changes, its failed checks and its findings. With one language picked, or a PR, it also shows each repository of that code: its main branch, its daily CI, and for each library, its test server's features and known bugs and how much of its spec is done. On a PR, Line coverage and Branch coverage count only the lines it adds or changes. A commons PR shows the language PRs its `Test-Server-Override` line names, and all of the code when it names none.
 
 ## Tests
 

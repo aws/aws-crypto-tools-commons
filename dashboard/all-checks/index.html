@@ -15,7 +15,7 @@
 </header>
 <div class="page">
   <div id="ci"></div>
-  <div id="body"></div>
+  <div class="with-side"><div class="main" id="body"></div><aside class="side" id="side"></aside></div>
 </div>
 
 <script src="../test-servers/loader.js"></script>
@@ -27,12 +27,14 @@
 <script src="../summaries/duvet.js"></script>
 <script src="../summaries/proofs.js"></script>
 <script src="../summaries/conformance.js"></script>
+<script src="side.js"></script>
 <script>
 // Every check, for each library's code in every language, on one page: a block of rows per library, a
 // row per check and a column per language. Each row's cells come from that check's summary in
 // ../summaries/, the same code that draws the check's own page, so the two always show the same cell.
 // A click on a cell opens the check's page for that library and language. The Library and Language boxes
-// pick what shows; a PR shows only the code it is about (Checks.scopeFor).
+// pick what shows; a PR shows only the code it is about (Checks.scopeFor). side.js draws the column of
+// facts beside the grid.
 
 const $ = id => document.getElementById(id);
 
@@ -81,10 +83,12 @@ function later() {
 // ---------- drawing ----------
 function draw() {
   $("from").innerHTML = Checks.sourceHtml(ui.source);
+  $("side").innerHTML = "";
   if (!token()) return void ($("body").innerHTML = `<div class="note">Add a GitHub token on the dashboard's Settings page.</div>`);
   if (ui.source && !Checks.parsePR(ui.source)) return void ($("body").innerHTML = `<div class="note">That is not a pull request: use a URL, owner/repo#N, or #N for commons.</div>`);
   if (scope === undefined) return void ($("body").innerHTML = `<div class="note"><i class="spin"></i>Reading what the PR changes…</div>`);
   $("body").innerHTML = (scopeError ? `<div class="errors">Couldn't read what the PR changes: ${escHtml(scopeError)}</div>` : "") + gridHtml();
+  $("side").innerHTML = Side.html({ source: ui.source, lang: ui.lang, impls: grid().impls, datas, onRead: later });
 }
 
 function gridHtml() {
