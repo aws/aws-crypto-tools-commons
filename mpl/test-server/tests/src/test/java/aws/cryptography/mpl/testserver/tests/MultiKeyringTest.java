@@ -358,8 +358,9 @@ public class MultiKeyringTest implements KeyringTestDefaults, KeyringContract {
         multiKeyring.onDecrypt(mpl.newDecryptionMaterials(), childEdks);
 
         // generator keyring and every child keyring are unable to decrypt: fails
+        List<EncryptedDataKey> oneEdkThatDoesntMatch = List.of(edk("other-namespace", "generator", 1));
         MPLClientError error = multiKeyring
-            .onDecryptFailsWith(mpl.newDecryptionMaterials(), edksThatDontMatch(), NO_MATCHING_DATA_KEY_ERROR)
+            .onDecryptFailsWith(mpl.newDecryptionMaterials(), oneEdkThatDoesntMatch, NO_MATCHING_DATA_KEY_ERROR)
             .error();
         assertEquals(2, error.getCollectedErrors().size(), "one collected error per keyring tried");
     }
