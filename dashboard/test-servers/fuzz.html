@@ -46,7 +46,6 @@
   <span class="from" id="from"></span>
 </header>
 <div class="page">
-  <div id="ci"></div>
   <div id="grid"></div>
   <div id="detail" style="display:none">
     <div id="dhead"></div>
@@ -305,7 +304,6 @@ async function load() {
   scopeError = "";
   draw();
   if (!token()) return;
-  Checks.showCi($("ci"), Checks.parsePR(ui.source) ? ui.source : "");
   if (scope === undefined) {
     // Without the PR's files, the grid shows all the code.
     try { scope = await Checks.prScope(ui.source); } catch (e) { scopeError = e.message || String(e); scope = null; }

@@ -27,7 +27,6 @@ const stubs = scope => `
     update(d);
     return d;
   };
-  Checks.showCi = async () => {};
   Checks.scopeFor = async source => source ? new Set(["MPL|rust"]) : null;
   Checks.prsFor = async () => [{ repo: "aws/aws-crypto-tools-rust", n: 7 }];
   Checks.prChanges = async () => new Map([["mpl/src/k.rs", new Set([3])]]);`;

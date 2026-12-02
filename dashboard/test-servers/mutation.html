@@ -22,7 +22,6 @@
   <span class="from" id="from"></span>
 </header>
 <div class="page">
-  <div id="ci"></div>
   <div id="toggle"></div>
   <div id="grid"></div>
   <div id="detail" class="detail"></div>
@@ -76,7 +75,6 @@ async function load() {
   else if (mine && !Checks.parsePR(mine)) problem = "That is not a pull request: use a URL, owner/repo#N, or #N for commons.";
   draw();
   if (problem) return;
-  Checks.showCi($("ci"), mine);
   if (mine) {
     // Without the PR's files, the grid shows all the code.
     try { scope = await Checks.scopeFor(mine); } catch (e) { scopeError = e.message || String(e); scope = null; }

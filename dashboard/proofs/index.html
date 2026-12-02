@@ -52,7 +52,6 @@
 </header>
 <main class="split">
   <div class="scroll page" id="left">
-    <div id="ci"></div>
     <div id="grid"></div>
     <div id="head"></div>
     <div class="filters" id="filters" hidden>
@@ -187,7 +186,6 @@ async function load() {
   ui.file = ui.line = null;
   render();
   if (!token()) return;
-  Checks.showCi($("ci"), Checks.parsePR(ui.source) ? ui.source : "");
   if (ui.source && !Checks.parsePR(ui.source)) return render();
   if (ui.source) {
     // Without the PR's files, the grid shows all the code.

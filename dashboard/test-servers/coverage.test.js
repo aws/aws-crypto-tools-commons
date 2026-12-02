@@ -28,7 +28,6 @@ const coverage = `
     take(d);
     return d;
   };
-  Checks.showCi = async () => {};
   Checks.scopeFor = async source => source ? new Set(["MPL|rust"]) : null;`;
 
 async function open(query) {
