@@ -75,17 +75,20 @@ function addCounts(a, b) {
 // Everything the checks found in the files of one implementation. d is the summaries' data for its library.
 // changed, for a PR in the code's repository, is Checks.prChanges' Map: then only the files it changes are
 // kept, and coverage counts only the lines it adds or changes (coverage's changedFiles).
-// -> {files: Map(path -> file)}. Each file is {f, server, counts, cov, mutants, notes, regions, proof}:
-//   server   whether it is the test server's own code
-//   cov      coverage's file, with every line's hits for the code pane; counts.cov counts only changed lines
-//   mutants  its mutants that survive or that no test covers
-//   notes    [{line, kind, text}]: its duvet annotations, kind as the report's (C code, T test, I implied, ...)
-//   regions  [[first, last, ok]]: the code under its implementation annotations that reach checked
-//   proof    verification-status.json's file, or null
-function collect(impl, d, changed = null) {
+// allFiles, when given, is every file path of the code's commit: each library file among them gets a row,
+// even with no check's results.
+// -> {files: Map(path -> file)}. Each file is {f, server, counts, cov, mutants, allMutants, notes, regions, proof}:
+//   server      whether it is the test server's own code
+//   cov         coverage's file, with every line's hits for the code pane; counts.cov counts only changed lines
+//   mutants     its mutants that survive or that no test covers
+//   allMutants  those and the caught ones
+//   notes       [{line, kind, text}]: its duvet annotations, kind as the report's (C code, T test, I implied, ...)
+//   regions     [[first, last, ok]]: the code under its implementation annotations that reach checked
+//   proof       verification-status.json's file, or null
+function collect(impl, d, changed = null, allFiles = null) {
   const files = new Map();
   const get = f => {
-    if (!files.has(f)) files.set(f, { f, server: S.coverage.isServerCode(f), counts: emptyCounts(), cov: null, mutants: [], notes: [], regions: [], proof: null });
+    if (!files.has(f)) files.set(f, { f, server: S.coverage.isServerCode(f), counts: emptyCounts(), cov: null, mutants: [], allMutants: [], notes: [], regions: [], proof: null });
     return files.get(f);
   };
   const mine = f => C.ownsFile(impl, f) && (!changed || changed.has(f));
@@ -106,6 +109,7 @@ function collect(impl, d, changed = null) {
     if (!y.file || !mine(y.file) || y.status === "not_sampled" || y.status === "unviable") continue;
     const file = get(y.file), k = y.status === "killed" || y.status === "timed_out" ? "killed" : y.status === "survived" ? "survived" : "uncovered";
     file.counts.mut[k]++;
+    file.allMutants.push(y);
     if (k !== "killed") file.mutants.push(y);
   }
 
@@ -143,6 +147,7 @@ function collect(impl, d, changed = null) {
 
   // A PR's changed files that no check found anything in are still its code.
   if (changed) for (const f of changed.keys()) if (mine(f) && C.isLibraryCode(f)) get(f);
+  if (allFiles) for (const f of allFiles) if (mine(f) && C.isLibraryCode(f)) get(f);
   for (const [f, note] of notes) if (files.has(f)) files.get(f).notes.push(note);
   return { files };
 }
@@ -222,11 +227,11 @@ function cellsOf(counts, ctx) {
 
 // ---------- the marks on each line ----------
 // What each check found on each line of one file, for the code pane: Map(line -> marks), where marks is
-// {server, local, run, br: [taken, of], mutants, notes, reach, proof}. run is true or false on a line that
-// coverage counts. reach is false on a line of code that a test annotation's test never runs.
+// {server, local, run, br: [taken, of], mutants, allMutants, notes, reach, proof}. run is true or false on a
+// line that coverage counts. reach is false on a line of code that a test annotation's test never runs.
 function lineMarks(file) {
   const out = new Map();
-  const at = n => out.get(n) || out.set(n, { mutants: [], notes: [] }).get(n);
+  const at = n => out.get(n) || out.set(n, { mutants: [], allMutants: [], notes: [] }).get(n);
   const x = file.cov;
   if (x) {
     for (const n of new Set([...x.server.keys(), ...x.local.keys()])) {
@@ -236,6 +241,7 @@ function lineMarks(file) {
     for (const [n, br] of x.branchLines) at(n).br = br;
   }
   for (const y of file.mutants) at(y.line).mutants.push(y);
+  for (const y of file.allMutants || []) at(y.line).allMutants.push(y);
   for (const note of file.notes) at(note.line).notes.push(note);
   for (const [a, b, ok, quote] of file.regions) for (let n = a; n <= b; n++) {
     const m = at(n);

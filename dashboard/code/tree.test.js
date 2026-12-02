@@ -117,3 +117,18 @@ test("a column shows only when the code has that check's results per file", () =
   assert.deepStrictEqual(T.columnsOf(C.implementationOf("ESDK", "java"), { localOnly: true }).map(c => c.id), ["local", "lines", "branches"]);
   assert.deepStrictEqual(T.columnsOf(C.implementationOf("MPL", "java-native")).map(c => c.id), ["tests", "local", "lines", "branches", "mutants", "duvet", "reach"]);
 });
+
+test("with every file of the commit, each library file gets a row, even with no results", () => {
+  const all = ["mpl/src/k/a.rs", "mpl/src/quiet.rs", "mpl/tests/t.rs", "mpl/README.md", "esdk/src/x.rs"];
+  const { files } = T.collect(impl, { mutation: mutation() }, null, all);
+  assert.deepStrictEqual([...files.keys()].sort(), ["mpl/src/b.rs", "mpl/src/k/a.rs", "mpl/src/quiet.rs"]);
+  const c = T.cellsOf(files.get("mpl/src/quiet.rs").counts, { ...ctx, whole: { lines: { state: "none", text: "" } } });
+  assert.deepStrictEqual([c.lines.state, c.mutants.text], ["none", "none"]);
+});
+
+test("a line's marks keep every mutant on it, caught ones too", () => {
+  const { files } = T.collect(impl, data());
+  const marks = T.lineMarks(files.get("mpl/src/k/a.rs"));
+  assert.deepStrictEqual(marks.get(2).allMutants.map(y => y.status), ["killed"]);
+  assert.deepStrictEqual([marks.get(2).mutants.length, marks.get(3).allMutants.length], [0, 1]);
+});

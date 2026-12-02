@@ -1,0 +1,268 @@
+// dashboard/code/lines.js: what is known about one line of code, in a column on the right of the code
+// pane. pane.js calls open() when the reader clicks a line. The column lists, for that line: whether the
+// PR changes it, the test server tests and local tests that ran it, how often, its branch sides, its
+// mutants, its duvet annotations, its proofs, the PR's findings on it, and the commit that last changed it.
+// Most rows come from the line's marks (tree.js lineMarks). Three rows are read from GitHub when a line is
+// first clicked: the per-test coverage of the test server run and of the local tests, and git blame.
+// Load it after ../test-servers/loader.js and ../checks.js.
+(() => {
+"use strict";
+const node = typeof module !== "undefined";
+const C = node ? require("../checks.js") : window.Checks;
+const P = node ? require("../summaries/proofs.js") : C.summaries.proofs;
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const reading = `<span class="dim"><i class="spin"></i>reading…</span>`;
+const NOTE_KIND = { C: "code", T: "test", I: "implied", E: "exception", D: "todo" };
+// A mutant's status in the words of the Mutation testing page.
+const MUTANT = { killed: "caught", timed_out: "caught", survived: "survives" };
+const SHOWN = 5;
+
+// ---------- the pure parts ----------
+// The tests of one per-test coverage file, one JSON object per line:
+// {test, source, status, files: {path: [lines it ran]}}. into, when given, gets them after its own tests.
+// -> {tests: [{test, source, status}], files: Map(path -> Map(line -> [test index]))}
+function indexJsonl(text, into = { tests: [], files: new Map() }) {
+  for (const row of text.split("\n")) {
+    if (!row.trim()) continue;
+    const t = JSON.parse(row), i = into.tests.length;
+    into.tests.push({ test: t.test, source: t.source, status: t.status });
+    for (const [f, lines] of Object.entries(t.files || {})) {
+      if (!into.files.has(f)) into.files.set(f, new Map());
+      const byLine = into.files.get(f);
+      for (const n of lines) (byLine.get(n) || byLine.set(n, []).get(n)).push(i);
+    }
+  }
+  return into;
+}
+// The tests that ran one line of one file.
+const testsOn = (index, file, n) => ((index.files.get(file) || new Map()).get(n) || []).map(i => index.tests[i]);
+
+// A test's name in three parts. "a.b.AwsKmsKeyringTest#the KMS client must be provided rust-v1" ->
+// {group: "AwsKmsKeyringTest", words: "the KMS client must be provided", pair: "rust-v1"}. A Rust test
+// "aws_kms::tests::encrypt" -> {group: "aws_kms::tests", words: "encrypt", pair: ""}.
+function splitTest(name) {
+  let group = "", words = name;
+  const hash = name.indexOf("#");
+  if (hash >= 0) { group = name.slice(0, hash).split(".").pop(); words = name.slice(hash + 1); }
+  else if (name.includes("::")) { const parts = name.split("::"); words = parts.pop(); group = parts.join("::"); }
+  // The test server runs each test once per pair of client and server; the pair ends the name.
+  const m = words.match(/^(.*\S)\s+([a-z][\w]*(?:-[\w]+)*-v\d+)$/i);
+  return { group, words: m ? m[1] : words, pair: m ? m[2] : "" };
+}
+
+// The blame range that holds line n: GitHub's {startingLine, endingLine, commit}.
+const blameAt = (ranges, n) => (ranges || []).find(r => r.startingLine <= n && n <= r.endingLine) || null;
+
+// ---------- reading ----------
+// Each fact is read once per page: undefined while it is read, {error} when that failed.
+const got = new Map();
+let redraw = () => {};
+function read(key, fn) {
+  if (!got.has(key)) {
+    got.set(key, undefined);
+    fn().then(v => got.set(key, v), err => got.set(key, { error: String(err.message || err) })).then(() => redraw());
+  }
+  return got.get(key);
+}
+// A fact that has no data says why in none.
+const none = why => ({ none: why });
+
+// The jsonl files in an artifact's zip, as one index. want picks the entries.
+const readIndex = (repo, art, want) => cachedArtifact(repo, art, () => {}, async (zip, entries) => {
+  const index = { tests: [], files: new Map() };
+  for (const e of entries.filter(x => want(x.name))) indexJsonl(await zipText(zip, e), index);
+  return index;
+}, "pt1");
+// Several indexes as one, each one's test numbers moved past the tests before it.
+function merge(list) {
+  const into = { tests: [], files: new Map() };
+  for (const x of list) {
+    const offset = into.tests.length;
+    into.tests.push(...x.tests);
+    for (const [f, byLine] of x.files) {
+      if (!into.files.has(f)) into.files.set(f, new Map());
+      const to = into.files.get(f);
+      for (const [n, ids] of byLine) (to.get(n) || to.set(n, []).get(n)).push(...ids.map(i => i + offset));
+    }
+  }
+  return into;
+}
+
+// The test server tests: the per-test coverage in the report artifacts of the run the coverage summary read.
+function serverTests(c) {
+  const product = C.LIBRARY[c.impl.lib].product;
+  if (!product) return none("this library has no test server");
+  const cov = c.data && c.data.coverage;
+  if (!cov || (cov.phase === "loading" && !cov.run)) return none("the coverage is still being read: click the line again soon");
+  const run = cov.run;
+  if (!run) return none("no test server run to read");
+  return read(`srv:${run.repo}:${run.databaseId}:${c.impl.lang}`, async () => {
+    const arts = await reportArtifacts(run.repo, run.databaseId, product);
+    if (!arts.length) return none("the test server run uploaded no report");
+    const want = name => name.endsWith(`per-test-coverage/${c.impl.lang}.jsonl`);
+    const parts = await Promise.all(arts.map(a => readIndex(run.repo, a, want)));
+    const index = merge(parts);
+    return index.tests.length ? index : none(`the test server run wrote no per-test coverage for ${c.impl.lang}`);
+  });
+}
+
+// The local tests: the artifacts named in the code's perTest list, on the commit the pane shows.
+function localTests(c) {
+  if (!(c.impl.perTest || []).length) return none("the local tests of this code write no per-test data");
+  return read(`loc:${c.repo}@${c.sha}:${c.impl.lang}`, async () => {
+    const sha = /^[0-9a-f]{40}$/.test(c.sha) ? c.sha : (await ghJson(`repos/${c.repo}/commits/${encodeURIComponent(c.sha)}`)).sha;
+    const arts = (await C.artifactsOnCommit(c.repo, sha)).filter(a => c.impl.perTest.includes(a.name));
+    if (!arts.length) return none("no per-test data for local tests on this commit");
+    const index = merge(await Promise.all(arts.map(a => readIndex(c.repo, a, name => name.endsWith(".jsonl")))));
+    return index.tests.length ? index : none("no per-test data for local tests on this commit");
+  });
+}
+
+const BLAME = `query($owner: String!, $name: String!, $sha: String!, $path: String!) {
+  repository(owner: $owner, name: $name) { object(expression: $sha) { ... on Commit { blame(path: $path) { ranges {
+    startingLine endingLine commit { oid abbreviatedOid messageHeadline committedDate url author { name user { login } }
+      associatedPullRequests(first: 1) { nodes { number url } } } } } } } } }`;
+function blame(c) {
+  return read(`blame:${c.repo}@${c.sha}:${c.file}`, async () => {
+    const [owner, name] = c.repo.split("/");
+    const res = await fetch("https://api.github.com/graphql", { method: "POST", headers: { Authorization: `Bearer ${token()}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ query: BLAME, variables: { owner, name, sha: c.sha, path: c.file } }) });
+    if (!res.ok) throw new Error(`GitHub ${res.status}`);
+    const j = await res.json();
+    if (j.errors) throw new Error(j.errors[0].message);
+    const commit = j.data.repository && j.data.repository.object;
+    if (!commit || !commit.blame) throw new Error("GitHub has no blame for this file");
+    return commit.blame.ranges;
+  });
+}
+
+// The PR's findings, as All checks' side column reads them: the pr-findings artifact of its CI.
+function findings(c) {
+  if (c.findings) return c.findings;
+  return read(`findings:${c.source}:${c.repo}`, async () => {
+    const art = await C.artifactFor(c.repo, "pr-findings", c.source);
+    if (!art) return none("its CI wrote no findings for this commit");
+    return cachedArtifact(c.repo, art, () => {}, async (zip, entries) => {
+      const e = entries.find(x => x.name.endsWith("findings.json"));
+      return e ? JSON.parse(await zipText(zip, e)).findings || [] : [];
+    }, "findings1");
+  });
+}
+
+// ---------- drawing ----------
+// A list that shows its first five items, and the rest under "and N more".
+function list(items) {
+  if (items.length <= SHOWN) return `<ul>${items.join("")}</ul>`;
+  return `<ul>${items.slice(0, SHOWN).join("")}</ul><details><summary>and ${C.fmt(items.length - SHOWN)} more</summary><ul>${items.slice(SHOWN).join("")}</ul></details>`;
+}
+// The tests that ran the line, grouped by their class, failed ones in red.
+function testsHtml(index, c, n, what) {
+  if (index === undefined) return reading;
+  if (index.error) return `<span class="errors">Couldn't read them: ${esc(index.error)}</span>`;
+  if (index.none) return esc(index.none);
+  const tests = testsOn(index, c.file, n);
+  if (!tests.length) return `no ${what} runs it`;
+  const all = tests.map(t => ({ ...t, ...splitTest(t.test) })).sort((a, b) => a.group.localeCompare(b.group));
+  // Each part of the list names the class of its tests over them.
+  const grouped = part => {
+    let last = null, h = "";
+    for (const t of part) {
+      if (t.group !== last) h += `${last === null ? "" : "</ul>"}<div class="li-group">${esc(t.group || "tests")}</div><ul>`;
+      last = t.group;
+      const st = t.status === "failed" ? " bad" : t.status === "skipped" ? " dim" : "";
+      h += `<li class="li-test${st}" title="${esc(t.test)}">${esc(t.words)}${t.pair ? ` <span class="dim">${esc(t.pair)}</span>` : ""}`
+        + `${t.status && t.status !== "passed" ? ` <span class="li-status">${esc(t.status)}</span>` : ""}</li>`;
+    }
+    return h + "</ul>";
+  };
+  return C.plural(tests.length, what) + grouped(all.slice(0, SHOWN))
+    + (all.length > SHOWN ? `<details><summary>and ${C.fmt(all.length - SHOWN)} more</summary>${grouped(all.slice(SHOWN))}</details>` : "");
+}
+
+function blameHtml(ranges, c, n) {
+  if (ranges === undefined) return reading;
+  if (ranges.error) return `<span class="errors">Couldn't read it: ${esc(ranges.error)}</span>`;
+  const r = blameAt(ranges, n);
+  if (!r) return "GitHub's blame has no commit for this line";
+  const k = r.commit, pr = k.associatedPullRequests.nodes[0];
+  const who = (k.author.user && k.author.user.login) || k.author.name || "someone";
+  const link = pr ? `<a href="${esc(pr.url)}" target="_blank">${esc(c.repo.split("/")[1].replace(/^aws-crypto-tools-/, ""))}#${pr.number}</a>`
+    : `<a href="${esc(k.url)}" target="_blank"><code>${esc(k.abbreviatedOid)}</code></a>`;
+  return `${link} · ${esc(who)} · ${esc(typeof ago === "function" ? ago(k.committedDate) : k.committedDate)}<div class="dim">${esc(k.messageHeadline)}</div>`;
+}
+
+// The rows of one line's column, in order: [label, html]. state holds what is read from GitHub.
+function rows(c, n, state = {}) {
+  const m = c.marks.get(n) || { mutants: [], allMutants: [], notes: [] };
+  const cov = c.cov;
+  const out = [];
+  if (c.onPr) out.push(["This PR", c.changed === null ? "changes this file; GitHub shows no line changes"
+    : c.changed && c.changed.has(n) ? "<b>changed in this PR</b>" : "not changed in this PR"]);
+  out.push(["Test server tests", testsHtml(state.server, c, n, "test server test")]);
+  out.push(["Local tests", testsHtml(state.local, c, n, "local test")]);
+  const hits = map => map && map.has(n) ? `${C.fmt(map.get(n))} ${map.get(n) === 1 ? "time" : "times"}` : null;
+  const srv = cov && hits(cov.server), loc = cov && hits(cov.local);
+  out.push(["Times run", !cov ? "no coverage for this file"
+    : !srv && !loc ? "coverage doesn't count this line"
+    : `the test server ran it ${srv || "0 times"} · local tests ${loc || "0 times"}`]);
+  out.push(["Branch sides", !cov ? "no coverage for this file" : m.br ? `${C.fmt(m.br[0])} of ${C.fmt(m.br[1])} taken` : "no branch on this line"]);
+  const mutants = m.allMutants.length ? m.allMutants : m.mutants;
+  out.push(["Mutants", !(c.impl.mutation || []).length ? "mutation testing doesn't run on this code"
+    : !mutants.length ? "no mutant on this line"
+    : list(mutants.map(y => { const w = MUTANT[y.status] || "not covered";
+      return `<li><span class="${w === "caught" ? "ok" : "bad"}">${w}</span> ${esc(y.description || "")}</li>`; }))]);
+  const duvet = m.notes.map(x => `<li>${NOTE_KIND[x.kind] || esc(x.kind)}: ${esc(x.text)}</li>`);
+  if (m.reach === false) duvet.push(`<li class="bad">a duvet test never runs this code${m.reachWhy ? `: ${esc(m.reachWhy)}` : ""}</li>`);
+  else if (m.reach === true) duvet.push(`<li>a duvet test runs this code</li>`);
+  out.push(["Duvet", duvet.length ? list(duvet) : "no duvet annotation on this line"]);
+  const proofsRead = !c.data || (c.data.proofs && c.data.proofs.status);
+  if (c.proofs) out.push(["Proofs", !proofsRead ? "no Verus results for this code" : m.proof ? `Verus: ${esc(P.KINDS[m.proof] || m.proof)}` : "Verus checks nothing on this line"]);
+  if (c.onPr) {
+    const fs = state.findings;
+    out.push(["PR finding", fs === undefined ? reading : fs.error ? `<span class="errors">Couldn't read them: ${esc(fs.error)}</span>`
+      : fs.none ? esc(fs.none) : (() => {
+        const here = fs.filter(f => f.file === c.file && f.line && n >= f.line && n <= (f.end_line || f.line));
+        return here.length ? list(here.map(f => `<li><b>${esc(f.title)}</b> ${esc(f.what || "").replace(/`([^`]+)`/g, "<code>$1</code>")}</li>`)) : "no finding on this line";
+      })()]);
+  }
+  out.push(["Last change", blameHtml(state.blame, c, n)]);
+  return out;
+}
+
+function columnHtml(c, n) {
+  const state = { server: serverTests(c), local: localTests(c), blame: blame(c), findings: c.onPr ? findings(c) : undefined };
+  const text = (c.lines || [])[n - 1];
+  return `<div class="li-head"><b>Line ${n}</b><button class="close" data-line-close title="Close (Esc)">×</button></div>`
+    + (text !== undefined && text.trim() ? `<pre class="li-src">${esc(text.trim())}</pre>` : "")
+    + rows(c, n, state).map(([label, v]) => `<div class="li-row"><div class="li-label">${label}</div><div class="li-val">${v}</div></div>`).join("");
+}
+
+// ---------- the column ----------
+// Opens the column of line n in pane. c is what the pane shows: {repo, sha, file, lines, marks, changed,
+// onPr, findings, proofs, cov, impl, data, source}.
+function open(pane, c, n) {
+  const col = pane.querySelector(".line-info");
+  if (!col || !c.impl) return;
+  for (const tr of pane.querySelectorAll("table.code tr.here")) tr.classList.remove("here");
+  const tr = pane.querySelector(`#code-L${n}`);
+  if (tr) tr.classList.add("here");
+  const head = pane.querySelector(".code-head");
+  pane.style.setProperty("--head", `${head ? head.offsetHeight : 0}px`);
+  pane.classList.add("wide");
+  pane.dataset.line = n;
+  const draw = () => { if (pane.dataset.line === String(n) && pane.dataset.file === c.file) col.innerHTML = columnHtml(c, n); };
+  redraw = draw;
+  draw();
+}
+function close(pane) {
+  pane.classList.remove("wide");
+  delete pane.dataset.line;
+  for (const tr of pane.querySelectorAll("table.code tr.here")) tr.classList.remove("here");
+  const col = pane.querySelector(".line-info");
+  if (col) col.innerHTML = "";
+}
+
+const CodeLines = { open, close, rows, indexJsonl, merge, testsOn, splitTest, blameAt };
+if (node) module.exports = CodeLines;
+else window.CodeLines = CodeLines;
+})();

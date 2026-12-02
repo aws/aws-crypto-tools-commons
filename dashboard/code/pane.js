@@ -51,19 +51,24 @@ function html({ repo, sha, file, line, end, marks, changed, findings, proofs, no
     const pr = changed ? (changed.has(n) ? "changed" : "same") : "";
     const cls = [fs.length ? "found" : "", pr, n === line ? "here" : ""].filter(Boolean).join(" ");
     const after = fs.length && n === (end || line) ? `<tr class="note"><td></td><td></td><td>${fs.map(f => `<b>${esc(f.title)}</b> ${md(f.what || "")}`).join("<br>")}</td></tr>` : "";
-    return `<tr class="${cls}" id="code-L${n}"><td class="ln">${n}</td><td class="mk">${marksHtml(marks.get(n), proofs)}</td><td class="src">${esc(text) || " "}</td></tr>${after}`;
+    return `<tr class="${cls}" id="code-L${n}" data-line="${n}"><td class="ln">${n}</td><td class="mk">${marksHtml(marks.get(n), proofs)}</td><td class="src">${esc(text) || " "}</td></tr>${after}`;
   }).join("");
   return `<div class="code-head"><button class="close" data-code-close title="Close">×</button>`
     + `<h3><a href="https://github.com/${esc(repo)}/blob/${esc(sha)}/${esc(file)}${line ? `#L${line}` : ""}" target="_blank">${esc(file)}</a></h3>`
     + legendHtml({ proofs, changed: !!changed, findings: findings !== undefined })
-    + `${note ? `<div class="dim">${note}</div>` : ""}</div><table class="code"><tbody>${rows}</tbody></table>`;
+    + `${note ? `<div class="dim">${note}</div>` : ""}<div class="dim">Click a line for what runs it.</div></div>`
+    + `<div class="code-body"><div class="code-scroll"><table class="code"><tbody>${rows}</tbody></table></div><div class="line-info"></div></div>`;
 }
 
 // Opens a file in pane when something inside root with data-code is clicked: data-code is the file,
 // data-repo and data-sha the commit, data-line and data-end the lines to show. ctx(want) returns
-// {marks, changed, findings, proofs, note}, or a promise of it, for the page as it is drawn now.
+// {marks, changed, findings, proofs, note}, or a promise of it, for the page as it is drawn now. A click on
+// a line opens its column (lines.js); ctx then also gives what that column reads: {onPr, cov, impl, data,
+// source}, see CodeLines.open.
 function attach(root, pane, ctx) {
-  const close = () => { pane.classList.remove("open"); pane.innerHTML = ""; delete pane.dataset.file; };
+  let shown = null;
+  const codeLines = () => (typeof window !== "undefined" && window.CodeLines) || null;
+  const close = () => { pane.classList.remove("open", "wide"); pane.innerHTML = ""; delete pane.dataset.file; delete pane.dataset.line; shown = null; };
   root.addEventListener("click", async e => {
     const a = e.target.closest("[data-code]");
     if (!a) return;
@@ -81,12 +86,24 @@ function attach(root, pane, ctx) {
       return;
     }
     if (pane.dataset.file !== want.file) return;
+    pane.classList.remove("wide");
+    delete pane.dataset.line;
     pane.innerHTML = html({ ...want, ...got }, lines);
+    shown = { ...want, ...got, lines };
     const at = pane.querySelector(`#code-L${want.line}`);
     if (at) at.scrollIntoView({ block: "center" });
   });
-  pane.addEventListener("click", e => { if (e.target.closest("[data-code-close]")) close(); });
-  if (typeof document !== "undefined" && document.addEventListener) document.addEventListener("keydown", e => { if (e.key === "Escape") close(); });
+  pane.addEventListener("click", e => {
+    if (e.target.closest("[data-code-close]")) return close();
+    if (e.target.closest("[data-line-close]")) return codeLines() && codeLines().close(pane);
+    const tr = e.target.closest("table.code tr[data-line]");
+    if (tr && shown && codeLines() && !window.getSelection().toString()) codeLines().open(pane, shown, +tr.dataset.line);
+  });
+  // Esc closes the line's column first, then the pane.
+  if (typeof document !== "undefined" && document.addEventListener) document.addEventListener("keydown", e => {
+    if (e.key !== "Escape" || !pane.classList.contains("open")) return;
+    if (pane.classList.contains("wide") && codeLines()) codeLines().close(pane); else close();
+  });
 }
 
 const CodePane = { html, attach, marksHtml };
