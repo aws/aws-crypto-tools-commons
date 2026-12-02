@@ -1,7 +1,8 @@
 // The column beside the All checks grid. It shows only what is wrong; what is fine takes one line.
 // With a PR in the PR box, the PR's card lists what fails and why: each finding that its CI wrote, with
 // the line of code it is about, each known bug that keeps tests from running, and each failed check that
-// no finding explains.
+// no finding explains. A PR that adds, changes or removes public API gets a line under its title that says
+// so, with a link to the API types page.
 // With one language picked, or a PR, each repository of the code that the grid shows gets a card of its
 // problems: its main branch's failed checks, daily CI that failed or stopped, and for each library the
 // known bugs, missing test server features and spec requirements not done.
@@ -115,6 +116,50 @@ function groupFindings(fs) {
   }
   return [...groups].map(([title, list]) => ({ heading: (GROUPS[title] || (n => `${title}${n > 1 ? ` (${n})` : ""}`))(list.length), findings: list }));
 }
+// ---------- public API ----------
+// The API findings that CI wrote, each naming one API in its words: "New API: Caching CMM.", "New option
+// `key_id` on the K keyring, taking `&str`.", "`a` on the K took `String`, and now takes `&str`.", "`a` is
+// gone from the K.", "The K is gone.". Its evidence.api is the API's id, used when the words don't match.
+const API_NAME = {
+  "api-new": /^New API: (.+)\.$/,
+  "api-removed": /^The (.+) is gone\.$/,
+  "api-option-new": / on the (.+), taking /,
+  "api-option-changed": / on the (.+) took /,
+  "api-option-removed": / is gone from the (.+)\.$/,
+};
+const OPTION_WORDS = { "api-option-new": ["Adds", "to"], "api-option-changed": ["Changes", "on"], "api-option-removed": ["Removes", "from"] };
+// The line under a PR's title that says what the PR does to the public API, from its findings:
+// {text, title, params}, or null when it changes none. text is like "Adds 1 public API: Caching CMM; changes
+// 2 options on the Raw AES keyring". title lists each change in CI's words. params open the API types page
+// at the API, when the PR changes only one; with more, the page opens at its first.
+function apiLine(fs) {
+  const api = fs.filter(f => API_NAME[f.kind]);
+  if (!api.length) return null;
+  const nameOf = f => { const m = API_NAME[f.kind].exec(f.what || ""); return m ? m[1] : (f.evidence || {}).api || "API"; };
+  const parts = [];
+  for (const [kind, verb] of [["api-new", "Adds"], ["api-removed", "Removes"]]) {
+    const names = api.filter(f => f.kind === kind).map(nameOf);
+    if (names.length) parts.push(`${verb} ${C.plural(names.length, "public API")}: ${names.join(", ")}`);
+  }
+  // Option changes, by kind and then by the API they are on, in CI's order.
+  for (const [kind, [verb, to]] of Object.entries(OPTION_WORDS)) {
+    const byApi = new Map();
+    for (const f of api.filter(x => x.kind === kind)) byApi.set(nameOf(f), (byApi.get(nameOf(f)) || 0) + 1);
+    for (const [name, n] of byApi) parts.push(`${verb} ${C.plural(n, "option")} ${to} the ${name}`);
+  }
+  const text = parts.map((p, i) => i ? p[0].toLowerCase() + p.slice(1) : p).join("; ");
+  const ids = [...new Set(api.map(f => `${(f.evidence || {}).lib}|${(f.evidence || {}).api}`))];
+  const one = ids.length === 1 && !/undefined/.test(ids[0]);
+  return { text, title: api.map(f => (f.what || "").replace(/`/g, "")).join("\n"), params: one ? { api: ids[0] } : {} };
+}
+// The line's HTML. Its link opens the API types page with this PR in its PR box (Checks.openCheck);
+// codePane's click listener follows it. href is where the link goes when the page is opened alone.
+function apiLineHtml(line) {
+  const q = new URLSearchParams(line.params).toString();
+  return `<div class="pr-api" title="${esc(line.title)}">${esc(line.text)} · `
+    + `<a class="api-link" href="../index.html${q ? "?" + esc(q) : ""}#api-types" data-api="${esc(line.params.api || "")}">review types ↗</a></div>`;
+}
+
 // The failed checks that no finding explains, without the check that only sums up the required ones.
 const unexplained = (failed, fs) => failed.filter(c => !/all-required/.test(c.name)
   && !fs.some(f => f.links && f.links.ci_name && c.name.startsWith(f.links.ci_name)));
@@ -221,7 +266,12 @@ function findingHtml(f, repo, sha, onRead) {
 function prCard(prs, source, impls, datas, onRead) {
   const [p, ...named] = prs, pr = p.pr, repo = p.repo, sha = pr.head.sha;
   const state = pr.merged_at ? "merged" : pr.state === "closed" ? "closed" : pr.draft ? "draft" : "open";
+  // A commons PR has no library code, so no public API of its own.
+  const all = repo === C.COMMONS_REPO ? null : read(`findings:${repo}#${p.n}`, findingsOf(p, source), onRead);
+  const fs = Array.isArray(all) ? all : [];
+  const api = apiLine(fs);
   let h = `<section class="card"><h2><a href="${esc(pr.html_url)}" target="_blank">${esc(pr.title)}</a></h2>`
+    + (api ? apiLineHtml(api) : "")
     + `<div class="meta">${prLink(repo, p.n)} · ${state} · by ${esc(pr.user.login)} · updated ${esc(agoText(pr.updated_at))}</div>`;
 
   // Context, one line each, only when it can explain a failure: a red PR under it, conflicts.
@@ -251,8 +301,6 @@ function prCard(prs, source, impls, datas, onRead) {
     return h + `</section>`;
   }
 
-  const all = read(`findings:${repo}#${p.n}`, findingsOf(p, source), onRead);
-  const fs = Array.isArray(all) ? all : [];
   const cis = read(`ci:${repo}#${p.n}`, () => C.ciFor(`${repo}#${p.n}`), onRead);
   const ci = Array.isArray(cis) && cis[0] && cis[0].ci;
   let any = false;
@@ -356,7 +404,14 @@ function html({ source, lang, impls, datas, onRead }) {
 // what the checks found on it (../code/tree.js) and the lines a finding is about. The marks come from the
 // data All checks already read for the code that holds the file. ctx() returns {impls, datas, findings, prs}
 // for the page as it is now drawn.
+// It also makes the PR card's "review types" link open the API types page inside the dashboard.
 function codePane(root, pane, ctx) {
+  root.addEventListener("click", e => {
+    const a = e.target.closest("a.api-link");
+    if (!a) return;
+    e.preventDefault();
+    C.openCheck("api-types", a.dataset.api ? { api: a.dataset.api } : {});
+  });
   window.CodePane.attach(root, pane, async want => {
     const c = ctx();
     // The code whose folder holds the file most closely, like esdk/shims/aws-esdk-cpp/ over esdk/.
@@ -380,7 +435,7 @@ const findingsRead = source => {
   return { prs, findings: Array.isArray(fs) ? fs : [] };
 };
 
-const Side = { html, codePane, findingsRead, findingHtml, dailyCi, runCell, checksCell, groupFindings, unexplained, knownBugs };
+const Side = { html, codePane, findingsRead, findingHtml, dailyCi, runCell, checksCell, groupFindings, unexplained, knownBugs, apiLine, apiLineHtml };
 if (node) module.exports = Side;
 else window.Side = Side;
 })();

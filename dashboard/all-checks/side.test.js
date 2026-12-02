@@ -66,3 +66,18 @@ test("a finding shows its facts by name, and a duvet test reach finding links it
   assert.match(reach, /<blockquote class="spec">It <b>MUST<\/b> fail on x\./);
   assert.match(reach, /framework\/k.md#ondecrypt" target="_blank">k · ondecrypt ↗/);
 });
+
+test("a PR's API findings make one line under its title, and none when it changes no public API", () => {
+  const f = (kind, what, api = "caching-cmm") => ({ kind, check: "api", what, evidence: { lib: "mpl", api } });
+  const added = S.apiLine([f("api-new", "New API: Caching CMM."), { kind: "line-not-run", check: "lines" }]);
+  assert.deepStrictEqual(added, { text: "Adds 1 public API: Caching CMM", title: "New API: Caching CMM.", params: { api: "mpl|caching-cmm" } });
+  const changed = S.apiLine([f("api-option-changed", "`ttl` on the Caching CMM took `u64`, and now takes `Duration`."),
+    f("api-option-changed", "`limit` on the Caching CMM took `u32`, and now takes `u64`.")]);
+  assert.strictEqual(changed.text, "Changes 2 options on the Caching CMM");
+  const mixed = S.apiLine([f("api-new", "New API: AWS KMS keyring.", "aws-kms-keyring"), f("api-option-new", "New option `ttl` on the Caching CMM, taking `u64`."),
+    f("api-option-removed", "`limit` is gone from the Caching CMM."), f("api-removed", "The Old keyring is gone.", "old")]);
+  assert.strictEqual(mixed.text, "Adds 1 public API: AWS KMS keyring; removes 1 public API: Old keyring; adds 1 option to the Caching CMM; removes 1 option from the Caching CMM");
+  assert.deepStrictEqual(mixed.params, {});
+  assert.strictEqual(S.apiLine([{ kind: "line-not-run", check: "lines" }]), null);
+  assert.match(S.apiLineHtml(added), /Adds 1 public API: Caching CMM · <a class="api-link" href="..\/index.html\?api=mpl%7Ccaching-cmm#api-types" data-api="mpl\|caching-cmm">review types ↗<\/a>/);
+});
