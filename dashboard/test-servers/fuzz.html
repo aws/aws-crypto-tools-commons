@@ -8,7 +8,7 @@
   #detail { margin-top:18px; }
   /* The tree under the grid: a row per family, a row per list under an open family, and the list's values
      under an open list. A value opens its cases. Every row has the same columns, so the tree reads down. */
-  table.tree { width:auto; max-width:1180px; }
+  table.tree { width:auto; min-width:900px; max-width:1180px; }
   .tree th, .tree td { vertical-align:middle; }
   .tree thead th { white-space:nowrap; }
   .tree tbody th { border-bottom:1px solid #1c2029; font-weight:400; white-space:nowrap; }
@@ -73,14 +73,35 @@ const FUZZ = Checks.summaries.fuzz, ROW = Checks.ROW.fuzz;
 // lib and lang: the Library and Language boxes ("" for all). open: the families ("f:<family>"), lists
 // ("l:<list>") and values ("v:<list>|<index>") open in the tree. problems: show only values that didn't pass.
 // shown: how many values each open list shows.
+// all: on a PR, show every family, also those that pass the same as on main.
 const ui = { source:readSource(), lib:Checks.readLibrary(), lang:Checks.readLanguage(),
-  open:new Set(), problems:false, shown:{} };
-// LIBS: library -> the fuzz summary's data for the PR box value. scope: the code a PR is about
-// (Checks.scopeFor): undefined while it is read, null on main.
-const LIBS = {};
+  open:new Set(), problems:false, shown:{}, all:false };
+// LIBS: library -> the fuzz summary's data for the PR box value. MAINS: the same on main, for a PR only.
+// scope: Checks.prScope's for a PR: undefined while it is read, null on main.
+const LIBS = {}, MAINS = {};
 let scope = null, scopeError = "";
 
-const grid = () => Checks.gridOf(scope || null, ui.lib, ui.lang);
+const grid = () => Checks.gridOf(scope ? scope.all : null, ui.lib, ui.lang);
+
+// Whether a PR shows a family for one language: some of its values didn't pass, or its result differs
+// from main's. A family that ran no case passes nothing, so it shows only when main's result differs.
+// versusMain returns the cell itself when main has no result to compare.
+function familyShown(data, main, family, lang) {
+  const cell = FUZZ.familyCell(data, family, lang);
+  if (cell.state !== "pass" && cell.state !== "zero") return true;
+  const vs = Checks.versusMain(cell, main && FUZZ.familyCell(main, family, lang), ROW);
+  return vs !== cell && !vs.same;
+}
+// The families a PR shows for the languages given, and how many it folds away. On main, or once the
+// reader clicks the fold, it shows them all.
+function familiesShown(lib, langs) {
+  const all = FUZZ.familiesOf(LIBS[lib]);
+  if (!scope || ui.all) return { families:all, hidden:0 };
+  const shown = all.filter(f => langs.some(l => Checks.implementationOf(lib, l) && Checks.matters(ROW, lib + "|" + l, scope)
+    && familyShown(LIBS[lib], MAINS[lib], f, l)));
+  return { families:shown, hidden:all.length - shown.length };
+}
+const foldText = n => n === 1 ? "▸ 1 family passes" : `▸ ${Checks.fmt(n)} families all pass`;
 const shortClass = cls => cls.split(".").pop();
 const dataOf = () => ui.lib && LIBS[ui.lib];
 
@@ -122,16 +143,27 @@ function gridHtml() {
   const err = scopeError ? `<div class="errors">Couldn't read what the PR changes: ${escHtml(scopeError)}</div>` : "";
   if (!libs.length) return err + `<div class="note">${ui.source ? "This PR changes none of the libraries' code." : "No code of this library in this language."}</div>`;
   const blocks = libs.map(lib => {
-    const data = LIBS[lib];
+    const data = LIBS[lib], main = MAINS[lib];
     const rows = [{ label:ROW.name, lines:ROW.lines, attrs:`data-pick-lib="${escHtml(lib)}"`,
-      cells:langs.map(lang => ({ cell:Checks.cellOf(Checks.summaries, { fuzz:data }, lib, lang, ROW) })) }];
-    // A picked library's families, each with the Fuzz row's cells over its own cases.
-    if (ui.lib) for (const family of FUZZ.familiesOf(data)) rows.push({ label:family, depth:1, lines:2,
-      cells:langs.map(lang => ({ cell:Checks.implementationOf(lib, lang) ? FUZZ.familyCell(data, family, lang) : { state:"empty" },
+      cells:langs.map(lang => ({ cell:Checks.prCellOf(Checks.summaries, { fuzz:data }, main && { fuzz:main }, lib, lang, ROW, scope) })) }];
+    if (!ui.lib) return { lib, rows };
+    // A picked library's families, each with the Fuzz row's cells over its own cases. On a PR, each cell
+    // is put next to main's like the Fuzz row's, and the families that pass the same as main fold away.
+    const familyCell = (family, lang) => {
+      const cell = FUZZ.familyCell(data, family, lang);
+      if (!scope) return cell;
+      if (!Checks.matters(ROW, lib + "|" + lang, scope)) return { ...cell, same:true };
+      return Checks.versusMain(cell, main && FUZZ.familyCell(main, family, lang), ROW);
+    };
+    const { families, hidden } = familiesShown(lib, langs);
+    for (const family of families) rows.push({ label:family, depth:1, lines:2,
+      cells:langs.map(lang => ({ cell:Checks.implementationOf(lib, lang) ? familyCell(family, lang) : { state:"empty" },
         attrs:`data-family="${escHtml(family)}"` })) });
+    if (hidden) rows.push({ fold:foldText(hidden), depth:1, attrs:`data-toggle="all"` });
     return { lib, rows };
   });
-  return err + Checks.gridHtml({ langs, lang:ui.lang, named:libs.length > 1 || !ui.lib, blocks });
+  return err + (scope && ui.all ? `<div class="note"><a data-toggle="all">Show only what this PR touches</a></div>` : "")
+    + Checks.gridHtml({ langs, lang:ui.lang, named:libs.length > 1 || !ui.lib, blocks });
 }
 
 // Under the grid, once both boxes are set: the head, the filters, the lists and the values.
@@ -181,8 +213,11 @@ function drawTree(data, entries, lang) {
   };
   let h = `<table class="list tree"><thead><tr><th>Family, list and value</th><th>values</th><th>cases</th><th>result</th>`
     + `<th>why some cases didn't run</th></tr></thead><tbody>`;
-  const shown = entries.filter(keep);
-  if (!shown.length) h += `<tr><td colspan="5" class="dim">Every value passed.</td></tr>`;
+  // On a PR, the families that pass the same as main fold into one row at the end.
+  const wanted = new Set(familiesShown(data.lib, [lang]).families);
+  const hidden = new Set(entries.filter(keep).map(e => e.family).filter(f => !wanted.has(f))).size;
+  const shown = entries.filter(e => keep(e) && wanted.has(e.family));
+  if (!shown.length && !hidden) h += `<tr><td colspan="5" class="dim">Every value passed.</td></tr>`;
   for (const [family, inFamily] of groupBy(shown, e => e.family)) {
     h += row("family", "f:" + family, escHtml(family), inFamily);
     if (!ui.open.has("f:" + family)) continue;
@@ -191,6 +226,8 @@ function drawTree(data, entries, lang) {
       if (ui.open.has("l:" + list)) h += valueRows(data, list, inList, lang);
     }
   }
+  if (hidden) h += `<tr data-toggle="all"><th colspan="5" class="dim">${foldText(hidden)}</th></tr>`;
+  else if (scope && ui.all) h += `<tr><td colspan="5"><a data-toggle="all">Show only what this PR touches</a></td></tr>`;
   $("tree").innerHTML = h + `</tbody></table>`;
 }
 
@@ -262,7 +299,8 @@ async function load() {
   if (key === loadKey) return draw();
   loadKey = key;
   for (const k in LIBS) delete LIBS[k];
-  ui.open.clear(); ui.shown = {};
+  for (const k in MAINS) delete MAINS[k];
+  ui.open.clear(); ui.shown = {}; ui.all = false;
   scope = Checks.parsePR(ui.source) ? undefined : null;
   scopeError = "";
   draw();
@@ -270,14 +308,18 @@ async function load() {
   Checks.showCi($("ci"), Checks.parsePR(ui.source) ? ui.source : "");
   if (scope === undefined) {
     // Without the PR's files, the grid shows all the code.
-    try { scope = await Checks.scopeFor(ui.source); } catch (e) { scopeError = e.message || String(e); scope = null; }
+    try { scope = await Checks.prScope(ui.source); } catch (e) { scopeError = e.message || String(e); scope = null; }
     if (loadKey !== key) return;
     draw();
   }
   // Every library of the PR's code at once, so picking another library shows it at once.
-  for (const lib of Checks.gridOf(scope).libs) {
+  for (const lib of Checks.gridOf(scope ? scope.all : null).libs) {
     const update = d => { if (loadKey === key) { LIBS[lib] = d; later(); } };
     FUZZ.load(lib, ui.source, update).then(update);
+    // Main's results of the same library, to say which of the PR's results are new.
+    if (!scope) continue;
+    const main = d => { if (loadKey === key) { MAINS[lib] = d; later(); } };
+    FUZZ.load(lib, "", main).then(main);
   }
 }
 
@@ -296,6 +338,9 @@ Checks.gridClicks($("grid"), {
   pickLang: lang => pick(ui.lib, lang),
   pickLib: lib => pick(lib, ui.lang),
   cell: td => pick(td.dataset.lib, td.dataset.lang, td.dataset.family || ""),
+});
+$("grid").addEventListener("click", e => {
+  if (e.target.closest('[data-toggle="all"]')) { ui.all = !ui.all; draw(); }
 });
 Checks.libraryBox($("lib"), lib => { ui.lib = lib; draw(); });
 Checks.languageBox($("lang"), lang => { ui.lang = lang; draw(); });
@@ -317,6 +362,7 @@ $("tree").addEventListener("click", async e => {
   const t = e.target.closest("[data-toggle], [data-value]");
   if (!t) return;
   const key = t.dataset.toggle || t.dataset.value;
+  if (key === "all") { ui.all = !ui.all; draw(); return; }
   ui.open.has(key) ? ui.open.delete(key) : ui.open.add(key);
   drawDetail();
 });

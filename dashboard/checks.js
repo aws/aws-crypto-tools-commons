@@ -166,7 +166,7 @@ function cellHtml(c, attrs = "") {
   // stacks its children, so a spinner on its own would add a line.
   const text = STATE_TEXT[c.state] || (c.text ? escHtml(c.text) : "&nbsp;");
   const main = c.state === "load" ? `<span><i class="spin"></i>${text}</span>` : text;
-  return `<td ${attrs}><span class="cell v-${c.state}${c.sel ? " sel" : ""}"${style}${title}>${main}${sub}</span></td>`;
+  return `<td ${attrs}><span class="cell v-${c.state}${c.sel ? " sel" : ""}${c.same ? " same" : ""}"${style}${title}>${main}${sub}</span></td>`;
 }
 // One line naming the states the cells on screen are in, in a fixed order. While every cell loads the
 // line is empty, but it keeps its height, so the page under it doesn't move when the names arrive.
@@ -221,6 +221,24 @@ function cellOf(summaries, datas, lib, lang, row) {
   return summaries[row.summary].cells(data, lang)[row.id] || { state: "load", text: "" };
 }
 
+// One row's cell for a PR, against main: cellOf for the PR, put next to main's cell with versusMain. A cell
+// of code that the check doesn't matter for, in this PR, is faded. scope is prScope's, or null on main.
+function prCellOf(summaries, datas, mains, lib, lang, row, scope) {
+  const cell = cellOf(summaries, datas, lib, lang, row);
+  if (!scope || cell.state === "empty") return cell;
+  if (!matters(row, lib + "|" + lang, scope)) return { ...cell, same: true, title: `${cell.title ? cell.title + "\n" : ""}this PR doesn't change this code` };
+  return versusMain(cell, mains && cellOf(summaries, mains, lib, lang, row), row);
+}
+
+// The rows of a library's block for a PR: the rows that matter for some of the languages shown, and
+// how many of its rows are left out. scope is prScope's, or null on main, which shows them all.
+function prRowsOf(lib, langs, scope) {
+  const rows = rowsOf(lib, langs);
+  if (!scope) return { rows, hidden: 0 };
+  const shown = rows.filter(row => langs.some(l => implementationOf(lib, l) && matters(row, lib + "|" + l, scope)));
+  return { rows: shown, hidden: rows.length - shown.length };
+}
+
 // ---------- the grid ----------
 // All checks and every check page draw their grids with gridHtml, so a grid looks and clicks the same at
 // every layer: a column per language and a block of rows per library.
@@ -235,6 +253,7 @@ function cellOf(summaries, datas, lib, lang, row) {
 //               lines  2 when its cells have a second line, so a loading cell is as tall as a loaded one
 //               attrs  more attributes for the row's name, like data-open
 //             {heading, depth}  a name over the rows under it, like a group of features
+//             {fold, depth, attrs}  a line in place of rows that are hidden, which a click can show
 function gridHtml({ langs, lang = "", named = true, blocks }) {
   const states = new Set();
   const span = langs.length + 1;
@@ -247,6 +266,7 @@ function gridHtml({ langs, lang = "", named = true, blocks }) {
     for (const r of b.rows) {
       const d = `d${(named ? 1 : 0) + (r.depth || 0)}`;
       if (r.heading) { h += `<tr><th class="heading ${d}" colspan="${span}">${escHtml(r.heading)}</th></tr>`; continue; }
+      if (r.fold) { h += `<tr><th class="hidden-rows ${d}" colspan="${span}" ${r.attrs || ""}>${escHtml(r.fold)}</th></tr>`; continue; }
       const title = r.title ? ` title="${escHtml(r.title)}"` : "";
       h += `<tr${r.lines === 2 ? ' class="two"' : ""}><th class="${d}"${r.attrs ? " " + r.attrs : ""}${title}>${escHtml(r.label)}</th>`;
       r.cells.forEach(({ cell, attrs = "" }, i) => {
@@ -414,19 +434,61 @@ async function testedOn(p, impls) {
 // A PR that changes only tests, test servers or examples is about the code whose folders hold them.
 // One that changes no library's folder, like a CI change, is about all of the repository's code.
 // A commons PR that names no PRs changes the tests every language runs, so it is about all of it.
-async function scopeFor(source) {
-  if (!source || !parsePR(source)) return null;
-  const prs = await prsFor(source), keys = new Set();
-  for (const p of prs) {
-    const impls = IMPLEMENTATIONS.filter(i => i.repo === p.repo);
-    if (!impls.length) continue;
-    const files = (await prFileList(p)).map(f => f.filename);
-    const changing = test => impls.filter(i => files.some(f => ownsFile(i, f) && test(f)));
-    const about = [changing(isLibraryCode), changing(() => true), impls].find(list => list.length);
-    for (const i of [...about, ...await testedOn(p, impls)]) keys.add(i.lib + "|" + i.lang);
-  }
-  if (!keys.size && prs.length && prs[0].repo === COMMONS_REPO) for (const i of IMPLEMENTATIONS) keys.add(i.lib + "|" + i.lang);
-  return keys;
+const scopeFor = async source => { const s = await prScope(source); return s && s.all; };
+
+// The same as scopeFor, split in two: {changed, tested, all}, each a Set of "library|language" keys, or null
+// for main. changed is the code the PR changes; tested is the other code whose tests its CI ran, like the
+// ESDK for an MPL change. A commons PR changes the tests every language runs, so all of its code is changed.
+const scopes = new Map();
+function prScope(source) {
+  if (!source || !parsePR(source)) return Promise.resolve(null);
+  if (!scopes.has(source)) scopes.set(source, (async () => {
+    const prs = await prsFor(source), changed = new Set(), tested = new Set();
+    for (const p of prs) {
+      const impls = IMPLEMENTATIONS.filter(i => i.repo === p.repo);
+      if (!impls.length) continue;
+      const files = (await prFileList(p)).map(f => f.filename);
+      const changing = test => impls.filter(i => files.some(f => ownsFile(i, f) && test(f)));
+      const about = [changing(isLibraryCode), changing(() => true), impls].find(list => list.length);
+      for (const i of about) changed.add(i.lib + "|" + i.lang);
+      for (const i of await testedOn(p, impls)) tested.add(i.lib + "|" + i.lang);
+    }
+    if (!changed.size && prs.length && prs[0].repo === COMMONS_REPO) for (const i of IMPLEMENTATIONS) changed.add(i.lib + "|" + i.lang);
+    for (const k of changed) tested.delete(k);
+    return { changed, tested, all: new Set([...changed, ...tested]) };
+  })());
+  const got = scopes.get(source);
+  got.catch(() => scopes.delete(source));
+  return got;
+}
+
+// ---------- a PR against main ----------
+// Which checks matter for a PR's code. Test servers and fuzz run every library together, so a change to
+// one can break another: they matter for code the PR changes and for code its CI only tested. The other
+// checks look at the changed code itself, so they matter only for code the PR changes.
+const ACROSS = new Set(["tests", "fuzz"]);
+const matters = (row, key, scope) => !scope || scope.changed.has(key) || (ACROSS.has(row.id) && scope.tested.has(key));
+
+// A PR's cell next to main's cell of the same check, library and language. A result that main has too is
+// faded and says so; one that differs says what main had. Cells still loading, or with no main to compare,
+// stay as they are.
+// A PR's coverage, mutation and test reach count only its changed lines, and main's count all of them, so
+// those rows have nothing to compare.
+const SAME = new Set(["pass", "part", "zero", "warn", "fail", "blue"]);
+const COMPARED = new Set(["tests", "fuzz", "duvet", "conformance", "proofs"]);
+function versusMain(cell, main, row) {
+  if (!main || !COMPARED.has(row.id) || !SAME.has(cell.state) || !SAME.has(main.state)) return cell;
+  if (cell.state === main.state && (cell.sub || "") === (main.sub || "") && (cell.state !== "part" || cell.text === main.text))
+    return { ...cell, same: true, sub: "same as main", title: `${cell.title ? cell.title + "\n" : ""}main has the same result` };
+  const was = `${main.text}${main.sub ? `, ${main.sub}` : ""}`;
+  // The second line has to fit one line of the cell. When both count the same thing, it is the change,
+  // like "+2 known bugs"; else it is what main had, like "main: all good". The title has both in full.
+  const num = s => +String(s).match(/^[\d,]+/)[0].replace(/,/g, "");
+  const unit = s => s.replace(/^[\d,]+\s*/, "").replace(/s$/, "");
+  const counted = s => /^[\d,]+ /.test(s || "");
+  const delta = counted(cell.sub) && counted(main.sub) && unit(cell.sub) === unit(main.sub) ? num(cell.sub) - num(main.sub) : 0;
+  const sub = delta ? `${delta > 0 ? "+" : "−"}${plural(Math.abs(delta), unit(cell.sub))}` : `main: ${main.state === "part" ? main.text : STATE_NAMES[main.state]}`;
+  return { ...cell, sub, title: `${cell.title ? cell.title + "\n" : ""}this PR: ${cell.text}${cell.sub ? `, ${cell.sub}` : ""}\nmain: ${was}` };
 }
 
 // ---------- artifacts ----------
@@ -487,8 +549,8 @@ const summaries = {};
 
 const Checks = { REPO_RUST, REPO_ESDK, REPO_MPL, REPO_DBESDK, SPEC_REPORT, LIBRARIES, LIBRARY, IMPLEMENTATIONS, implementationsOf,
   implementationOf, ownsFile, readLibrary, writeLibrary, libraryBox, LANGUAGES, readLanguage, writeLanguage, languageBox, gridOf,
-  addedLines, prFiles: prFileList, prChanges, isLibraryCode, scopeFor, openCheck, STATE_NAMES, cellHtml, legendHtml, pctText, shareCell, fmt, plural,
-  ROWS, ROW, SUMMARIES, applies, rowsOf, cellOf, gridHtml, gridClicks, detailHeadHtml, commitHtml, runHtml,
+  addedLines, prFiles: prFileList, prChanges, isLibraryCode, scopeFor, prScope, matters, versusMain, openCheck, STATE_NAMES, cellHtml, legendHtml, pctText, shareCell, fmt, plural,
+  ROWS, ROW, SUMMARIES, applies, rowsOf, cellOf, prCellOf, prRowsOf, gridHtml, gridClicks, detailHeadHtml, commitHtml, runHtml,
   COMMONS_REPO, parsePR, sourceHtml, fromHtml, overridesOf, prsFor, ciOf, ciLine, ciFor, showCi,
   defaultBranch, artifactOnMain, artifactsOnCommit, artifactFor, summaries };
 if (typeof module !== "undefined") module.exports = Checks;

@@ -125,7 +125,7 @@ const KIND = { C:"code", T:"test", I:"implied", E:"exception", D:"todo" };
 //                                  language picked, a table under the grid lists the test annotations and
 //                                  whether each one's test reaches the code it cites.
 // The grid is the one All checks draws (Checks.gridHtml): a block per library, a column per language, picked
-// by the Library and Language boxes and, for a PR, cut to the code the PR is about (Checks.scopeFor). Each
+// by the Library and Language boxes and, for a PR, cut to the code the PR is about (Checks.prScope). Each
 // block's first row is the check's row of All checks, made by the same Checks.cellOf call. A spec's row
 // draws its cells with the summary's duvetCell, as the check's row does, so a Dafny report's number shows
 // in every language built from it.
@@ -142,13 +142,14 @@ const hasSpec = lib => Checks.implementationsOf(lib).some(hasDuvet);
 const LANGS = [...new Set(Checks.IMPLEMENTATIONS.filter(hasDuvet).map(i => i.lang))];
 
 // ---------- loading ----------
-// ui.source is the PR box. scope is the code the PR is about: undefined while it is read, null on main.
-// datas[lib] is the summary's data for the library.
+// ui.source is the PR box. scope is Checks.prScope's for a PR: undefined while it is read, null on main.
+// datas[lib] is the summary's data for the library, and for a PR mains[lib] is what it read on main.
 let scope = null, scopeError = null, loadKey = 0;
-const datas = {};
+const datas = {}, mains = {};
 async function loadAll() {
   const key = ++loadKey;
   for (const k of Object.keys(datas)) delete datas[k];
+  for (const k of Object.keys(mains)) delete mains[k];
   scope = ui.source ? undefined : null;
   scopeError = null;
   render();
@@ -157,11 +158,14 @@ async function loadAll() {
   if (ui.source && !Checks.parsePR(ui.source)) return render();
   if (ui.source) {
     // Without the PR's files, the grid shows all the code.
-    try { scope = await Checks.scopeFor(ui.source); } catch (e) { scopeError = e.message || String(e); scope = null; }
+    try { scope = await Checks.prScope(ui.source); } catch (e) { scopeError = e.message || String(e); scope = null; }
     if (key !== loadKey) return;
   }
-  for (const lib of Checks.gridOf(scope).libs.filter(hasSpec)) {
+  for (const lib of Checks.gridOf(scope && scope.all).libs.filter(hasSpec)) {
     D.load(lib, ui.source, d => { if (key === loadKey) { datas[lib] = d; draw(); } });
+    // Main's Duvet cells, to compare the check's row with. Test reach on a PR counts only its changed
+    // annotations, so it has nothing on main to compare.
+    if (scope && VIEW === "duvet") D.load(lib, "", d => { if (key === loadKey) { mains[lib] = d; draw(); } });
     // Duvet test reach also names why a test didn't run, from the same run's test server results.
     if (VIEW === "reach") Checks.summaries.tests.load(lib, ui.source, d => { if (key === loadKey) { tests[lib] = d; draw(); } });
   }
@@ -193,7 +197,7 @@ function skipReasons(lib, run, lang) {
 // The libraries and languages the grid shows: Checks.gridOf's, without the libraries the check's row
 // applies to none of, as All checks leaves the row out of their blocks (Primitives has no spec).
 function grid() {
-  const g = Checks.gridOf(scope || null, ui.lib, ui.lang);
+  const g = Checks.gridOf(scope ? scope.all : null, ui.lib, ui.lang);
   const libs = g.libs.filter(lib => Checks.rowsOf(lib, g.langs).includes(Checks.ROW[VIEW]));
   const impls = g.impls.filter(i => libs.includes(i.lib));
   return { libs, langs: [...new Set(impls.map(i => i.lang))].sort(), impls, all: g.libs };
@@ -213,8 +217,8 @@ const columnOf = (lib, lang) => (datas[lib]?.columns || D.columnsOf(lib)).find(c
 
 // ---------- shared helpers ----------
 // lib, lang and source are the boxes. col is the report the reader looked at last: the key of a column
-// of the summary's data. sel is the spec open in the side pane.
-const ui = { lib:"", lang:"", source:"", col:null, sel:null, req:null, open:null, search:"", mustOnly:false, gapsOnly:false, changedOnly:false, conflictsOnly:false, reachOnly:false };
+// of the summary's data. sel is the spec open in the side pane. all shows a PR's specs that are the same as on main.
+const ui = { lib:"", lang:"", source:"", col:null, sel:null, req:null, open:null, search:"", mustOnly:false, gapsOnly:false, changedOnly:false, conflictsOnly:false, reachOnly:false, all:false };
 const state = D.state, isDone = D.isDone;
 // Spec quotes carry markdown links; show only the link text.
 const plain = q => q.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1");
@@ -258,6 +262,19 @@ function change(c, k) {
 }
 const CHANGE = { new:"new requirement", removed:"removed requirement", gained:"done in this PR", lost:"no longer done", changed:"annotations changed" };
 
+// ---------- a spec against main ----------
+// A PR's cell of one spec, next to main's count of the same spec.
+// now and was are D.count's {n, done}; was is null when main has no report.
+// A count that main has too is faded.
+// One that differs says how, in a second line short enough for one line of the cell.
+function specVersusMain(cell, now, was) {
+  if (!was) return { ...cell, sub:"not on main" };
+  if (now.n === was.n && now.done === was.done) return { ...cell, same:true, sub:"same as main" };
+  const d = now.done - was.done;
+  const sub = now.n === was.n ? `${d > 0 ? "+" : "−"}${Checks.fmt(Math.abs(d))} done` : `main: ${Checks.fmt(was.done)} of ${Checks.fmt(was.n)}`;
+  return { ...cell, sub };
+}
+
 // ---------- the grid ----------
 const NA = { state:"na", text:"—", title:"doesn't apply" };
 // The open library's report that holds one language: a Dafny-built language reads its repository's report.
@@ -273,29 +290,42 @@ function specCell(lib, lang, s) {
   if (!c.specs[s] && !c.base?.specs?.[s]) return { cell:NA, attrs:"data-part" };
   // A spec with no requirement to show: none kept by MUST only, or none in this report.
   if (!statsOf(c.specs, s).n && !(c.base && statsOf(c.base.specs, s).n)) return { cell:NA, attrs:"data-part" };
-  return { cell:D.duvetCell(c, keep, s), attrs:`data-part data-s="${esc(s)}" data-c="${esc(c.key)}"` };
+  const out = { cell:D.duvetCell(c, keep, s), attrs:`data-part data-s="${esc(s)}" data-c="${esc(c.key)}"` };
+  if (!scope) return out;
+  // On a PR, changed is whether this cell's count differs from main's, in code that the PR changes.
+  if (!Checks.matters(Checks.ROW.duvet, lib + "|" + lang, scope))
+    return { ...out, cell:{ ...out.cell, same:true, title:`${out.cell.title ? out.cell.title + "\n" : ""}this PR doesn't change this code` } };
+  const cell = specVersusMain(out.cell, statsOf(c.specs, s), c.base ? statsOf(c.base.specs, s) : null);
+  return { ...out, cell, changed:!cell.same };
 }
 // The rows under the check's row once a library is picked: one per spec, under a heading per spec folder
 // when there is more than one.
+// On a PR, only the specs whose counts changed show, and a fold row stands for the rest.
 function specRows(langs) {
   const specs = specsAll(), group = s => s.split("/")[0], groups = [...new Set(specs.map(group))], out = [];
+  let hidden = 0;
   for (const g of groups) {
-    if (groups.length > 1) out.push({ heading:g, depth:1 });
-    for (const s of specs.filter(x => group(x) === g))
-      out.push({ label:titleOf(s), title:s, depth:1, attrs:`data-open="" data-spec="${esc(s)}"`, cells:langs.map(lang => specCell(ui.lib, lang, s)) });
+    const rows = specs.filter(x => group(x) === g).map(s => ({ label:titleOf(s), title:s, depth:1, lines:scope ? 2 : 1,
+      attrs:`data-open="" data-spec="${esc(s)}"`, cells:langs.map(lang => specCell(ui.lib, lang, s)) }));
+    const shown = scope && !ui.all ? rows.filter(r => r.cells.some(c => c.changed)) : rows;
+    hidden += rows.length - shown.length;
+    if (groups.length > 1 && shown.length) out.push({ heading:g, depth:1 });
+    out.push(...shown);
   }
+  if (hidden) out.push({ fold:`▸ ${Checks.plural(hidden, "spec")} same as main`, depth:1, attrs:`data-toggle="all"` });
   return out;
 }
 function gridHtml(g) {
   const row = Checks.ROW[VIEW];
   const blocks = g.libs.map(lib => {
-    const rows = [{ label:row.name, lines:row.lines, attrs:`data-pick-lib="${esc(lib)}"`, title:`Show only ${lib}`,
-      cells:g.langs.map(lang => ({ cell:Checks.cellOf(Checks.summaries, { duvet:datas[lib] }, lib, lang, row) })) }];
+    const rows = [{ label:row.name, lines:scope ? 2 : row.lines, attrs:`data-pick-lib="${esc(lib)}"`, title:`Show only ${lib}`,
+      cells:g.langs.map(lang => ({ cell:Checks.prCellOf(Checks.summaries, { duvet:datas[lib] }, mains[lib] && { duvet:mains[lib] }, lib, lang, row, scope) })) }];
     // The spec rows show once every report of the library is read, so the grid grows once, at its end.
     if (VIEW === "duvet" && lib === ui.lib && loaded()) rows.push(...specRows(g.langs));
     return { lib, rows };
   });
-  return Checks.gridHtml({ langs:g.langs, lang:ui.lang, named:g.libs.length > 1 || !ui.lib, blocks });
+  const showAll = scope && ui.all && VIEW === "duvet" && ui.lib ? `<div class="note"><a data-toggle="all">Show only what this PR touches</a></div>` : "";
+  return showAll + Checks.gridHtml({ langs:g.langs, lang:ui.lang, named:g.libs.length > 1 || !ui.lib, blocks });
 }
 
 // ---------- the detail head ----------
@@ -612,6 +642,7 @@ Checks.gridClicks($("grid"), {
   row: th => th.dataset.spec && openSpec(th.dataset.spec, null),
 });
 document.body.addEventListener("click", e => {
+  if (e.target.closest('[data-toggle="all"]')) { ui.all = !ui.all; render(); return; }
   if (e.target.closest("[data-close]")) { ui.sel = ui.req = null; ui.search = ""; $("search").value = ""; render(); return; }
   if (e.target.closest("[data-back]")) {
     // Back from a requirement opened from the lists goes to its spec.

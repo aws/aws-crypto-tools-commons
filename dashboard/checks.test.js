@@ -67,6 +67,55 @@ test("a PR is also about the code whose tests its CI ran, but not about code wit
   assert.deepStrictEqual([...await C.scopeFor(`${RUST}#7`)].sort(), ["ESDK|rust", "ESDK|rust-cpp", "MPL|rust"]);
 });
 
+test("a PR's scope splits the code it changes from the other code its CI tested", async () => {
+  const s = await C.prScope(`${RUST}#7`);
+  assert.deepStrictEqual([[...s.changed], [...s.tested].sort()], [["MPL|rust"], ["ESDK|rust", "ESDK|rust-cpp"]]);
+  assert.strictEqual(await C.prScope(""), null);
+});
+
+// ---------- a PR against main ----------
+const SCOPE = { changed: new Set(["MPL|rust"]), tested: new Set(["ESDK|rust"]) };
+
+test("test servers and fuzz matter for code a PR tested; the other checks only for code it changed", () => {
+  assert.ok(C.matters(C.ROW.duvet, "MPL|rust", SCOPE));
+  assert.ok(C.matters(C.ROW.tests, "ESDK|rust", SCOPE) && C.matters(C.ROW.fuzz, "ESDK|rust", SCOPE));
+  assert.ok(!C.matters(C.ROW.duvet, "ESDK|rust", SCOPE));
+  assert.ok(!C.matters(C.ROW.tests, "DB-ESDK|rust", SCOPE));
+  assert.ok(C.matters(C.ROW.duvet, "DB-ESDK|rust", null));
+});
+
+test("a PR's result is faded when main has the same, and says what main had when it differs", () => {
+  const pass = { state: "pass", text: "9 passed", sub: "0 known bugs" };
+  assert.strictEqual(C.versusMain(pass, { ...pass }, C.ROW.tests).sub, "same as main");
+  assert.ok(C.versusMain(pass, { ...pass }, C.ROW.tests).same);
+  assert.strictEqual(C.versusMain({ ...pass, sub: "2 known bugs" }, pass, C.ROW.tests).sub, "+2 known bugs");
+  assert.strictEqual(C.versusMain(pass, { ...pass, sub: "1 known bug" }, C.ROW.tests).sub, "−1 known bug");
+  assert.strictEqual(C.versusMain({ state: "fail", text: "1 failed" }, { state: "pass", text: "9 passed" }, C.ROW.tests).sub,
+    `main: ${C.STATE_NAMES.pass}`);
+  // Coverage counts only the PR's changed lines, so main's number is not the same thing.
+  assert.strictEqual(C.versusMain(pass, { state: "fail", text: "1%" }, C.ROW.lines), pass);
+  // Nothing to compare while either is loading.
+  assert.strictEqual(C.versusMain(pass, { state: "load", text: "" }, C.ROW.tests), pass);
+});
+
+test("a PR's block shows the rows that matter and counts the rest; main shows them all", () => {
+  const all = C.rowsOf("ESDK", ["rust"]);
+  const pr = C.prRowsOf("ESDK", ["rust"], SCOPE);
+  assert.deepStrictEqual(pr.rows.map(r => r.id), all.filter(r => r.id === "tests" || r.id === "fuzz").map(r => r.id));
+  assert.strictEqual(pr.hidden, all.length - pr.rows.length);
+  assert.deepStrictEqual(C.prRowsOf("ESDK", ["rust"], null), { rows: all, hidden: 0 });
+});
+
+test("a PR's cell of code it doesn't change is faded; one it changes is put next to main's", () => {
+  const summaries = { s: { cells: (data, lang) => ({ duvet: { state: "pass", text: data.t } }) } };
+  const row = { ...C.ROW.duvet, summary: "s" };
+  const pr = { s: { t: "100%" } }, main = { s: { t: "100%" } };
+  assert.ok(C.prCellOf(summaries, pr, main, "ESDK", "rust", row, SCOPE).same);
+  assert.match(C.prCellOf(summaries, pr, main, "ESDK", "rust", row, SCOPE).title, /doesn't change this code/);
+  assert.strictEqual(C.prCellOf(summaries, pr, main, "MPL", "rust", row, SCOPE).sub, "same as main");
+  assert.strictEqual(C.prCellOf(summaries, pr, main, "MPL", "rust", row, null).sub, undefined);
+});
+
 test("the Test-Server-Override line is read from the description's last code block", () => {
   const body = "```\nTest-Server-Override: aws/a#1\n```\ntext\n```\nTest-Server-Override: aws/b#2, aws/c#3\n```\n";
   assert.deepStrictEqual(C.overridesOf(body), [{ repo: "aws/b", n: 2 }, { repo: "aws/c", n: 3 }]);

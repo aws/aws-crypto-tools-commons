@@ -106,18 +106,20 @@ const $ = id => document.getElementById(id);
 const esc = escHtml;
 const { fmt, plural } = Checks;
 
-const ui = { lib: Checks.readLibrary(), lang: Checks.readLanguage(), source: readSource(),
+// all: on a PR, show every feature, also those with the same result as on main.
+const ui = { lib: Checks.readLibrary(), lang: Checks.readLanguage(), source: readSource(), all: false,
   sel: null, reason: null, search: "", onlyProblems: false, open: new Set(), openCase: null, shown: {}, unsupOpen: false };
-// datas[lib] is what the test server summary read for a library. scope is the code a PR is about:
-// undefined while it is read, null on main. S is the picked library's run, once it is read.
-let datas = {}, loadKey = null, scope = null, scopeError = null, S = null;
+// datas[lib] is what the test server summary read for a library, and for a PR mains[lib] is what it read on
+// main to compare with. scope is Checks.prScope's for a PR: undefined while it is read, null on main.
+// S is the picked library's run, once it is read, and M is main's run of it.
+let datas = {}, mains = {}, loadKey = null, scope = null, scopeError = null, S = null, M = null;
 
 // ---------- reading ----------
 async function load() {
   const key = ui.lib + "|" + ui.source;
   if (key === loadKey) return draw();
   loadKey = key;
-  datas = {}; S = null;
+  datas = {}; mains = {}; S = null; M = null;
   scope = ui.source ? undefined : null;
   scopeError = null;
   ui.sel = null; ui.reason = null; ui.openCase = null; ui.open.clear(); ui.shown = {};
@@ -127,10 +129,10 @@ async function load() {
   if (ui.source && !Checks.parsePR(ui.source)) return draw();
   if (ui.source) {
     // Without the PR's files, the grid shows all the code.
-    try { scope = await Checks.scopeFor(ui.source); } catch (e) { scopeError = e.message || String(e); scope = null; }
+    try { scope = await Checks.prScope(ui.source); } catch (e) { scopeError = e.message || String(e); scope = null; }
     if (loadKey !== key) return;
   }
-  for (const lib of Checks.gridOf(scope, ui.lib).libs) {
+  for (const lib of Checks.gridOf(scope && scope.all, ui.lib).libs) {
     const update = data => {
       if (loadKey !== key) return;
       datas[lib] = data;
@@ -138,6 +140,15 @@ async function load() {
       later();
     };
     T.load(lib, ui.source, update).then(update, e => update({ lib, state: "err", error: e.message || String(e) }));
+    // Main's run of the same library, to say which of the PR's results are new.
+    if (!scope) continue;
+    const main = data => {
+      if (loadKey !== key) return;
+      mains[lib] = data;
+      if (lib === ui.lib && data.state === "done" && !M) M = suiteOf(lib, data);
+      later();
+    };
+    T.load(lib, "", main).then(main, e => main({ lib, state: "err", error: e.message || String(e) }));
   }
   draw();
 }
@@ -162,7 +173,7 @@ function suiteOf(name, data) {
     (partners[e] ??= new Set()).add(dd); (partners[dd] ??= new Set()).add(e);
   }
   const focusRun = servers.filter(s => servers.every(o => o === s || partners[s]?.has(o)));
-  return { name, results: r, servers, decl, src, features, byFeature, run: r.run, cases: r.cases, gateLog: !!r.gateLog,
+  return { name, data, results: r, servers, decl, src, features, byFeature, run: r.run, cases: r.cases, gateLog: !!r.gateLog,
     bugCatalog: d.bugCatalog || {}, focusRun: focusRun.length && focusRun.length < servers.length ? focusRun : null };
 }
 
@@ -175,7 +186,7 @@ function later() {
 }
 
 // ---------- counting ----------
-const declState = (s, f) => f === NONE ? "n/a" : S.decl[s + "|" + f] || "missing";
+const declState = (s, f, run = S) => f === NONE ? "n/a" : run.decl[s + "|" + f] || "missing";
 const counts = (c, s) => T.caseCounts(S.results, c, s);
 // [passed, failed, not supported, skipped by the other server, skipped] of some cases on one server, or
 // on every server when s is "".
@@ -188,20 +199,39 @@ const bugRuns = (cases, s) => (s ? [s] : S.servers).reduce((n, srv) => n + T.bug
 
 // One feature's cell on one language: casesCell of the feature's totals on that server, like the check's
 // row. A feature the server doesn't support doesn't apply; so doesn't one its feature-config.json leaves
-// out of both lists, unless tests of it ran anyway.
-function featureCell(f, l) {
-  if (!S.src[l]) return T.cells(datas[S.name], l).tests;
-  const what = `${f} on ${l}`, state = declState(l, f);
+// out of both lists, unless tests of it ran anyway. run is the PR's run, S, or main's, M.
+function featureCell(f, l, run = S) {
+  if (!run.src[l]) return T.cells(run.data, l).tests;
+  const what = `${f} on ${l}`, state = declState(l, f, run);
   if (state === "unsupported") return { state: "na", title: `${what}\nnot supported` };
-  const x = T.featureTotals(S.results, S.byFeature[f] || [], f, l);
+  const x = T.featureTotals(run.results, run.byFeature[f] || [], f, l);
   if (state === "missing" && !x.t[0] && !x.t[1])
     return { state: "na", title: `${what}\nnot supported: ${l}'s feature-config.json names it in neither supportedFeatures nor unsupportedFeatures` };
-  const cell = T.casesCell(x, l, S.name, what);
-  if (cell.state === "zero" && S.focusRun && !S.focusRun.includes(l))
-    cell.title += `\nthis run only tested pairs with ${S.focusRun.join(" and ")}`;
+  const cell = T.casesCell(x, l, run.name, what);
+  if (cell.state === "zero" && run.focusRun && !run.focusRun.includes(l))
+    cell.title += `\nthis run only tested pairs with ${run.focusRun.join(" and ")}`;
   return cell;
 }
 const isProblem = c => c.state === "fail" || c.state === "warn";
+
+// One feature's cell on a PR. Where the PR doesn't change or test the code, the cell is faded. Else it is
+// next to main's cell with versusMain, which compares only cells with a result, so a cell with none, like
+// a feature neither run supports, is the same as main's when its state is.
+function prFeatureCell(f, l) {
+  const cell = featureCell(f, l), row = Checks.ROW.tests;
+  if (!scope || cell.state === "empty") return cell;
+  if (!Checks.matters(row, S.name + "|" + l, scope)) return { ...cell, same: true, title: `${cell.title ? cell.title + "\n" : ""}this PR doesn't change or test this code` };
+  const main = M && featureCell(f, l, M);
+  if (main && ["na", "none"].includes(cell.state) && cell.state === main.state) return { ...cell, same: true };
+  // A feature that only one of the two runs tests, like one this PR adds, says so on the second line.
+  if (main && cell.state !== main.state && ["na", "none"].includes(main.state))
+    return { ...cell, sub: "new on this PR", title: `${cell.title}\nmain: ${Checks.STATE_NAMES[main.state]}` };
+  if (main && cell.state !== main.state && ["na", "none"].includes(cell.state) && main.text)
+    return { ...cell, sub: `main: ${main.text}`, title: `${cell.title}\nmain: ${main.text}` };
+  return Checks.versusMain(cell, main, row);
+}
+// Whether a feature's row shows on a PR before the fold is opened.
+const differs = cells => cells.some(c => !c.same && c.state !== "empty");
 
 // ---------- drawing ----------
 function draw() {
@@ -216,7 +246,7 @@ function draw() {
 }
 
 // The columns of the grid: the languages the boxes and the PR's scope leave.
-const grid = () => Checks.gridOf(scope || null, ui.lib, ui.lang);
+const grid = () => Checks.gridOf(scope ? scope.all : null, ui.lib, ui.lang);
 
 function gridHtml() {
   const { libs, langs } = grid();
@@ -224,26 +254,33 @@ function gridHtml() {
   const row = Checks.ROW.tests;
   const blocks = libs.map(lib => ({ lib, rows: [
     { label: row.name, lines: row.lines, attrs: `data-pick-lib="${esc(lib)}"`,
-      cells: langs.map(lang => ({ cell: Checks.cellOf(Checks.summaries, { tests: datas[lib] }, lib, lang, row), attrs: `data-open="check"` })) },
+      cells: langs.map(lang => ({ cell: Checks.prCellOf(Checks.summaries, { tests: datas[lib] }, { tests: mains[lib] }, lib, lang, row, scope), attrs: `data-open="check"` })) },
     ...(S && S.name === lib ? featureRows(langs) : []),
   ] }));
-  return Checks.gridHtml({ langs, lang: ui.lang, named: libs.length > 1 || !ui.lib, blocks });
+  return (scope && ui.all && S ? `<div class="note"><a data-toggle="all">Show only what this PR touches</a></div>` : "")
+    + Checks.gridHtml({ langs, lang: ui.lang, named: libs.length > 1 || !ui.lib, blocks });
 }
 
 // A row per feature, under the name of its group. Only problems keeps the features with a failure or a
-// known bug in a language shown.
+// known bug in a language shown. On a PR, the features whose result is the same as on main fold into one
+// row, and a click on it shows them. Their rows wait for main's run, so they don't show and then fold.
 function featureRows(langs) {
-  const rows = [];
+  const main = mains[S.name];
+  if (scope && !M && (!main || main.state === "load")) return [];
+  const rows = [], features = M ? [...new Set([...S.features, ...M.features])] : S.features;
+  let same = 0;
   for (const [g] of GROUPS) {
     const feats = [];
-    for (const f of S.features.filter(f => groupOf(f) === g)) {
-      const cells = langs.map(l => featureCell(f, l));
+    for (const f of features.filter(f => groupOf(f) === g)) {
+      const cells = langs.map(l => prFeatureCell(f, l));
       if (ui.onlyProblems && !cells.some(isProblem)) continue;
+      if (scope && !ui.all && !differs(cells)) { same++; continue; }
       feats.push({ label: f, depth: 1, lines: 2, attrs: `data-open="feature" data-feature="${esc(f)}"`,
         cells: cells.map(cell => ({ cell, attrs: `data-open="feature" data-f="${esc(f)}"` })) });
     }
     if (feats.length) rows.push({ heading: g, depth: 1 }, ...feats);
   }
+  if (same) rows.push({ fold: `▸ ${plural(same, "feature")} same as main`, depth: 1, attrs: `data-toggle="all"` });
   return rows;
 }
 
@@ -601,6 +638,9 @@ Checks.gridClicks($("grid"), {
     ui.sel = { f: th.dataset.feature }; ui.search = ""; $("search").value = ""; resetPane(); draw();
     $("pane").scrollTop = 0;
   },
+});
+$("grid").addEventListener("click", e => {
+  if (e.target.closest('[data-toggle="all"]')) { ui.all = !ui.all; draw(); }
 });
 $("source").addEventListener("change", () => {
   ui.source = $("source").value.trim();

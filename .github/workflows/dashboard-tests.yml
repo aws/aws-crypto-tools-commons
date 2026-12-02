@@ -40,3 +40,11 @@ jobs:
         run: node --test dashboard/summaries/duvet.test.js
       - name: Smithy conformance summary
         run: node --test dashboard/summaries/conformance.test.js
+      - name: Test servers page
+        run: node --test dashboard/test-servers/index.test.js
+      - name: Fuzz page
+        run: node --test dashboard/test-servers/fuzz.test.js
+      - name: Duvet page
+        run: node --test dashboard/duvet/index.test.js
+      - name: Proofs page
+        run: node --test dashboard/proofs/index.test.js
