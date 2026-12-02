@@ -538,6 +538,22 @@ async function fetchCoverage(product, run, progress, update = () => {}) {
   return out;
 }
 
+// ---------- per-test coverage ----------
+// A test server run's report zip holds per-test-coverage/<language>.jsonl for each server built to write
+// it: one JSON per line, {test, junit_id, source, language, repository, commit, status, files}, where
+// files maps a path in repository to the lines that one test ran at commit. -> every line of every
+// such file in the run's report artifacts, as written. A run with none gives [].
+async function perTestCoverage(product, run) {
+  const arts = await reportArtifacts(run.repo, run.databaseId, product);
+  const parts = await Promise.all(arts.map(art => cachedArtifact(run.repo, art, () => {}, async (zip, entries) => {
+    const out = [];
+    for (const e of entries.filter(x => /(^|\/)per-test-coverage\/[^/]+\.jsonl$/.test(x.name)))
+      for (const row of (await zipText(zip, e)).split("\n")) if (row.trim()) out.push(JSON.parse(row));
+    return out;
+  }, "ptrec1")));
+  return parts.flat();
+}
+
 // source: "" for the newest green run on commons main, else anything resolveRun takes.
 async function loadProduct(label, progress, source = "") {
   const product = PRODUCTS[label];

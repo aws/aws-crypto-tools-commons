@@ -131,3 +131,49 @@ test("offMainText names what is not on main, and the run's own checkout counts a
   assert.strictEqual(T.offMainText("java", b.java, {}), "");
   assert.strictEqual(T.whereText(b.rust.server), "aws-crypto-tools-commons this run's checkout (57f9f4f)");
 });
+
+// A commons test file: two KMS tests, one citing the spec, and a helper that is not a test.
+const JAVA = `class AwsKmsKeyringTest {
+    @KeyringTest(feature = "aws-kms", name = "the KMS client must be provided {0}")
+    void kmsClientMustBeProvided(Mpl mpl) {
+        //= spec/framework/aws-kms/aws-kms-keyring.md#initialization
+        //= type=test
+        //# - MUST provide an AWS KMS SDK client
+        if (x) { y("}"); }
+    }
+
+    @ParameterizedTest(
+        name = "the KMS client must be provided twice {0}")
+    @MethodSource("targets")
+    void twice(LanguageServerTarget t) {
+        //= spec/framework/aws-kms/aws-kms-keyring.md#ondecrypt
+        //# not a test annotation, so no type=test
+    }
+
+    @Test
+    void plain() {}
+
+    static Stream<Arguments> targets() {
+        //= spec/x.md#y
+        //= type=test
+    }
+}`;
+
+test("javaTests reads each test method's display name and the sections its duvet test annotations cite", () => {
+  assert.deepStrictEqual(T.javaTests(JAVA), [
+    { method: "kmsClientMustBeProvided", name: "the KMS client must be provided {0}", cites: ["spec/framework/aws-kms/aws-kms-keyring.md#initialization"] },
+    { method: "twice", name: "the KMS client must be provided twice {0}", cites: [] },
+    { method: "plain", name: "", cites: [] },
+  ]);
+});
+
+test("citesOf gives a case the method whose display name fits it with the most fixed words", () => {
+  const classes = { AwsKmsKeyringTest: T.javaTests(JAVA) };
+  const cases = [
+    { id: 0, c: "AwsKmsKeyringTest", n: "the KMS client must be provided" },
+    { id: 1, c: "AwsKmsKeyringTest", n: "the KMS client must be provided twice" },
+    { id: 2, c: "AwsKmsKeyringTest", n: "plain()" },
+    { id: 3, c: "OtherTest", n: "the KMS client must be provided" },
+  ];
+  assert.deepStrictEqual([...T.citesOf(cases, classes)], [[0, ["spec/framework/aws-kms/aws-kms-keyring.md#initialization"]]]);
+});

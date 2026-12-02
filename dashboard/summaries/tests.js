@@ -148,6 +148,117 @@ function offMainText(lang, built, branches) {
   return off.map((k, i) => `${i ? "its" : lang + "'s"} ${k} is built from ${whereText(built[k])}`).join(", and ") + ", not main.";
 }
 
+// ---------- duvet test annotations ----------
+// A test cites the spec when a duvet test annotation sits in its method in the commons test source:
+//   @KeyringTest(feature = "aws-kms", name = "the KMS client must be provided {0}")
+//   void kmsClientMustBeProvided(Mpl mpl, MockKms mockKms) {
+//       //= spec/framework/aws-kms/aws-kms-keyring.md#initialization
+//       //= type=test
+// javaTests reads each test method of one Java file, citesOf matches the run's cases to those methods by
+// their display name, and readCitations reads the files from commons.
+
+// The annotations that make a method a test.
+const TEST_ANNOTATION = /^@(\w*Test|TestFactory|TestTemplate|Property)\b/;
+// A line with its strings and its // comment taken out, so its braces can be counted.
+const codeOf = line => line.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, "").replace(/\/\/.*$/, "");
+const braces = line => { const s = codeOf(line); return (s.match(/{/g) || []).length - (s.match(/}/g) || []).length; };
+
+// The test methods of one Java file: [{method, name, cites}]. name is the display name the annotations
+// give (name = "..." or @DisplayName), or "" when they give none. cites are the spec sections of the
+// duvet test annotations in the method's body, like "spec/framework/aws-kms/aws-kms-keyring.md#initialization".
+function javaTests(text) {
+  const lines = text.split("\n"), out = [];
+  let annotations = [];
+  for (let i = 0; i < lines.length; i++) {
+    const t = lines[i].trim();
+    if (t.startsWith("@")) { annotations.push(t); continue; }
+    if (!annotations.length) continue;
+    if (!/^[\w<>\[\],.?\s]*\b(\w+)\s*\(/.test(t) || /^(return|new)\b/.test(t)) {
+      // A class or a field ends what its annotations are about. Any other line goes on an annotation's
+      // arguments, like the name of a test on the line after @ParameterizedTest(.
+      if (/[{;]$/.test(t)) annotations = [];
+      else if (t && !t.startsWith("//") && !t.startsWith("*") && !t.startsWith("/*")) annotations[annotations.length - 1] += " " + t;
+      continue;
+    }
+    const list = annotations;
+    annotations = [];
+    if (!list.some(a => TEST_ANNOTATION.test(a))) continue;
+    const all = list.join(" ");
+    const method = t.match(/\b(\w+)\s*\(/)[1];
+    const named = all.match(/\bname\s*=\s*"((?:[^"\\]|\\.)*)"/) || all.match(/@DisplayName\(\s*"((?:[^"\\]|\\.)*)"/);
+    // The body runs from the method's first { to the } that closes it.
+    const cites = [];
+    let depth = 0, opened = false, target = null;
+    for (let j = i; j < lines.length; j++) {
+      const s = lines[j].trim(), duvet = s.match(/^\/\/=\s*(\S.*)$/);
+      if (duvet) {
+        if (duvet[1] === "type=test") { if (target && !cites.includes(target)) cites.push(target); }
+        else if (!duvet[1].startsWith("type=") && !duvet[1].startsWith("reason=")) target = duvet[1];
+      } else if (!s.startsWith("//#")) target = null;
+      depth += braces(lines[j]);
+      if (codeOf(lines[j]).includes("{")) opened = true;
+      if (opened && depth <= 0) { i = j; break; }
+    }
+    out.push({ method, name: named ? named[1].replace(/\\(.)/g, "$1") : "", cites });
+  }
+  return out;
+}
+
+// How well one test method's display name fits a case's name n, the name with the servers taken off its
+// end, as loader.js keys a case: the length of the method's fixed words, or -1 when it doesn't fit. A
+// placeholder like {0} stands for any words, so "the KMS client must be provided {0}" fits "the KMS client
+// must be provided". A method with no display name fits a name that starts with its method name.
+function nameFit(t, n) {
+  if (!t.name) return n === t.method || n.startsWith(t.method + "(") ? t.method.length : -1;
+  const parts = t.name.trim().split(/\s*\{[^}]*\}\s*/);
+  const re = new RegExp("^" + parts.map(p => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[\\s\\S]*?") + "$");
+  return re.test(n.trim()) ? parts.join("").length : -1;
+}
+
+// The spec sections each case cites: Map(case id -> [section]), for the cases whose test method has a
+// duvet test annotation. classes maps a test class's name to javaTests of its file. Of the methods that
+// fit a case's name, the one with the most fixed words is its method.
+function citesOf(cases, classes) {
+  const out = new Map();
+  for (const c of cases) {
+    let best = null, fit = -1;
+    for (const t of classes[c.c] || []) { const k = nameFit(t, c.n); if (k > fit) { fit = k; best = t; } }
+    if (best && best.cites.length) out.set(c.id, best.cites);
+  }
+  return out;
+}
+
+// The commons commit a run's tests came from: the run's own commit when it ran in commons; for a run in a
+// library's repository on a PR box value, the head of the commons PR its Test-Server-Override line names;
+// else commons main.
+async function commonsRef(run, source) {
+  if (run.repo === C.COMMONS_REPO) return run.headSha;
+  const pr = C.parsePR(source);
+  if (!pr || pr.repo !== run.repo) return "main";
+  const over = C.overridesOf((await ghJson(`repos/${pr.repo}/pulls/${pr.n}`)).body).find(p => p.repo === C.COMMONS_REPO);
+  return over ? (await ghJson(`repos/${C.COMMONS_REPO}/pulls/${over.n}`)).head.sha : "main";
+}
+
+// The test methods of a library's test server tests at the commons commit a run's tests came from:
+// {sha, classes}, where classes maps each test class's name to javaTests of its file. Cached by commit.
+async function readCitations(lib, run, source) {
+  const product = PRODUCTS[lib], dir = `${product}/test-server/tests/src/test/java`;
+  const ref = await commonsRef(run, source);
+  const sha = /^[0-9a-f]{40}$/.test(ref) ? ref : (await ghJson(`repos/${C.COMMONS_REPO}/commits/${encodeURIComponent(ref)}`)).sha;
+  const key = `tests-cite1:${product}:${sha}`;
+  const hit = await cacheGet(key);
+  if (hit) return hit;
+  const tree = await ghJson(`repos/${C.COMMONS_REPO}/git/trees/${sha}:${dir}?recursive=1`);
+  const classes = {};
+  await Promise.all(tree.tree.filter(x => x.type === "blob" && x.path.endsWith(".java")).map(async x => {
+    const tests = javaTests(await ghRaw(C.COMMONS_REPO, `${dir}/${x.path}`, sha));
+    if (tests.length) classes[x.path.split("/").pop().replace(/\.java$/, "")] = tests;
+  }));
+  const value = { sha, classes };
+  await cachePut(key, value);
+  return value;
+}
+
 C.summaries.tests = {
   // Every caller of one (library, source) shares one read, and each caller's onUpdate hears of its parts.
   // A read that failed is forgotten once it ends, so the next call tries again.
@@ -180,5 +291,6 @@ C.summaries.tests = {
     return { tests: { state: "none", text: "", title: "not in this run" } };
   },
   serversOf, casesCell, NONE, featuresOf, caseCounts, featureTotals, bugSkips, builtFrom, onMain, whereText, offMainText,
+  javaTests, nameFit, citesOf, commonsRef, readCitations,
 };
 })();
