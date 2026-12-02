@@ -111,11 +111,32 @@ table.grid { border-collapse:separate; border-spacing:2px; }
 .card ul.findings li { margin:0 0 8px; }
 .card ul.plain li { margin:0 0 4px; }
 .card details summary { cursor:pointer; color:var(--blue); margin:4px 0; }
-.card table.ctx { margin:4px 0 10px; font-size:14px; }
-.card table.ctx td { vertical-align:middle; }
-.card table.ctx td:has(> .cell) { width:1%; }
-.card td.nowrap { white-space:nowrap; }
-.card .me { color:var(--blue); font-weight:600; font-size:12px; }
+.card ul.notes { margin:8px 0 4px; padding-left:18px; color:var(--dim); }
+.card .ok { color:#56d364; margin:12px 0 2px; }
+.card .fail-group h3 { color:#ffa198; }
+.card .fail-group.warn h3 { color:#e3b341; }
+.card .fail-group h3 a { color:inherit; text-decoration:underline; }
+.card pre.src { margin:4px 0 0; padding:4px 8px; background:var(--bg); border:1px solid var(--line); border-radius:4px;
+  font-size:12px; white-space:pre-wrap; word-break:break-word; }
+.card a.code-link code { color:var(--blue); }
+
+/* A file of the PR, opened from a "code" link, over the right part of the page. */
+.code-pane { display:none; position:fixed; top:0; right:0; bottom:0; width:min(900px, 70vw); z-index:20; overflow:auto;
+  background:var(--panel); border-left:1px solid var(--line); box-shadow:-12px 0 32px #0009; }
+.code-pane.open { display:block; }
+.code-pane .code-head { position:sticky; top:0; z-index:1; background:var(--panel); padding:12px 16px 8px; border-bottom:1px solid var(--line); }
+.code-pane .code-head h3 { margin:0 0 6px; font-size:14px; padding-right:30px; word-break:break-all; }
+.code-pane .close { position:absolute; top:8px; right:12px; background:none; border:0; color:var(--dim); font-size:22px; cursor:pointer; }
+.code-pane .legend i { width:auto; height:auto; background:none; font-style:normal; margin-right:4px; }
+.code-pane .legend i.sw-found, .code-pane .legend i.sw-changed { display:inline-block; width:14px; height:10px; }
+.code-pane .sw-found { background:rgba(218,54,51,.35) !important; }
+.code-pane .sw-changed { background:rgba(46,160,67,.35) !important; }
+.code-pane table.code { margin-top:4px; }
+.code-pane .mk i { font-style:normal; margin-right:2px; }
+.code-pane tr.changed td.ln { background:rgba(46,160,67,.18); color:var(--text); }
+.code-pane tr.found td.src { background:rgba(218,54,51,.18); }
+.code-pane tr.here td.ln { box-shadow:inset 3px 0 var(--blue); color:var(--text); font-weight:600; }
+.code-pane tr.note td { white-space:normal; font:13px/1.5 system-ui, sans-serif; color:var(--text); background:rgba(218,54,51,.08); padding:6px 8px; }
 /* The legend wraps at the grid's width, so a long legend doesn't push the column away from the grid. */
 .with-side > .main .legend { width:0; min-width:100%; }
 

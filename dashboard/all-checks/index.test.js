@@ -80,9 +80,9 @@ test("a PR's page starts with a line about its CI checks", async () => {
   });
   await new Promise(r => setTimeout(r, 50));
   assert.match(els.ci.innerHTML, /<div class="status bad" title="aws-crypto-tools-rust#7: Build">✗ 1 check failed/);
-  // The column beside the grid starts with the PR, and names the check that keeps it from merging.
+  // The column beside the grid starts with the PR, and lists the failed check that no finding explains.
   assert.match(els.side.innerHTML, /<h2><a href="https:\/\/github.com\/x\/pull\/7" target="_blank">feat: k<\/a><\/h2>/);
-  assert.match(els.side.innerHTML, /<h3>What keeps it from merging<\/h3>/);
+  assert.match(els.side.innerHTML, />Build<\/a> failed<\/h3>/);
   // The PR changes only mpl/, so only the MPL's rust code shows.
   assert.deepStrictEqual([...els.body.innerHTML.matchAll(/data-pick-lang="[^"]*"[^>]*>([^<]+)<\/th>/g)].map(m => m[1]), ["rust"]);
   assert.match(els.from.innerHTML, /aws-crypto-tools-rust#7<\/a>/);

@@ -17,6 +17,7 @@
   <div id="ci"></div>
   <div class="with-side"><div class="main" id="body"></div><aside class="side" id="side"></aside></div>
 </div>
+<aside class="code-pane" id="codePane"></aside>
 
 <script src="../test-servers/loader.js"></script>
 <script src="../checks.js"></script>
@@ -119,7 +120,8 @@ $("source").addEventListener("change", () => {
   load();
 });
 
-Side.keepOpen($("side"));
+// A "code" link in the side column opens its file in the code pane, marked with what the checks found.
+Side.codePane($("side"), $("codePane"), () => ({ impls: grid().impls, datas, ...Side.findingsRead(ui.source) }));
 Checks.libraryBox($("lib"), lib => { ui.lib = lib; load(); });
 Checks.languageBox($("lang"), lang => { ui.lang = lang; load(); });
 $("source").value = ui.source;
