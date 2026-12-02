@@ -40,17 +40,20 @@ test("a spec with no report on main is not faded", () => {
 
 // Runs the whole page with a stand-in GitHub that knows nothing, and stand-ins for the page's elements.
 // query is the page's URL query. Returns the elements, for what the page drew in them.
-async function open(query) {
+// columns, when given, are the Duvet summary's columns for every library, in place of what it reads.
+async function open(query, columns = null) {
   const read = f => fs.readFileSync(path.join(__dirname, f), "utf8");
   const inline = html.split("<script>")[1].split("</script>")[0];
   const fetch = async () => ({ ok: false, status: 404, json: async () => ({}), text: async () => "" });
   const els = {};
-  const node = () => ({ innerHTML: "", value: "", hidden: false, dataset: {}, style: { setProperty() {} },
-    classList: { add() {}, remove() {}, toggle() {} }, addEventListener() {} });
+  const node = () => ({ innerHTML: "", value: "", hidden: false, dataset: {}, on: {}, style: { setProperty() {} },
+    classList: { add() {}, remove() {}, toggle() {} }, addEventListener(type, f) { (this.on[type] ??= []).push(f); } });
   const storage = () => { const m = new Map([["github-dashboard-token", "t"]]); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: k => m.delete(k) }; };
   const doc = { getElementById: id => els[id] || (els[id] = node()), body: node(), querySelector: () => node() };
+  els.body = doc.body;
+  const stub = columns ? `Checks.summaries.duvet.load = (lib, source, tell) => tell({ lib, source, loading: false, error: null, prs: [], columns: ${JSON.stringify(columns)} });` : "";
   const code = read("../test-servers/loader.js") + "\n" + read("../checks.js") + "\nconst Checks = window.Checks;\n"
-    + read("../summaries/duvet.js") + "\n" + read("../summaries/tests.js") + "\n" + inline;
+    + read("../summaries/duvet.js") + "\n" + read("../summaries/tests.js") + "\n" + stub + "\n" + inline;
   new Function("window", "document", "fetch", "location", "localStorage", "sessionStorage", "history", "requestAnimationFrame", code)(
     { parent: { postMessage() {} }, postMessage() {} }, doc, fetch, { search: query, origin: "http://x" },
     storage(), storage(), { replaceState() {} }, f => setTimeout(f, 0));
@@ -69,4 +72,33 @@ test("on a PR, Duvet has the toggle with both buttons, and test reach turns the 
 test("on main, Duvet has no toggle", async () => {
   const els = await open("?run=");
   assert.doesNotMatch(els.msg.innerHTML, /all-toggle/);
+});
+
+// The MPL's rust duvet report with one spec, whose section ondecrypt has two requirements.
+const SPEC = "framework/aws-kms/aws-kms-keyring.md";
+const COLUMNS = [{ key: "rust", label: "rust", langs: ["rust"], repo: "aws/aws-crypto-tools-rust", dir: "mpl", state: "done", reach: null,
+  ref: "r", run: "u", specs: { [SPEC]: { title: "AWS KMS Keyring", reqs: [
+    { sec: "ondecrypt", lvl: "MUST", q: "The keyring MUST fail.", ann: [["C", "mpl/src/k.rs", 3, ""]] },
+    { sec: "ondecrypt", lvl: "MUST", q: "It MUST call [KMS](kms.md) Decrypt.", ann: [] }] } } }];
+const AT = "?run=&lib=MPL&lang=rust&spec=" + encodeURIComponent(SPEC + "#ondecrypt");
+
+test("?spec= with a quote opens the spec and the requirement, and marks it", async () => {
+  const els = await open(AT + "&quote=" + encodeURIComponent("It MUST call KMS Decrypt."), COLUMNS);
+  assert.match(els.detail.innerHTML, /<h2>AWS KMS Keyring <small>2 requirements<\/small><\/h2>/);
+  assert.match(els.detail.innerHTML, /<tr class="rrow opened hit" data-row="[^"]*It MUST call/);
+  assert.match(els.detail.innerHTML, /<tr class="open">/);
+  // A click anywhere drops the mark.
+  els.body.on.click.forEach(f => f({ target: { closest: () => null } }));
+  assert.doesNotMatch(els.detail.innerHTML, /hit/);
+});
+
+test("?spec= without a quote marks the section's row", async () => {
+  const els = await open(AT, COLUMNS);
+  assert.match(els.detail.innerHTML, /<tr class="secrow hit"><th>ondecrypt<\/th>/);
+  assert.doesNotMatch(els.detail.innerHTML, /rrow[^"]*hit/);
+});
+
+test("?spec= for a spec the library has no report of says so in one line", async () => {
+  const els = await open("?run=&lib=MPL&lang=rust&spec=" + encodeURIComponent("framework/gone.md#x"), COLUMNS);
+  assert.match(els.msg.innerHTML, /^<div class="note">MPL has no duvet report of framework\/gone.md#x.<\/div>/);
 });

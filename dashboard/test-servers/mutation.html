@@ -10,6 +10,7 @@
   .list td.code { font-family:ui-monospace, monospace; font-size:12px; white-space:pre-wrap; }
   .kind { font-size:11px; padding:0 6px; border-radius:8px; border:1px solid var(--line); color:var(--dim); white-space:nowrap; margin-right:4px; }
   .detail { margin-top:18px; }
+  .list tr.sel td { background:rgba(56,139,253,.22); }
 </style>
 </head>
 <body>
@@ -45,6 +46,21 @@ const runUrl = (repo, art) => `https://github.com/${repo}/actions/runs/${art.wor
 
 // all: the toggle's pick on a PR, every mutant of the PR's runs (true) or only those on the lines it changes.
 const ui = { lib: "", lang: "", source: readSource(), all: Checks.readAll() };
+// A link from another page (Checks.openCheck) can name a file and line with ?file=&line=. The detail
+// then lists every mutant of that file, whatever its result, with the ones on the line marked and
+// scrolled to, until the reader clicks anything or changes a box. The linked line can be one the PR
+// doesn't change, so a link shows everything on the PR, without saving that pick for the other pages.
+const linkQuery = new URLSearchParams(location.search);
+let deep = linkQuery.get("file") ? { file: linkQuery.get("file"), line: +linkQuery.get("line") || 0, scrolled: false } : null;
+if (deep) ui.all = true;
+function dropDeep() {
+  if (!deep) return;
+  deep = null;
+  const q = new URLSearchParams(location.search);
+  q.delete("file"); q.delete("line");
+  history.replaceState(null, "", "?" + q + location.hash);
+  draw();
+}
 // datas[lib]: the summary's data for each library, for the PR box value in ui.source. scope is the code
 // the PR is about: undefined while it is read, null on main.
 let datas = {}, problem = null, scope = null, scopeError = null;
@@ -144,8 +160,11 @@ function gridHtml() {
 // ---------- the detail for one library and language ----------
 // Each mutant's result is a cell: survive fails, and so does not covered, which the cell counts with
 // the mutants that survive.
-const resultCell = m => Checks.cellHtml({ state: "fail", text: M.word(m.status) });
+// A linked file's list also has caught mutants, which pass, and unviable ones, which no test could run.
+const STATE_OF = { caught: "pass", unviable: "zero" };
+const resultCell = m => Checks.cellHtml({ state: STATE_OF[M.word(m.status)] || "fail", text: M.word(m.status) });
 
+// The rows on the linked line get the sel class.
 function mutantTable(title, mutants, repo, commit) {
   let h = `<h2>${esc(title)} (${Checks.fmt(mutants.length)})</h2>`;
   h += `<table class="list"><thead><tr><th>Line</th><th>Result</th><th>Mutation</th><th>Code</th><th>Function</th></tr></thead><tbody>`;
@@ -157,7 +176,8 @@ function mutantTable(title, mutants, repo, commit) {
       h += `<tr class="file"><td colspan="5" class="path">${esc(file)} <span class="dim">(${Checks.fmt(n)})</span></td></tr>`;
     }
     const link = `https://github.com/${repo}/blob/${commit || "HEAD"}/${m.file}#L${m.line}`;
-    h += `<tr><td class="n"><a href="${link}" target="_blank">${Checks.fmt(m.line)}</a></td>${resultCell(m)}`
+    const sel = deep && m.file === deep.file && m.line === deep.line;
+    h += `<tr${sel ? ` class="sel"` : ""}><td class="n"><a href="${link}" target="_blank">${Checks.fmt(m.line)}</a></td>${resultCell(m)}`
       + `<td><span class="kind">${esc(m.kind || "")}</span>${esc(m.description || "")}</td>`
       + `<td class="code">${esc(m.source_line || "")}</td><td class="mono">${esc(m.function || "")}</td></tr>`;
   }
@@ -182,6 +202,11 @@ function partHtml(repo, { art, results }) {
   const commit = s.commit || art.workflow_run.head_sha;
   const survive = mutants.filter(m => m.status === "survived");
   const uncovered = mutants.filter(m => m.status === "not_covered");
+  if (deep) {
+    const inFile = mutants.filter(m => m.file === deep.file);
+    return h + (inFile.length ? mutantTable("Mutants in this file", inFile, repo, commit)
+      : `<div class="note">This run made no mutants in ${esc(deep.file)}.</div>`);
+  }
   if (survive.length) h += mutantTable("Survive", survive, repo, commit);
   if (uncovered.length) h += mutantTable("Not covered", uncovered, repo, commit);
   return h;
@@ -223,10 +248,14 @@ function draw() {
   $("grid").innerHTML = (scopeError ? `<div class="errors">Couldn't read what the PR changes: ${esc(scopeError)}</div>` : "") + gridHtml();
   const { libs, langs } = grid();
   $("detail").innerHTML = ui.lib && ui.lang && libs.includes(ui.lib) && langs.includes(ui.lang) ? detailHtml(ui.lib, ui.lang) : "";
+  // The linked line's first mutant scrolls into the middle of the page once; later draws keep the scroll.
+  const row = deep && !deep.scrolled && document.querySelector && document.querySelector("#detail tr.sel");
+  if (row) { deep.scrolled = true; row.scrollIntoView({ block: "center" }); }
 }
 
 // ---------- events ----------
 function pick(l, g) {
+  dropDeep();
   ui.lib = l; $("lib").value = l; Checks.writeLibrary(l);
   ui.lang = g; $("lang").value = g; Checks.writeLanguage(g);
   draw();
@@ -242,13 +271,16 @@ $("toggle").addEventListener("click", e => {
   if (t) { ui.all = Checks.pickAll(t); draw(); }
 });
 $("source").addEventListener("change", () => {
+  dropDeep();
   ui.source = $("source").value.trim();
   writeSource(ui.source);
   load();
 });
 
-ui.lib = Checks.libraryBox($("lib"), v => { ui.lib = v; draw(); });
-ui.lang = Checks.languageBox($("lang"), v => { ui.lang = v; draw(); });
+ui.lib = Checks.libraryBox($("lib"), v => { ui.lib = v; dropDeep(); draw(); });
+ui.lang = Checks.languageBox($("lang"), v => { ui.lang = v; dropDeep(); draw(); });
+// Any click on the page ends a link's mark. The page's own handlers run first, on the element clicked.
+addEventListener("click", dropDeep);
 $("source").value = ui.source;
 load();
 </script>

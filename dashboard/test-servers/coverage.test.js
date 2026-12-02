@@ -36,21 +36,29 @@ async function open(query) {
   const els = {};
   const el = id => els[id] || (els[id] = { innerHTML: "", value: "", hidden: false, dataset: {}, on: {}, style: { setProperty() {}, removeProperty() {} },
     classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } }, addEventListener(type, f) { (this.on[type] ??= []).push(f); },
-    querySelectorAll: () => [], getBoundingClientRect: () => ({ top: 0, left: 0 }) });
+    querySelectorAll: () => [], getBoundingClientRect: () => ({ top: 0, left: 0 }), scrollIntoView() { this.scrolled = (this.scrolled || 0) + 1; } });
   const storage = () => { const m = new Map([["github-dashboard-token", "t"]]); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: k => m.delete(k), m }; };
   const session = storage();
+  // The window's click listeners, and each query the page writes to the address bar.
+  const winClicks = [], urls = [];
+  const location = { search: query, origin: "http://x", hash: "" };
+  const history = { replaceState: (s, t, url) => { urls.push(url); location.search = url.split("#")[0]; } };
   const code = read("loader.js") + "\n" + read("../checks.js") + "\nconst Checks = window.Checks;\n" + read("../summaries/coverage.js") + "\n" + coverage + "\n" + inline;
   new Function("window", "document", "fetch", "location", "localStorage", "sessionStorage", "history", "requestAnimationFrame", "addEventListener", "removeEventListener", code)(
-    { parent: { postMessage() {} }, postMessage() {} }, { getElementById: el, body: el("body") }, fetch, { search: query, origin: "http://x" },
-    storage(), session, { replaceState() {} }, f => setTimeout(f, 0), () => {}, () => {});
+    { parent: { postMessage() {} }, postMessage() {} }, { getElementById: el, body: el("body") }, fetch, location,
+    storage(), session, history, f => setTimeout(f, 0), (type, f) => { if (type === "click") winClicks.push(f); }, () => {});
   await wait();
   // A click inside one of the page's elements, on a target whose closest(selector) is the attributes given
-  // for the first key the selector names.
-  const click = (id, matches) => els[id].on.click.forEach(f => f({ target: { closest: s => {
-    const hit = Object.entries(matches).find(([k]) => s.includes(k));
-    return hit ? { dataset: hit[1] } : null;
-  } } }));
-  return { els, click, session };
+  // for the first key the selector names. The click then reaches the window, as in a browser.
+  const click = (id, matches) => {
+    const e = { target: { closest: s => {
+      const hit = Object.entries(matches).find(([k]) => s.includes(k));
+      return hit ? { dataset: hit[1] } : null;
+    } } };
+    els[id].on.click.forEach(f => f(e));
+    winClicks.forEach(f => f(e));
+  };
+  return { els, click, session, urls };
 }
 
 const fileRows = html => [...html.matchAll(/data-file="([^"]+)"/g)].map(m => m[1]);
@@ -96,4 +104,30 @@ test("on main there is no toggle", async () => {
 test("a commons PR's coverage counts every line already, so its second button is off", async () => {
   const { els } = await open("?lib=MPL&lang=rust&run=" + encodeURIComponent("#5"));
   assert.match(els.toggle.innerHTML, /<button class="off" disabled[^>]*>Everything on this PR<\/button><small>This commons PR changes no library code/);
+});
+
+test("a link to a file and line opens that file's code at the line, marked, until the reader clicks", async () => {
+  // other.rs is not a file the PR changes, so the link shows everything on the PR without saving that pick.
+  const { els, click, session, urls } = await open("?lib=MPL&lang=rust&run=" + encodeURIComponent(PR) + "&file=mpl/src/other.rs&line=2");
+  await wait();
+  assert.match(els.toggle.innerHTML, /data-want="1" class="on">Everything on this PR/);
+  assert.equal(session.getItem("checksAll"), null);
+  assert.match(els.files.innerHTML, /<tr data-open data-file="mpl\/src\/other\.rs" class="on">/);
+  assert.match(els.detail.innerHTML, /<tr class="c-srv sel" id="L2">/);
+  assert.doesNotMatch(els.detail.innerHTML, /id="L1"[^>]*sel|sel" id="L1"/);
+  assert.equal(els.L2.scrolled, 1);
+
+  // A click on another file opens it with no mark, and takes the link out of the address bar.
+  click("files", { "tr[data-file]": { file: "mpl/src/k.rs" } });
+  await wait();
+  assert.match(els.detail.innerHTML, /<tr class="c-miss chg" id="L3">/);
+  assert.doesNotMatch(els.detail.innerHTML, / sel"/);
+  assert.doesNotMatch(urls.at(-1), /file=|line=/);
+  assert.match(urls.at(-1), /lib=MPL/);
+});
+
+test("a link to a file the coverage doesn't have says so in the code pane", async () => {
+  const { els } = await open("?lib=MPL&lang=rust&run=&file=mpl/src/gone.rs&line=4");
+  await wait();
+  assert.match(els.detail.innerHTML, /mpl\/src\/gone\.rs is not in this coverage/);
 });

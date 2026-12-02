@@ -97,3 +97,18 @@ test("on main, every feature shows and nothing is folded or compared", async () 
   assert.deepStrictEqual(featureRows(els.grid.innerHTML), ["core (no feature needed)", "raw-aes-keyring", "aws-kms-keyring"]);
   assert.doesNotMatch(els.grid.innerHTML, /hidden-rows|same as main|main:|all-toggle/);
 });
+
+test("?test= opens the test's feature, marks its row and its server's result, and a click drops it", async () => {
+  const { els, click } = await open({ main: run([1, 1, 1]) }, "?lib=MPL&run=&test=" + encodeURIComponent("a.b.C#m1 rust-v1"));
+  assert.match(els.pane.innerHTML, /<h3>raw-aes-keyring<\/h3>/);
+  assert.match(els.pane.innerHTML, /<div class="test hit" data-case="1">/);
+  assert.match(els.pane.innerHTML, /<li class="hit">rust: 1 passed/);
+  click({ "data-open": { open: "feature", feature: "aws-kms-keyring" } });
+  assert.match(els.pane.innerHTML, /<h3>aws-kms-keyring<\/h3>/);
+  assert.doesNotMatch(els.pane.innerHTML, /hit/);
+});
+
+test("?test= for a test the run doesn't have says so in one line", async () => {
+  const { els } = await open({ main: run([1, 1, 1]) }, "?lib=MPL&run=&test=" + encodeURIComponent("a.b.C#gone rust-v1"));
+  assert.match(els.grid.innerHTML, /<div class="note">The test “a.b.C#gone rust-v1” is not in this run.<\/div>/);
+});

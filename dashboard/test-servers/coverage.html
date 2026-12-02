@@ -63,6 +63,21 @@ $("title").textContent = ROW.name;
 // its files show below it.
 // all: the toggle's pick on a PR, every line of the PR's coverage (true) or only the lines it changes.
 const ui = { source:readSource(), lib:"", lang:"", file:null, sort:BRANCHES ? "untaken" : "gap", search:"", serverCode:false, all:Checks.readAll() };
+// A link from another page (Checks.openCheck) can name a file and line with ?file=&line=. The page then
+// opens that file's code scrolled to the line, with the line marked, until the reader clicks anything or
+// changes a box. The linked file can be one the PR doesn't change, so a link shows everything on the PR,
+// without saving that pick for the other pages.
+const linkQuery = new URLSearchParams(location.search);
+let deep = linkQuery.get("file") ? { file: linkQuery.get("file"), line: +linkQuery.get("line") || 0, scrolled: false } : null;
+if (deep) { ui.file = deep.file; ui.all = true; }
+function dropDeep() {
+  if (!deep) return;
+  deep = null;
+  const q = new URLSearchParams(location.search);
+  q.delete("file"); q.delete("line");
+  history.replaceState(null, "", "?" + q + location.hash);
+  renderDetail();
+}
 // The reading and the counting are in ../summaries/coverage.js, which All checks reads too.
 const S = Checks.summaries.coverage;
 const { totals, noBranchTip } = S;
@@ -253,6 +268,8 @@ function redraw() {
     // Local coverage can arrive after a file is open: redraw its lines then.
     const o = opened(), cov = o && covOf(o.lib, o.lang);
     if (ui.file && cov && filesOf(cov).find(x => x.f === ui.file) !== shownFile) renderDetail();
+    // A linked file the coverage doesn't have says so once the coverage has loaded.
+    else if (deep && !shownFile) renderDetail();
   });
 }
 
@@ -278,8 +295,18 @@ async function renderDetail() {
   const o = opened(), cov = o && covOf(o.lib, o.lang);
   const x = cov && filesOf(cov).find(x => x.f === ui.file);
   // The code pane only takes space once a file is picked.
-  $("main").classList.toggle("open", !!x);
-  if (!x) { d.innerHTML = ""; shownFile = null; return; }
+  // A linked file opens the pane at once, so it doesn't jump in when the coverage arrives.
+  $("main").classList.toggle("open", !!x || !!deep);
+  if (!x) shownFile = null;
+  if (!x && deep) {
+    const done = o && ALL[o.lib] && ALL[o.lib].phase === "done";
+    d.innerHTML = !o ? `<div class="note">Pick a library and language to see ${esc(deep.file)}.</div>`
+      : done ? `<div class="note">${esc(deep.file)} is not in this coverage.</div>`
+      : `<div class="note"><i class="spin"></i>Loading ${esc(deep.file)}…</div>`;
+    return;
+  }
+  if (!x) { d.innerHTML = ""; return; }
+  const mark = deep && deep.file === x.f ? deep.line : 0;
   const k = cov.repository + "@" + cov.commit + ":" + x.f;
   if (!srcCache.has(k)) {
     d.innerHTML = `<div class="note"><i class="spin"></i>Loading ${esc(x.f)}…</div>`;
@@ -301,7 +328,8 @@ async function renderDetail() {
     const untaken = of && taken < of ? " br-untaken" : "";
     const chg = x.changed && x.changed.has(n) ? " chg" : "";
     const marks = [`<td class="mk">${hits(x.server, n)}</td>`, `<td class="mk">${hits(x.local, n)}</td>`, `<td class="mk">${br}</td>`];
-    return `<tr class="${cls}${untaken}${chg}" id="L${n}"><td class="ln">${n}</td>${order(marks).join("")}<td class="src${cls === "c-miss" ? " miss" : ""}">${esc(line) || " "}</td></tr>`;
+    const sel = n === mark ? " sel" : "";
+    return `<tr class="${cls}${untaken}${chg}${sel}" id="L${n}"><td class="ln">${n}</td>${order(marks).join("")}<td class="src${cls === "c-miss" ? " miss" : ""}">${esc(line) || " "}</td></tr>`;
   }).join("");
   const has = cls => rows.includes(cls) ? "" : "disabled";
   const ch = scoped(cov) ? "changed " : "";
@@ -324,11 +352,15 @@ async function renderDetail() {
       `<button class="btn" data-jump="c-miss" ${has("c-miss")}>Next line not run ↓</button>`,
       `<button class="btn" data-jump="br-untaken" ${has("br-untaken")}>Next untaken branch ↓</button>`]).join("")}</div>
     <table class="code"><tbody><tr class="code-head"><td>line</td>${order(["<td>server</td>", "<td>local</td>", "<td>branch</td>"]).join("")}<td></td></tr>${rows}</tbody></table>`;
+  // The linked line scrolls into the middle of the pane once; later redraws keep the reader's scroll.
+  const row = mark && !deep.scrolled && $("L" + mark);
+  if (row && row.scrollIntoView) { deep.scrolled = true; row.scrollIntoView({ block:"center" }); }
 }
 
 // ---------- controls ----------
 // Sets both boxes, as on All checks: the grid then shows only what they pick, and with both set, its files.
 function pick(lib, lang) {
+  dropDeep();
   ui.lib = lib; ui.lang = lang; ui.file = null;
   $("lib").value = lib; $("lang").value = lang;
   Checks.writeLibrary(lib); Checks.writeLanguage(lang);
@@ -338,7 +370,7 @@ ui.lib = Checks.libraryBox($("lib"), v => pick(v, ui.lang));
 ui.lang = Checks.languageBox($("lang"), v => pick(ui.lib, v));
 
 $("source").value = ui.source;
-$("source").onchange = e => { ui.source = e.target.value.trim(); writeSource(ui.source); reload(); renderDetail(); };
+$("source").onchange = e => { dropDeep(); ui.source = e.target.value.trim(); writeSource(ui.source); reload(); renderDetail(); };
 let findTimer;
 $("find").oninput = e => { clearTimeout(findTimer); findTimer = setTimeout(() => { ui.search = e.target.value.trim(); renderLeft(); }, 200); };
 
@@ -369,6 +401,8 @@ $("detail").addEventListener("click", e => {
   const next = starts.find(el => el.getBoundingClientRect().top > top + 1) || starts[0];
   if (next) next.scrollIntoView({ block:"center" });
 });
+// Any click on the page ends a link's mark. The page's own handlers run first, on the element clicked.
+addEventListener("click", dropDeep);
 // Drag the divider to resize the two panes.
 (() => {
   const main = $("main"), div = $("divider");

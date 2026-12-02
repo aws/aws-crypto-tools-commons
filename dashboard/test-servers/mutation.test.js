@@ -38,13 +38,25 @@ async function open(scope, query) {
     addEventListener(type, f) { (this.on[type] ??= []).push(f); } });
   const storage = () => { const m = new Map([["github-dashboard-token", "t"]]); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: k => m.delete(k) }; };
   const session = storage();
+  // The window's click listeners, each query the page writes to the address bar, and how often the
+  // detail's marked row was scrolled to.
+  const winClicks = [], urls = [], scrolls = [];
+  const location = { search: query, origin: "http://x", hash: "" };
+  const history = { replaceState: (s, t, url) => { urls.push(url); location.search = url.split("#")[0]; } };
+  const document = { getElementById: el,
+    querySelector: s => s === "#detail tr.sel" && /<tr class="sel">/.test(els.detail.innerHTML) ? { scrollIntoView: o => scrolls.push(o) } : null };
   const code = read("loader.js") + "\n" + read("../checks.js") + "\nconst Checks = window.Checks;\n" + read("../summaries/mutation.js") + "\n" + stubs(scope) + "\n" + inline;
-  new Function("window", "document", "fetch", "location", "localStorage", "sessionStorage", "history", "requestAnimationFrame", code)(
-    { parent: { postMessage() {} }, postMessage() {} }, { getElementById: el }, async () => ({ ok: false, status: 404 }),
-    { search: query, origin: "http://x" }, storage(), session, { replaceState() {} }, f => setTimeout(f, 0));
+  new Function("window", "document", "fetch", "location", "localStorage", "sessionStorage", "history", "requestAnimationFrame", "addEventListener", code)(
+    { parent: { postMessage() {} }, postMessage() {} }, document, async () => ({ ok: false, status: 404 }),
+    location, storage(), session, history, f => setTimeout(f, 0), (type, f) => { if (type === "click") winClicks.push(f); });
   await wait();
-  const pickAll = want => els.toggle.on.click.forEach(f => f({ target: { closest: s => s.includes('data-toggle="all"') ? { dataset: { want } } : null } }));
-  return { els, pickAll, session };
+  // A click on the toggle, which then reaches the window, as in a browser.
+  const pickAll = want => {
+    const e = { target: { closest: s => s.includes('data-toggle="all"') ? { dataset: { want } } : null } };
+    els.toggle.on.click.forEach(f => f(e));
+    winClicks.forEach(f => f(e));
+  };
+  return { els, pickAll, session, urls, scrolls };
 }
 
 const mutantLines = html => [...html.matchAll(/#L(\d+)"/g)].map(m => +m[1]);
@@ -77,4 +89,29 @@ test("on main there is no toggle and every mutant shows", async () => {
   const { els } = await open("full", "?lib=MPL&lang=rust&run=");
   assert.equal(els.toggle.innerHTML, "");
   assert.deepStrictEqual(mutantLines(els.detail.innerHTML), [3, 9]);
+});
+
+test("a link to a file and line lists that file's mutants with the line's marked, until the reader clicks", async () => {
+  // Line 9 is not a line the PR changes, so the link shows everything on the PR without saving that pick.
+  const { els, pickAll, session, urls, scrolls } = await open("full", "?lib=MPL&lang=rust&run=" + encodeURIComponent(PR) + "&file=mpl/src/k.rs&line=9");
+  await wait();
+  assert.match(els.toggle.innerHTML, /data-want="1" class="on">Everything on this PR/);
+  assert.equal(session.getItem("checksAll"), null);
+  assert.match(els.detail.innerHTML, /<h2>Mutants in this file \(2\)<\/h2>/);
+  assert.deepStrictEqual(mutantLines(els.detail.innerHTML), [3, 9]);
+  assert.deepStrictEqual([...els.detail.innerHTML.matchAll(/<tr class="sel"><td class="n"><a href="[^"]*#L(\d+)"/g)].map(m => +m[1]), [9]);
+  assert.equal(scrolls.length, 1);
+
+  // A click on the toggle goes back to the lists of mutants no test caught, and takes the link out of the address bar.
+  pickAll("");
+  await wait();
+  assert.doesNotMatch(els.detail.innerHTML, /Mutants in this file|class="sel"/);
+  assert.match(els.detail.innerHTML, /<h2>Survive \(1\)<\/h2>/);
+  assert.doesNotMatch(urls.at(-1), /file=|line=/);
+  assert.equal(scrolls.length, 1);
+});
+
+test("a link to a file with no mutants says so", async () => {
+  const { els } = await open("full", "?lib=MPL&lang=rust&run=&file=mpl/src/other.rs&line=1");
+  assert.match(els.detail.innerHTML, /This run made no mutants in mpl\/src\/other\.rs\./);
 });

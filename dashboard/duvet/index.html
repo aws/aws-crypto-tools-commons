@@ -32,6 +32,7 @@
   .reqm tr.secrow th { font-weight:600; padding-top:10px; }
   .reqm tr.rrow { cursor:pointer; }
   .reqm tr.rrow:hover th, .reqm tr.opened th { background:var(--raised); }
+  .reqm tr.hit th { background:var(--raised); box-shadow:inset 3px 0 var(--blue); }
   .reqm tr.opened th { color:var(--blue); }
   .reqm .q { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; line-height:1.35; }
   .reqm td.rm { position:relative; text-align:center; font:10px ui-monospace, monospace; }
@@ -261,6 +262,43 @@ function change(c, k) {
   return letters(b) !== letters(x) ? "changed" : null;
 }
 const CHANGE = { new:"new requirement", removed:"removed requirement", gained:"done in this PR", lost:"no longer done", changed:"annotations changed" };
+
+// ---------- the deep link ----------
+// Another page can open this one at one requirement with ?spec=<duvet target> and an optional ?quote=.
+// The target is "<spec>#<section>", like "framework/aws-kms/aws-kms-keyring.md#ondecrypt". Once the
+// library's reports are read, openLink opens the spec in the side pane. With a quote, it opens and marks
+// the section's requirement whose quote holds it, or is held by it; else it marks the section's row.
+// ui.hit is the marked row's key: a requirement's rkey, or "<spec>|<section>" for a section. A spec with
+// no report in this library gets one line (deep.missing). Any click or a change of a box calls dropLink,
+// which removes ?spec= and ?quote= from the address.
+const QUERY = new URLSearchParams(location.search);
+const deep = { spec:QUERY.get("spec") || "", quote:QUERY.get("quote") || "", opened:false, missing:false };
+ui.hit = null;
+function openLink() {
+  deep.opened = true;
+  const target = deep.spec.replace(/^(spec|specification|aws-encryption-sdk-specification)\//, "");
+  const at = target.lastIndexOf("#"), s = at < 0 ? target : target.slice(0, at), sec = at < 0 ? "" : target.slice(at + 1).toLowerCase();
+  if (!specsAll().includes(s)) { deep.missing = true; return; }
+  ui.sel = { s, c:null }; ui.req = null; ui.search = "";
+  // Quotes are compared by their letters, without markdown links, as reachOf does.
+  const rs = reqsOf(s).filter(r => !sec || r.sec.toLowerCase() === sec), q = letterOnly(plain(deep.quote));
+  const r = q && rs.find(r => { const l = letterOnly(plain(r.q)); return l && (l.includes(q) || q.includes(l)); });
+  if (r) ui.open = ui.hit = rkey(s, r);
+  else if (sec && rs.length) ui.hit = s + "|" + rs[0].sec;
+  requestAnimationFrame(() => {
+    const row = $("detail").querySelector && $("detail").querySelector("tr.hit");
+    if (row) row.scrollIntoView({ block:"center" });
+  });
+}
+function dropLink() {
+  if (!deep.spec && !ui.hit) return;
+  const marked = !!ui.hit || deep.missing;
+  deep.spec = deep.quote = ""; deep.missing = false; ui.hit = null;
+  const q = new URLSearchParams(location.search);
+  q.delete("spec"); q.delete("quote");
+  history.replaceState(null, "", "?" + q + location.hash);
+  if (marked) render();
+}
 
 // ---------- a spec against main ----------
 // A PR's cell of one spec, next to main's count of the same spec.
@@ -501,11 +539,11 @@ function specView(s) {
   for (const sec of [...new Set(rs.map(r => r.sec))]) {
     const all = rs.filter(r => r.sec === sec), list = shown.filter(r => r.sec === sec);
     if (!list.length) continue;
-    h += `<tr class="secrow"><th>${esc(sec)}</th>${C.map(c => secCell(c, s, all)).join("")}</tr>`;
+    h += `<tr class="secrow${ui.hit === s + "|" + sec ? " hit" : ""}"><th>${esc(sec)}</th>${C.map(c => secCell(c, s, all)).join("")}</tr>`;
     for (const r of list) {
       const k = rkey(s, r), chs = [...new Set(C.map(c => change(c, k)).filter(Boolean))];
       const badge = chs.map(ch => `<span class="chgbadge chg-${ch}">${CHANGE[ch]}</span>`).join("");
-      h += `<tr class="rrow${ui.open === k ? " opened" : ""}" data-row="${esc(k)}"><th><span class="pill">${r.lvl ? r.lvl[0] : "—"}</span> ${badge}<span class="q">${esc(plain(r.q))}</span></th>${C.map(c => rmCell(c, s, r)).join("")}</tr>`;
+      h += `<tr class="rrow${ui.open === k ? " opened" : ""}${ui.hit === k ? " hit" : ""}" data-row="${esc(k)}"><th><span class="pill">${r.lvl ? r.lvl[0] : "—"}</span> ${badge}<span class="q">${esc(plain(r.q))}</span></th>${C.map(c => rmCell(c, s, r)).join("")}</tr>`;
       if (ui.open === k) h += rowDetail(s, r);
     }
   }
@@ -598,11 +636,13 @@ function showsDetail() {
 function render() {
   $("from").innerHTML = Checks.sourceHtml(ui.source);
   const detail = showsDetail();
+  if (deep.spec && !deep.opened && detail && VIEW === "duvet") openLink();
   $("filters").hidden = !(detail && VIEW === "duvet");
   // The toggle shows as soon as the PR is known, so the page doesn't jump when its files arrive. A PR's
   // reach run checks only the annotations it changed, so test reach has nothing more to show.
   const toggle = token() && Checks.parsePR(ui.source) ? Checks.allToggleHtml(ui.all, VIEW === "reach" ? "This PR's CI checked only its changed annotations" : "") : "";
-  $("msg").innerHTML = toggle + (scopeError ? `<div class="errors">Couldn't read what the PR changes: ${esc(scopeError)}</div>` : "");
+  const missing = deep.missing ? `<div class="note">${esc(ui.lib)} has no duvet report of ${esc(deep.spec)}.</div>` : "";
+  $("msg").innerHTML = missing + toggle + (scopeError ? `<div class="errors">Couldn't read what the PR changes: ${esc(scopeError)}</div>` : "");
   const only = html => { $("grid").innerHTML = html; $("head").innerHTML = $("lists").innerHTML = ""; renderDetail(); };
   if (!token()) return only(`<div class="note">Add a GitHub token on the dashboard's Settings page.</div>`);
   if (ui.source && !Checks.parsePR(ui.source)) return only(`<div class="note">That is not a pull request: use a URL, owner/repo#N, or #N for commons.</div>`);
@@ -620,6 +660,7 @@ function render() {
 
 // Sets the Library and Language boxes, as a click on a cell of the check's row does, and shows what they pick.
 function setBoxes(lib, lang) {
+  dropLink();
   ui.lib = lib; ui.lang = lang;
   $("lib").value = lib; $("lang").value = lang;
   Checks.writeLibrary(lib); Checks.writeLanguage(lang);
@@ -629,6 +670,7 @@ function setBoxes(lib, lang) {
 }
 // Opens one spec's requirements in the side pane; col is the report whose cell the reader clicked.
 function openSpec(s, col) {
+  dropLink();
   ui.sel = { s, c:col }; ui.col = col || ui.col; ui.open = ui.req = null; ui.search = ""; $("search").value = "";
   renderDetail();
 }
@@ -643,6 +685,9 @@ Checks.gridClicks($("grid"), {
   cell: td => "part" in td.dataset ? td.dataset.s && openSpec(td.dataset.s, td.dataset.c) : setBoxes(td.dataset.lib, td.dataset.lang),
   row: th => th.dataset.spec && openSpec(th.dataset.spec, null),
 });
+// Any click or change drops the deep link; these come before the other listeners on body.
+document.body.addEventListener("click", dropLink);
+document.body.addEventListener("change", dropLink);
 document.body.addEventListener("click", e => {
   const t = e.target.closest('[data-toggle="all"]');
   if (t) { ui.all = Checks.pickAll(t); render(); return; }
@@ -665,7 +710,7 @@ document.body.addEventListener("change", e => {
   if (e.target.id === "reachOnly") { ui.reachOnly = e.target.checked; renderDetail(); }
   if (e.target.id === "changedOnly") { ui.changedOnly = e.target.checked; renderDetail(); }
 });
-let t; $("search").oninput = e => { clearTimeout(t); t = setTimeout(() => { ui.search = e.target.value.trim(); ui.req = null; renderDetail(); }, 200); };
+let t; $("search").oninput = e => { dropLink(); clearTimeout(t); t = setTimeout(() => { ui.search = e.target.value.trim(); ui.req = null; renderDetail(); }, 200); };
 $("mustOnly").onchange = e => { ui.mustOnly = e.target.checked; render(); };
 $("source").addEventListener("change", () => {
   ui.source = $("source").value.trim();

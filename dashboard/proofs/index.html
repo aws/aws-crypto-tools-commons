@@ -127,6 +127,28 @@ const src = EMPTY();
 const sources = {};
 let loadKey = null;
 
+// ---------- the deep link ----------
+// Another page can open this one at one line with ?file=<repo path>&line=<n>. Once the status file is
+// read, openLink shows the Files tab with the file's row marked and its source in the side pane, scrolled
+// to the line and the line marked. A file with no proof data gets one line (link.missing). Any click or a
+// change of a box calls dropLink, which removes ?file= and ?line= from the address.
+const QUERY = new URLSearchParams(location.search);
+const link = { file: QUERY.get("file") || "", line: +QUERY.get("line") || null, missing: false };
+function openLink() {
+  if (!link.file) return;
+  if (!src.data.files?.some(f => f.path === link.file)) { link.missing = true; return; }
+  ui.view = "files"; ui.file = link.file; ui.line = link.line;
+}
+function dropLink() {
+  if (!link.file) return;
+  const missing = link.missing;
+  link.file = ""; link.missing = false;
+  const q = new URLSearchParams(location.search);
+  q.delete("file"); q.delete("line");
+  history.replaceState(null, "", "?" + q + location.hash);
+  if (missing) render();
+}
+
 // ---------- loading ----------
 // Main is the default branch of aws-crypto-tools-rust. A PR box value shows the head of its Rust PR: a Rust
 // PR itself, or the Rust PR a commons PR's Test-Server-Override line names.
@@ -189,7 +211,7 @@ async function load() {
     const sha = !s.ref ? null : s.pr ? s.ref : (await ghJson(`repos/${RUST}/commits/${s.ref}`)).sha;
     if (loadKey !== key) return;
     Object.assign(src, { data: s.status, main: mains[0]?.status || null, changed, ref: s.ref, sha, pr: s.pr && s.pr.pr });
-    if (s.status) src.state = "done";
+    if (s.status) { src.state = "done"; openLink(); }
     else if (!ui.source) {
       src.state = "none"; src.note = "No proof status on main yet.";
       render();
@@ -293,6 +315,11 @@ function detailBody(lib) {
   if (!d.claims || !d.crates) return `<div class="note">This status file is too old to show. Run <code>cargo xtask verification-status</code>.</div>`;
   const crate = crateOfLib(lib);
   if (!d.crates.some(c => c.name === crate)) return `<div class="note">No ${escHtml(lib)} proofs yet.</div>`;
+  const missing = link.missing ? `<div class="note">The proofs have no data for ${escHtml(link.file)}.</div>` : "";
+  return missing + viewBody(lib, crate);
+}
+function viewBody(lib, crate) {
+  const d = src.data;
   if (ui.view === "claims") return claimView(P.claimsOf(d, new Set([crate])));
   if (ui.view === "threats") return threatView(threatRows(P.claimsOf(d, new Set([crate]))));
   if (ui.view === "files") return fileView();
@@ -487,6 +514,9 @@ function pick(lib, lang) {
   ui.file = ui.line = null;
   render();
 }
+// Any click drops the deep link; these come before the other listeners.
+$("left").addEventListener("click", dropLink);
+$("pane").addEventListener("click", dropLink);
 Checks.gridClicks($("grid"), {
   pickLang: lang => pick(ui.lib, lang),
   pickLib: lib => pick(lib, ui.lang),
@@ -517,11 +547,11 @@ $("pane").addEventListener("click", e => {
   const jump = e.target.closest("[data-line]");
   if (jump) { ui.line = +jump.dataset.line; scrollToLine(ui.line); }
 });
-$("provenOnly").onchange = e => { ui.provenOnly = e.target.checked; render(); };
-let typing; $("find").oninput = e => { clearTimeout(typing); typing = setTimeout(() => { ui.search = e.target.value.trim(); render(); }, 200); };
-$("source").addEventListener("change", () => { ui.source = $("source").value.trim(); writeSource(ui.source); load(); });
-Checks.libraryBox($("lib"), lib => { ui.lib = lib; ui.file = ui.line = null; render(); });
-Checks.languageBox($("lang"), lang => { ui.lang = lang; ui.file = ui.line = null; render(); });
+$("provenOnly").onchange = e => { dropLink(); ui.provenOnly = e.target.checked; render(); };
+let typing; $("find").oninput = e => { dropLink(); clearTimeout(typing); typing = setTimeout(() => { ui.search = e.target.value.trim(); render(); }, 200); };
+$("source").addEventListener("change", () => { dropLink(); ui.source = $("source").value.trim(); writeSource(ui.source); load(); });
+Checks.libraryBox($("lib"), lib => { dropLink(); ui.lib = lib; ui.file = ui.line = null; render(); });
+Checks.languageBox($("lang"), lang => { dropLink(); ui.lang = lang; ui.file = ui.line = null; render(); });
 
 // Drag the divider to resize the two panes; shares the other pages' width.
 (() => {

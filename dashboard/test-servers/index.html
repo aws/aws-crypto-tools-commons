@@ -39,6 +39,8 @@
   .count { margin-left:auto; display:flex; gap:4px; flex-wrap:wrap; justify-content:flex-end; color:var(--dim); font-size:12px; font-variant-numeric:tabular-nums; }
   .test { display:flex; gap:8px; align-items:center; padding:2px 6px 2px 24px; border-radius:4px; cursor:pointer; }
   .test:hover { background:var(--bg); }
+  .test.hit { outline:2px solid var(--blue); outline-offset:-2px; background:var(--bg); }
+  .testinfo li.hit { color:var(--blue); font-weight:600; }
   .test .label, .mlabel { font-family:ui-monospace, monospace; font-size:12px; flex:1; }
   .dots { display:flex; gap:3px; flex:none; }
   .dot { width:14px; height:14px; border-radius:3px; }
@@ -114,6 +116,53 @@ const ui = { lib: Checks.readLibrary(), lang: Checks.readLanguage(), source: rea
 // S is the picked library's run, once it is read, and M is main's run of it.
 let datas = {}, mains = {}, loadKey = null, scope = null, scopeError = null, S = null, M = null;
 
+// ---------- the deep link ----------
+// Another page can open this one at one test with ?test=, named the way per-test coverage names it:
+// "<class>#<name> <server>", or "<class>#<name> <encryptor>-><decryptor>" for a pair, like
+// "a.b.AwsKmsKeyringTest#the KMS client must be provided rust-v1". Once the library's run is read,
+// openLink opens the test's feature in the side pane, marks the test's row (ui.hit), opens its results
+// and scrolls to it. A test this run doesn't have gets one line over the grid (link.missing). Any other
+// click, or a change of a box, calls dropLink, which removes ?test= from the address.
+const link = { test: new URLSearchParams(location.search).get("test") || "", missing: false };
+ui.hit = null;
+
+// A test name as the loader keys a case: the class's last part, the name without the servers, and the
+// server labels at its end (TARGETS is the loader's pattern for them).
+function splitLinkTest(test) {
+  const hash = test.indexOf("#"), rest = test.slice(hash + 1), m = rest.match(TARGETS);
+  return { cls: test.slice(0, Math.max(hash, 0)).split(".").pop(), name: m ? rest.slice(0, m.index) : rest,
+    labels: m ? [m[1], m[2]].filter(Boolean) : [] };
+}
+
+function openLink() {
+  if (!link.test || !S) return;
+  const { cls, name, labels } = splitLinkTest(link.test);
+  const c = S.cases.find(c => c.c === cls && c.n === name);
+  if (!c) { link.missing = true; return; }
+  const f = S.features.find(f => (S.byFeature[f] || []).includes(c)) || NONE;
+  ui.sel = { f }; ui.search = ""; resetPane();
+  // The keys renderTree gives the case's class and method, so both are open.
+  const ck = "f:" + f + "|" + c.c, mk = ck + "|" + c.m;
+  ui.open.add(ck); ui.open.add(mk);
+  const at = (S.byFeature[f] || []).filter(x => x.c === c.c && x.m === c.m).indexOf(c);
+  if (at >= 200) ui.shown[mk] = at + 1;
+  ui.openCase = c.id; ui.hit = { id: c.id, labels };
+  requestAnimationFrame(() => {
+    const row = $("pane").querySelector && $("pane").querySelector(`[data-case="${c.id}"]`);
+    if (row) row.scrollIntoView({ block: "center" });
+  });
+}
+
+function dropLink() {
+  if (!link.test && !ui.hit) return;
+  const marked = !!ui.hit || link.missing;
+  link.test = ""; link.missing = false; ui.hit = null;
+  const q = new URLSearchParams(location.search);
+  q.delete("test");
+  history.replaceState(null, "", "?" + q + location.hash);
+  if (marked) draw();
+}
+
 // ---------- reading ----------
 async function load() {
   const key = ui.lib + "|" + ui.source;
@@ -136,7 +185,7 @@ async function load() {
     const update = data => {
       if (loadKey !== key) return;
       datas[lib] = data;
-      if (lib === ui.lib && data.state === "done" && !S) S = suiteOf(lib, data);
+      if (lib === ui.lib && data.state === "done" && !S) { S = suiteOf(lib, data); openLink(); }
       later();
     };
     T.load(lib, ui.source, update).then(update, e => update({ lib, state: "err", error: e.message || String(e) }));
@@ -242,7 +291,8 @@ function draw() {
   // The toggle shows as soon as the PR is known, so the page doesn't jump when its files arrive.
   const toggle = ui.source ? Checks.allToggleHtml(ui.all) : "";
   if (scope === undefined) return note(`<i class="spin"></i>Reading what the PR changes…`, toggle);
-  $("grid").innerHTML = toggle + (scopeError ? `<div class="errors">Couldn't read what the PR changes: ${esc(scopeError)}</div>` : "") + gridHtml();
+  const missing = link.missing ? `<div class="note">The test “${esc(link.test)}” is not in this run.</div>` : "";
+  $("grid").innerHTML = missing + toggle + (scopeError ? `<div class="errors">Couldn't read what the PR changes: ${esc(scopeError)}</div>` : "") + gridHtml();
   drawDetail();
   drawPane();
 }
@@ -525,13 +575,26 @@ function countLabel(cases) {
 }
 const problemCases = cases => { const s = focus(), [p, f, g, o, k] = sum(cases, s); return f || k || (p === 0 && !g && !o); };
 
+// Marks the line of a deep-linked test's server, or of its pair: key is a server, or "encryptor>decryptor".
+function hitClass(c, key) {
+  if (!ui.hit || ui.hit.id !== c.id) return "";
+  const langs = ui.hit.labels.map(langOf);
+  return (langs.length === 2 ? langs.join(">") : langs[0]) === key ? ' class="hit"' : "";
+}
+
 function caseInfo(c) {
   const srcText = { log: "from the feature-gate log", g: "named by a feature-gate skip", "": "never called the feature gate" }[c.src];
   const perServer = c.lf ? `<div>Required per server: ${Object.entries(c.lf).map(([l, m]) => `<span class="pill">${esc(l)}: ${[...new Set(Object.keys(m).map(k => k.split("|")[1] || "nothing"))].map(esc).join(" / ")}</span>`).join(" ")}</div>` : "";
   let h = `<div class="testinfo"><b>${esc(c.c)} · ${esc(c.n)}</b><br>
     Features: ${c.f.length ? c.f.map(esc).join(", ") : "none"} ${srcText ? `<span class="pill">${srcText}</span>` : ""}<br>${perServer}
     ${c.pair ? "Runs once per encryptor → decryptor pair." : "Runs once per server."}
-    <ul>${S.servers.map(s => { const x = counts(c, s); return x.some(Boolean) ? `<li>${esc(s)}: ${runWords([c], s)}</li>` : ""; }).join("")}</ul>`;
+    <ul>${S.servers.map(s => { const x = counts(c, s); return x.some(Boolean) ? `<li${hitClass(c, s)}>${esc(s)}: ${runWords([c], s)}</li>` : ""; }).join("")}</ul>`;
+  // A pair test's result for each encryptor and decryptor it ran with.
+  const pairs = Object.entries(c.p || {});
+  if (pairs.length) h += `<div>Per pair:</div><ul>${pairs.map(([k, x]) => {
+    const [e, d] = k.split(">"), cell = runsCell(x[0], x[1], x[2], x[3], "");
+    return `<li${hitClass(c, k)}>${esc(e)} encrypts, ${esc(d)} decrypts: ${cell.text || "not supported"}</li>`;
+  }).join("")}</ul>`;
   for (const [why, langs] of Object.entries(c.why))
     h += `<div>${KIND_WORDS[reasonKind(why)].replace(/^./, ch => ch.toUpperCase())}: ${esc(why.startsWith("KNOWN BUG ") ? why.slice(10) : why)} ${Object.entries(langs).map(([l, n]) => `<span class="pill">${esc(l)} ×${fmt(n)}</span>`).join(" ")}</div>`;
   for (const [lang, msg] of Object.entries(c.err)) h += `<pre>[${esc(lang)}] ${esc(msg)}</pre>`;
@@ -543,7 +606,7 @@ function renderCases(key, cases) {
   let h = "";
   for (const c of cases.slice(0, n)) {
     const label = c.n === c.m ? c.n : c.n.startsWith(c.m) ? c.n.slice(c.m.length).trim() || c.n : c.n;
-    h += `<div class="test" data-case="${c.id}"><span class="label" title="${esc(c.n)}">${esc(label)}</span>${dots([c])}</div>`;
+    h += `<div class="test${ui.hit && ui.hit.id === c.id ? " hit" : ""}" data-case="${c.id}"><span class="label" title="${esc(c.n)}">${esc(label)}</span>${dots([c])}</div>`;
     if (ui.openCase === c.id) h += caseInfo(c);
   }
   if (cases.length > n) h += `<div class="more" data-more="${esc(key)}">Show ${fmt(Math.min(500, cases.length - n))} more of ${fmt(cases.length - n)}</div>`;
@@ -625,6 +688,8 @@ function setLib(lib) { ui.lib = lib; $("lib").value = lib; Checks.writeLibrary(l
 function setLang(lang) { ui.lang = lang; $("lang").value = lang; Checks.writeLanguage(lang); }
 const resetPane = () => { ui.reason = null; ui.openCase = null; ui.open.clear(); ui.shown = {}; };
 
+// Any click drops the deep link. These come before the other listeners, so the draw they cause has no mark.
+for (const id of ["grid", "skips", "pane"]) $(id).addEventListener("click", dropLink);
 Checks.gridClicks($("grid"), {
   pickLang: lang => { setLang(lang); draw(); },
   pickLib: lib => { setLib(lib); load(); },
@@ -645,15 +710,16 @@ $("grid").addEventListener("click", e => {
   if (t) { ui.all = Checks.pickAll(t); draw(); }
 });
 $("source").addEventListener("change", () => {
+  dropLink();
   ui.source = $("source").value.trim();
   writeSource(ui.source);
   load();
 });
-Checks.libraryBox($("lib"), lib => { ui.lib = lib; load(); });
-Checks.languageBox($("lang"), lang => { ui.lang = lang; draw(); });
-$("onlyProblems").onchange = e => { ui.onlyProblems = e.target.checked; draw(); };
+Checks.libraryBox($("lib"), lib => { dropLink(); ui.lib = lib; load(); });
+Checks.languageBox($("lang"), lang => { dropLink(); ui.lang = lang; draw(); });
+$("onlyProblems").onchange = e => { dropLink(); ui.onlyProblems = e.target.checked; draw(); };
 let searchTimer;
-$("search").oninput = e => { clearTimeout(searchTimer); searchTimer = setTimeout(() => { ui.search = e.target.value.trim(); ui.open.clear(); drawPane(); }, 250); };
+$("search").oninput = e => { dropLink(); clearTimeout(searchTimer); searchTimer = setTimeout(() => { ui.search = e.target.value.trim(); ui.open.clear(); drawPane(); }, 250); };
 
 // A skip count opens the tests skipped for that reason on that server.
 const reasonClick = e => {

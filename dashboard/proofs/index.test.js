@@ -59,15 +59,21 @@ test("split keeps what keep says, or everything when all is set, and counts the 
 // Runs the whole page with a stand-in GitHub that knows nothing, and stand-ins for the page's elements.
 // query is the page's URL query. Returns the elements and a click on an element with the given data-
 // attributes inside the grid.
-async function open(query) {
+// replies maps a GitHub API path to what it returns; any other path is a 404.
+async function open(query, replies = {}) {
   const fs = require("node:fs");
   const path = require("node:path");
   const read = f => fs.readFileSync(path.join(__dirname, f), "utf8");
   const inline = read("index.html").split("<script>")[1].split("</script>")[0];
-  const fetch = async () => ({ ok: false, status: 404, json: async () => ({}), text: async () => "" });
+  const fetch = async url => {
+    const reply = replies[url.replace("https://api.github.com/", "")];
+    const text = typeof reply === "string" ? reply : JSON.stringify(reply);
+    return { ok: reply !== undefined, status: reply === undefined ? 404 : 200, json: async () => structuredClone(reply), text: async () => text || "" };
+  };
   const els = {};
   const node = () => ({ innerHTML: "", value: "", hidden: false, dataset: {}, on: {}, style: { setProperty() {}, removeProperty() {} },
-    classList: { add() {}, remove() {}, toggle() {} }, addEventListener(type, f) { (this.on[type] ??= []).push(f); } });
+    classList: { add() {}, remove() {}, toggle() {} }, addEventListener(type, f) { (this.on[type] ??= []).push(f); },
+    getBoundingClientRect: () => ({ top: 0 }) });
   const storage = () => { const m = new Map([["github-dashboard-token", "t"]]); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: k => m.delete(k) }; };
   const doc = { getElementById: id => els[id] || (els[id] = node()), body: node(), querySelector: () => node(), querySelectorAll: () => [] };
   const win = { parent: { postMessage() {} }, postMessage() {} };
@@ -93,4 +99,28 @@ test("on a PR, the toggle is above the grid and a click on its buttons switches 
 test("on main, Proofs has no toggle", async () => {
   const { els } = await open("?run=");
   assert.doesNotMatch(els.grid.innerHTML, /all-toggle/);
+});
+
+// Main of aws-crypto-tools-rust with a status file that has one MPL file, mpl/src/k.rs.
+const RUST = "repos/aws/aws-crypto-tools-rust";
+const STATUS = { commit: "c".repeat(40), generated: "2026-12-01T00:00:00Z", claims: [], threats: [], counts: [],
+  crates: [{ name: "mpl", lines_checked: 1, lines_shipped: 2, fns_checked: 1, fns_shipped: 1 }],
+  files: [{ path: "mpl/src/k.rs", counts: { proven: 1 }, lines: 3, fns: [], runs: [[2, 2, "proven"]] }] };
+const onMain = {
+  [RUST]: { default_branch: "main" },
+  [RUST + "/commits/main"]: { sha: "c".repeat(40) },
+  [RUST + "/contents/docs/verification-status.json?ref=main"]: STATUS,
+  [RUST + "/contents/mpl/src/k.rs?ref=" + "c".repeat(40)]: "a\nb\nc",
+};
+
+test("?file=&line= opens the Files tab with the file's row marked and its source at the line", async () => {
+  const { els } = await open("?run=&lib=MPL&lang=rust&file=mpl/src/k.rs&line=2", onMain);
+  assert.match(els.body.innerHTML, /<tr class="sel" data-file="mpl\/src\/k.rs">/);
+  assert.match(els.pane.innerHTML, /<code>mpl\/src\/k.rs<\/code>/);
+  assert.match(els.srcbody.outerHTML, /<tr id="L2" title="Proven">/);
+});
+
+test("?file= for a file with no proof data says so in one line", async () => {
+  const { els } = await open("?run=&lib=MPL&lang=rust&file=mpl/src/gone.rs&line=2", onMain);
+  assert.match(els.body.innerHTML, /^<div class="note">The proofs have no data for mpl\/src\/gone.rs.<\/div>/);
 });
