@@ -15,7 +15,7 @@
   .skiptab thead th a { color:inherit; }
   .skiptab td[data-reason] { cursor:pointer; }
   .skiptab td[data-reason] > .cell:hover { outline:2px solid var(--blue); outline-offset:-2px; }
-  .skiptab td.blank { min-width:100px; }
+
   .desc-toggle > summary { padding:0; }
   .desc-toggle .desc { color:var(--dim); font-weight:400; font-size:11px; padding:2px 0 2px 16px; }
   .combos tbody th { white-space:normal; max-width:320px; }
@@ -314,13 +314,19 @@ function skipCell(r, s, n) {
   return { state: "zero", text: runs, title: `${s}: ${runs} skipped for another reason` };
 }
 
+// The cell of a reason that skipped nothing on one server. A feature it supports skipped 0 runs; any other
+// reason is about other servers.
+const noSkipCell = (r, s) => reasonKind(r) === "not supported"
+  ? { state: "zero", text: "0 runs", title: `${s}: no runs not supported` }
+  : { state: "na", title: `${s}: no runs skipped for this reason` };
+
 // A table in the grid's look: a row per reason, a column per server. A cell opens the tests skipped for
 // that reason on that server. withKind adds the words for the kind of each skip.
 function skipTable(rows, servers, withKind = false) {
   let h = `<div class="wide"><table class="grid small skiptab"><thead><tr><th></th>${withKind ? "<th></th>" : ""}${servers.map(s => `<th>${esc(s)}</th>`).join("")}</tr></thead><tbody>`;
   for (const [r, by] of rows) {
     h += `<tr><th>${reasonName(r)}</th>${withKind ? `<th class="dim">${KIND_WORDS[reasonKind(r)]}</th>` : ""}`;
-    for (const s of servers) h += by[s] ? Checks.cellHtml(skipCell(r, s, by[s]), `data-reason="${esc(r)}" data-rs="${esc(s)}"`) : `<td class="blank"></td>`;
+    for (const s of servers) h += Checks.cellHtml(by[s] ? skipCell(r, s, by[s]) : noSkipCell(r, s), by[s] ? `data-reason="${esc(r)}" data-rs="${esc(s)}"` : "");
     h += "</tr>";
   }
   return h + "</tbody></table></div>";
@@ -356,7 +362,7 @@ function drawSkips() {
         h += stale[id]?.has(s) ? Checks.cellHtml({ state: "blue", text: "fixed", title: `${s} declares it, but the bug no longer reproduces: remove it from bug-config.json` })
           : n ? Checks.cellHtml({ state: "warn", text: plural(n, "run"), title: `${s}: ${plural(n, "run")} skipped for a known bug` }, `data-reason="KNOWN BUG ${esc(id)}" data-rs="${esc(s)}"`)
           : S.src[s].bugs.includes(id) ? Checks.cellHtml({ state: "zero", text: "0 runs", title: `${s} declares it, but no test hit it in this run` })
-          : `<td class="blank"></td>`;
+          : Checks.cellHtml({ state: "na", title: `${s} doesn't have this bug` });
       }
       h += "</tr>";
     }
@@ -397,7 +403,8 @@ function pairGrid(cases) {
     h += `<tr><th>${esc(e)}</th>`;
     for (const d of S.servers) {
       const x = t[e + ">" + d];
-      h += x ? Checks.cellHtml(runsCell(x[0], x[1], x[2], x[3], `${e} encrypts, ${d} decrypts`)) : `<td class="blank"></td>`;
+      h += Checks.cellHtml(x ? runsCell(x[0], x[1], x[2], x[3], `${e} encrypts, ${d} decrypts`)
+        : { state: "none", title: `no test had ${e} encrypt and ${d} decrypt in this run` });
     }
     h += "</tr>";
   }
