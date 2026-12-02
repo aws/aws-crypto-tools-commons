@@ -33,8 +33,8 @@ class FakeLlvm:
         return subprocess.CompletedProcess(args, 0, stdout="")
 
 
-def write_raw_files(directory):
-    """One recorded local test, laid out the way run-test writes it."""
+def write_raw_files(directory, extra=None):
+    """One recorded local test, laid out the way run-test writes it, with extra fields added to its line."""
     tests = os.path.join(directory, "rust", "tests")
     os.makedirs(tests)
     open(os.path.join(tests, "abc.rust.profraw"), "w").close()
@@ -43,14 +43,14 @@ def write_raw_files(directory):
                    "root": ROOT, "objects": []}, f)
     with open(os.path.join(directory, "tests.jsonl"), "w") as f:
         f.write(json.dumps({"test": "t::one", "source": "local", "file": "abc", "status": "passed",
-                            "object": "/bin/test"}) + "\n")
+                            "object": "/bin/test", **(extra or {})}) + "\n")
 
 
 class BuildTest(unittest.TestCase):
 
-    def build(self, only_files):
+    def build(self, only_files, extra=None):
         raw, out = tempfile.mkdtemp(), tempfile.mkdtemp()
-        write_raw_files(raw)
+        write_raw_files(raw, extra)
         fake = FakeLlvm()
         with mock.patch.object(subprocess, "run", fake), \
                 mock.patch.object(coverage_report, "llvm_tools", return_value="/tools"), \
@@ -71,6 +71,13 @@ class BuildTest(unittest.TestCase):
     def test_no_files_list_exports_every_file(self):
         _, exports = self.build(None)
         self.assertEqual("/bin/test", exports[0][-1])
+
+    def test_fuzz_field_is_copied_only_when_present(self):
+        fuzz = {"list": "keyrings", "seed": 7, "index": 3, "value": "raw-aes"}
+        records, _ = self.build(None, {"fuzz": fuzz})
+        self.assertEqual(fuzz, records[0]["fuzz"])
+        records, _ = self.build(None)
+        self.assertNotIn("fuzz", records[0])
 
 
 if __name__ == "__main__":

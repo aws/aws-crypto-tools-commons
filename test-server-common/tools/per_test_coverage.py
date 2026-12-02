@@ -25,7 +25,8 @@ Each line of <language>.jsonl is one test run:
   {"test", "junit_id", "source", "language", "repository", "commit", "status",
    "files": {"<path relative to the library repository>": [<lines hit>]}}
 "source" is "test-server" or "local". junit_id is the JUnit unique id, and
-empty for local tests.
+empty for local tests. A fuzz run also has "fuzz": {"list", "seed", "index",
+"value"}, copied from its line in tests.jsonl.
 """
 
 import concurrent.futures
@@ -115,7 +116,7 @@ def build(coverage_dir, out_dir, only_files=None):
                     files = jacoco_lines(meta, directory, raw) if raw else {}
                 if only_files is not None:
                     files = {path: hits for path, hits in files.items() if path in only_files}
-            return {
+            record = {
                 "test": test["test"],
                 "junit_id": test.get("junit_id", ""),
                 "source": test.get("source", "test-server"),
@@ -125,6 +126,9 @@ def build(coverage_dir, out_dir, only_files=None):
                 "status": test["status"],
                 "files": files,
             }
+            if "fuzz" in test:
+                record["fuzz"] = test["fuzz"]
+            return record
 
         out_path = os.path.join(out_dir, meta["language"] + ".jsonl")
         with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool, open(out_path, "w") as out:
