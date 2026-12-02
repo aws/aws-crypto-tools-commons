@@ -533,6 +533,42 @@ jobs:
           TESTSERVER_READY_TIMEOUT_SECONDS: "900"
         run: make orchestrate ORCHESTRATE_ARGS="${OVERLAY//@GITHUB_WORKSPACE@/$GITHUB_WORKSPACE} languages=${{ matrix.language }} stopAfter=launch"
 
+      - name: Show which DB-ESDK library the ${{ matrix.language }} server links
+        # A local path or a -SNAPSHOT version is the library transpiled from the
+        # commit under test; a plain version number is a published release.
+        continue-on-error: true
+        env:
+          LANGUAGE: ${{ matrix.language }}
+          DBE_ROOT: ${{ needs.plan.outputs.dbe_root }}
+        run: |
+          set -euo pipefail
+          config="$GITHUB_WORKSPACE/dbesdk/test-server/config/server-config.json"
+          model="$GITHUB_WORKSPACE/dbesdk/test-server/model"
+          path=$(jq -r --arg l "$LANGUAGE" '.entries[] | select(.language==$l) | .serverLocation.path' "$config")
+          cd "$GITHUB_WORKSPACE/$DBE_ROOT/$path"
+          linked=$(
+            case "$LANGUAGE" in
+              java)
+                out=$(./gradlew -q dependencyInsight --dependency aws-database-encryption-sdk-dynamodb \
+                  --configuration runtimeClasspath -PmodelDir="$model")
+                grep -m1 '^software.amazon.cryptography:aws-database-encryption-sdk-dynamodb:' <<< "$out" ;;
+              net)
+                dotnet list DbesdkTestServer.csproj reference
+                out=$(dotnet list DbesdkTestServer.csproj package 2>&1) || true
+                grep -i 'DbEncryptionSDK' <<< "$out" || echo "No DB-ESDK NuGet package." ;;
+              rust)
+                cargo tree -i aws-db-esdk --depth 0 ;;
+            esac
+          )
+          echo "$linked"
+          # Also on the run's summary page, beside the test results.
+          {
+            echo "### DB-ESDK library linked by the $LANGUAGE server"
+            echo '```'
+            echo "$linked"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Save the .NET transpile outputs
         if: matrix.language == 'net' && steps.net-transpile.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
