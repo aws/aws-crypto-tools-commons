@@ -77,18 +77,20 @@ function addCounts(a, b) {
 // kept, and coverage counts only the lines it adds or changes (coverage's changedFiles).
 // allFiles, when given, is every file path of the code's commit: each library file among them gets a row,
 // even with no check's results.
-// -> {files: Map(path -> file)}. Each file is {f, server, counts, cov, mutants, allMutants, notes, regions, proof}:
+// -> {files: Map(path -> file)}. Each file is {f, server, counts, cov, mutants, allMutants, notes, regions, reach, proof}:
 //   server      whether it is the test server's own code
 //   cov         coverage's file, with every line's hits for the code pane; counts.cov counts only changed lines
 //   mutants     its mutants that survive or that no test covers
 //   allMutants  those and the caught ones
-//   notes       [{line, kind, text}]: its duvet annotations, kind as the report's (C code, T test, I implied, ...)
-//   regions     [[first, last, ok]]: the code under its implementation annotations that reach checked
+//   notes       [{line, kind, text, done}]: its duvet annotations, kind as the report's (C code, T test, I
+//               implied, ...), done whether the requirement is done
+//   regions     [[first, last, ok, quote]]: the code under its implementation annotations that reach checked
+//   reach       [{ok, quote, tests, line, end}]: the same as reach's findings, with the tests that should run it
 //   proof       verification-status.json's file, or null
 function collect(impl, d, changed = null, allFiles = null) {
   const files = new Map();
   const get = f => {
-    if (!files.has(f)) files.set(f, { f, server: S.coverage.isServerCode(f), counts: emptyCounts(), cov: null, mutants: [], allMutants: [], notes: [], regions: [], proof: null });
+    if (!files.has(f)) files.set(f, { f, server: S.coverage.isServerCode(f), counts: emptyCounts(), cov: null, mutants: [], allMutants: [], notes: [], regions: [], reach: [], proof: null });
     return files.get(f);
   };
   const mine = f => C.ownsFile(impl, f) && (!changed || changed.has(f));
@@ -122,7 +124,7 @@ function collect(impl, d, changed = null, allFiles = null) {
     for (const [kind, src, line] of r.ann) {
       const f = repoPath(col.dir, src);
       if (!mine(f)) continue;
-      notes.push([f, { line, kind, text: `${spec}#${r.sec}: ${r.q}` }]);
+      notes.push([f, { line, kind, text: `${spec}#${r.sec}: ${r.q}`, done }]);
       if (kind === "C" || kind === "I") get(f).counts.duvet.set(key, done);
     }
   }
@@ -133,7 +135,9 @@ function collect(impl, d, changed = null, allFiles = null) {
       if (!at.path || !mine(at.path)) continue;
       const file = get(at.path);
       file.counts.reach.set(i, ok);
-      if (at.region) file.regions.push([at.region[0], at.region[1], ok, (x.requirement || {}).quote || ""]);
+      const quote = (x.requirement || {}).quote || "";
+      if (at.region) file.regions.push([at.region[0], at.region[1], ok, quote]);
+      file.reach.push({ ok, quote, tests: x.tests || [], line: at.region ? at.region[0] : 0, end: at.region ? at.region[1] : 0 });
     }
   });
 
@@ -177,6 +181,18 @@ function buildTree(files, root = "") {
   };
   return finish(top);
 }
+// The folder of a tree at path, or null. A folder shown as one row with the folder it holds has that
+// folder's path.
+function findDir(dir, path) {
+  if (dir.path === path) return dir;
+  for (const sub of dir.dirs) { const got = findDir(sub, path); if (got) return got; }
+  return null;
+}
+// Every file in a folder and the folders under it.
+const filesUnder = dir => [...dir.files, ...dir.dirs.flatMap(filesUnder)];
+// Whether a click on a cell can explain it: "—", "none", and a cell that says the same for every file
+// have nothing more to show.
+const explains = cell => !!cell && !WHOLE.has(cell.state) && cell.text !== "—" && cell.text !== "none";
 // Worst line coverage first; what coverage counts nothing in goes last, then by name.
 const lineShare = x => x.counts.cov && x.counts.cov.total ? x.counts.cov.b / x.counts.cov.total : 2;
 const byWorstLines = (a, b) => lineShare(a) - lineShare(b) || (a.name || a.f).localeCompare(b.name || b.f);
@@ -251,7 +267,7 @@ function lineMarks(file) {
   return out;
 }
 
-const Tree = { COLUMNS, columnsOf, repoPath, collect, buildTree, addCounts, emptyCounts, byWorstLines, cellsOf, lineMarks };
+const Tree = { COLUMNS, columnsOf, repoPath, collect, buildTree, findDir, filesUnder, explains, addCounts, emptyCounts, byWorstLines, cellsOf, lineMarks };
 if (node) module.exports = Tree;
 else window.CodeTree = Tree;
 })();

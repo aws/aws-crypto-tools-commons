@@ -94,3 +94,61 @@ test("a link's data-go- attributes are the params of the page it opens", () => {
   assert.deepStrictEqual(L.specOf("framework/k.md#s: the key MUST: be set"), { spec: "framework/k.md#s", quote: "the key MUST: be set" });
   assert.deepStrictEqual(L.specOf("framework/k.md#s"), { spec: "framework/k.md#s" });
 });
+
+// ---------- a file's or folder's cell ----------
+const text = html => html.replace(/<[^>]+>/g, "");
+const entry = (f, server, local, more = {}) => ({ f, cov: { server: new Map(server), local: new Map(local), branchLines: new Map(more.br || []) },
+  allMutants: more.mutants || [], notes: more.notes || [], reach: more.reach || [], proof: more.proof || null });
+
+test("lines join into ranges", () => {
+  assert.deepStrictEqual(L.ranges([9, 3, 4, 5]), [[3, 5], [9, 9]]);
+  assert.deepStrictEqual(L.ranges([]), []);
+});
+
+test("the tests over a file count the lines of it each ran, only the changed ones on a PR", () => {
+  const index = L.indexJsonl(jsonl);
+  const x = { entry: entry("mpl/src/k.rs", [[1, 1], [2, 2], [3, 0]], []), changed: new Set([2]) };
+  assert.deepStrictEqual(L.testsOver(index, [x], false).map(t => [t.status, t.lines]), [["passed", 2], ["failed", 1]]);
+  assert.deepStrictEqual(L.testsOver(index, [x], true).map(t => t.lines), [1, 1]);
+});
+
+test("every row of a cell's column has words", () => {
+  const impl = C.implementationOf("MPL", "rust");
+  const x = { entry: entry("mpl/src/k.rs", [[1, 1], [2, 2], [3, 0], [4, 0]], [[3, 1]], {
+    br: [[2, [1, 2]]], mutants: [{ line: 2, status: "killed", description: "a" }, { line: 3, status: "survived", description: "b" }],
+    notes: [{ line: 1, kind: "C", text: "framework/k.md#s: r1 MUST", done: false }],
+    reach: [{ ok: false, quote: "r1 MUST", tests: ["t1"], line: 3, end: 4 }],
+    proof: { counts: { proven: 2, unverified: 3 }, fns: [{ name: "f", kind: "proven", first: 1, last: 2 }] } }), changed: null };
+  const c = { repo: "aws/aws-crypto-tools-rust", sha: "s", impl, files: [x], only: false };
+  const state = { server: L.indexJsonl(jsonl), local: { none: "no per-test data for local tests on this commit" } };
+  const of = col => Object.fromEntries(L.cellRows({ ...c, col }, state).map(([k, v]) => [k, text(v)]));
+  for (const col of ["tests", "local", "lines", "branches", "mutants", "duvet", "reach", "proofs"]) {
+    const rows = L.cellRows({ ...c, col }, state);
+    assert.ok(rows.length, col);
+    for (const [label, v] of rows) assert.ok(text(v).trim(), `${col}: ${label} has words`);
+  }
+  assert.match(of("tests")["Test server tests"], /^2 test server tests ran it/);
+  assert.match(of("tests")["Lines no test server test runs"], /^2 of 4 lines.*lines 3–4/);
+  assert.strictEqual(of("local")["Local tests"], "no per-test data for local tests on this commit");
+  assert.match(of("lines")["Lines no test runs"], /^1 of 4 lines.*line 4/);
+  assert.match(of("branches")["Lines with a branch side not taken"], /1 of 2 branch sides not taken.*line 2 · 1 of 2 taken/);
+  assert.match(of("mutants").Mutants, /^1 caught · 1 survive · 0 not covered\s*survives b/);
+  assert.match(of("duvet")["Requirements cited here"], /0 of 1 requirement done\s*not done framework/);
+  assert.match(of("reach")["Test annotations"], /not reached r1 MUST · not run by t1 · lines 3–4/);
+  assert.strictEqual(of("proofs")["Fn lines Verus checks"], "2 of 5 shipped fn lines");
+  // A file no test server test runs says so plainly.
+  const dark = { ...c, col: "tests", files: [{ entry: entry("mpl/src/k.rs", [[1, 0]], [[1, 1]]), changed: null }] };
+  assert.strictEqual(text(L.cellRows(dark, state)[0][1]), "No test server test runs any line of this file.");
+  assert.strictEqual(text(L.cellRows(dark, { server: { none: "no per-test data" } })[0][1]), "No test server test runs any line of this file.");
+  // On a PR, only its changed lines count.
+  const pr = Object.fromEntries(L.cellRows({ ...c, col: "lines", only: true, files: [{ ...x, changed: new Set([4]) }] }, state).map(([k, v]) => [k, text(v)]));
+  assert.match(pr["Changed lines no test runs"], /^1 of 1 changed lines/);
+});
+
+test("a folder's cell links each range to its file", () => {
+  const impl = C.implementationOf("MPL", "rust");
+  const files = [{ entry: entry("mpl/src/a.rs", [[1, 0]], []), changed: null }, { entry: entry("mpl/src/b.rs", [[5, 0], [6, 0]], []), changed: null }];
+  const [[, v]] = L.cellRows({ repo: "r/x", sha: "s", impl, files, dir: "mpl/src", col: "lines" });
+  assert.match(text(v), /^3 of 3 lines\s*a\.rs 1\s*b\.rs 5–6/);
+  assert.match(v, /data-code="mpl\/src\/b\.rs"[^>]*data-line="5" data-end="6" data-cell-col="lines"/);
+});

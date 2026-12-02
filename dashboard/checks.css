@@ -289,3 +289,15 @@ aside.code-pane { cursor:auto; }
 .with-side > .side-edge:has(+ .side:empty) { display:none; }
 /* The small ↗ after a part of a line's details that opens its check page there. */
 .code-pane .line-info a.go { margin-left:4px; font-size:12px; text-transform:none; }
+/* The ⚠ after a language's name in a grid's head: what it was built from is not on main. */
+.grid thead .mark { color:var(--amber); cursor:help; }
+/* Code page: a cell's details */
+/* A folder's row opens it only from its name, so the rule above for [data-toggle] doesn't hold for the row. */
+.tree tr[data-toggle] { cursor:auto; }
+.tree td[data-cell-col] { cursor:pointer; }
+.tree td[data-cell-col]:hover > .cell { outline:2px solid var(--blue); outline-offset:-2px; }
+/* A folder's cell: its column fills the pane, with no code beside it. */
+.code-pane.dir .line-info { display:block; flex:1; width:auto; position:static; max-height:none; border-left:0; }
+.code-pane .line-info a.li-jump { cursor:pointer; color:var(--blue); }
+.code-pane .line-info .li-note { margin-bottom:6px; }
+.code-pane .line-info code { font-size:12px; word-break:break-all; }

@@ -60,45 +60,73 @@ function html({ repo, sha, file, line, end, marks, changed, findings, proofs, no
   return `<div class="drag-edge pane-edge" title="${DRAG}"></div><div class="code-head"><button class="close" data-code-close title="Close">×</button>`
     + `<h3><a href="https://github.com/${esc(repo)}/blob/${esc(sha)}/${esc(file)}${line ? `#L${line}` : ""}" target="_blank">${esc(file)}</a></h3>`
     + legendHtml({ proofs, changed: !!changed, findings: findings !== undefined })
-    + `${note ? `<div class="dim">${note}</div>` : ""}<div class="dim">Click a line for what runs it.</div></div>`
+    + `${note ? `<div class="dim">${note}</div>` : ""}<div class="dim">Click a line number for what runs it.</div></div>`
     + `<div class="code-body"><div class="code-scroll"><table class="code"><tbody>${rows}</tbody></table></div><div class="drag-edge info-edge" title="${DRAG}"></div><div class="line-info"></div></div>`;
 }
 
+// A folder's pane: its name, and the column of one of its cells over the whole pane.
+function dirHtml({ dir, note }) {
+  return `<div class="drag-edge pane-edge" title="${DRAG}"></div><div class="code-head"><button class="close" data-code-close title="Close">×</button>`
+    + `<h3>${esc(dir)}/</h3>${note ? `<div class="dim">${note}</div>` : ""}<div class="dim">Click a line range to open that file there.</div></div>`
+    + `<div class="code-body"><div class="line-info"></div></div>`;
+}
+
 // Opens a file in pane when something inside root with data-code is clicked: data-code is the file,
-// data-repo and data-sha the commit, data-line and data-end the lines to show. ctx(want) returns
-// {marks, changed, findings, proofs, note}, or a promise of it, for the page as it is drawn now. A click on
-// a line opens its column (lines.js); ctx then also gives what that column reads: {onPr, cov, impl, data,
-// source}, see CodeLines.open.
+// data-repo and data-sha the commit, data-line and data-end the lines to show. With data-cell-col, a
+// file's cell (data-code) or a folder's (data-code-dir) also opens that cell's column (lines.js openCell). ctx(want) returns {marks, changed, findings, proofs, note}, or a promise of
+// it, for the page as it is drawn now. A click on a line opens its column (lines.js); ctx then also gives
+// what that column reads: {onPr, cov, impl, data, source}, see CodeLines.open, and for a cell {files,
+// cell, colName, only}, see CodeLines.openCell.
 function attach(root, pane, ctx) {
   let shown = null;
   const codeLines = () => (typeof window !== "undefined" && window.CodeLines) || null;
-  const close = () => { pane.classList.remove("open", "wide"); pane.innerHTML = ""; delete pane.dataset.file; delete pane.dataset.line; shown = null; };
-  root.addEventListener("click", async e => {
-    const a = e.target.closest("[data-code]");
-    if (!a) return;
-    e.preventDefault();
-    const want = { repo: a.dataset.repo, sha: a.dataset.sha, file: a.dataset.code, line: +a.dataset.line || 0, end: +a.dataset.end || 0 };
+  const close = () => { pane.classList.remove("open", "wide", "dir"); pane.innerHTML = ""; delete pane.dataset.file; delete pane.dataset.line; delete pane.dataset.cell; shown = null; };
+  const head = (name, body) => `<div class="code-head"><button class="close" data-code-close>×</button><h3>${esc(name)}</h3>${body}</div>`;
+  const show = async a => {
+    const dir = a.dataset.codeDir;
+    const want = { repo: a.dataset.repo, sha: a.dataset.sha, file: a.dataset.code, dir, line: +a.dataset.line || 0, end: +a.dataset.end || 0, col: a.dataset.cellCol };
+    const key = dir !== undefined ? dir : want.file;
+    // The same file again, like another of its cells: its code is already on screen.
+    const same = shown && !dir && !shown.dir && shown.file === want.file && shown.sha === want.sha && shown.repo === want.repo;
     pane.classList.add("open");
-    pane.dataset.file = want.file;
-    pane.innerHTML = `<div class="code-head"><button class="close" data-code-close>×</button><h3>${esc(want.file)}</h3><p>${reading}</p></div>`;
+    pane.dataset.file = key;
+    if (!same) pane.innerHTML = head(dir !== undefined ? `${dir}/` : want.file, `<p>${reading}</p>`);
     let lines, got;
     try {
-      [lines, got] = await Promise.all([ghRaw(want.repo, want.file, want.sha).then(t => t.split("\n")), ctx(want)]);
+      [lines, got] = await Promise.all([dir !== undefined ? null : same ? shown.lines : ghRaw(want.repo, want.file, want.sha).then(t => t.split("\n")), ctx(want)]);
     } catch (err) {
-      pane.innerHTML = `<div class="code-head"><button class="close" data-code-close>×</button><h3>${esc(want.file)}</h3>`
-        + `<p class="errors">Couldn't read it: ${esc(err.message || err)}</p></div>`;
+      pane.innerHTML = head(want.file, `<p class="errors">Couldn't read it: ${esc(err.message || err)}</p>`);
       return;
     }
-    if (pane.dataset.file !== want.file) return;
-    pane.classList.remove("wide");
+    if (pane.dataset.file !== key) return;
+    pane.classList.remove("wide", "dir");
     delete pane.dataset.line;
-    pane.innerHTML = html({ ...want, ...got }, lines);
-    shown = { ...want, ...got, lines };
-    const at = pane.querySelector(`#code-L${want.line}`);
-    if (at) at.scrollIntoView({ block: "center" });
+    delete pane.dataset.cell;
+    if (dir !== undefined) {
+      pane.classList.add("dir");
+      pane.innerHTML = dirHtml({ dir, note: got.note });
+      shown = { ...want, ...got };
+    } else {
+      if (!same) pane.innerHTML = html({ ...want, ...got }, lines);
+      else for (const tr of pane.querySelectorAll("table.code tr.here")) tr.classList.remove("here");
+      shown = { ...want, ...got, lines };
+    }
+    if (want.col && codeLines()) codeLines().openCell(pane, shown);
+    if (want.line && codeLines() && !dir) codeLines().mark(pane, want.line, want.end || want.line);
+    else if (want.line) { const at = pane.querySelector(`#code-L${want.line}`); if (at) at.scrollIntoView({ block: "center" }); }
+  };
+  root.addEventListener("click", e => {
+    const a = e.target.closest("[data-code], [data-code-dir]");
+    // The pane's own links are its listener's below.
+    if (!a || pane.contains(a)) return;
+    e.preventDefault();
+    show(a);
   });
   pane.addEventListener("click", e => {
     if (e.target.closest("[data-code-close]")) return close();
+    // A folder's column links to its files.
+    const a = e.target.closest("a[data-code]");
+    if (a) { e.preventDefault(); return show(a); }
     if (e.target.closest("[data-line-close]")) return codeLines() && codeLines().close(pane);
     // Only a line's number and marks open its details, so the code itself reads and selects as text.
     const at = e.target.closest("table.code td.ln, table.code td.mk");

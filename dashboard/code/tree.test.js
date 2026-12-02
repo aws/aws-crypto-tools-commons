@@ -132,3 +132,20 @@ test("a line's marks keep every mutant on it, caught ones too", () => {
   assert.deepStrictEqual(marks.get(2).allMutants.map(y => y.status), ["killed"]);
   assert.deepStrictEqual([marks.get(2).mutants.length, marks.get(3).allMutants.length], [0, 1]);
 });
+
+test("a cell's column reads each file's requirements, reach findings and folder from collect", () => {
+  const { files } = T.collect(impl, data());
+  const a = files.get("mpl/src/k/a.rs");
+  assert.deepStrictEqual(a.notes.filter(n => n.kind === "C").map(n => [n.line, n.done]), [[1, true], [3, false]]);
+  assert.deepStrictEqual(a.reach.map(x => [x.ok, x.quote, x.line, x.end]), [[true, "", 1, 2], [false, "r2 MUST", 3, 4]]);
+  const tree = T.buildTree([...files.values()].filter(f => !f.server), "mpl");
+  const src = T.findDir(tree, "mpl/src");
+  assert.deepStrictEqual(T.filesUnder(src).map(f => f.f).sort(), ["mpl/src/b.rs", "mpl/src/k/a.rs"]);
+  assert.strictEqual(T.findDir(tree, "mpl/nope"), null);
+});
+
+test("only a cell with something to explain can be clicked", () => {
+  const c = T.cellsOf(T.collect(impl, data()).files.get("mpl/src/b.rs").counts, ctx);
+  assert.deepStrictEqual(Object.keys(c).filter(k => T.explains(c[k])), ["tests", "local", "lines", "mutants", "duvet", "proofs"]);
+  assert.ok(!T.explains({ state: "load", text: "" }));
+});

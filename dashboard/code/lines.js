@@ -4,7 +4,8 @@
 // mutants, its duvet annotations, its proofs, the PR's findings on it, and the commit that last changed it.
 // Most rows come from the line's marks (tree.js lineMarks). Three rows are read from GitHub when a line is
 // first clicked: the per-test coverage of the test server run and of the local tests, and git blame.
-// Load it after ../test-servers/loader.js and ../checks.js.
+// openCell() fills the same column for a cell of the Code page's tree: what one check found in a file
+// or folder, from the same marks and per-test coverage. Load it after ../test-servers/loader.js and ../checks.js.
 (() => {
 "use strict";
 const node = typeof module !== "undefined";
@@ -178,13 +179,17 @@ function paramsOf(a) {
   return out;
 }
 // The one click listener for the ↗ links in a pane's column of line details.
+// A click on a line range of a cell's column marks those lines.
 function follow(e) {
+  const j = e.target.closest("a[data-jump]");
+  if (j) { e.preventDefault(); return mark(e.currentTarget, +j.dataset.jump, +j.dataset.jumpEnd); }
   const a = e.target.closest("a.go[data-go-section]");
   if (!a) return;
   e.preventDefault();
   C.openCheck(a.dataset.goSection, paramsOf(a));
 }
 const following = new WeakSet();
+const listen = pane => { if (!following.has(pane)) { following.add(pane); pane.addEventListener("click", follow); } };
 
 // ---------- drawing ----------
 // A list that shows its first five items, and the rest under "and N more".
@@ -200,6 +205,11 @@ function testsHtml(index, c, n, what, link) {
   if (index.none) return esc(index.none);
   const tests = testsOn(index, c.file, n);
   if (!tests.length) return `no ${what} runs it`;
+  return C.plural(tests.length, what) + groupedHtml(tests, link);
+}
+// Tests grouped by their class, five shown and the rest under "and N more". extra(t) is shown after a
+// test's name, like how many lines it ran.
+function groupedHtml(tests, link, extra = () => "") {
   const all = tests.map(t => ({ ...t, ...splitTest(t.test) })).sort((a, b) => a.group.localeCompare(b.group));
   // Each part of the list names the class of its tests over them.
   const grouped = part => {
@@ -209,11 +219,11 @@ function testsHtml(index, c, n, what, link) {
       last = t.group;
       const st = t.status === "failed" ? " bad" : t.status === "skipped" ? " dim" : "";
       h += `<li class="li-test${st}" title="${esc(t.test)}">${esc(t.words)}${t.pair ? ` <span class="dim">${esc(t.pair)}</span>` : ""}`
-        + `${t.status && t.status !== "passed" ? ` <span class="li-status">${esc(t.status)}</span>` : ""}${link(t)}</li>`;
+        + `${extra(t)}${t.status && t.status !== "passed" ? ` <span class="li-status">${esc(t.status)}</span>` : ""}${link(t)}</li>`;
     }
     return h + "</ul>";
   };
-  return C.plural(tests.length, what) + grouped(all.slice(0, SHOWN))
+  return grouped(all.slice(0, SHOWN))
     + (all.length > SHOWN ? `<details><summary>and ${C.fmt(all.length - SHOWN)} more</summary>${grouped(all.slice(SHOWN))}</details>` : "");
 }
 
@@ -284,13 +294,202 @@ function columnHtml(c, n) {
     + rows(c, n, state).map(([label, v, link]) => `<div class="li-row"><div class="li-label">${label}${link || ""}</div><div class="li-val">${v}</div></div>`).join("");
 }
 
+// ---------- a file's or folder's cell ----------
+// A click on a cell of the Code page's tree opens the same column for that file or folder and that check.
+// c is {repo, sha, impl, data, source, col, colName, cell, files, dir, dirName, only}: col the tree's column
+// id (tree.js COLUMNS), cell what the cell says, files [{entry, changed}] each a tree.js file and the Set of
+// lines the PR changes in it (null for all), dir the folder's path when the cell is a folder's, dirName its
+// name as its row shows it, and only
+// whether coverage counts only the PR's changed lines, as the cell does.
+
+// Lines as ranges: [3, 4, 5, 9] -> [[3, 5], [9, 9]].
+function ranges(lines) {
+  const out = [];
+  for (const n of [...lines].sort((a, b) => a - b)) {
+    const last = out[out.length - 1];
+    if (last && n === last[1] + 1) last[1] = n; else out.push([n, n]);
+  }
+  return out;
+}
+// The lines of a file that coverage counts, and that the cell counts: on a PR in "Only what this PR
+// touches", only its changed lines.
+function countedLines(x, only) {
+  const cov = x.entry.cov;
+  if (!cov) return [];
+  const all = [...new Set([...cov.server.keys(), ...cov.local.keys()])].sort((a, b) => a - b);
+  return only && x.changed ? all.filter(n => x.changed.has(n)) : all;
+}
+// The tests in a per-test index that ran any counted line of the files, each with how many: [{test,
+// source, status, lines}], most lines first.
+function testsOver(index, files, only) {
+  const lines = new Map();
+  for (const x of files) {
+    const byLine = index.files.get(x.entry.f);
+    if (!byLine) continue;
+    const counted = new Set(countedLines(x, only));
+    for (const [n, ids] of byLine) {
+      if (x.entry.cov && !counted.has(n)) continue;
+      for (const i of ids) lines.set(i, (lines.get(i) || 0) + 1);
+    }
+  }
+  return [...lines].sort((a, b) => b[1] - a[1]).map(([i, n]) => ({ ...index.tests[i], lines: n }));
+}
+
+// A link to lines a to b of a file. In a file's column it scrolls the code to them and marks them; in a
+// folder's it opens the file there, with the same check's column.
+function jump(c, f, a, b = a) {
+  const at = a === b ? `line ${a}` : `lines ${a}–${b}`;
+  if (!c.dir) return `<a class="li-jump" data-jump="${a}" data-jump-end="${b}">${at}</a>`;
+  return `<a class="li-jump" data-code="${esc(f)}" data-repo="${esc(c.repo)}" data-sha="${esc(c.sha)}" data-line="${a}" data-end="${b}"`
+    + ` data-cell-col="${esc(c.col)}">${esc(f.split("/").pop())} ${a === b ? a : `${a}–${b}`}</a>`;
+}
+// The counted lines of the files for which bad(cov, n) holds, as linked ranges.
+function missedHtml(c, bad, what) {
+  let n = 0, of = 0;
+  const items = [];
+  for (const x of c.files) {
+    const lines = countedLines(x, c.only);
+    of += lines.length;
+    const missed = lines.filter(k => bad(x.entry.cov, k));
+    n += missed.length;
+    for (const [a, b] of ranges(missed)) items.push(`<li>${jump(c, x.entry.f, a, b)}</li>`);
+  }
+  if (!of) return `coverage counts no ${what} in it`;
+  if (!n) return `none: tests run all ${C.fmt(of)} ${what}`;
+  return `${C.fmt(n)} of ${C.fmt(of)} ${what}${list(items)}`;
+}
+// The tests that ran the files, by class, each with how many lines it ran.
+function testsOverHtml(index, c, what, link) {
+  if (index === undefined) return reading;
+  if (index.error) return `<span class="errors">Couldn't read them: ${esc(index.error)}</span>`;
+  if (index.none) return esc(index.none);
+  const tests = testsOver(index, c.files, c.only);
+  if (!tests.length) return `its per-test data names no ${what} that runs it`;
+  const lines = c.only ? "changed line" : "line";
+  return `${C.plural(tests.length, what)} ran ${c.dir ? "its files" : "it"}`
+    + groupedHtml(tests, link, t => ` <span class="dim">· ${C.plural(t.lines, lines)}</span>`);
+}
+
+// The rows of a cell's column, as rows() gives a line's: [label, html, link].
+function cellRows(c, state = {}) {
+  const lib = { lib: c.impl.lib, lang: c.impl.lang };
+  const keys = c.dir ? lib : { ...lib, file: c.files[0] && c.files[0].entry.f };
+  const what = c.only ? "changed lines" : "lines";
+  const of = c.dir ? "this folder's files" : "this file";
+  const cov = c.files.some(x => x.entry.cov);
+  const ran = key => c.files.some(x => countedLines(x, c.only).some(n => x.entry.cov[key].get(n) > 0));
+  const entries = c.files.map(x => x.entry);
+  const out = [];
+  if (c.col === "tests" || c.col === "local") {
+    const key = c.col === "tests" ? "server" : "local";
+    const who = c.col === "tests" ? "test server test" : "local test";
+    const link = c.col === "tests" ? t => go("test-servers", { ...lib, test: t.test }, "Open this test on Test servers") : t => searchLink(c.repo, t);
+    const index = c.col === "tests" ? state.server : state.local;
+    const zero = cov && !ran(key) && `No ${who} runs any ${c.only ? "changed line" : "line"} of ${of}.`;
+    out.push([c.col === "tests" ? "Test server tests" : "Local tests", !cov ? `coverage counts no ${what} in it`
+      : zero || testsOverHtml(index, c, who, link),
+      c.col === "tests" ? go("test-servers", lib, "Open Test servers") : go("line-coverage", keys, "Open Line coverage")]);
+    out.push([`${c.only ? "Changed lines" : "Lines"} no ${who} runs`, missedHtml(c, (x, n) => !(x[key].get(n) > 0), what)]);
+  } else if (c.col === "lines") {
+    out.push([`${c.only ? "Changed lines" : "Lines"} no test runs`, missedHtml(c, (x, n) => !(x.server.get(n) > 0) && !(x.local.get(n) > 0), what),
+      go("line-coverage", keys, "Open Line coverage")]);
+  } else if (c.col === "branches") {
+    const items = [];
+    let sides = 0, taken = 0;
+    for (const x of c.files) {
+      if (!x.entry.cov) continue;
+      const counted = new Set(countedLines(x, c.only));
+      for (const [n, [t, all]] of [...x.entry.cov.branchLines].sort((a, b) => a[0] - b[0])) {
+        if (c.only && !counted.has(n)) continue;
+        sides += all; taken += t;
+        if (t < all) items.push(`<li>${jump(c, x.entry.f, n)} <span class="dim">· ${C.fmt(t)} of ${C.fmt(all)} taken</span></li>`);
+      }
+    }
+    out.push([`${c.only ? "Changed lines" : "Lines"} with a branch side not taken`, !sides ? `no branch sides on its ${what}`
+      : `${C.fmt(sides - taken)} of ${C.fmt(sides)} branch sides not taken${items.length ? list(items) : ""}`,
+      go("branch-coverage", keys, "Open Branch coverage")]);
+  } else if (c.col === "mutants") {
+    const order = y => y.status === "survived" ? 0 : MUTANT[y.status] ? 2 : 1;
+    const all = entries.flatMap(e => e.allMutants.map(y => ({ ...y, f: e.f }))).sort((a, b) => order(a) - order(b) || a.f.localeCompare(b.f) || a.line - b.line);
+    const n = w => all.filter(y => (MUTANT[y.status] || "not covered") === w).length;
+    out.push(["Mutants", !all.length ? "no mutants in it" : `${C.fmt(n("caught"))} caught · ${C.fmt(n("survives"))} survive · ${C.fmt(n("not covered"))} not covered`
+      + list(all.map(y => { const w = MUTANT[y.status] || "not covered";
+        return `<li><span class="${w === "caught" ? "ok" : "bad"}">${w}</span> ${esc(y.description || "")} · ${jump(c, y.f, y.line)}</li>`; })),
+      go("mutation", keys, "Open Mutation testing")]);
+  } else if (c.col === "duvet") {
+    const reqs = new Map();
+    for (const e of entries) for (const x of e.notes) {
+      if (x.kind !== "C" && x.kind !== "I") continue;
+      if (!reqs.has(x.text)) reqs.set(x.text, { text: x.text, done: x.done, f: e.f, line: x.line });
+    }
+    const all = [...reqs.values()].sort((a, b) => a.done - b.done);
+    out.push(["Requirements cited here", !all.length ? "no requirement cites it" : `${C.fmt(all.filter(r => r.done).length)} of ${C.plural(all.length, "requirement")} done`
+      + list(all.map(r => `<li><span class="${r.done ? "ok" : "bad"}">${r.done ? "done" : "not done"}</span> ${esc(r.text)} · ${jump(c, r.f, r.line)}`
+        + `${go("duvet", { ...lib, ...specOf(r.text) }, "Open this requirement on Duvet")}</li>`))]);
+  } else if (c.col === "reach") {
+    const all = entries.flatMap(e => e.reach.map(x => ({ ...x, f: e.f }))).sort((a, b) => a.ok - b.ok);
+    out.push(["Test annotations", !all.length ? "no test annotation's code is in it" : `${C.fmt(all.filter(x => x.ok).length)} of ${C.plural(all.length, "test annotation")} run their code`
+      + list(all.map(x => `<li><span class="${x.ok ? "ok" : "bad"}">${x.ok ? "reached" : "not reached"}</span> ${esc(x.quote)}`
+        + `${x.tests.length ? ` <span class="dim">· ${x.ok ? "run by" : "not run by"}</span> <code>${esc(x.tests.join(", "))}</code>` : ""}`
+        + `${x.line ? ` · ${jump(c, x.f, x.line, x.end)}` : ""}</li>`)), go("duvet", lib, "Open Duvet")]);
+  } else if (c.col === "proofs") {
+    const proofs = entries.filter(e => e.proof);
+    const sum = ks => proofs.reduce((t, e) => t + ks.reduce((s, k) => s + (e.proof.counts[k] || 0), 0), 0);
+    out.push(["Fn lines Verus checks", !proofs.length ? "Verus checks nothing in it" : `${C.fmt(sum(P.CHECKED))} of ${C.fmt(sum(P.SHIPPED))} shipped fn lines`,
+      go("proofs", keys, "Open Proofs")]);
+    const kinds = Object.keys(P.KINDS);
+    const fns = proofs.flatMap(e => (e.proof.fns || []).map(x => ({ ...x, f: e.f }))).sort((a, b) => kinds.indexOf(b.kind) - kinds.indexOf(a.kind));
+    if (proofs.length) out.push(["Fns", !fns.length ? "no fns in it" : C.plural(fns.length, "fn")
+      + list(fns.map(x => `<li><span class="${P.CHECKED.includes(x.kind) ? "ok" : "bad"}">${esc(P.KINDS[x.kind] || x.kind)}</span> <code>${esc(x.name)}</code> · ${jump(c, x.f, x.first, x.last)}</li>`))]);
+  }
+  return out;
+}
+
+// The columns that count only a PR's changed lines in "Only what this PR touches"; the others count
+// whole files.
+const COVERAGE = new Set(["tests", "local", "lines", "branches"]);
+function cellColumnHtml(c) {
+  const state = c.col === "tests" ? { server: serverTests(c) } : c.col === "local" ? { local: localTests(c) } : {};
+  const name = c.dir ? `${c.dirName || c.dir.split("/").pop()}/` : (c.files[0] ? c.files[0].entry.f.split("/").pop() : "");
+  const text = c.cell && c.cell.text && c.cell.text !== "—" ? c.cell.text : "";
+  return `<div class="li-head"><b>${esc(name)} · ${esc(c.colName || c.col)}${text ? ` ${esc(text)}` : ""}</b>`
+    + `${c.dir ? "" : `<button class="close" data-line-close title="Close (Esc)">×</button>`}</div>`
+    + (c.only && COVERAGE.has(c.col) ? `<div class="dim li-note">Counts only the lines this PR changes, as the cell does.</div>` : "")
+    + cellRows(c, state).map(([label, v, link]) => `<div class="li-row"><div class="li-label">${label}${link || ""}</div><div class="li-val">${v}</div></div>`).join("");
+}
+
+// Opens the column of a cell in pane. For a file the pane shows its code; for a folder, the column alone.
+function openCell(pane, c) {
+  const col = pane.querySelector(".line-info");
+  if (!col || !c.impl) return;
+  listen(pane);
+  for (const tr of pane.querySelectorAll("table.code tr.here")) tr.classList.remove("here");
+  const head = pane.querySelector(".code-head");
+  pane.style.setProperty("--head", `${head ? head.offsetHeight : 0}px`);
+  if (!c.dir) pane.classList.add("wide");
+  delete pane.dataset.line;
+  pane.dataset.cell = c.col;
+  const key = c.dir || (c.files[0] && c.files[0].entry.f);
+  const draw = () => { if (pane.dataset.cell === c.col && pane.dataset.file === key) col.innerHTML = cellColumnHtml(c); };
+  redraw = draw;
+  draw();
+}
+// Marks lines a to b in the code and scrolls to them.
+function mark(pane, a, b) {
+  for (const tr of pane.querySelectorAll("table.code tr.here")) tr.classList.remove("here");
+  for (let n = a; n <= b; n++) { const tr = pane.querySelector(`#code-L${n}`); if (tr) tr.classList.add("here"); }
+  const tr = pane.querySelector(`#code-L${a}`);
+  if (tr) tr.scrollIntoView({ block: "center" });
+}
+
 // ---------- the column ----------
 // Opens the column of line n in pane. c is what the pane shows: {repo, sha, file, lines, marks, changed,
 // onPr, findings, proofs, cov, impl, data, source}.
 function open(pane, c, n) {
   const col = pane.querySelector(".line-info");
   if (!col || !c.impl) return;
-  if (!following.has(pane)) { following.add(pane); pane.addEventListener("click", follow); }
+  listen(pane);
+  delete pane.dataset.cell;
   for (const tr of pane.querySelectorAll("table.code tr.here")) tr.classList.remove("here");
   const tr = pane.querySelector(`#code-L${n}`);
   if (tr) tr.classList.add("here");
@@ -305,12 +504,13 @@ function open(pane, c, n) {
 function close(pane) {
   pane.classList.remove("wide");
   delete pane.dataset.line;
+  delete pane.dataset.cell;
   for (const tr of pane.querySelectorAll("table.code tr.here")) tr.classList.remove("here");
   const col = pane.querySelector(".line-info");
   if (col) col.innerHTML = "";
 }
 
-const CodeLines = { open, close, rows, indexJsonl, merge, testsOn, splitTest, blameAt, specOf, paramsOf };
+const CodeLines = { open, openCell, mark, close, rows, cellRows, ranges, countedLines, testsOver, indexJsonl, merge, testsOn, splitTest, blameAt, specOf, paramsOf };
 if (node) module.exports = CodeLines;
 else window.CodeLines = CodeLines;
 })();
