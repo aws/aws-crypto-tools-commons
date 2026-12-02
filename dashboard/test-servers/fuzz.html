@@ -6,21 +6,24 @@
 <link rel="stylesheet" href="../checks.css">
 <style>
   #detail { margin-top:18px; }
-  /* The tree under the grid: a row per family, a row per list under an open family, and a table of the
-     list's values under an open list. A value opens its cases. */
-  table.tree { width:auto; min-width:760px; }
-  .tree td.n { padding-left:22px; }
-  .tree td.zero { color:var(--faint); }
-  .tree tbody th { border-bottom:1px solid #1c2029; }
+  /* The tree under the grid: a row per family, a row per list under an open family, and the list's values
+     under an open list. A value opens its cases. Every row has the same columns, so the tree reads down. */
+  table.tree { width:auto; max-width:1180px; }
+  .tree th, .tree td { vertical-align:middle; }
+  .tree thead th { white-space:nowrap; }
+  .tree tbody th { border-bottom:1px solid #1c2029; font-weight:400; white-space:nowrap; }
+  .tree td.n { white-space:nowrap; }
+  .tree .tw { display:inline-block; width:16px; color:var(--dim); }
   .tree tr.family th { color:var(--text); font-weight:600; }
-  .tree tr.lst th { padding-left:26px; font-family:ui-monospace, monospace; font-size:12px; color:var(--text); font-weight:400; }
-  .tree tr[data-toggle]:hover td, .tree tr[data-toggle]:hover th, .vals tr[data-value]:hover td { background:rgba(56,139,253,.08); }
-  .tree .tw { display:inline-block; width:14px; color:var(--dim); }
-  .tree tr.nest > td { padding:4px 0 12px 44px; background:var(--bg); }
-  .tree .used { color:var(--dim); font:12px system-ui, sans-serif; margin:0 0 6px; }
-  .vals { width:100%; }
-  .vals td.value { font-family:ui-monospace, monospace; font-size:12px; white-space:pre-wrap; word-break:break-all; max-width:520px; }
-  .vals td.value i { color:var(--dim); }
+  .tree tr.lst th { padding-left:30px; color:var(--text); }
+  .tree tr.val th { padding-left:56px; color:var(--text); font-weight:400; }
+  .tree tr.lst th code, .tree tr.val th code { font-size:12px; }
+  .tree tr.used td { padding:0 8px 6px 56px; color:var(--dim); font-size:12px; border-bottom:0; }
+  .tree tr[data-toggle]:hover > *, .tree tr[data-value]:hover > * { background:rgba(56,139,253,.08); }
+  .tree td.why { color:var(--dim); font-size:12px; min-width:260px; max-width:420px; white-space:normal; }
+  .tree td.why b { color:var(--text); font-weight:500; }
+  .tree .val-text { display:inline-block; max-width:460px; white-space:normal; word-break:break-word; vertical-align:middle; }
+  .tree .val-raw { display:block; color:var(--dim); font-family:ui-monospace, monospace; font-size:11px; word-break:break-all; }
 
   .list tr.open td { background:var(--panel); }
   .list tr.detail td { background:var(--panel); padding:6px 12px 14px 24px; }
@@ -28,7 +31,8 @@
   .detail .meta code { color:var(--text); }
   .detail .cmd { display:flex; gap:8px; align-items:center; margin:0 0 10px; }
   .detail .cmd code { background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:3px 8px; user-select:all; }
-  .cases td.m { font-family:ui-monospace, monospace; }
+  .cases td.m { font-family:ui-monospace, monospace; font-size:12px; }
+  .cases td.nowrap { white-space:nowrap; }
   .cases pre { margin:0; white-space:pre-wrap; word-break:break-word; font-size:11px; max-width:700px; color:var(--dim); }
   .more { padding:6px; color:var(--blue); cursor:pointer; font-size:12px; }
 </style>
@@ -71,8 +75,6 @@ const FUZZ = Checks.summaries.fuzz, ROW = Checks.ROW.fuzz;
 // shown: how many values each open list shows.
 const ui = { source:readSource(), lib:Checks.readLibrary(), lang:Checks.readLanguage(),
   open:new Set(), problems:false, shown:{} };
-// The library and language whose problem lists were opened on their first draw.
-let opened = "";
 // LIBS: library -> the fuzz summary's data for the PR box value. scope: the code a PR is about
 // (Checks.scopeFor): undefined while it is read, null on main.
 const LIBS = {};
@@ -83,17 +85,28 @@ const shortClass = cls => cls.split(".").pop();
 const dataOf = () => ui.lib && LIBS[ui.lib];
 
 // ---------- a value's result on one server ----------
-// fail if a case failed, else bug or other if a case was skipped for a known bug or for another reason,
-// else pass, or none when the server ran no case of the value.
+// fail if a case failed, else bug if a known bug skipped a case, else pass if a case passed. A value that
+// some pairs of servers can't run, like a feature one of them doesn't support, still passes when the others
+// pass it; the why column says what skipped the rest. A value no case ran is unsupported when only the
+// feature gate skipped it, else skipped.
 function resultOf(cases, lang) {
-  const { t:[p, f, k], bugRuns } = FUZZ.countsOf(cases, lang);
-  return f ? "fail" : bugRuns ? "bug" : k ? "other" : p ? "pass" : "none";
+  const { t:[p, f, k], bugRuns, unsupported } = FUZZ.countsOf(cases, lang);
+  return f ? "fail" : bugRuns ? "bug" : p ? "pass" : k && k === unsupported ? "unsupported" : k ? "other" : "none";
 }
-const RANK = { fail:0, bug:1, other:2, none:3, pass:4 };
-const RESULT_CELL = { fail:{ state:"fail", text:"failed" }, bug:{ state:"warn", text:"skipped for a known bug" },
-  other:{ state:"zero", text:"skipped for another reason" }, pass:{ state:"pass", text:"passed" }, none:{ state:"zero", text:"none ran" } };
+const RANK = { fail:0, bug:1, other:2, unsupported:3, none:4, pass:5 };
+const RESULT_CELL = { fail:{ state:"fail", text:"failed" }, bug:{ state:"warn", text:"known bug" },
+  other:{ state:"zero", text:"skipped" }, unsupported:{ state:"na", text:"not supported" }, pass:{ state:"pass", text:"passed" },
+  none:{ state:"zero", text:"none ran" } };
 const chip = (result, title = "") => Checks.cellHtml({ ...RESULT_CELL[result], title }, `class="chip"`);
-const caseResult = c => c.st === "fail" ? "fail" : c.st === "pass" ? "pass" : FUZZ.bugOf(c) ? "bug" : "other";
+const caseResult = c => c.st === "fail" ? "fail" : c.st === "pass" ? "pass" : (FUZZ.skipOf(c) || {}).kind === "bug" ? "bug"
+  : (FUZZ.skipOf(c) || {}).kind === "unsupported" ? "unsupported" : "other";
+// Why some cases didn't run, in words: each reason with how many cases it skipped.
+function whyHtml(cases, lang) {
+  const skips = FUZZ.skipsOf(cases, lang);
+  if (!skips.length) return `<td class="why">—</td>`;
+  const shown = skips.slice(0, 3).map(s => `<b>${Checks.fmt(s.n)}</b> ${escHtml(s.why)}`);
+  return `<td class="why" title="${escHtml(skips.map(s => `${s.n} ${s.why}`).join("\n"))}">${shown.join("<br>")}${skips.length > 3 ? `<br>and ${skips.length - 3} more reasons` : ""}</td>`;
+}
 
 // ---------- drawing ----------
 function draw() {
@@ -142,11 +155,6 @@ function drawDetail() {
   $("dhead").innerHTML = Checks.detailHeadHtml(lib, lang, sources);
   $("filters").style.display = entries.length ? "" : "none";
   if (!entries.length) { $("tree").innerHTML = `<div class="note">No random values ran on ${escHtml(lang)}.</div>`; return; }
-  // The first time a library and language show, the families and lists with a value that didn't pass open.
-  if (opened !== lib + "|" + lang) {
-    opened = lib + "|" + lang;
-    for (const e of entries) if (resultOf(e.cases, lang) !== "pass") { ui.open.add("f:" + e.family); ui.open.add("l:" + e.list); }
-  }
   drawTree(data, entries, lang);
 }
 
@@ -156,56 +164,57 @@ const groupBy = (items, key) => {
   return [...m].sort((a, b) => a[0].localeCompare(b[0]));
 };
 
-// One table: a row per family; under an open family, a row per list; under an open list, its values.
-// Each row adds up the language's cases of its values, and ends with the worst result of them.
+// One table, closed until clicked: a row per family; under an open family, a row per list; under an open
+// list, a row per value it made; under an open value, its cases. Family, list and value rows have the same
+// columns: how many values and cases, the worst result, and why some cases didn't run.
 function drawTree(data, entries, lang) {
   const keep = e => !ui.problems || resultOf(e.cases, lang) !== "pass";
-  const num = n => `<td class="n${n ? "" : " zero"}">${Checks.fmt(n)}</td>`;
   const worst = list => list.map(e => resultOf(e.cases, lang)).sort((a, b) => RANK[a] - RANK[b])[0] || "none";
-  const row = (cls, key, label, list, title = "") => {
-    const { t:[p, f, k], bugRuns, bugs } = FUZZ.countsOf(FUZZ.casesOf(list), lang);
-    const open = ui.open.has(key);
-    return `<tr class="${cls}" data-toggle="${escHtml(key)}"${title ? ` title="${escHtml(title)}"` : ""}><th><span class="tw">${open ? "▾" : "▸"}</span>${escHtml(label)}</th>`
-      + `<td class="n">${Checks.fmt(list.length)}</td>` + num(p) + num(f)
-      + `<td class="n${bugs.length ? "" : " zero"}"${bugs.length ? ` title="${escHtml(bugs.join("\n"))}"` : ""}>${Checks.fmt(bugs.length)}</td>` + num(k - bugRuns)
-      + chip(worst(list)) + `</tr>`;
+  const casesText = cases => {
+    const { t:[p, f, k] } = FUZZ.countsOf(cases, lang);
+    return `${Checks.fmt(p + f + k)} cases`;
   };
-  let h = `<table class="list tree"><thead><tr><th></th><th>values</th><th>passed</th><th>failed</th><th>known bugs</th>`
-    + `<th>skipped for another reason</th><th>result</th></tr></thead><tbody>`;
+  const row = (cls, key, label, list) => {
+    const cases = FUZZ.casesOf(list), open = ui.open.has(key);
+    return `<tr class="${cls}" data-toggle="${escHtml(key)}"><th><span class="tw">${open ? "▾" : "▸"}</span>${label}</th>`
+      + `<td class="n">${Checks.plural(list.length, "value")}</td><td class="n">${casesText(cases)}</td>${chip(worst(list))}${whyHtml(cases, lang)}</tr>`;
+  };
+  let h = `<table class="list tree"><thead><tr><th>Family, list and value</th><th>values</th><th>cases</th><th>result</th>`
+    + `<th>why some cases didn't run</th></tr></thead><tbody>`;
   const shown = entries.filter(keep);
-  if (!shown.length) h += `<tr><td colspan="7" class="dim">Every value passed.</td></tr>`;
+  if (!shown.length) h += `<tr><td colspan="5" class="dim">Every value passed.</td></tr>`;
   for (const [family, inFamily] of groupBy(shown, e => e.family)) {
-    h += row("family", "f:" + family, family, inFamily);
+    h += row("family", "f:" + family, escHtml(family), inFamily);
     if (!ui.open.has("f:" + family)) continue;
     for (const [list, inList] of groupBy(inFamily, e => e.list)) {
-      const tests = [...new Set(inList.flatMap(e => e.tests))].sort();
-      h += row("lst", "l:" + list, list, inList, tests.length ? `used by ${tests.map(shortClass).join(", ")}` : "");
-      if (ui.open.has("l:" + list)) h += `<tr class="nest"><td colspan="7">${valuesHtml(data, list, inList, tests, lang)}</td></tr>`;
+      h += row("lst", "l:" + list, `<code>${escHtml(list)}</code>`, inList);
+      if (ui.open.has("l:" + list)) h += valueRows(data, list, inList, lang);
     }
   }
   $("tree").innerHTML = h + `</tbody></table>`;
 }
 
-// The values one list made, worst first: what changed, the value, its length and its result. An open
-// value shows its cases under it.
-function valuesHtml(data, list, inList, tests, lang) {
+// The rows of the values one list made, worst first, after a line naming the tests that used them. A
+// value's row shows what the value is in words, and the value itself under it when that says more.
+function valueRows(data, list, inList, lang) {
   const rows = inList.map(e => ({ e, r:resultOf(e.cases, lang) })).sort((a, b) => RANK[a.r] - RANK[b.r] || a.e.index - b.e.index);
   const most = ui.shown[list] || 50;
-  let h = tests.length ? `<div class="used">Used by ${tests.map(t => `<code title="${escHtml(t)}">${escHtml(shortClass(t))}</code>`).join(", ")}</div>` : "";
-  h += `<table class="list vals"><thead><tr><th>#</th><th>value</th><th>length</th><th>result</th></tr></thead><tbody>`;
+  const tests = [...new Set(inList.flatMap(e => e.tests))].sort();
+  let h = tests.length ? `<tr class="used"><td colspan="5">Used by ${tests.map(t => `<code title="${escHtml(t)}">${escHtml(shortClass(t))}</code>`).join(", ")}</td></tr>` : "";
   for (const { e, r } of rows.slice(0, most)) {
     const id = `v:${e.list}|${e.index}`, open = ui.open.has(id);
-    const value = e.value === "" ? "<i>empty</i>" : e.value == null ? "<i>null</i>" : escHtml(e.value);
-    const { t:[p, f, k], bugRuns } = FUZZ.countsOf(e.cases, lang);
-    const title = `${Checks.fmt(p)} passed, ${Checks.fmt(f)} failed, ${Checks.fmt(bugRuns)} skipped for a known bug, ${Checks.fmt(k - bugRuns)} skipped for another reason`;
-    // What changed says how the value was made, like "one byte flipped"; for a plain string it is the value.
-    const what = e.what && e.what !== e.value ? `<div class="dim">${escHtml(e.what)}</div>` : "";
-    h += `<tr class="${open ? "open" : ""}" data-value="${escHtml(id)}"><td class="n"><span class="tw">${open ? "▾" : "▸"}</span>${e.index}</td>`
-      + `<td class="value">${value}${what}</td><td class="n">${e.length ?? ""}</td>${chip(r, title)}</tr>`;
-    if (open) h += `<tr class="detail"><td colspan="4">${valueDetail(data, e, lang)}</td></tr>`;
+    const raw = e.value === "" ? "empty" : e.value == null ? "null" : e.value;
+    // what says how the value was made, like "8 EDKs, maximums 10 and 3"; for a plain string it is the value.
+    const what = e.what && e.what !== e.value ? e.what : raw;
+    const length = e.length != null && what === raw ? ` <span class="dim">(${Checks.plural(e.length, "char")})</span>` : "";
+    const label = `<span class="val-text"><code>#${e.index}</code> ${escHtml(what)}${length}${what !== raw ? `<span class="val-raw">${escHtml(raw)}</span>` : ""}</span>`;
+    const cases = e.cases;
+    h += `<tr class="val" data-value="${escHtml(id)}"><th><span class="tw">${open ? "▾" : "▸"}</span>${label}</th><td class="n">1 value</td>`
+      + `<td class="n">${Checks.fmt(cases.filter(c => FUZZ.servedBy(c, lang)).length)} cases</td>${chip(r)}${whyHtml(cases, lang)}</tr>`;
+    if (open) h += `<tr class="detail"><td colspan="5">${valueDetail(data, e, lang)}</td></tr>`;
   }
-  if (rows.length > most) h += `<tr><td colspan="4"><div class="more" data-more="${escHtml(list)}">Show all ${Checks.fmt(rows.length)} values</div></td></tr>`;
-  return h + `</tbody></table>`;
+  if (rows.length > most) h += `<tr><td colspan="5"><div class="more" data-more="${escHtml(list)}">Show all ${Checks.fmt(rows.length)} values</div></td></tr>`;
+  return h;
 }
 
 // The command that makes this value again: the run's count and this value's seed, on the library's test server.
@@ -224,11 +233,16 @@ function valueDetail(data, e, lang) {
     h += `<div class="cmd"><span class="dim">Repeat it, from a commons checkout:</span><code>${escHtml(cmd)}</code><button class="btn" data-copy="${escHtml(cmd)}">Copy</button></div>`;
   }
   if (!cases.length) return h + `<div class="note">No testcase in this run ran this value on ${escHtml(lang)}.</div>`;
-  h += `<table class="list cases"><tr><th>test method</th><th>server or pair</th><th>result</th><th>message</th></tr>`;
+  h += `<table class="list cases"><tr><th>test</th><th>servers</th><th>result</th><th>why</th></tr>`;
   const sorted = [...cases].sort((a, b) => RANK[caseResult(a)] - RANK[caseResult(b)] || a.method.localeCompare(b.method) || a.labels.join().localeCompare(b.labels.join()));
-  for (const c of sorted)
-    h += `<tr><td class="m" title="${escHtml(c.cls)}">${escHtml(shortClass(c.cls))}.${escHtml(c.method || "(no method name)")}</td><td>${escHtml(c.labels.join(" → ") || "—")}</td>${chip(caseResult(c))}
-      <td>${c.msg ? `<pre>${escHtml(c.msg)}</pre>` : ""}</td></tr>`;
+  for (const c of sorted) {
+    // A skip says why in words; a failure shows its whole message.
+    const s = FUZZ.skipOf(c);
+    const why = s ? escHtml(s.why) : c.msg ? `<pre>${escHtml(c.msg)}</pre>` : "—";
+    h += `<tr><td class="m" title="${escHtml(c.cls)}">${escHtml(c.method || "(no method name)")}</td>`
+      + `<td class="nowrap">${escHtml(c.labels.map(langOf).join(" encrypts, ") + (c.labels.length === 2 ? " decrypts" : "") || "—")}</td>`
+      + `${chip(caseResult(c))}<td${s ? ` title="${escHtml(c.msg)}"` : ""}>${why}</td></tr>`;
+  }
   return h + `</table>`;
 }
 
@@ -248,7 +262,7 @@ async function load() {
   if (key === loadKey) return draw();
   loadKey = key;
   for (const k in LIBS) delete LIBS[k];
-  ui.open.clear(); ui.shown = {}; opened = "";
+  ui.open.clear(); ui.shown = {};
   scope = Checks.parsePR(ui.source) ? undefined : null;
   scopeError = "";
   draw();

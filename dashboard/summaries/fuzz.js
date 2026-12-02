@@ -238,21 +238,60 @@ const KNOWN_BUG = /^KNOWN BUG (\S+?)(?::|\s|$)/;
 // The id of the known bug that skipped a case, or null.
 const bugOf = c => (c.st === "skip" && (c.msg.match(KNOWN_BUG) || [])[1]) || null;
 
+// Why a skipped case didn't run, from its skip message: {kind, why}. kind is "bug" for a known bug,
+// "unsupported" when a server in the pair doesn't support a feature the case needs (the feature gate), or
+// "other". why says it in words, like "rust doesn't support multi" or "the python encryptor doesn't allow
+// frame length 84". null for a case that ran.
+function skipOf(c) {
+  if (c.st !== "skip") return null;
+  const bug = bugOf(c);
+  if (bug) return { kind:"bug", why:`known bug ${bug}` };
+  let m = c.msg.match(/^(?:feature|padding)-gated skip: (.*?) unsupported by \[([^\]]*)\]/);
+  if (m) {
+    const what = [...m[1].matchAll(/[\w]+=([^\s,\]]+)/g)].map(x => x[1]).join(", ") || m[1];
+    return { kind:"unsupported", why:`${m[2].split(/,\s*/).map(langOf).sort().join(" and ")} ${m[2].includes(",") ? "don't" : "doesn't"} support ${what}` };
+  }
+  // A server that turns a value down before the case can test it, like a frame length it doesn't allow.
+  m = c.msg.match(/^(encryptor|decryptor) restricts (.*?) \(([a-z][a-z-]*?-v\d+)\)/);
+  if (m) return { kind:"other", why:`the ${langOf(m[3])} ${m[1]} doesn't allow this ${m[2].replace(/\s*-?\d+$/, "")}` };
+  return { kind:"other", why:c.msg.replace(/^Assumption failed: /, "").split("\n")[0].slice(0, 200) || "skipped with no message" };
+}
+
 // What the cases one server took part in add up to: [passed, failed, skipped], the skips a known bug
-// caused, and the distinct ids of those known bugs. A skipped pair counts for both of its servers.
+// caused, the skips for a feature a server doesn't support, and the distinct ids of those known bugs. A
+// skipped pair counts for both of its servers.
 function countsOf(cases, lang) {
   const mine = cases.filter(c => servedBy(c, lang)), ids = new Set();
-  let bugRuns = 0;
-  for (const c of mine) { const id = bugOf(c); if (id) { ids.add(id); bugRuns++; } }
-  return { t: tally(mine), bugRuns, bugs: [...ids].sort() };
+  let bugRuns = 0, unsupported = 0;
+  for (const c of mine) {
+    const s = skipOf(c);
+    if (s && s.kind === "bug") { ids.add(bugOf(c)); bugRuns++; }
+    if (s && s.kind === "unsupported") unsupported++;
+  }
+  return { t: tally(mine), bugRuns, unsupported, bugs: [...ids].sort() };
+}
+
+// Why the cases one server took part in were skipped, grouped by reason, most first: [{kind, why, n}].
+function skipsOf(cases, lang) {
+  const groups = new Map();
+  for (const c of cases) {
+    if (!servedBy(c, lang)) continue;
+    const s = skipOf(c);
+    if (!s) continue;
+    const why = s.why, k = s.kind + "|" + why;
+    if (!groups.has(k)) groups.set(k, { kind:s.kind, why, n:0 });
+    groups.get(k).n++;
+  }
+  return [...groups.values()].sort((a, b) => b.n - a.n);
 }
 
 // The cell for the cases one server took part in, with the same lines as the test servers cell
 // (summaries/tests.js casesCell). where names the cell in its tooltip, like "rust in MPL".
 function casesCell(cases, lang, where) {
-  const { t: [p, f, k], bugRuns, bugs } = countsOf(cases, lang);
+  const { t: [p, f, k], bugRuns, unsupported, bugs } = countsOf(cases, lang);
   const title = `${where}\n${Checks.fmt(p)} passed, ${Checks.fmt(f)} failed\n${Checks.fmt(bugRuns)} skipped for a known bug`
-    + `\n${Checks.fmt(k - bugRuns)} skipped for another reason` + (bugs.length ? `\nKnown bugs: ${bugs.join(", ")}` : "");
+    + `\n${Checks.fmt(unsupported)} not supported\n${Checks.fmt(k - bugRuns - unsupported)} skipped for another reason`
+    + (bugs.length ? `\nKnown bugs: ${bugs.join(", ")}` : "");
   // Every cell that ran says how many known bugs skipped its cases, 0 too.
   const sub = Checks.plural(bugs.length, "known bug");
   if (!p && !f) return { state:"zero", text:"none ran", title };
@@ -291,7 +330,7 @@ function familyCell(data, family, lang) {
   return casesCell(casesOf(data.fuzz.entries.filter(e => e.family === family)), lang, `${lang} in ${data.lib}, ${family}`);
 }
 
-const summary = { load, cells, familyCell, familiesOf, casesOf, casesCell, countsOf, bugOf, tally, servedBy, combine, fuzzCase, FUZZ_WORKFLOW, MARK };
+const summary = { load, cells, familyCell, familiesOf, casesOf, casesCell, countsOf, skipOf, skipsOf, bugOf, tally, servedBy, combine, fuzzCase, FUZZ_WORKFLOW, MARK };
 if (typeof module !== "undefined") module.exports = summary;
 else Checks.summaries.fuzz = summary;
 })();

@@ -35,7 +35,7 @@ const kase = (st, ...labels) => ({ cls: "T", name: `n fuzz 0 seed=1: x ${labels.
 const done = (lib, cases) => ({ lib, phase: "done", fuzz: { lib, logged: true, entries: [], cases, langs: [...new Set(cases.flatMap(c => c.labels.map(l => l.replace(/-v\d+$/, ""))))].sort() } });
 
 // The tooltip of a cell that ran, with the same lines as the test servers cell.
-const tip = (where, p, f, bug, other, bugs = []) => `${where}\n${p} passed, ${f} failed\n${bug} skipped for a known bug\n${other} skipped for another reason`
+const tip = (where, p, f, bug, other, bugs = []) => `${where}\n${p} passed, ${f} failed\n${bug} skipped for a known bug\n0 not supported\n${other} skipped for another reason`
   + (bugs.length ? `\nKnown bugs: ${bugs.join(", ")}` : "");
 // A case that a known bug skipped, with the message the test servers write for it.
 const bugged = (id, ...labels) => ({ ...kase("skip", ...labels), msg: `KNOWN BUG ${id} — declared for ${labels[0]}` });
@@ -166,4 +166,25 @@ test("on a PR with no report yet, only a run of the workflow that uploads the re
   assert.strictEqual((await search.fuzz.load("MPL", "#89")).phase, "none");
   const fuzzing = open(replies(true));
   assert.strictEqual((await fuzzing.fuzz.load("MPL", "#89")).phase, "running");
+});
+
+test("a skip says why in words, and the reasons group by cause", () => {
+  const { fuzz } = open();
+  const skip = (msg, ...labels) => ({ ...kase("skip", ...labels), msg });
+  const cases = [
+    skip("feature-gated skip: feature=multi unsupported by [rust-v1]", "rust-v1"),
+    skip("feature-gated skip: feature=raw-rsa unsupported by [rust-v1, java-v1]", "java-v1", "rust-v1"),
+    skip("encryptor restricts frame length 84 (python-v4): Frame size must be a multiple of 128", "python-v4", "rust-v1"),
+    skip("encryptor restricts frame length 5377 (python-v4): Frame size must be a multiple of 128", "python-v4", "rust-v1"),
+    skip("KNOWN BUG some-bug — declared for rust-v1", "rust-v1"),
+  ];
+  assert.deepStrictEqual(cases.map(c => fuzz.skipOf(c)), [
+    { kind: "unsupported", why: "rust doesn't support multi" },
+    { kind: "unsupported", why: "java and rust don't support raw-rsa" },
+    { kind: "other", why: "the python encryptor doesn't allow this frame length" },
+    { kind: "other", why: "the python encryptor doesn't allow this frame length" },
+    { kind: "bug", why: "known bug some-bug" },
+  ]);
+  assert.deepStrictEqual(fuzz.skipsOf(cases, "rust").map(s => [s.why, s.n])[0], ["the python encryptor doesn't allow this frame length", 2]);
+  assert.match(fuzz.casesCell(cases, "rust", "rust in ESDK").title, /2 not supported\n2 skipped for another reason/);
 });
