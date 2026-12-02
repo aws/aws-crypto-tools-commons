@@ -57,6 +57,28 @@
   .pill.bad { color:#ffa198; border-color:var(--red); }
   .pill.warn { color:#e3b341; border-color:var(--amber); }
   .more { padding:4px 24px; color:var(--blue); cursor:pointer; font-size:12px; }
+
+  /* What each language was built from, under the grid. */
+  .built { border-collapse:collapse; font-size:12px; margin:4px 0 12px; }
+  .built th, .built td { text-align:left; vertical-align:top; padding:2px 16px 2px 0; }
+  .built tbody th { white-space:nowrap; }
+  .built thead th { color:var(--dim); font-weight:400; }
+  .built tbody th { font-weight:600; }
+  .mark { color:var(--amber); cursor:help; }
+  .mark.off { visibility:hidden; }
+
+  /* The side pane's cells that list their runs, the picked one, and the list. */
+  .pane td[data-runs], .pane td[data-pick-f] { cursor:pointer; }
+  .pane td[data-runs] > .cell:hover, .pane td[data-pick-f] > .cell:hover { outline:2px solid var(--blue); outline-offset:-2px; }
+  .pairs th.me { color:var(--blue); font-weight:700; }
+  .runcls { font-size:12px; color:var(--dim); margin:8px 0 2px; font-family:ui-monospace, monospace; }
+  .run { display:flex; gap:6px; align-items:baseline; flex-wrap:wrap; padding:2px 6px 2px 12px; border-radius:4px; cursor:pointer; }
+  .run:hover { background:var(--bg); }
+  .run .label { font-family:ui-monospace, monospace; font-size:12px; flex:1 1 220px; }
+  .run .why { flex-basis:100%; color:var(--dim); font-size:11px; padding-left:8px; }
+  .run .why.bad { color:#ffa198; }
+  details.pfold > summary { font-size:13px; font-weight:600; margin-top:14px; padding-left:0; }
+  details.pfold > summary small { font-weight:400; color:var(--dim); }
 </style>
 </head>
 <body class="fill">
@@ -110,11 +132,15 @@ const { fmt, plural } = Checks;
 
 // all: on a PR, show every feature, also those with the same result as on main.
 const ui = { lib: Checks.readLibrary(), lang: Checks.readLanguage(), source: readSource(), all: Checks.readAll(),
-  sel: null, reason: null, search: "", onlyProblems: false, open: new Set(), openCase: null, shown: {}, unsupOpen: false };
+  sel: null, reason: null, search: "", onlyProblems: false, open: new Set(), openCase: null, shown: {}, unsupOpen: false,
+  // runs: the side pane cell whose runs are listed; folds: the side pane's folds that are open.
+  runs: null, folds: new Set() };
 // datas[lib] is what the test server summary read for a library, and for a PR mains[lib] is what it read on
 // main to compare with. scope is Checks.prScope's for a PR: undefined while it is read, null on main.
 // S is the picked library's run, once it is read, and M is main's run of it.
 let datas = {}, mains = {}, loadKey = null, scope = null, scopeError = null, S = null, M = null;
+// branches maps a repository that S's servers were built from to its default branch, once it is read.
+let branches = {};
 
 // ---------- the deep link ----------
 // Another page can open this one at one test with ?test=, named the way per-test coverage names it:
@@ -141,16 +167,29 @@ function openLink() {
   if (!c) { link.missing = true; return; }
   const f = S.features.find(f => (S.byFeature[f] || []).includes(c)) || NONE;
   ui.sel = { f }; ui.search = ""; resetPane();
-  // The keys renderTree gives the case's class and method, so both are open.
-  const ck = "f:" + f + "|" + c.c, mk = ck + "|" + c.m;
-  ui.open.add(ck); ui.open.add(mk);
-  const at = (S.byFeature[f] || []).filter(x => x.c === c.c && x.m === c.m).indexOf(c);
+  reveal(c, labels);
+}
+
+// Opens one case in the side pane's tree, marks it and its servers' lines (labels: one server, or the
+// encryptor and decryptor of a pair), opens its results and scrolls to it.
+function reveal(c, labels) {
+  const { cases, key } = paneCases();
+  // The keys renderTree gives the case's class and method, so both are open, and the tree's fold too.
+  const ck = key + "|" + c.c, mk = ck + "|" + c.m;
+  ui.open.add(ck); ui.open.add(mk); ui.folds.add("tree");
+  const at = cases.filter(x => x.c === c.c && x.m === c.m).indexOf(c);
   if (at >= 200) ui.shown[mk] = at + 1;
   ui.openCase = c.id; ui.hit = { id: c.id, labels };
   requestAnimationFrame(() => {
     const row = $("pane").querySelector && $("pane").querySelector(`[data-case="${c.id}"]`);
-    if (row) row.scrollIntoView({ block: "center" });
+    if (row) scrollPane(row, $("pane").clientHeight / 2);
   });
+}
+// Scrolls only the side pane, so that el is at from pixels below its top. scrollIntoView would also
+// move the page around the pane.
+function scrollPane(el, from = 0) {
+  const pane = $("pane");
+  pane.scrollTop += el.getBoundingClientRect().top - pane.getBoundingClientRect().top - from;
 }
 
 function dropLink() {
@@ -168,10 +207,12 @@ async function load() {
   const key = ui.lib + "|" + ui.source;
   if (key === loadKey) return draw();
   loadKey = key;
-  datas = {}; mains = {}; S = null; M = null;
+  datas = {}; mains = {}; S = null; M = null; branches = {};
   scope = ui.source ? undefined : null;
   scopeError = null;
-  ui.sel = null; ui.reason = null; ui.openCase = null; ui.open.clear(); ui.shown = {};
+  // A click on the library's Test servers cell while it loads opens its pane once it is read.
+  ui.sel = ui.sel && ui.sel.all && ui.sel.lib === ui.lib ? ui.sel : null;
+  resetPane();
   draw();
   if (!token()) return;
   Checks.showCi($("ci"), Checks.parsePR(ui.source) ? ui.source : "");
@@ -185,7 +226,7 @@ async function load() {
     const update = data => {
       if (loadKey !== key) return;
       datas[lib] = data;
-      if (lib === ui.lib && data.state === "done" && !S) { S = suiteOf(lib, data); openLink(); }
+      if (lib === ui.lib && data.state === "done" && !S) { S = suiteOf(lib, data); openLink(); readBranches(key); }
       later();
     };
     T.load(lib, ui.source, update).then(update, e => update({ lib, state: "err", error: e.message || String(e) }));
@@ -223,7 +264,17 @@ function suiteOf(name, data) {
   }
   const focusRun = servers.filter(s => servers.every(o => o === s || partners[s]?.has(o)));
   return { name, data, results: r, servers, decl, src, features, byFeature, run: r.run, cases: r.cases, gateLog: !!r.gateLog,
-    bugCatalog: d.bugCatalog || {}, focusRun: focusRun.length && focusRun.length < servers.length ? focusRun : null };
+    bugCatalog: d.bugCatalog || {}, focusRun: focusRun.length && focusRun.length < servers.length ? focusRun : null,
+    built: T.builtFrom(r) };
+}
+
+// Reads the default branch of each repository S's servers were built from, so the grid can mark a
+// language that is not on main.
+function readBranches(key) {
+  if (!S.built) return;
+  const parts = Object.values(S.built).flatMap(b => [b.library, b.server]).filter(p => p && p.ref !== "HEAD");
+  for (const repo of new Set(parts.map(p => p.repo)))
+    Checks.defaultBranch(repo).then(b => { if (loadKey === key) { branches[repo] = b; later(); } }, () => {});
 }
 
 // Summaries report often while they load; draw at most once a frame.
@@ -304,12 +355,18 @@ function gridHtml() {
   const { libs, langs } = grid();
   if (!libs.length) return `<div class="note">${ui.source ? "This PR changes none of the libraries' code." : "No code of this library in this language."}</div>`;
   const row = Checks.ROW.tests;
+  // With every library shown, the row's name and cells pick a library. With one picked, they open its
+  // tests in the side pane: the name on every server, a cell on its language.
+  const picked = lib => lib === ui.lib;
   const blocks = libs.map(lib => ({ lib, rows: [
-    { label: row.name, lines: row.lines, attrs: `data-pick-lib="${esc(lib)}"`,
-      cells: langs.map(lang => ({ cell: Checks.prCellOf(Checks.summaries, { tests: datas[lib] }, { tests: mains[lib] }, lib, lang, row, scope), attrs: `data-open="check"` })) },
+    { label: row.name, lines: row.lines, attrs: picked(lib) ? `data-open="all"` : `data-pick-lib="${esc(lib)}"`,
+      cells: langs.map(lang => ({ cell: Checks.prCellOf(Checks.summaries, { tests: datas[lib] }, { tests: mains[lib] }, lib, lang, row, scope),
+        attrs: `data-open="${picked(lib) ? "all" : "check"}"` })) },
     ...(S && S.name === lib ? featureRows(langs) : []),
   ] }));
-  return Checks.gridHtml({ langs, lang: ui.lang, named: libs.length > 1 || !ui.lib, blocks });
+  const marks = {};
+  if (S && S.built) for (const l of langs) if (S.built[l]) marks[l] = T.offMainText(l, S.built[l], branches);
+  return Checks.gridHtml({ langs, lang: ui.lang, named: libs.length > 1 || !ui.lib, blocks, marks });
 }
 
 // A row per feature, under the name of its group. Only problems keeps the features with a failure or a
@@ -351,9 +408,27 @@ function drawDetail() {
   ];
   if (r.note) sources.push(esc(r.note));
   if (!S.gateLog) sources.push("no feature-gate log, so most passing tests are under core");
-  $("dhead").innerHTML = Checks.detailHeadHtml(ui.lib, ui.lang || "all languages", sources);
+  $("dhead").innerHTML = Checks.detailHeadHtml(ui.lib, ui.lang || "all languages", sources) + builtHtml();
   $("upsetLink").href = upsetHref();
   drawSkips();
+}
+
+// What each of the grid's languages was built from, from the run's resolution-record.json: its library
+// and its server, each linked to its commit. A row that is not on main gets the grid's ⚠.
+function builtHtml() {
+  if (!S.built) return `<div class="note">This run has no resolution-record.json, so it doesn't say what each server was built from.</div>`;
+  const langs = grid().langs.filter(l => S.built[l]);
+  if (!langs.length) return "";
+  const part = p => p
+    ? `<a href="https://github.com/${esc(p.repo)}/commit/${esc(p.commit)}" target="_blank">${esc(p.repo.split("/")[1])} · ${esc(p.ref === "HEAD" ? "this run's checkout" : p.ref)} · ${esc(String(p.commit).slice(0, 7))}</a>`
+    : "not in the record";
+  let h = `<table class="built"><thead><tr><th>Built from</th><th>library</th><th>server</th></tr></thead><tbody>`;
+  for (const l of langs) {
+    const b = S.built[l], off = T.offMainText(l, b, branches);
+    // The mark keeps its room while the default branches are read, so the table doesn't widen.
+    h += `<tr><th>${esc(l)} <span class="mark${off ? "" : " off"}"${off ? ` title="${esc(off)}"` : ""}>⚠\uFE0E</span></th><td>${part(b.library)}</td><td>${part(b.server)}</td></tr>`;
+  }
+  return h + "</tbody></table>";
 }
 
 // ---------- skips and known bugs ----------
@@ -486,13 +561,15 @@ function pairGrid(cases) {
     for (let i = 0; i < 4; i++) a[i] += x[i];
   }
   if (!Object.keys(t).length) return "";
-  let h = `<h4>Who encrypts × who decrypts</h4><div class="wide"><table class="grid small"><thead><tr><th title="encrypts ↓ · decrypts →">enc ↓ dec →</th>${S.servers.map(s => `<th>${esc(s)}</th>`).join("")}</tr></thead><tbody>`;
+  // The focused server's row and column have their names in blue.
+  const me = s => s === paneServer() ? ' class="me"' : "";
+  let h = `<h4>Who encrypts × who decrypts</h4><div class="wide"><table class="grid small pairs"><thead><tr><th title="encrypts ↓ · decrypts →">enc ↓ dec →</th>${S.servers.map(s => `<th${me(s)}>${esc(s)}</th>`).join("")}</tr></thead><tbody>`;
   for (const e of S.servers) {
-    h += `<tr><th>${esc(e)}</th>`;
+    h += `<tr><th${me(e)}>${esc(e)}</th>`;
     for (const d of S.servers) {
       const x = t[e + ">" + d];
-      h += Checks.cellHtml(x ? runsCell(x[0], x[1], x[2], x[3], `${e} encrypts, ${d} decrypts`)
-        : { state: "none", title: `no test had ${e} encrypt and ${d} decrypt in this run` });
+      h += x ? runsCellHtml(runsCell(x[0], x[1], x[2], x[3], `${e} encrypts, ${d} decrypts`), x, { kind: "pair", enc: e, dec: d })
+        : Checks.cellHtml({ state: "none", title: `no test had ${e} encrypt and ${d} decrypt in this run` });
     }
     h += "</tr>";
   }
@@ -504,7 +581,7 @@ const upsetHref = () => `upset.html?run=${encodeURIComponent(ui.source)}&lib=${e
 // UpSet-style rows: each exact feature set among this feature's tests. A combination is the exact feature
 // set the gate required of one server in one run (from the gate log); without the log it is the case's
 // feature set.
-function comboRows(f, cases) {
+function comboRows(f, cases, servers = S.servers) {
   const m = new Map(); // combination -> { cases:Set, by: server -> counts }
   const add = (k, c, s, x) => {
     const row = m.get(k) || m.set(k, { cases: new Set(), by: {} }).get(k);
@@ -523,16 +600,16 @@ function comboRows(f, cases) {
   const rows = [...m].sort((a, b) => b[1].cases.size - a[1].cases.size);
   if (!rows.length) return "";
   const max = Math.max(...rows.map(r => r[1].cases.size));
-  let h = `<h4>Feature combinations · <a href="${upsetHref()}">UpSet view</a></h4><div class="wide"><table class="grid small combos"><thead><tr><th></th><th>cases</th>${S.servers.map(s => `<th>${esc(s)}</th>`).join("")}</tr></thead><tbody>`;
+  let h = `<h4>Feature combinations · <a href="${upsetHref()}">UpSet view</a></h4><div class="wide"><table class="grid small combos"><thead><tr><th></th><th>cases</th>${servers.map(s => `<th>${esc(s)}</th>`).join("")}</tr></thead><tbody>`;
   for (const [k, row] of rows) {
     const feats = k.split("+"), n = row.cases.size;
     h += `<tr><th>${feats.map(x => `<span class="chip ${x === f ? "me" : ""}">${esc(x)}</span>`).join("")}</th>
       <td class="cbar"><i style="width:${Math.max(2, 60 * n / max)}px"></i> ${fmt(n)}</td>`;
-    for (const s of S.servers) {
+    for (const s of servers) {
       const what = `${feats.join(" + ")} on ${s}`;
       if (!feats.every(x => declState(s, x) === "supported")) { h += Checks.cellHtml({ state: "na", title: `${what}\nnot supported` }); continue; }
-      const [p, fl, g, , sk] = row.by[s] || [0, 0, 0, 0, 0];
-      h += Checks.cellHtml(runsCell(p, fl, g, sk, what));
+      const x = row.by[s] || [0, 0, 0, 0, 0], [p, fl, g, , sk] = x;
+      h += runsCellHtml(runsCell(p, fl, g, sk, what), x, { kind: "combo", fs: k, s });
     }
     h += "</tr>";
   }
@@ -657,12 +734,28 @@ function paneHtml() {
   }
   if (ui.reason) {
     const { r, s } = ui.reason;
-    const hits = (ui.sel ? S.byFeature[ui.sel.f] || [] : S.cases).filter(c => c.why[r] && c.why[r][s]);
+    const hits = (ui.sel ? paneCases().cases : S.cases).filter(c => c.why[r] && c.why[r][s]);
     const id = r.startsWith("KNOWN BUG ") ? r.slice(10) : null;
     const desc = id && S.bugCatalog[id] ? `<br>${esc(S.bugCatalog[id].description)}` : "";
-    return `<h3>${esc(id || r)} on ${esc(s)}</h3><div class="sub">${KIND_WORDS[reasonKind(r)]}${desc}<br>${plural(hits.length, "case")}${ui.sel ? ` in ${esc(ui.sel.f)}` : ""} · <a href="#" data-clear-reason="1">back</a></div>${head}${renderTree(hits, "r:" + r + s)}`;
+    return `<h3>${esc(id || r)} on ${esc(s)}</h3><div class="sub">${KIND_WORDS[reasonKind(r)]}${desc}<br>${plural(hits.length, "case")}${ui.sel && !ui.sel.all ? ` in ${esc(ui.sel.f)}` : ""} · <a href="#" data-clear-reason="1">back</a></div>${head}${renderTree(hits, "r:" + r + s)}`;
   }
-  const { f, s } = ui.sel, cases = S.byFeature[f] || [];
+  const s = paneServer(), { cases, key } = paneCases();
+  const tree = renderTree(cases, key);
+  // With a server picked, the pane is about it: its result, the runs it was in, why some didn't run, and
+  // its column of the per-server table. The pairs table stays as it is. The other servers' columns and
+  // the tree of every server's tests fold away. table(servers) is that per-server table.
+  const others = S.servers.filter(x => x !== s);
+  const focused = (top, table, pairs = "") => !s ? runsHtml() + table(S.servers) + pairs + "<h4>Tests</h4>" + head + tree
+    : `<table class="grid"><tbody><tr>${top}</tr></tbody></table>` + runsHtml()
+      + `<h4>Why tests were kept from running on ${esc(s)}</h4>` + whyTable(reasonTotals(cases), s) + table([s]) + pairs
+      + (others.length && table(others) ? fold("others", "Other languages", esc(others.join(", ")), table(others)) : "")
+      + fold("tree", "Every server's tests", plural(cases.length, "case"), head + tree);
+  if (ui.sel.all) {
+    const top = s ? runsCellHtml(T.cells(S.data, s).tests, S.data.servers[s] ? S.data.servers[s].t : [0], { kind: "cell", f: "", s }) : "";
+    return `<h3>${esc(S.name)}${s ? ` on ${esc(s)}` : ""}</h3><div class="sub">${plural(cases.length, "case")} · every feature</div>`
+      + focused(top, servers => `<h4>Features</h4>` + featureTable(servers));
+  }
+  const { f } = ui.sel;
   let sub = "";
   if (s && f !== NONE) {
     const src = S.src[s], state = declState(s, f);
@@ -670,10 +763,117 @@ function paneHtml() {
     sub = state === "missing" ? `<span class="pill bad">in neither list in ${cfg}</span>`
       : state === "unsupported" ? `<span class="pill">unsupported in ${cfg}</span>` : `<span class="pill">supported in ${cfg}</span>`;
   }
-  const cell = s ? `<table class="grid"><tbody><tr>${Checks.cellHtml(featureCell(f, s))}</tr></tbody></table>` : "";
-  const why = s ? `<h4>Why tests were kept from running on ${esc(s)}</h4>` + whyTable(reasonTotals(cases), s) : "";
-  const extra = why + (f !== NONE ? comboRows(f, cases) + pairGrid(cases) : "") + "<h4>Tests</h4>";
-  return `<h3>${esc(s ? `${f} on ${s}` : f)}</h3><div class="sub">${sub}${sub ? "<br>" : ""}${plural(cases.length, "case")}</div>${cell}${extra}${head}${renderTree(cases, "f:" + f)}`;
+  const top = s ? runsCellHtml(featureCell(f, s), T.featureTotals(S.results, cases, f, s).t, { kind: "cell", f, s }) : "";
+  const body = focused(top, servers => f !== NONE ? comboRows(f, cases, servers) : "", f !== NONE ? pairGrid(cases) : "");
+  return `<h3>${esc(s ? `${f} on ${s}` : f)}</h3><div class="sub">${sub}${sub ? "<br>" : ""}${plural(cases.length, "case")}</div>${body}`;
+}
+
+// The server the side pane is about: the one of the clicked cell, else the Language box's.
+const paneServer = () => ui.sel && S.servers.includes(ui.sel.s) ? ui.sel.s : focus();
+// The cases of the side pane's feature, or of every feature, and the key its tree's folds start with.
+const paneCases = () => !ui.sel ? { cases: [], key: "" } : ui.sel.all ? { cases: S.cases, key: "all" }
+  : { cases: S.byFeature[ui.sel.f] || [], key: "f:" + ui.sel.f };
+
+// A fold of the side pane that is closed until clicked; ui.folds keeps it open across draws.
+const fold = (id, name, small, body) =>
+  `<details class="pfold" ${ui.folds.has(id) ? "open" : ""}><summary data-fold="${id}">${esc(name)} <small>· ${small}</small></summary>${body}</details>`;
+
+// Every feature's cell on some servers. A click on one opens that feature on that server.
+function featureTable(servers) {
+  let h = `<div class="wide"><table class="grid small"><thead><tr><th></th>${servers.map(s => `<th>${esc(s)}</th>`).join("")}</tr></thead><tbody>`;
+  for (const f of S.features) {
+    h += `<tr><th>${esc(f)}</th>`;
+    for (const s of servers) h += Checks.cellHtml(featureCell(f, s), `data-pick-f="${esc(f)}" data-pick-s="${esc(s)}"`);
+    h += "</tr>";
+  }
+  return h + "</tbody></table></div>";
+}
+
+// ---- the runs behind a cell ----
+// A cell of the side pane whose runs can be listed: q says which runs, as runsOf takes it, and x is the
+// cell's counts. A cell with no runs, or one that doesn't apply, is drawn without the click.
+function runsCellHtml(cell, x, q) {
+  if (["na", "none", "empty"].includes(cell.state) || !x.some(Boolean)) return Checks.cellHtml(cell);
+  const attrs = Object.entries(q).map(([k, v]) => `data-${k === "kind" ? "runs" : k}="${esc(v)}"`).join(" ");
+  return Checks.cellHtml({ ...cell, sel: sameRuns(ui.runs, q) }, attrs);
+}
+const RUN_KEYS = ["kind", "enc", "dec", "fs", "s", "f"];
+const sameRuns = (a, b) => !!a && RUN_KEYS.every(k => (a[k] || "") === (b[k] || ""));
+
+// The runs of some cases that a query names, as [{c, who, labels, x}], where x is [passed, failed, not
+// supported, skipped] and labels are the servers to mark in the case's results. q is one of
+//   {kind: "pair", enc, dec}  the runs with enc encrypting and dec decrypting
+//   {kind: "combo", fs, s}    the runs where the gate required exactly the features fs of s
+//   {kind: "cell", f, s}      the runs of feature f on s, as its cell counts them; f "" is every feature
+function runsOf(q, cases) {
+  const out = [], four = x => [x[0], x[1], x[2] + x[3], x[4]];
+  const add = (c, who, labels, x) => { if (x.some(Boolean)) out.push({ c, who, labels, x }); };
+  for (const c of cases) {
+    if (q.kind === "pair") { const x = c.p && c.p[q.enc + ">" + q.dec]; if (x) add(c, `${q.enc} → ${q.dec}`, [q.enc, q.dec], x); continue; }
+    if (q.kind === "combo") {
+      const t = [0, 0, 0, 0, 0];
+      if (c.lf) for (const [k, x] of Object.entries(c.lf[q.s] || {})) { if (k.split("|")[1] === q.fs) for (let i = 0; i < 5; i++) t[i] += x[i]; }
+      else if (c.f.join("+") === q.fs) counts(c, q.s).forEach((n, i) => t[i] += n);
+      // The combination's cell counts no runs skipped by the other server, so its list doesn't either.
+      add(c, q.s, [q.s], [t[0], t[1], t[2], t[4]]);
+      continue;
+    }
+    add(c, q.s, [q.s], four(q.f ? T.caseCounts(S.results, c, q.s, q.f) : counts(c, q.s)));
+  }
+  return out;
+}
+
+// What a query's runs are, in words.
+const runsWhat = q => q.kind === "pair" ? `${q.enc} encrypts, ${q.dec} decrypts`
+  : q.kind === "combo" ? `${q.fs.split("+").join(" + ")} on ${q.s}` : `${q.f || "every feature"} on ${q.s}`;
+
+// The runs of the clicked cell, or with a server picked and no cell clicked, that server's runs of the
+// pane's tests. Failed first, then skipped (known bugs before other reasons), then passed, then not
+// supported, under the name of their test class. A click on a run opens it in the tree.
+function runsHtml() {
+  const s = paneServer(), q = ui.runs || (s ? { kind: "cell", f: ui.sel.all ? "" : ui.sel.f, s } : null);
+  if (!q) return "";
+  const list = runsOf(q, paneCases().cases);
+  const rank = e => e.x[1] ? 0 : e.x[3] ? (bugsOf(e).length ? 1 : 2) : e.x[0] ? 3 : 4;
+  list.sort((a, b) => rank(a) - rank(b) || a.c.c.localeCompare(b.c.c));
+  const t = list.reduce((t, e) => t.map((n, i) => n + e.x[i]), [0, 0, 0, 0]);
+  const close = ui.runs ? ` · <a href="#" data-clear-runs="1">close</a>` : "";
+  let h = `<h4 id="runsHead">Runs: ${esc(runsWhat(q))}${close}</h4><div class="sub">${[`${fmt(t[0])} passed`, `${fmt(t[1])} failed`, `${fmt(t[3])} skipped`, `${fmt(t[2])} not supported`].join(", ")}</div>`;
+  if (!list.length) return h + '<div class="note">No runs.</div>';
+  const n = ui.shown.runs || 200;
+  let cls = null;
+  for (const e of list.slice(0, n)) {
+    if (e.c.c !== cls) { cls = e.c.c; h += `<div class="runcls">${esc(cls)}</div>`; }
+    h += runHtml(e);
+  }
+  if (list.length > n) h += `<div class="more" data-more="runs">Show ${fmt(Math.min(500, list.length - n))} more of ${fmt(list.length - n)}</div>`;
+  return h;
+}
+
+// The skip reasons of one run's case that are charged to its servers.
+const reasonsOf = e => Object.entries(e.c.why).filter(([, by]) => e.labels.some(l => by[l])).map(([r]) => r);
+const bugsOf = e => reasonsOf(e).filter(r => r.startsWith("KNOWN BUG "));
+// A skip reason in a few words: a known bug's id, or what a gate needed.
+const reasonText = r => r.startsWith("KNOWN BUG ") ? r.slice(10) : r.replace(/^feature-gated: /, "needs ").replace(/^padding-gated: /, "needs padding ");
+
+function runHtml(e) {
+  const [p, f, g, k] = e.x, times = n => n > 1 ? ` ×${fmt(n)}` : "";
+  let pills = "";
+  if (f) pills += `<span class="pill bad">failed${times(f)}</span>`;
+  if (k) pills += `<span class="pill${bugsOf(e).length ? " warn" : ""}">skipped${times(k)}</span>`;
+  if (p) pills += `<span class="pill">passed${times(p)}</span>`;
+  if (g) pills += `<span class="pill">not supported${times(g)}</span>`;
+  let why = "";
+  if (f) {
+    const msg = e.labels.map(l => e.c.err[l]).find(Boolean);
+    if (msg) why += `<span class="why bad">${esc(msg.split("\n")[0].slice(0, 200))}</span>`;
+  }
+  if (k || g) {
+    const rs = reasonsOf(e);
+    if (rs.length) why += `<span class="why">${rs.map(r => `${KIND_WORDS[reasonKind(r)]}: ${esc(reasonText(r))}`).join("; ")}</span>`;
+  }
+  return `<div class="run" data-reveal="${e.c.id}" data-labels="${esc(e.labels.join(","))}" title="Show it in the tests below">`
+    + `<span class="label">${esc(e.c.n)}</span><span class="pill">${esc(e.who)}</span>${pills}${why}</div>`;
 }
 // Every skip reason one server hit, with the words for its kind.
 function whyTable(totals, s) {
@@ -686,25 +886,28 @@ function whyTable(totals, s) {
 // ---------- events ----------
 function setLib(lib) { ui.lib = lib; $("lib").value = lib; Checks.writeLibrary(lib); }
 function setLang(lang) { ui.lang = lang; $("lang").value = lang; Checks.writeLanguage(lang); }
-const resetPane = () => { ui.reason = null; ui.openCase = null; ui.open.clear(); ui.shown = {}; };
+const resetPane = () => { ui.reason = null; ui.openCase = null; ui.open.clear(); ui.shown = {}; ui.runs = null; ui.folds.clear(); };
 
 // Any click drops the deep link. These come before the other listeners, so the draw they cause has no mark.
 for (const id of ["grid", "skips", "pane"]) $(id).addEventListener("click", dropLink);
 Checks.gridClicks($("grid"), {
   pickLang: lang => { setLang(lang); draw(); },
   pickLib: lib => { setLib(lib); load(); },
-  // A cell of the check's row picks its library and language; a feature's cell opens its tests.
+  // With every library shown, a cell of the check's row picks its library and language. With one picked,
+  // it opens every feature's tests on its language. A feature's cell opens the feature's tests.
   cell: td => {
-    if (td.dataset.f === undefined) { setLib(td.dataset.lib); setLang(td.dataset.lang); return load(); }
-    ui.sel = { f: td.dataset.f, s: td.dataset.lang }; ui.search = ""; $("search").value = ""; resetPane(); draw();
-    $("pane").scrollTop = 0;
+    if (td.dataset.open === "check") { setLib(td.dataset.lib); setLang(td.dataset.lang); return load(); }
+    openPane(td.dataset.open === "all" ? { all: true, lib: ui.lib, s: td.dataset.lang } : { f: td.dataset.f, s: td.dataset.lang });
   },
   row: th => {
-    if (!th.dataset.feature) return;
-    ui.sel = { f: th.dataset.feature }; ui.search = ""; $("search").value = ""; resetPane(); draw();
-    $("pane").scrollTop = 0;
+    if (th.dataset.open === "all") openPane({ all: true, lib: ui.lib });
+    else if (th.dataset.feature) openPane({ f: th.dataset.feature });
   },
 });
+function openPane(sel) {
+  ui.sel = sel; ui.search = ""; $("search").value = ""; resetPane(); draw();
+  $("pane").scrollTop = 0;
+}
 $("grid").addEventListener("click", e => {
   const t = e.target.closest('[data-toggle="all"]');
   if (t) { ui.all = Checks.pickAll(t); draw(); }
@@ -737,6 +940,24 @@ $("skips").addEventListener("toggle", e => { if (e.target.id === "unsupFold") ui
 $("pane").addEventListener("click", e => {
   if (e.target.closest("[data-close]")) { ui.sel = null; ui.search = ""; $("search").value = ""; resetPane(); closePane(); return; }
   if (reasonClick(e)) return;
+  // A cell lists its runs; a run opens in the tree; a feature's cell opens that feature on its server.
+  const runs = e.target.closest("[data-runs]");
+  if (runs) {
+    const d = runs.dataset;
+    ui.runs = { kind: d.runs, enc: d.enc, dec: d.dec, fs: d.fs, s: d.s, f: d.f };
+    delete ui.shown.runs; drawPane();
+    // The list is above the cell, so the pane scrolls to it.
+    const head = $("pane").querySelector && $("pane").querySelector("#runsHead");
+    if (head) scrollPane(head, 40);
+    return;
+  }
+  if (e.target.closest("[data-clear-runs]")) { e.preventDefault(); ui.runs = null; drawPane(); return; }
+  const run = e.target.closest("[data-reveal]");
+  if (run) { reveal(S.cases[+run.dataset.reveal], run.dataset.labels.split(",")); drawPane(); return; }
+  const pick = e.target.closest("[data-pick-f]");
+  if (pick) { openPane({ f: pick.dataset.pickF, s: pick.dataset.pickS }); return; }
+  const f = e.target.closest("[data-fold]");
+  if (f) { e.preventDefault(); const k = f.dataset.fold; ui.folds.has(k) ? ui.folds.delete(k) : ui.folds.add(k); drawPane(); return; }
   const sum = e.target.closest("summary");
   if (sum && sum.parentElement.dataset.key) {
     e.preventDefault();

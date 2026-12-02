@@ -175,4 +175,8 @@ test("every grid has a column head per language, a block per library and room fo
   assert.doesNotMatch(unnamed, /class="group"/);
   assert.match(unnamed, /<th class="d0">Test servers<\/th>/);
   assert.match(unnamed, /<th data-pick-lang="" class="on" title="Show every language">rust<\/th>/);
+  // A mark puts a ⚠ after the language's name, with its words as the tooltip.
+  const marked = C.gridHtml({ langs: ["java", "rust"], blocks, marks: { java: "not main" } });
+  assert.match(marked, /<th data-pick-lang="java" title="Show only java">java <span class="mark" title="not main">⚠\uFE0E<\/span><\/th>/);
+  assert.match(marked, /<th data-pick-lang="rust" title="Show only rust">rust<\/th>/);
 });

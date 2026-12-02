@@ -55,9 +55,10 @@ async function open(runs, query) {
     storage(), storage(), { replaceState() {} }, f => setTimeout(f, 0));
   await wait();
   // A click on an element with the given attributes: closest finds it for a selector that names one.
-  const click = matches => els.grid.on.click.forEach(f => f({ target: { closest: s => {
+  // tag is the element's tag; on is the element whose listeners get the click.
+  const click = (matches, tag = "TH", on = "grid") => els[on].on.click.forEach(f => f({ preventDefault() {}, target: { closest: s => {
     const hit = Object.entries(matches).find(([k]) => s.includes(k));
-    return hit ? { tagName: "TH", dataset: hit[1] } : null;
+    return hit ? { tagName: tag, dataset: hit[1] } : null;
   } } }));
   return { els, click };
 }
@@ -111,4 +112,58 @@ test("?test= opens the test's feature, marks its row and its server's result, an
 test("?test= for a test the run doesn't have says so in one line", async () => {
   const { els } = await open({ main: run([1, 1, 1]) }, "?lib=MPL&run=&test=" + encodeURIComponent("a.b.C#gone rust-v1"));
   assert.match(els.grid.innerHTML, /<div class="note">The test “a.b.C#gone rust-v1” is not in this run.<\/div>/);
+});
+
+// A run of the MPL's java and rust servers with one pair test of the AWS KMS keyring: java encrypts and
+// rust decrypts, and it passed; rust encrypts and java decrypts, and it failed. java is built from a
+// branch of the MPL, rust from the run's own checkout.
+function pairRun() {
+  const f = "aws-kms-keyring", server = language => ({ language, supported: [f], unsupported: [], bugs: [],
+    repo: "aws/x", ref: "main", path: "feature-config.json", bugPath: "bug-config.json" });
+  const part = (component, repository, reference) => ({ component, repository, reference, commit: "08efcff" + "0".repeat(33) });
+  return {
+    decl: { catalog: [f], servers: [server("java"), server("rust")] },
+    results: { langs: ["java", "rust"], run: { repo: "aws/aws-crypto-tools-commons", headSha: "b".repeat(40), url: "u", createdAt: "2026-12-01T00:00:00Z" },
+      built: [part("library:java", "mpl", "k"), part("server:java", "mpl", "k"), part("library:rust", "commons", "HEAD"), part("server:rust", "commons", "HEAD")],
+      cases: [{ c: "KmsTest", m: "roundTrip", n: "roundTrip", pair: true, f: [f], why: {}, err: { rust: "boom", java: "boom" },
+        r: [[1, 1, 0, 0, 0], [1, 1, 0, 0, 0]], p: { "java>rust": [1, 0, 0, 0], "rust>java": [0, 1, 0, 0] } }] },
+  };
+}
+replies["repos/aws/mpl"] = { default_branch: "main" };
+
+test("a language built from a branch that isn't main gets a ⚠ in the grid and in the Built from table", async () => {
+  const { els } = await open({ main: pairRun() }, "?lib=MPL&run=");
+  await wait();
+  const off = "java&#39;s library and server are built from mpl branch k \\(08efcff\\), not main\\.";
+  assert.match(els.grid.innerHTML, new RegExp(`java <span class="mark" title="${off}">⚠\uFE0E</span></th>`));
+  assert.doesNotMatch(els.grid.innerHTML, /rust <span class="mark"/);
+  assert.match(els.dhead.innerHTML, new RegExp(`<th>java <span class="mark" title="${off}">⚠\uFE0E</span></th><td><a href="https://github.com/aws/mpl/commit/08efcff0+" target="_blank">mpl · k · 08efcff</a>`));
+  assert.match(els.dhead.innerHTML, /<th>rust <span class="mark off">⚠\uFE0E<\/span><\/th><td><a [^>]*>commons · this run&#39;s checkout · 08efcff<\/a>/);
+});
+
+test("the library's Test servers cell opens every feature on its language, about that language first", async () => {
+  const { els, click } = await open({ main: pairRun() }, "?lib=MPL&run=");
+  click({ "td[data-lib]": { lib: "MPL", lang: "rust", open: "all" } }, "TD");
+  assert.match(els.pane.innerHTML, /<h3>MPL on rust<\/h3>/);
+  // rust's runs come first, failed before passed, and the other server's columns fold away.
+  assert.match(els.pane.innerHTML, /<h4 id="runsHead">Runs: every feature on rust<\/h4>/);
+  assert.match(els.pane.innerHTML, /data-reveal="0" data-labels="rust"[^>]*><span class="label">roundTrip<\/span><span class="pill">rust<\/span><span class="pill bad">failed<\/span><span class="pill">passed<\/span><span class="why bad">boom<\/span>/);
+  assert.match(els.pane.innerHTML, /<details class="pfold" ><summary data-fold="others">Other languages <small>· java<\/small>/);
+  // A feature's cell opens that feature on rust.
+  click({ "data-pick-f": { pickF: "aws-kms-keyring", pickS: "rust" } }, "TD", "pane");
+  assert.match(els.pane.innerHTML, /<h3>aws-kms-keyring on rust<\/h3>/);
+});
+
+test("with no language picked, a pair's cell lists its runs, and a run opens in the tree", async () => {
+  const { els, click } = await open({ main: pairRun() }, "?lib=MPL&run=");
+  click({ "data-open": { open: "feature", feature: "aws-kms-keyring" } });
+  assert.match(els.pane.innerHTML, /<td data-runs="pair" data-enc="java" data-dec="rust"><span class="cell v-pass"[^>]*>1 passed/);
+  assert.doesNotMatch(els.pane.innerHTML, /id="runsHead"/);
+  click({ "data-runs": { runs: "pair", enc: "rust", dec: "java" } }, "TD", "pane");
+  assert.match(els.pane.innerHTML, /<h4 id="runsHead">Runs: rust encrypts, java decrypts · <a href="#" data-clear-runs="1">close<\/a><\/h4>/);
+  assert.match(els.pane.innerHTML, /<span class="pill">rust → java<\/span><span class="pill bad">failed<\/span>/);
+  assert.match(els.pane.innerHTML, /<span class="cell v-fail sel"/);
+  click({ "data-reveal": { reveal: "0", labels: "rust,java" } }, "DIV", "pane");
+  assert.match(els.pane.innerHTML, /<div class="test hit" data-case="0">/);
+  assert.match(els.pane.innerHTML, /<li class="hit">rust encrypts, java decrypts: 1 failed<\/li>/);
 });

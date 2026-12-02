@@ -342,14 +342,16 @@ const scanXml = (stream, cases, gateLog) => scanTestcases(stream, (attrs, body) 
 
 async function fetchResults(product, run, progress) {
   // Bump the prefix when the stored shape changes, so old caches are ignored.
-  const key = `v5:${run.repo}:${product}:${run.databaseId}`;
+  const key = `v6:${run.repo}:${product}:${run.databaseId}`;
   const hit = await cacheGet(key);
   // The cached run would carry the note from when it was cached.
   if (hit) return { ...hit, run };
   const arts = await reportArtifacts(run.repo, run.databaseId, product);
   if (!arts.length) throw new Error(`run ${run.databaseId} has no ${product}-test-server-reports artifact`);
   const cases = new Map();
-  let gateLog = null;
+  // built: component ("library:java", "server:java", ...) -> what resolution-record.json says it was
+  // built from. The newest artifact comes first, so it wins when two name one component.
+  let gateLog = null, built = null;
   progress(`Downloading ${product} reports (${(arts.reduce((n, a) => n + a.size_in_bytes, 0) / 1e6).toFixed(1)} MB)…`);
   const zips = await Promise.all(arts.map(async art => (await gh(`repos/${run.repo}/actions/artifacts/${art.id}/zip`)).arrayBuffer()));
   for (const [n, zip] of zips.entries()) {
@@ -357,6 +359,11 @@ async function fetchResults(product, run, progress) {
     const entries = zipEntries(zip);
     const xmls = entries.filter(e => /test-results\/.*TEST-[^/]*\.xml$/.test(e.name));
     const logEntry = entries.find(e => /test-results\/feature-gate-log\.jsonl$/.test(e.name));
+    const record = entries.find(e => /(^|\/)resolution-record\.json$/.test(e.name));
+    if (record) {
+      built ??= {};
+      for (const c of JSON.parse(await zipText(zip, record)).components || []) built[c.component] ??= c;
+    }
     // Each artifact's gate log names the runs in that artifact's XML.
     let log = null;
     if (logEntry) {
@@ -376,7 +383,7 @@ async function fetchResults(product, run, progress) {
     src: c.logged ? "log" : !gateLog && c.f.size ? "g" : "",
     r: langs.map(l => c.langs[l] || [0, 0, 0, 0, 0]), p:c.pairs, lf:c.lf,
     why:c.why, err:c.err, stale:c.stale }));
-  const result = { run, langs, cases:out, gateLog:!!gateLog };
+  const result = { run, langs, cases:out, gateLog:!!gateLog, built:built && Object.values(built) };
   await cachePut(key, result);
   return result;
 }

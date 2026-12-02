@@ -104,3 +104,30 @@ test("with the feature-gate log, a feature's cell counts only the runs that need
   assert.deepStrictEqual(T.caseCounts(r, c, "java", "b", "E"), [0, 0, 0, 0, 0]);
   assert.deepStrictEqual(T.caseCounts(r, c, "java"), [3, 0, 0, 0, 0]);
 });
+
+// The resolution record of a commons run: java built from an MPL branch, rust from the run's checkout.
+const record = [
+  { component: "library:java", repository: "mpl", reference: "k", commit: "08efcff" + "0".repeat(33) },
+  { component: "server:java", repository: "mpl", reference: "k", commit: "08efcff" + "0".repeat(33), path: "s" },
+  { component: "library:rust", repository: "aws-crypto-tools-commons", reference: "HEAD", commit: "57f9f4f" + "0".repeat(33) },
+  { component: "server:rust", repository: "aws-crypto-tools-commons", reference: "HEAD", commit: "57f9f4f" + "0".repeat(33) },
+  { component: "server:go", repository: "mpl", reference: "main", commit: "1".repeat(40) },
+  { component: "library:go", repository: "mpl", reference: "k", commit: "2".repeat(40) },
+];
+
+test("builtFrom gives each language's library and server, with the repository's owner", () => {
+  const b = T.builtFrom({ built: record });
+  assert.deepStrictEqual(Object.keys(b), ["java", "rust", "go"]);
+  assert.deepStrictEqual(b.java.server, { repo: "aws/mpl", ref: "k", commit: "08efcff" + "0".repeat(33), path: "s" });
+  assert.strictEqual(T.builtFrom({}), null);
+});
+
+test("offMainText names what is not on main, and the run's own checkout counts as main", () => {
+  const b = T.builtFrom({ built: record }), branches = { "aws/mpl": "main" };
+  assert.strictEqual(T.offMainText("java", b.java, branches), "java's library and server are built from mpl branch k (08efcff), not main.");
+  assert.strictEqual(T.offMainText("go", b.go, branches), "go's library is built from mpl branch k (2222222), not main.");
+  assert.strictEqual(T.offMainText("rust", b.rust, branches), "");
+  // Until the default branch is read, there is no ⚠.
+  assert.strictEqual(T.offMainText("java", b.java, {}), "");
+  assert.strictEqual(T.whereText(b.rust.server), "aws-crypto-tools-commons this run's checkout (57f9f4f)");
+});

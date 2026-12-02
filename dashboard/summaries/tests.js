@@ -118,6 +118,36 @@ function casesCell(x, lang, lib, what = `${lang} in ${lib}`) {
   return { state: "pass", text: `${C.fmt(p)} passed`, sub, title };
 }
 
+// ---------- what each server was built from ----------
+// The run's resolution-record.json (loader.js keeps its components as results.built) as language ->
+// {library, server}, each {repo, ref, commit, path}. A record names repositories without their owner,
+// and they are all in aws. null when the run has no record.
+function builtFrom(results) {
+  if (!results.built) return null;
+  const out = {};
+  for (const c of results.built) {
+    const [part, lang] = c.component.split(":");
+    if (!lang || !["library", "server"].includes(part)) continue;
+    const repo = c.repository.includes("/") ? c.repository : "aws/" + c.repository;
+    (out[lang] ??= {})[part] = { repo, ref: c.reference, commit: c.commit, path: c.path || "" };
+  }
+  return out;
+}
+// Whether one part was built from its repository's default branch; branches maps a repository to it.
+// "HEAD" is the run's own checkout, the code under test, so it counts as main.
+const onMain = (p, branches) => p.ref === "HEAD" || p.ref === branches[p.repo];
+// A part as a reader says where it is from, like "aws-crypto-tools-rust branch k (08efcff)".
+const whereText = p => `${p.repo.split("/")[1]} ${p.ref === "HEAD" ? "this run's checkout" : "branch " + p.ref} (${String(p.commit).slice(0, 7)})`;
+// The words of the ⚠ for one language whose library or server is not on main, or "" when both are, or
+// when a default branch is not read yet. built is builtFrom's entry for the language.
+function offMainText(lang, built, branches) {
+  const off = ["library", "server"].filter(k => built[k] && built[k].repo in branches && !onMain(built[k], branches));
+  if (!off.length) return "";
+  const [a, b] = off.map(k => built[k]);
+  if (b && a.repo === b.repo && a.ref === b.ref && a.commit === b.commit) return `${lang}'s library and server are built from ${whereText(a)}, not main.`;
+  return off.map((k, i) => `${i ? "its" : lang + "'s"} ${k} is built from ${whereText(built[k])}`).join(", and ") + ", not main.";
+}
+
 C.summaries.tests = {
   // Every caller of one (library, source) shares one read, and each caller's onUpdate hears of its parts.
   // A read that failed is forgotten once it ends, so the next call tries again.
@@ -149,6 +179,6 @@ C.summaries.tests = {
     if (data.state === "none") return { tests: { state: "none", text: "", title: data.reason } };
     return { tests: { state: "none", text: "", title: "not in this run" } };
   },
-  serversOf, casesCell, NONE, featuresOf, caseCounts, featureTotals, bugSkips,
+  serversOf, casesCell, NONE, featuresOf, caseCounts, featureTotals, bugSkips, builtFrom, onMain, whereText, offMainText,
 };
 })();
