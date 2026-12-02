@@ -260,14 +260,20 @@ const ROWS = [
   { id: "mutants", name: "Mutation testing", summary: "mutation", page: "mutation" },
   { id: "proofs", name: "Proofs", summary: "proofs", page: "proofs", lines: 2 },
   { id: "conformance", name: "Smithy conformance", summary: "conformance", page: "smithy-conformance" },
+  { id: "examples", name: "Examples", summary: "examples", page: "examples" },
 ];
 const ROW = Object.fromEntries(ROWS.map(r => [r.id, r]));
+// The libraries whose keyrings examples/catalog.json lists. summaries/examples.test.js checks that the
+// two agree.
+const EXAMPLE_LIBRARIES = new Set(["ESDK", "MPL"]);
 const SUMMARIES = [...new Set(ROWS.map(r => r.summary))];
 
 // Whether a row can apply to one implementation: Proofs only to code Verus checks, Smithy conformance only
-// to code built from a Smithy model by hand, and Duvet only to a library with a spec.
+// to code built from a Smithy model by hand, Duvet only to a library with a spec, and Examples only to a
+// library that examples/catalog.json lists keyrings of.
 function applies(row, impl) {
   if (row.id === "proofs") return impl.proofs !== undefined;
+  if (row.id === "examples") return EXAMPLE_LIBRARIES.has(impl.lib);
   if (row.id === "conformance") return impl.conformance !== undefined;
   if (row.id === "duvet" || row.id === "reach") return (impl.duvetSpecs || LIBRARY[impl.lib].specs).length > 0;
   return true;
@@ -593,13 +599,13 @@ async function artifactFor(repo, name, source) {
 //   load(lib, source, onUpdate) -> Promise<data>: what CI uploaded for one library. source is the PR
 //     box: "" for main, or a pull request. onUpdate(data) is called as parts arrive.
 //   cells(data, lang) -> {row: cell}: the grid cells of one language, keyed by All checks row
-//     (tests, fuzz, lines, branches, mutants, duvet, reach, proofs, conformance).
+//     (tests, fuzz, lines, branches, mutants, duvet, reach, proofs, conformance, examples).
 const summaries = {};
 
 const Checks = { REPO_RUST, REPO_ESDK, REPO_MPL, REPO_DBESDK, SPEC_REPORT, LIBRARIES, LIBRARY, IMPLEMENTATIONS, implementationsOf,
   implementationOf, ownsFile, readLibrary, writeLibrary, libraryBox, readAll, writeAll, allToggleHtml, pickAll, LANGUAGES, readLanguage, writeLanguage, languageBox, gridOf,
   addedLines, prFiles: prFileList, prChanges, isLibraryCode, scopeFor, prScope, matters, versusMain, openCheck, dragWidth, STATE_NAMES, cellHtml, legendHtml, pctText, shareCell, fmt, plural,
-  ROWS, ROW, SUMMARIES, applies, rowsOf, cellOf, prCellOf, prRowsOf, gridHtml, gridClicks, detailHeadHtml, commitHtml, runHtml,
+  ROWS, ROW, SUMMARIES, EXAMPLE_LIBRARIES, applies, rowsOf, cellOf, prCellOf, prRowsOf, gridHtml, gridClicks, detailHeadHtml, commitHtml, runHtml,
   COMMONS_REPO, parsePR, sourceHtml, fromHtml, overridesOf, prsFor, ciOf, ciLine, ciFor,
   defaultBranch, artifactOnMain, artifactsOnCommit, artifactFor, summaries };
 if (typeof module !== "undefined") module.exports = Checks;

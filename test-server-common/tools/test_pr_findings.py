@@ -508,6 +508,45 @@ def findings_data(replies=None):
             "checked": {check: sorted(folders) for check, folders in pr.checked.items()}}
 
 
+class Examples(unittest.TestCase):
+    # The PR turns aws-kms on in the MPL's rust test server: line 4 of its feature-config.json.
+    CONFIG = "mpl/test-server/feature-config.json"
+    BEFORE = '{\n  "supportedFeatures": [\n    "raw-aes"\n  ]\n}'
+    AFTER = '{\n  "supportedFeatures": [\n    "raw-aes",\n    "aws-kms"\n  ]\n}'
+    PATCH = ('@@ -1,5 +1,6 @@\n {\n   "supportedFeatures": [\n-    "raw-aes"\n+    "raw-aes",\n+    "aws-kms"\n'
+             '   ]\n }')
+    SERVERS = {"mpl": [{"language": "rust", "configPath": "mpl/test-server",
+                        "serverLocation": {"url": "git@github.com:aws/aws-crypto-tools-rust.git"}}], "esdk": []}
+    TREE = f"repos/{REPO}/git/trees/{HEAD}%3Aesdk%2Fexamples?recursive=1"
+
+    def replies(self, examples):
+        files = github()[f"{PR}/files"] + [{"filename": self.CONFIG, "status": "modified", "patch": self.PATCH}]
+        return github({f"{PR}/files": files, f"raw:{self.CONFIG}@{HEAD}": self.AFTER, f"raw:{self.CONFIG}@{BASE}": self.BEFORE,
+                       self.TREE: {"tree": [{"path": p, "type": "blob"} for p in examples]}})
+
+    def findings(self, examples):
+        pr, _ = build(self.replies(examples))
+        return pf.example_findings(pr, servers=self.SERVERS)
+
+    def test_a_keyring_the_pr_turns_on_with_no_example_is_a_blocking_finding_on_its_line(self):
+        (f,) = self.findings(["raw_aes_keyring.rs"])
+        self.assertEqual((f["check"], f["level"], f["file"], f["line"]), ("examples", "block", self.CONFIG, 4))
+        self.assertEqual(f["title"], "No example for the AWS KMS keyring")
+        self.assertEqual(f["fix"], "Add an example of the AWS KMS keyring to esdk/examples/.")
+
+    def test_a_keyring_the_pr_turns_on_with_its_example_is_not_a_finding(self):
+        self.assertEqual(self.findings(["raw_aes_keyring.rs", "aws_kms_keyring.rs"]), [])
+
+    def test_a_keyring_that_was_on_already_is_not_a_finding(self):
+        pr, _ = build(github({f"raw:{self.CONFIG}@{HEAD}": self.AFTER, f"raw:{self.CONFIG}@{BASE}": self.AFTER, self.TREE: {"tree": []}}))
+        self.assertEqual(pf.example_findings(pr, servers=self.SERVERS), [])
+
+    def test_build_findings_has_it_and_links_it_to_the_examples_page(self):
+        _, found = build(self.replies([]))
+        (f,) = [f for f in found if f["kind"] == "example-missing"]
+        self.assertTrue(f["links"]["dashboard"].endswith("#examples"))
+
+
 class Plan(unittest.TestCase):
     def setUp(self):
         self.data = findings_data()

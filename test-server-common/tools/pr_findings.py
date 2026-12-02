@@ -73,7 +73,7 @@ TEST_FILE = re.compile(r"(^|/)(tests?|benches|examples)/|_tests?\.rs$|Tests?\.ja
 SUMMARY_CHECKS = re.compile(r"^pr-ci-all-required$|^PR findings\b", re.I)
 # The checks that findings come from. A findings comment of another check is from an older version of
 # this script, and is hidden.
-CHECKS = {"checks", "lines", "branches", "mutation", "reach", "servers", "fuzz", "conformance", "api"}
+CHECKS = {"checks", "lines", "branches", "mutation", "reach", "servers", "fuzz", "conformance", "api", "examples"}
 # The names of the check runs that some checks read their results from; {folder} is the project's folder.
 CHECK_RUNS = {
     "lines": r"^Patch coverage \({folder}\)( /|$)",
@@ -955,7 +955,7 @@ class PR:
 # Each kind of finding's page on the dashboard, by the start of its kind.
 DASHBOARD_PAGES = [("line-", "line-coverage"), ("branch-", "branch-coverage"), ("mutant-", "mutation"),
                    ("duvet-test-", "duvet-test-reach"), ("test-server-", "test-servers"), ("fuzz-", "fuzz"),
-                   ("conformance-", "smithy-conformance"), ("api-", "api-types")]
+                   ("conformance-", "smithy-conformance"), ("api-", "api-types"), ("example-", "examples")]
 
 
 def finding(check, kind, level, title, what, file=None, line=None, side="RIGHT", why=(), fix=None, evidence=None,
@@ -1118,6 +1118,7 @@ def build_findings(pr, dashboard=DASHBOARD):
     out += server_findings(pr)
     out += conformance_findings(pr)
     out += api_findings(pr)
+    out += example_findings(pr)
     out = merge_untested(pr, out)
     # Two findings can have the same key, such as two `//= type=implication` lines in one file.
     # Numbering them in line order keeps each key the same after a push that moves both.
@@ -1351,6 +1352,90 @@ def api_findings(pr):
         out.append(finding("api", "api-removed", "warn", "API removed", f"The {a['name']} is gone.", file, line,
                            side="LEFT", fix="Check that no caller needs it.",
                            evidence={"lib": a["lib"], "api": a["id"]}, key_parts=[a["lib"], a["id"]]))
+    return out
+
+
+# The dashboard's list of keyrings and where each language's examples are. The Examples page reads the same file.
+EXAMPLES_CATALOG = Path(__file__).resolve().parents[2] / "dashboard" / "examples" / "catalog.json"
+
+
+def example_findings(pr, catalog=None, servers=None):
+    """A blocking finding for each keyring the PR turns on in a test server with no example of it.
+
+    The PR turns a keyring on when its test server feature is in the server's feature-config.json
+    supportedFeatures at the head and not at the merge base. The test servers are in commons
+    <product>/test-server/config/server-config.json, and the keyrings and their example folders in
+    EXAMPLES_CATALOG, which also says how a file name matches a keyring (summaries/examples.js does the
+    same). A folder in the PR's repository is read at the head, and one in another repository on its
+    default branch. servers maps a product to its server-config.json entries; tests pass it and catalog.
+    """
+    catalog = catalog or json.loads(EXAMPLES_CATALOG.read_text())
+    commons = Path(__file__).resolve().parents[2]
+
+    def norm(name):
+        base = re.sub(r"\.[^.]*$", "", name.split("/")[-1]).lower()
+        return re.sub(r"examples?", "", re.sub(r"[^a-z0-9]", "", base))
+
+    listed = {}
+
+    def files_in(repo, folder):
+        """Every file under folder, by its path in the repository; none when the folder isn't there."""
+        if (repo, folder) not in listed:
+            ref = pr.head if repo == pr.repo else pr.gh.get(f"repos/{repo}")["default_branch"]
+            try:
+                got = pr.gh.get(f"repos/{repo}/git/trees/{urllib.parse.quote(f'{ref}:{folder}', safe='')}?recursive=1")
+                listed[repo, folder] = [f"{folder}/{t['path']}" for t in got["tree"] if t["type"] == "blob"]
+            except RuntimeError:
+                listed[repo, folder] = []
+        return listed[repo, folder]
+
+    def has_example(place, keyring):
+        names = keyring["files"] + place.get("files", {}).get(keyring["feature"], [])
+        for folder in place["folders"]:
+            for path in files_in(place["repo"], folder):
+                rel = path[len(folder) + 1:]
+                skipped = any(rel.startswith(n) for n in place.get("not", []))
+                for n in names:
+                    # A name with a / is the end of the path, and can name a file in a folder under not.
+                    if ("/" in n and rel.lower().endswith(n.lower())) or ("/" not in n and not skipped and norm(n) == norm(rel)):
+                        return True
+        return False
+
+    def supported(text):
+        return (json.loads(text).get("supportedFeatures") or []) if text else []
+
+    out = []
+    for lib, spec in catalog["libraries"].items():
+        product = spec["product"]
+        entries = (servers or {}).get(product)
+        if entries is None:
+            entries = json.loads((commons / product / "test-server" / "config" / "server-config.json").read_text())["entries"]
+        for e in entries:
+            got = re.search(r"github\.com[:/](.+?)(?:\.git)?$", e["serverLocation"]["url"])
+            if not got or got[1] != pr.repo or e["language"] not in spec["languages"]:
+                continue
+            path, lang = f"{e['configPath']}/feature-config.json", e["language"]
+            head = pr.text(path)
+            if head is None:
+                continue
+            was = set(supported(pr.base_text(path)))
+            place = catalog["places"][spec["languages"][lang]]
+            for feature in [f for f in supported(head) if f not in was and f in spec["keyrings"]]:
+                keyring = next(k for k in catalog["keyrings"] if k["feature"] == feature)
+                if has_example(place, keyring):
+                    continue
+                name = keyring["name"]
+                lines = head.split("\n")
+                line = next((n for n in range(1, len(lines) + 1)
+                             if f'"{feature}"' in lines[n - 1] and pr.commentable(path, n)), None)
+                where = " or ".join(f"{d}/" for d in place["folders"]) or place["repo"]
+                out.append(finding("examples", "example-missing", "block", f"No example for the {name}",
+                                   f"The {lib} {lang} test server now supports the {name}, and {where} has no example of it.",
+                                   path if line else None, line,
+                                   fix=f"Add an example of the {name} to {where}.",
+                                   evidence={"lib": lib, "lang": lang, "feature": feature, "repo": place["repo"],
+                                             "folders": place["folders"]},
+                                   key_parts=[lib, lang, feature]))
     return out
 
 

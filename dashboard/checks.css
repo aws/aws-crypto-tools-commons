@@ -262,7 +262,7 @@ body.fill > main > .scroll, body.fill > main > .pane { overflow:auto; min-height
 /* The pane keeps which file and line it shows in data-file, data-line and data-cell. Those match the
    pointer rule for clickable things above, and the whole pane would inherit the pointer. */
 aside.code-pane { cursor:auto; }
-.code-pane table.code tr[data-line] td.ln, .code-pane table.code tr[data-line] td.mk { cursor:pointer; }
+.code-pane table.code tr[data-line] td { cursor:pointer; }
 .code-pane table.code tr[data-line] td.ln:hover { color:var(--blue); text-decoration:underline; }
 .code-pane tr.here td.src { background:rgba(56,139,253,.16) !important; }
 .code-pane .line-info { display:none; flex:none; width:360px; box-sizing:border-box; position:sticky; top:var(--head, 0px);
@@ -313,3 +313,17 @@ aside.code-pane { cursor:auto; }
 .code-pane .line-info a.li-jump { cursor:pointer; color:var(--blue); }
 .code-pane .line-info .li-note { margin-bottom:6px; }
 .code-pane .line-info code { font-size:12px; word-break:break-all; }
+/* All checks: the PR card's line that says the PR changes public API. */
+.card .pr-api { margin:2px 0 4px; font-size:13px; }
+.card .pr-api a.api-link { color:var(--blue); cursor:pointer; white-space:nowrap; }
+/* Examples */
+/* A ✓ cell opens its example; a ✗ cell does nothing. */
+.examples-page .grid td[data-lib]:not([data-code]) { cursor:auto; }
+.examples-page .grid td[data-lib]:not([data-code]) > .cell:hover { outline:none; }
+/* An example has no check results, so its lines have no marks and no details to open. */
+.examples-page .code-pane table.code tr[data-line] td { cursor:auto; }
+.examples-page .code-pane table.code tr[data-line] td.ln:hover { color:inherit; text-decoration:none; }
+.examples-page .code-pane .code-head .legend, .examples-page .code-pane .code-head > .dim:last-child { display:none; }
+/* Code pane: a click anywhere on a line opens its details */
+.code-pane table.code tr[data-line]:not(.here):hover td.src { background:rgba(56,139,253,.06); }
+.examples-page .code-pane table.code tr[data-line]:hover td.src { background:none; }
