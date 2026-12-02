@@ -22,6 +22,7 @@
 </header>
 <div class="page">
   <div id="ci"></div>
+  <div id="toggle"></div>
   <div id="grid"></div>
   <div id="detail" class="detail"></div>
 </div>
@@ -42,7 +43,8 @@ const ROW = Checks.ROW.mutants;
 const secs = s => s >= 3600 ? (s / 3600).toFixed(1) + " h" : s >= 60 ? (s / 60).toFixed(1) + " min" : s.toFixed(s < 10 ? 2 : 0) + " s";
 const runUrl = (repo, art) => `https://github.com/${repo}/actions/runs/${art.workflow_run.id}`;
 
-const ui = { lib: "", lang: "", source: readSource() };
+// all: the toggle's pick on a PR, every mutant of the PR's runs (true) or only those on the lines it changes.
+const ui = { lib: "", lang: "", source: readSource(), all: Checks.readAll() };
 // datas[lib]: the summary's data for each library, for the PR box value in ui.source. scope is the code
 // the PR is about: undefined while it is read, null on main.
 let datas = {}, problem = null, scope = null, scopeError = null;
@@ -50,6 +52,7 @@ let datas = {}, problem = null, scope = null, scopeError = null;
 async function load() {
   const mine = ui.source;
   datas = {};
+  prLines = {};
   problem = null;
   scope = mine ? undefined : null;
   scopeError = null;
@@ -79,8 +82,52 @@ function later() {
   requestAnimationFrame(() => { pending = false; draw(); });
 }
 
+// ---------- only what the PR touches ----------
+// A PR's run mutates either only its changed lines (scope "changed") or the whole library ("full"). With
+// the toggle on only what the PR touches, a full run is cut down to the mutants on the lines the PR adds
+// or changes, so its cell and detail count those alone. A changed run is shown as it is.
+
+// The mutants of a done result r on lines: Checks.prChanges' Map(path -> Set of lines, or null for a
+// file whose patch GitHub left out, which counts every line). The result then reads as a changed run.
+function onlyChanged(r, lines) {
+  const keep = m => lines.has(m.file) && (!lines.get(m.file) || lines.get(m.file).has(m.line));
+  const parts = r.parts.map(p => ({ ...p, results: { ...p.results, mutants: (p.results.mutants || []).filter(keep) } }));
+  return { ...r, scope: "changed", parts, counts: M.tally(parts) };
+}
+
+// repo -> the lines the PR box's PR changes in it: a Map once read, null while it is read, and an empty
+// Map when the PR has no PR in that repository. One that can't be read shows the run whole.
+let prLines = {};
+function linesIn(repo) {
+  if (!(repo in prLines)) {
+    prLines[repo] = null;
+    const mine = ui.source;
+    (async () => {
+      const p = (await Checks.prsFor(mine)).find(x => x.repo === repo);
+      return p ? Checks.prChanges(p) : new Map();
+    })().catch(() => "err").then(m => { if (ui.source === mine) { prLines[repo] = m; later(); } });
+  }
+  return prLines[repo];
+}
+
+// One language's result as the page shows it, for the toggle's pick.
+function shownResult(r) {
+  if (!ui.source || ui.all || !r || r.status !== "done" || r.scope !== "full") return r;
+  const lines = linesIn(r.repo);
+  return lines === null ? { status: "load" } : lines === "err" ? r : onlyChanged(r, lines);
+}
+const shownData = l => datas[l] && datas[l].langs
+  ? { ...datas[l], langs: Object.fromEntries(Object.entries(datas[l].langs).map(([g, r]) => [g, shownResult(r)])) } : datas[l];
+
+// Why the toggle has nothing more to show: every run the grid shows mutated only the PR's changed lines.
+function toggleNone() {
+  const { libs, langs } = grid();
+  const runs = libs.flatMap(l => langs.map(g => datas[l] && datas[l].langs && datas[l].langs[g])).filter(r => r && r.status === "done");
+  return runs.length && runs.every(r => r.scope === "changed") ? "This PR's mutation run tested only its changed lines" : "";
+}
+
 // The check's cell for one library and language: the same call All checks makes.
-const cellOf = (l, g) => Checks.cellOf(Checks.summaries, { mutation: datas[l] }, l, g, ROW);
+const cellOf = (l, g) => Checks.cellOf(Checks.summaries, { mutation: shownData(l) }, l, g, ROW);
 const grid = () => Checks.gridOf(scope || null, ui.lib, ui.lang);
 
 // ---------- the grid ----------
@@ -153,7 +200,7 @@ function sourcesOf(r) {
 
 function detailHtml(l, g) {
   if (!Checks.implementationOf(l, g)) return "";
-  const d = datas[l];
+  const d = shownData(l);
   const r = d && d.langs && d.langs[g];
   // While it loads, the line under the head holds the place of the sources line that replaces it.
   if (!d || (!r && d.loading !== false) || (r && r.status === "load"))
@@ -169,6 +216,8 @@ const STATE_WORD = { none: "not set up", na: "doesn't apply" };
 // ---------- drawing ----------
 function draw() {
   $("from").innerHTML = Checks.sourceHtml(ui.source);
+  // The toggle shows as soon as the PR is known, so the page doesn't jump when its results arrive.
+  $("toggle").innerHTML = !problem && ui.source ? Checks.allToggleHtml(ui.all, scope === undefined ? "" : toggleNone()) : "";
   if (problem) { $("grid").innerHTML = `<div class="note">${esc(problem)}</div>`; $("detail").innerHTML = ""; return; }
   if (scope === undefined) { $("grid").innerHTML = `<div class="note"><i class="spin"></i>Reading what the PR changes…</div>`; $("detail").innerHTML = ""; return; }
   $("grid").innerHTML = (scopeError ? `<div class="errors">Couldn't read what the PR changes: ${esc(scopeError)}</div>` : "") + gridHtml();
@@ -187,6 +236,10 @@ Checks.gridClicks($("grid"), {
   pickLib: l => pick(l, ui.lang),
   // A cell of the check's row sets both boxes, so the grid shows that one cell and its detail.
   cell: td => pick(td.dataset.lib, td.dataset.lang),
+});
+$("toggle").addEventListener("click", e => {
+  const t = e.target.closest('[data-toggle="all"]');
+  if (t) { ui.all = Checks.pickAll(t); draw(); }
 });
 $("source").addEventListener("change", () => {
   ui.source = $("source").value.trim();

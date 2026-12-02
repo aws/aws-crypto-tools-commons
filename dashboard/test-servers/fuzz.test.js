@@ -9,13 +9,14 @@ const path = require("node:path");
 const read = f => fs.readFileSync(path.join(__dirname, f), "utf8");
 const inline = read("fuzz.html").split("<script>")[1].split("</script>")[0];
 
-function page() {
+// saved is the tab's storage, like { checksAll: "1" } for a pick of everything made on another page.
+function page(saved = {}) {
   const el = () => ({ innerHTML: "", value: "", dataset: {}, style: {}, addEventListener() {} });
   const els = {};
-  const storage = { getItem: () => null, setItem() {}, removeItem() {} };
+  const storage = { getItem: k => saved[k] ?? null, setItem() {}, removeItem() {} };
   const win = {};
   const code = read("loader.js") + "\n" + read("../checks.js") + "\nconst Checks = window.Checks;\n" + read("../summaries/fuzz.js")
-    + "\n" + inline + "\nreturn { familyShown, foldText };";
+    + "\n" + inline + "\nreturn { familyShown, foldText, ui };";
   return new Function("window", "document", "location", "localStorage", "sessionStorage", "history", "requestAnimationFrame", code)(
     win, { getElementById: id => els[id] || (els[id] = el()) }, { search: "", origin: "http://x" }, storage, storage, { replaceState() {} }, f => f());
 }
@@ -42,4 +43,9 @@ test("the fold row says how many families it hides", () => {
   const { foldText } = page();
   assert.strictEqual(foldText(1), "▸ 1 family passes");
   assert.strictEqual(foldText(3), "▸ 3 families all pass");
+});
+
+test("the page starts with the pick made on another page, and loading keeps it", () => {
+  assert.strictEqual(page({ checksAll: "1" }).ui.all, true);
+  assert.strictEqual(page().ui.all, false);
 });

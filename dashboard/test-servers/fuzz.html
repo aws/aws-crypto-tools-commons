@@ -75,7 +75,7 @@ const FUZZ = Checks.summaries.fuzz, ROW = Checks.ROW.fuzz;
 // shown: how many values each open list shows.
 // all: on a PR, show every family, also those that pass the same as on main.
 const ui = { source:readSource(), lib:Checks.readLibrary(), lang:Checks.readLanguage(),
-  open:new Set(), problems:false, shown:{}, all:false };
+  open:new Set(), problems:false, shown:{}, all:Checks.readAll() };
 // LIBS: library -> the fuzz summary's data for the PR box value. MAINS: the same on main, for a PR only.
 // scope: Checks.prScope's for a PR: undefined while it is read, null on main.
 const LIBS = {}, MAINS = {};
@@ -138,9 +138,11 @@ function draw() {
 
 function gridHtml() {
   if (!token()) return `<div class="note">Add a GitHub token on the dashboard's Settings page.</div>`;
-  if (scope === undefined) return `<div class="note"><i class="spin"></i>Reading what the PR changes…</div>`;
+  // The toggle shows as soon as the PR is known, so the page doesn't jump when its files arrive.
+  const toggle = Checks.parsePR(ui.source) ? Checks.allToggleHtml(ui.all) : "";
+  if (scope === undefined) return toggle + `<div class="note"><i class="spin"></i>Reading what the PR changes…</div>`;
   const { libs, langs } = grid();
-  const err = scopeError ? `<div class="errors">Couldn't read what the PR changes: ${escHtml(scopeError)}</div>` : "";
+  const err = toggle + (scopeError ? `<div class="errors">Couldn't read what the PR changes: ${escHtml(scopeError)}</div>` : "");
   if (!libs.length) return err + `<div class="note">${ui.source ? "This PR changes none of the libraries' code." : "No code of this library in this language."}</div>`;
   const blocks = libs.map(lib => {
     const data = LIBS[lib], main = MAINS[lib];
@@ -162,8 +164,7 @@ function gridHtml() {
     if (hidden) rows.push({ fold:foldText(hidden), depth:1, attrs:`data-toggle="all"` });
     return { lib, rows };
   });
-  return err + (scope && ui.all ? `<div class="note"><a data-toggle="all">Show only what this PR touches</a></div>` : "")
-    + Checks.gridHtml({ langs, lang:ui.lang, named:libs.length > 1 || !ui.lib, blocks });
+  return err + Checks.gridHtml({ langs, lang:ui.lang, named:libs.length > 1 || !ui.lib, blocks });
 }
 
 // Under the grid, once both boxes are set: the head, the filters, the lists and the values.
@@ -227,7 +228,6 @@ function drawTree(data, entries, lang) {
     }
   }
   if (hidden) h += `<tr data-toggle="all"><th colspan="5" class="dim">${foldText(hidden)}</th></tr>`;
-  else if (scope && ui.all) h += `<tr><td colspan="5"><a data-toggle="all">Show only what this PR touches</a></td></tr>`;
   $("tree").innerHTML = h + `</tbody></table>`;
 }
 
@@ -300,7 +300,7 @@ async function load() {
   loadKey = key;
   for (const k in LIBS) delete LIBS[k];
   for (const k in MAINS) delete MAINS[k];
-  ui.open.clear(); ui.shown = {}; ui.all = false;
+  ui.open.clear(); ui.shown = {};
   scope = Checks.parsePR(ui.source) ? undefined : null;
   scopeError = "";
   draw();
@@ -340,7 +340,8 @@ Checks.gridClicks($("grid"), {
   cell: td => pick(td.dataset.lib, td.dataset.lang, td.dataset.family || ""),
 });
 $("grid").addEventListener("click", e => {
-  if (e.target.closest('[data-toggle="all"]')) { ui.all = !ui.all; draw(); }
+  const t = e.target.closest('[data-toggle="all"]');
+  if (t) { ui.all = Checks.pickAll(t); draw(); }
 });
 Checks.libraryBox($("lib"), lib => { ui.lib = lib; draw(); });
 Checks.languageBox($("lang"), lang => { ui.lang = lang; draw(); });
@@ -362,7 +363,7 @@ $("tree").addEventListener("click", async e => {
   const t = e.target.closest("[data-toggle], [data-value]");
   if (!t) return;
   const key = t.dataset.toggle || t.dataset.value;
-  if (key === "all") { ui.all = !ui.all; draw(); return; }
+  if (key === "all") { ui.all = Checks.pickAll(t); draw(); return; }
   ui.open.has(key) ? ui.open.delete(key) : ui.open.add(key);
   drawDetail();
 });

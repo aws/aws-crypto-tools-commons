@@ -28,6 +28,8 @@ jobs:
         run: node --test dashboard/all-checks/side.test.js
       - name: Code page's counts per file and folder
         run: node --test dashboard/code/tree.test.js
+      - name: Code page's details of one line
+        run: node --test dashboard/code/lines.test.js
       - name: Fuzz summary
         run: node --test dashboard/summaries/fuzz.test.js
       - name: Mutation testing summary
@@ -46,6 +48,10 @@ jobs:
         run: node --test dashboard/test-servers/index.test.js
       - name: Fuzz page
         run: node --test dashboard/test-servers/fuzz.test.js
+      - name: Line and branch coverage page
+        run: node --test dashboard/test-servers/coverage.test.js
+      - name: Mutation testing page
+        run: node --test dashboard/test-servers/mutation.test.js
       - name: Duvet page
         run: node --test dashboard/duvet/index.test.js
       - name: Proofs page

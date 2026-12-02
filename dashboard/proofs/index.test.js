@@ -55,3 +55,42 @@ test("split keeps what keep says, or everything when all is set, and counts the 
   assert.deepStrictEqual(V.split([1, 2, 3], n => n > 1, false), { shown: [2, 3], hidden: 1 });
   assert.deepStrictEqual(V.split([1, 2, 3], n => n > 1, true), { shown: [1, 2, 3], hidden: 0 });
 });
+
+// Runs the whole page with a stand-in GitHub that knows nothing, and stand-ins for the page's elements.
+// query is the page's URL query. Returns the elements and a click on an element with the given data-
+// attributes inside the grid.
+async function open(query) {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const read = f => fs.readFileSync(path.join(__dirname, f), "utf8");
+  const inline = read("index.html").split("<script>")[1].split("</script>")[0];
+  const fetch = async () => ({ ok: false, status: 404, json: async () => ({}), text: async () => "" });
+  const els = {};
+  const node = () => ({ innerHTML: "", value: "", hidden: false, dataset: {}, on: {}, style: { setProperty() {}, removeProperty() {} },
+    classList: { add() {}, remove() {}, toggle() {} }, addEventListener(type, f) { (this.on[type] ??= []).push(f); } });
+  const storage = () => { const m = new Map([["github-dashboard-token", "t"]]); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: k => m.delete(k) }; };
+  const doc = { getElementById: id => els[id] || (els[id] = node()), body: node(), querySelector: () => node(), querySelectorAll: () => [] };
+  const win = { parent: { postMessage() {} }, postMessage() {} };
+  const code = read("../test-servers/loader.js") + "\n" + read("../checks.js") + "\nconst Checks = window.Checks;\n"
+    + read("../summaries/proofs.js") + "\n" + read("compare.js") + "\nconst ProofsCompare = window.ProofsCompare;\n" + inline;
+  new Function("window", "document", "fetch", "location", "localStorage", "sessionStorage", "history", "requestAnimationFrame", "addEventListener", "module", code)(
+    win, doc, fetch, { search: query, origin: "http://x" }, storage(), storage(), { replaceState() {} }, f => setTimeout(f, 0), () => {}, undefined);
+  await new Promise(r => setTimeout(r, 50));
+  // The toggle is in the grid, so closest finds #grid too.
+  const click = dataset => els.left.on.click.forEach(f => f({ target: { closest: s => s.includes("data-toggle") ? { dataset } : s === "#grid" ? {} : null } }));
+  return { els, click };
+}
+
+test("on a PR, the toggle is above the grid and a click on its buttons switches it", async () => {
+  const { els, click } = await open("?run=" + encodeURIComponent("aws/aws-crypto-tools-rust#7"));
+  assert.match(els.grid.innerHTML, /^<div class="all-toggle"><button data-toggle="all" data-want="" class="on">/);
+  click({ want: "1" });
+  assert.match(els.grid.innerHTML, /data-want="1" class="on">Everything on this PR/);
+  click({ want: "" });
+  assert.match(els.grid.innerHTML, /data-want="" class="on">Only what this PR touches/);
+});
+
+test("on main, Proofs has no toggle", async () => {
+  const { els } = await open("?run=");
+  assert.doesNotMatch(els.grid.innerHTML, /all-toggle/);
+});

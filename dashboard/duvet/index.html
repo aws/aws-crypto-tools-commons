@@ -218,7 +218,7 @@ const columnOf = (lib, lang) => (datas[lib]?.columns || D.columnsOf(lib)).find(c
 // ---------- shared helpers ----------
 // lib, lang and source are the boxes. col is the report the reader looked at last: the key of a column
 // of the summary's data. sel is the spec open in the side pane. all shows a PR's specs that are the same as on main.
-const ui = { lib:"", lang:"", source:"", col:null, sel:null, req:null, open:null, search:"", mustOnly:false, gapsOnly:false, changedOnly:false, conflictsOnly:false, reachOnly:false, all:false };
+const ui = { lib:"", lang:"", source:"", col:null, sel:null, req:null, open:null, search:"", mustOnly:false, gapsOnly:false, changedOnly:false, conflictsOnly:false, reachOnly:false, all:Checks.readAll() };
 const state = D.state, isDone = D.isDone;
 // Spec quotes carry markdown links; show only the link text.
 const plain = q => q.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1");
@@ -324,8 +324,7 @@ function gridHtml(g) {
     if (VIEW === "duvet" && lib === ui.lib && loaded()) rows.push(...specRows(g.langs));
     return { lib, rows };
   });
-  const showAll = scope && ui.all && VIEW === "duvet" && ui.lib ? `<div class="note"><a data-toggle="all">Show only what this PR touches</a></div>` : "";
-  return showAll + Checks.gridHtml({ langs:g.langs, lang:ui.lang, named:g.libs.length > 1 || !ui.lib, blocks });
+  return Checks.gridHtml({ langs:g.langs, lang:ui.lang, named:g.libs.length > 1 || !ui.lib, blocks });
 }
 
 // ---------- the detail head ----------
@@ -600,7 +599,10 @@ function render() {
   $("from").innerHTML = Checks.sourceHtml(ui.source);
   const detail = showsDetail();
   $("filters").hidden = !(detail && VIEW === "duvet");
-  $("msg").innerHTML = scopeError ? `<div class="errors">Couldn't read what the PR changes: ${esc(scopeError)}</div>` : "";
+  // The toggle shows as soon as the PR is known, so the page doesn't jump when its files arrive. A PR's
+  // reach run checks only the annotations it changed, so test reach has nothing more to show.
+  const toggle = token() && Checks.parsePR(ui.source) ? Checks.allToggleHtml(ui.all, VIEW === "reach" ? "This PR's CI checked only its changed annotations" : "") : "";
+  $("msg").innerHTML = toggle + (scopeError ? `<div class="errors">Couldn't read what the PR changes: ${esc(scopeError)}</div>` : "");
   const only = html => { $("grid").innerHTML = html; $("head").innerHTML = $("lists").innerHTML = ""; renderDetail(); };
   if (!token()) return only(`<div class="note">Add a GitHub token on the dashboard's Settings page.</div>`);
   if (ui.source && !Checks.parsePR(ui.source)) return only(`<div class="note">That is not a pull request: use a URL, owner/repo#N, or #N for commons.</div>`);
@@ -642,7 +644,8 @@ Checks.gridClicks($("grid"), {
   row: th => th.dataset.spec && openSpec(th.dataset.spec, null),
 });
 document.body.addEventListener("click", e => {
-  if (e.target.closest('[data-toggle="all"]')) { ui.all = !ui.all; render(); return; }
+  const t = e.target.closest('[data-toggle="all"]');
+  if (t) { ui.all = Checks.pickAll(t); render(); return; }
   if (e.target.closest("[data-close]")) { ui.sel = ui.req = null; ui.search = ""; $("search").value = ""; render(); return; }
   if (e.target.closest("[data-back]")) {
     // Back from a requirement opened from the lists goes to its spec.

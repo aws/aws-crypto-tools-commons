@@ -22,7 +22,7 @@ async function open(cells, query = "", replies = {}) {
     return { ok: reply !== undefined, status: reply === undefined ? 404 : 200, json: async () => structuredClone(reply), text: async () => JSON.stringify(reply) || "" };
   };
   const els = {};
-  const el = id => els[id] || (els[id] = { innerHTML: "", value: "", dataset: {}, on: {}, addEventListener(type, f) { this.on[type] = f; } });
+  const el = id => els[id] || (els[id] = { innerHTML: "", value: "", dataset: {}, on: {}, addEventListener(type, f) { (this.on[type] ??= []).push(f); } });
   const storage = () => { const m = new Map([["github-dashboard-token", "t"]]); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: k => m.delete(k) }; };
   const win = { parent: null, postMessage: () => {} };
   win.parent = { postMessage: msg => posted.push(msg) };
@@ -34,10 +34,10 @@ async function open(cells, query = "", replies = {}) {
     win, { getElementById: el }, fetch, { search: query, origin: "http://x" }, storage(), storage(), { replaceState() {} }, f => setTimeout(f, 0));
   await new Promise(r => setTimeout(r, 50));
   // A click on an element that has the attributes given for the selector it is asked about.
-  const click = (matches) => els.body.on.click({ target: { closest: s => {
+  const click = (matches) => els.body.on.click.forEach(f => f({ target: { closest: s => {
     const hit = Object.entries(matches).find(([k]) => s.includes(k));
     return hit ? { tagName: hit[1].tagName || "TD", dataset: hit[1] } : null;
-  } } });
+  } } }));
   return { els, posted, click };
 }
 
@@ -87,4 +87,36 @@ test("a PR's page starts with a line about its CI checks", async () => {
   // The PR changes only mpl/, so only the MPL's rust code shows.
   assert.deepStrictEqual([...els.body.innerHTML.matchAll(/data-pick-lang="[^"]*"[^>]*>([^<]+)<\/th>/g)].map(m => m[1]), ["rust"]);
   assert.match(els.from.innerHTML, /aws-crypto-tools-rust#7<\/a>/);
+});
+
+test("a PR's page has the toggle, and its second button shows the checks the PR doesn't touch", async () => {
+  const sha = "a".repeat(40);
+  const R = "repos/aws/aws-crypto-tools-rust";
+  // The PR changes the MPL, and its CI ran the ESDK's tests too: the ESDK's block shows only the checks
+  // that run every library together.
+  const { els, click } = await open({}, "?lib=&lang=rust&run=" + encodeURIComponent("aws/aws-crypto-tools-rust#7"), {
+    [`${R}/pulls/7`]: { html_url: "u", title: "t", head: { sha, ref: "k" }, base: { ref: "main" },
+      body: "", state: "open", user: { login: "l" }, changed_files: 1, additions: 1, deletions: 0 },
+    [`${R}/pulls/7/files?per_page=100&page=1`]: [{ filename: "mpl/src/k.rs" }],
+    [`${R}/actions/runs?head_sha=${sha}&per_page=100&page=1`]: { workflow_runs: [{ id: 1 }] },
+    [`${R}/actions/runs/1/artifacts?per_page=100&page=1`]: { artifacts: [{ name: "local-coverage-esdk", created_at: "2026-12-01T00:00:00Z" }] },
+  });
+  await new Promise(r => setTimeout(r, 50));
+  const rows = () => [...els.body.innerHTML.matchAll(/<th[^>]*data-open="([^"]+)" data-lib="ESDK"/g)].map(m => m[1]);
+  assert.match(els.body.innerHTML, /^<div class="all-toggle"><button data-toggle="all" data-want="" class="on">/);
+  assert.deepStrictEqual(rows(), ["test-servers", "fuzz"]);
+  assert.match(els.body.innerHTML, /hidden-rows/);
+  click({ "data-toggle": { want: "1" } });
+  await new Promise(r => setTimeout(r, 50));
+  assert.match(els.body.innerHTML, /data-want="1" class="on">Everything on this PR/);
+  assert.ok(rows().length > 2);
+  assert.doesNotMatch(els.body.innerHTML, /hidden-rows/);
+  click({ "data-toggle": { want: "" } });
+  await new Promise(r => setTimeout(r, 50));
+  assert.deepStrictEqual(rows(), ["test-servers", "fuzz"]);
+});
+
+test("on main there is no toggle", async () => {
+  const { els } = await open({}, "?lib=MPL&run=");
+  assert.doesNotMatch(els.body.innerHTML, /all-toggle/);
 });

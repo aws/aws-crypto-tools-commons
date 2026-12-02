@@ -107,7 +107,7 @@ const esc = escHtml;
 const { fmt, plural } = Checks;
 
 // all: on a PR, show every feature, also those with the same result as on main.
-const ui = { lib: Checks.readLibrary(), lang: Checks.readLanguage(), source: readSource(), all: false,
+const ui = { lib: Checks.readLibrary(), lang: Checks.readLanguage(), source: readSource(), all: Checks.readAll(),
   sel: null, reason: null, search: "", onlyProblems: false, open: new Set(), openCase: null, shown: {}, unsupOpen: false };
 // datas[lib] is what the test server summary read for a library, and for a PR mains[lib] is what it read on
 // main to compare with. scope is Checks.prScope's for a PR: undefined while it is read, null on main.
@@ -236,11 +236,13 @@ const differs = cells => cells.some(c => !c.same && c.state !== "empty");
 // ---------- drawing ----------
 function draw() {
   $("from").innerHTML = Checks.sourceHtml(ui.source);
-  const note = html => { $("grid").innerHTML = `<div class="note">${html}</div>`; showDetail(false); };
+  const note = (html, top = "") => { $("grid").innerHTML = top + `<div class="note">${html}</div>`; showDetail(false); };
   if (!token()) return note("Add a GitHub token on the dashboard's Settings page.");
   if (ui.source && !Checks.parsePR(ui.source)) return note("That is not a pull request: use a URL, owner/repo#N, or #N for commons.");
-  if (scope === undefined) return note(`<i class="spin"></i>Reading what the PR changes…`);
-  $("grid").innerHTML = (scopeError ? `<div class="errors">Couldn't read what the PR changes: ${esc(scopeError)}</div>` : "") + gridHtml();
+  // The toggle shows as soon as the PR is known, so the page doesn't jump when its files arrive.
+  const toggle = ui.source ? Checks.allToggleHtml(ui.all) : "";
+  if (scope === undefined) return note(`<i class="spin"></i>Reading what the PR changes…`, toggle);
+  $("grid").innerHTML = toggle + (scopeError ? `<div class="errors">Couldn't read what the PR changes: ${esc(scopeError)}</div>` : "") + gridHtml();
   drawDetail();
   drawPane();
 }
@@ -257,8 +259,7 @@ function gridHtml() {
       cells: langs.map(lang => ({ cell: Checks.prCellOf(Checks.summaries, { tests: datas[lib] }, { tests: mains[lib] }, lib, lang, row, scope), attrs: `data-open="check"` })) },
     ...(S && S.name === lib ? featureRows(langs) : []),
   ] }));
-  return (scope && ui.all && S ? `<div class="note"><a data-toggle="all">Show only what this PR touches</a></div>` : "")
-    + Checks.gridHtml({ langs, lang: ui.lang, named: libs.length > 1 || !ui.lib, blocks });
+  return Checks.gridHtml({ langs, lang: ui.lang, named: libs.length > 1 || !ui.lib, blocks });
 }
 
 // A row per feature, under the name of its group. Only problems keeps the features with a failure or a
@@ -640,7 +641,8 @@ Checks.gridClicks($("grid"), {
   },
 });
 $("grid").addEventListener("click", e => {
-  if (e.target.closest('[data-toggle="all"]')) { ui.all = !ui.all; draw(); }
+  const t = e.target.closest('[data-toggle="all"]');
+  if (t) { ui.all = Checks.pickAll(t); draw(); }
 });
 $("source").addEventListener("change", () => {
   ui.source = $("source").value.trim();

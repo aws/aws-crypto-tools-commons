@@ -35,6 +35,7 @@
 <main class="split" id="main">
   <div class="scroll"><div class="page" id="left">
     <div id="ci"></div>
+    <div id="toggle"></div>
     <div id="grid"></div>
     <div id="head"></div>
     <div class="filters" id="filters" hidden><label>Find file <input type="text" class="short" id="find" placeholder="e.g. decrypt"></label></div>
@@ -60,7 +61,8 @@ document.title = ROW.name + " · Crypto Tools Dashboard";
 $("title").textContent = ROW.name;
 // lib and lang: the Library and Language boxes ("" for all). With both set, the grid is that one cell and
 // its files show below it.
-const ui = { source:readSource(), lib:"", lang:"", file:null, sort:BRANCHES ? "untaken" : "gap", search:"", serverCode:false };
+// all: the toggle's pick on a PR, every line of the PR's coverage (true) or only the lines it changes.
+const ui = { source:readSource(), lib:"", lang:"", file:null, sort:BRANCHES ? "untaken" : "gap", search:"", serverCode:false, all:Checks.readAll() };
 // The reading and the counting are in ../summaries/coverage.js, which All checks reads too.
 const S = Checks.summaries.coverage;
 const { totals, noBranchTip } = S;
@@ -117,6 +119,13 @@ function reload() {
 // The libraries and languages the grid shows, the same as on All checks.
 const grid = () => Checks.gridOf(scope || null, ui.lib, ui.lang);
 const covOf = (lib, lang) => S.covOf(ALL[lib], lang);
+// What the grid's cells count: with the toggle on everything, the summary's data with no PR's lines
+// picked out, so a cell counts every line.
+const cellData = lib => !ui.all || !ALL[lib] ? ALL[lib]
+  : { ...ALL[lib], covs: (ALL[lib].covs || []).map(c => ({ ...c, changedFiles: null })) };
+// A commons PR changes tests, not library code, so its coverage counts every line already.
+const toggleNone = () => (Checks.parsePR(ui.source) || {}).repo === Checks.COMMONS_REPO
+  ? "This commons PR changes no library code, so every line already counts" : "";
 // The library and language whose files show: both boxes set.
 const opened = () => ui.lib && ui.lang ? { lib:ui.lib, lang:ui.lang } : null;
 
@@ -129,18 +138,32 @@ function gridHtml() {
   if (!libs.length) return err + `<div class="note">${ui.source ? "This PR changes none of the libraries' code." : "No code of this library in this language."}</div>`;
   // Each block's row is All checks' row of this check, from the same Checks.cellOf call.
   const blocks = libs.map(lib => ({ lib, rows: [{ label: ROW.name, lines: ROW.lines, attrs: `data-pick-lib="${esc(lib)}"`,
-    cells: langs.map(lang => ({ cell: Checks.cellOf(Checks.summaries, { coverage: ALL[lib] }, lib, lang, ROW) })) }] }));
+    cells: langs.map(lang => ({ cell: Checks.cellOf(Checks.summaries, { coverage: cellData(lib) }, lib, lang, ROW) })) }] }));
   return err + Checks.gridHtml({ langs, lang: ui.lang, named: libs.length > 1 || !ui.lib, blocks });
 }
 
 // ---------- one library and language ----------
-// For a PR in the language's repository, the files it changes, counted over the lines it adds or changes.
-const filesOf = cov => cov.changedFiles || cov.files;
+// Whether the counts are of the PR's changed lines: a PR in the language's repository, with the toggle
+// on only what it touches.
+const scoped = cov => !!cov.changedFiles && !ui.all;
+// The files the page counts. Scoped, the files the PR changes, over the lines it adds or changes. With
+// the toggle on everything, every file and line, and each file the PR changes keeps its changed lines,
+// so the code view still marks them. Kept per cov.files, so a redraw finds the same file objects.
+const everything = new WeakMap();
+function filesOf(cov) {
+  if (!cov.changedFiles) return cov.files;
+  if (!ui.all) return cov.changedFiles;
+  if (!everything.has(cov.files)) {
+    const changed = new Map(cov.changedFiles.map(x => [x.f, x.changed]));
+    everything.set(cov.files, cov.files.map(x => changed.has(x.f) ? { ...x, changed: changed.get(x.f) } : x));
+  }
+  return everything.get(cov.files);
+}
 
 // The detail head, then the totals of the library's files with the page's own number first, as a cell.
 function headHtml(cov) {
   const { lib } = opened(), a = ALL[lib];
-  const pr = !!cov.changedFiles;
+  const pr = scoped(cov);
   const t = totals(filesOf(cov).filter(x => !x.code));
   const sources = [Checks.commitHtml(cov.repository, cov.commit)];
   if (!cov.localOnly && a.run) sources.push(Checks.runHtml({ url: a.run.url, at: a.run.createdAt, name: "test server run" }));
@@ -173,8 +196,10 @@ function headHtml(cov) {
 
 // The file list, filtered by the Find file box. "" when a PR changes none of the counted lines.
 function filesHtml(cov) {
-  const pr = !!cov.changedFiles;
+  const pr = scoped(cov);
   const files = filesOf(cov);
+  // With the toggle on everything, the files the PR changes are tagged.
+  const changedByPr = new Set(cov.changedFiles && !pr ? cov.changedFiles.map(x => x.f) : []);
   if (!totals(files.filter(x => !x.code)).total || !totals(cov.files.filter(x => !x.code)).total) return "";
   const libFiles = files.filter(x => !x.code), srvFiles = files.filter(x => x.code);
   const ch = pr ? "changed " : "";
@@ -189,7 +214,7 @@ function filesHtml(cov) {
   const branchCell = x => x.bt ? barCell(x.bb, x.bt, "var(--green)", `${fmt(x.bb)} of ${fmt(x.bt)} ${ch}branch sides`) : `<td class="n dim">–</td>`;
   // Paths are shown from the library's folder; the full path is in the tooltip.
   const shortPath = f => cov.libPath && f.startsWith(cov.libPath + "/") ? f.slice(cov.libPath.length + 1) : f;
-  const fileStart = x => `<tr data-open data-file="${esc(x.f)}"${x.f === ui.file ? ` class="on"` : ""}><td class="path" title="${esc(x.f)}">${esc(shortPath(x.f))}${isGenerated(x.f) ? `<span class="tag">generated</span>` : ""}</td>`;
+  const fileStart = x => `<tr data-open data-file="${esc(x.f)}"${x.f === ui.file ? ` class="on"` : ""}><td class="path" title="${esc(x.f)}">${esc(shortPath(x.f))}${isGenerated(x.f) ? `<span class="tag">generated</span>` : ""}${changedByPr.has(x.f) ? `<span class="tag">changed in this PR</span>` : ""}</td>`;
   // Branch coverage: the file's branch sides, the share each side took, the sides neither took, then its line coverage.
   const sideCell = (n, d, color) => d ? barCell(n, d, color) : `<td class="n dim">–</td>`;
   const count = n => n ? fmt(n) : "";
@@ -235,6 +260,8 @@ function redraw() {
 // static markup that is only shown or hidden, so typing in it keeps its focus.
 function renderLeft() {
   $("from").innerHTML = Checks.sourceHtml(ui.source);
+  // The toggle shows as soon as the PR is known, so the page doesn't jump when its files arrive.
+  $("toggle").innerHTML = hasToken() && Checks.parsePR(ui.source) ? Checks.allToggleHtml(ui.all, toggleNone()) : "";
   $("grid").innerHTML = gridHtml();
   const o = opened(), cov = hasToken() && scope !== undefined && o && covOf(o.lib, o.lang);
   $("head").innerHTML = cov ? headHtml(cov) : "";
@@ -277,10 +304,10 @@ async function renderDetail() {
     return `<tr class="${cls}${untaken}${chg}" id="L${n}"><td class="ln">${n}</td>${order(marks).join("")}<td class="src${cls === "c-miss" ? " miss" : ""}">${esc(line) || " "}</td></tr>`;
   }).join("");
   const has = cls => rows.includes(cls) ? "" : "disabled";
-  const ch = x.changed ? "changed " : "";
+  const ch = scoped(cov) ? "changed " : "";
   const lineText = `${cov.localOnly ? "" : `test server ${pctText(x.s, x.total)} · `}local tests ${pctText(x.l, x.total)}${cov.localOnly ? "" : ` · both ${pctText(x.b, x.total)}`} of ${fmt(x.total)} ${ch}lines`;
   const branchText = x.bt ? `both ${pctText(x.bb, x.bt)} of ${fmt(x.bt)} ${ch}branch sides`
-    : BRANCHES ? (x.changed ? "no branches on the changed lines" : "no branch counts") : "";
+    : BRANCHES ? (ch ? "no branches on the changed lines" : "no branch counts") : "";
   const counts = (BRANCHES ? [branchText, lineText] : [lineText, branchText]).filter(Boolean).join(" · ");
   d.innerHTML = `<button class="close" data-close title="Close">×</button>
     <h3><a href="https://github.com/${esc(cov.repository)}/blob/${esc(cov.commit)}/${esc(x.f)}" target="_blank">${esc(x.f)}</a></h3>
@@ -319,6 +346,10 @@ Checks.gridClicks($("grid"), {
   pickLang: lang => pick(ui.lib, lang),
   pickLib: lib => pick(lib, ui.lang),
   cell: td => pick(td.dataset.lib, td.dataset.lang),
+});
+$("toggle").addEventListener("click", e => {
+  const t = e.target.closest('[data-toggle="all"]');
+  if (t) { ui.all = Checks.pickAll(t); renderLeft(); renderDetail(); }
 });
 $("files").addEventListener("click", e => {
   if (e.target.closest("[data-toggle]")) { ui.serverCode = !ui.serverCode; renderLeft(); return; }

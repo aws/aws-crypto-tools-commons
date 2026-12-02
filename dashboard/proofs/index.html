@@ -114,7 +114,7 @@ const kindName = k => P.KINDS[k][0].toUpperCase() + P.KINDS[k].slice(1);
 
 // all: for a PR, show every claim, threat and file, also those that are the same as main's.
 const ui = { lib: Checks.readLibrary(), lang: Checks.readLanguage(), source: readSource(),
-  view: "claims", search: "", provenOnly: false, sort: "path", file: null, line: null, all: false };
+  view: "claims", search: "", provenOnly: false, sort: "path", file: null, line: null, all: Checks.readAll() };
 // The code the PR box value is about (Checks.prScope): undefined while it is read, null on main.
 let scope = null, scopeError = null;
 // sums holds each library's summary data, and for a PR mains holds main's, to compare with. data is the
@@ -226,9 +226,8 @@ const detailLib = () => ui.lib && ui.lang === "rust" && shownLibs().includes(ui.
 const inCrate = path => P.crateOfPath(path) === crateOfLib(detailLib());
 // Main's status file, when the page shows a PR and main has claims to compare with; else null.
 const mainToCompare = () => ui.source && src.main && src.main.claims ? src.main : null;
-// The row a table shows in place of the rows that are the same as main, and the link that hides them again.
+// The row a table shows in place of the rows that are the same as main.
 const foldRow = (n, what, span) => n ? `<tr><td class="fold" colspan="${span}" data-toggle="all">▸ ${Checks.plural(n, what)} same as main</td></tr>` : "";
-const onlyLink = () => mainToCompare() && ui.all ? `<div class="note"><a data-toggle="all">Show only what this PR touches</a></div>` : "";
 
 // ---------- drawing ----------
 function render() {
@@ -266,8 +265,10 @@ function headSources() {
 function gridArea() {
   if (!token()) return `<div class="note">Add a GitHub token on the dashboard's Settings page.</div>`;
   if (ui.source && !Checks.parsePR(ui.source)) return `<div class="note">That is not a pull request: use a URL, owner/repo#N, or #N for commons.</div>`;
-  if (scope === undefined) return `<div class="note"><i class="spin"></i>Reading what the PR changes…</div>`;
-  const errors = scopeError ? `<div class="errors">Couldn't read what the PR changes: ${escHtml(scopeError)}</div>` : "";
+  // The toggle shows as soon as the PR is known, so the page doesn't jump when its files arrive.
+  const toggle = ui.source ? Checks.allToggleHtml(ui.all) : "";
+  if (scope === undefined) return toggle + `<div class="note"><i class="spin"></i>Reading what the PR changes…</div>`;
+  const errors = toggle + (scopeError ? `<div class="errors">Couldn't read what the PR changes: ${escHtml(scopeError)}</div>` : "");
   const { libs, langs } = shown();
   if (!libs.length) {
     const none = !Checks.gridOf(scope || null, ui.lib, ui.lang).libs.length;
@@ -292,9 +293,9 @@ function detailBody(lib) {
   if (!d.claims || !d.crates) return `<div class="note">This status file is too old to show. Run <code>cargo xtask verification-status</code>.</div>`;
   const crate = crateOfLib(lib);
   if (!d.crates.some(c => c.name === crate)) return `<div class="note">No ${escHtml(lib)} proofs yet.</div>`;
-  if (ui.view === "claims") return onlyLink() + claimView(P.claimsOf(d, new Set([crate])));
-  if (ui.view === "threats") return onlyLink() + threatView(threatRows(P.claimsOf(d, new Set([crate]))));
-  if (ui.view === "files") return onlyLink() + fileView();
+  if (ui.view === "claims") return claimView(P.claimsOf(d, new Set([crate])));
+  if (ui.view === "threats") return threatView(threatRows(P.claimsOf(d, new Set([crate]))));
+  if (ui.view === "files") return fileView();
   return runsView(lib, crate);
 }
 
@@ -492,8 +493,9 @@ Checks.gridClicks($("grid"), {
   cell: td => pick(td.dataset.lib, td.dataset.lang),
 });
 $("left").addEventListener("click", e => {
+  const t = e.target.closest('[data-toggle="all"]');
+  if (t) { ui.all = Checks.pickAll(t); render(); return; }
   if (e.target.closest("#grid")) return;
-  if (e.target.closest('[data-toggle="all"]')) { ui.all = !ui.all; render(); return; }
   const pk = e.target.closest("[data-pick]");
   if (pk) { ui.source = `${RUST}#${pk.dataset.pick}`; $("source").value = ui.source; writeSource(ui.source); load(); return; }
   const open = e.target.closest("[data-open]");

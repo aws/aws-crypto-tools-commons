@@ -69,15 +69,16 @@ test("on a PR, only the features whose result differs from main's show, and a fo
   assert.deepStrictEqual(featureRows(els.grid.innerHTML), ["aws-kms-keyring"]);
   assert.match(els.grid.innerHTML, /data-f="aws-kms-keyring"><span class="cell v-fail"[^>]*>1 failed<small>main: all good<\/small><\/span>/);
   assert.match(els.grid.innerHTML, /<th class="hidden-rows d1" colspan="2" data-toggle="all">▸ 2 features same as main<\/th>/);
-  assert.doesNotMatch(els.grid.innerHTML, /Show only what this PR touches/);
+  assert.match(els.grid.innerHTML, /<button data-toggle="all" data-want="" class="on">Only what this PR touches<\/button>/);
 
-  // A click on the fold row shows every feature, the same ones faded, with a link to fold them again.
+  // A click on the fold row shows every feature, the same ones faded, and turns on the toggle's second button.
   click({ "data-toggle": {} });
   assert.deepStrictEqual(featureRows(els.grid.innerHTML), ["core (no feature needed)", "raw-aes-keyring", "aws-kms-keyring"]);
   assert.match(els.grid.innerHTML, /<span class="cell v-pass same"[^>]*>1 passed<small>same as main<\/small>/);
-  assert.match(els.grid.innerHTML, /<a data-toggle="all">Show only what this PR touches<\/a>/);
+  assert.match(els.grid.innerHTML, /<button data-toggle="all" data-want="1" class="on">Everything on this PR<\/button>/);
   assert.doesNotMatch(els.grid.innerHTML, /hidden-rows/);
-  click({ "data-toggle": {} });
+  // The first button folds them again.
+  click({ "data-toggle": { want: "" } });
   assert.deepStrictEqual(featureRows(els.grid.innerHTML), ["aws-kms-keyring"]);
 });
 
@@ -94,5 +95,5 @@ test("a feature that main's server doesn't support shows on a PR that tests it, 
 test("on main, every feature shows and nothing is folded or compared", async () => {
   const { els } = await open({ main: run([1, 1, 0]) }, "?lib=MPL&run=");
   assert.deepStrictEqual(featureRows(els.grid.innerHTML), ["core (no feature needed)", "raw-aes-keyring", "aws-kms-keyring"]);
-  assert.doesNotMatch(els.grid.innerHTML, /hidden-rows|same as main|main:/);
+  assert.doesNotMatch(els.grid.innerHTML, /hidden-rows|same as main|main:|all-toggle/);
 });

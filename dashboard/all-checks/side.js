@@ -331,8 +331,9 @@ function codePane(root, pane, ctx) {
     const file = impl && T.collect(impl, c.datas[impl.lib] || {}).files.get(want.file);
     const p = (c.prs || []).find(q => q.repo === want.repo);
     const changes = p ? await C.prChanges(p).catch(() => null) : null;
-    return { marks: file ? T.lineMarks(file) : new Map(), changed: changes && changes.get(want.file), findings: c.findings || [],
-      proofs: !!(impl && impl.proofs !== undefined), note: file && file.cov ? "" : "No coverage for this file." };
+    return { marks: file ? T.lineMarks(file) : new Map(), changed: changes ? changes.get(want.file) : undefined, findings: c.findings || [],
+      proofs: !!(impl && impl.proofs !== undefined), note: file && file.cov ? "" : "No coverage for this file.",
+      impl, data: impl && c.datas[impl.lib], cov: file ? file.cov : null, onPr: !!changes, source: c.source || "" };
   });
 }
 

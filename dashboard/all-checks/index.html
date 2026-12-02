@@ -30,6 +30,7 @@
 <script src="../summaries/conformance.js"></script>
 <script src="../code/tree.js"></script>
 <script src="../code/pane.js"></script>
+<script src="../code/lines.js"></script>
 <script src="side.js"></script>
 <script>
 // Every check, for each library's code in every language, on one page: a block of rows per library, a
@@ -42,7 +43,7 @@
 const $ = id => document.getElementById(id);
 
 // all: show every check of a PR's code, also those the PR doesn't touch.
-const ui = { lib: Checks.readLibrary(), lang: Checks.readLanguage(), source: readSource(), all: false };
+const ui = { lib: Checks.readLibrary(), lang: Checks.readLanguage(), source: readSource(), all: Checks.readAll() };
 // What each summary read, by library: datas[lib][summary id], and for a PR mains[lib][summary id], what it
 // read on main to compare with. scope is Checks.prScope's for a PR: undefined while it is read, null on main.
 let datas = {}, mains = {}, loadKey = null, scope = null, scopeError = null;
@@ -95,8 +96,10 @@ function draw() {
   $("side").innerHTML = "";
   if (!token()) return void ($("body").innerHTML = `<div class="note">Add a GitHub token on the dashboard's Settings page.</div>`);
   if (ui.source && !Checks.parsePR(ui.source)) return void ($("body").innerHTML = `<div class="note">That is not a pull request: use a URL, owner/repo#N, or #N for commons.</div>`);
-  if (scope === undefined) return void ($("body").innerHTML = `<div class="note"><i class="spin"></i>Reading what the PR changes…</div>`);
-  $("body").innerHTML = (scopeError ? `<div class="errors">Couldn't read what the PR changes: ${escHtml(scopeError)}</div>` : "") + gridHtml();
+  // The toggle shows as soon as the PR is known, so the page doesn't jump when its files arrive.
+  const toggle = ui.source ? Checks.allToggleHtml(ui.all) : "";
+  if (scope === undefined) return void ($("body").innerHTML = toggle + `<div class="note"><i class="spin"></i>Reading what the PR changes…</div>`);
+  $("body").innerHTML = toggle + (scopeError ? `<div class="errors">Couldn't read what the PR changes: ${escHtml(scopeError)}</div>` : "") + gridHtml();
   $("side").innerHTML = Side.html({ source: ui.source, lang: ui.lang, impls: grid().impls, datas, onRead: later });
 }
 
@@ -117,8 +120,7 @@ function gridHtml() {
       attrs: `data-toggle="all"` });
     return { lib, rows: out };
   });
-  return (scope && ui.all ? `<div class="note"><a data-toggle="all">Show only what this PR touches</a></div>` : "")
-    + Checks.gridHtml({ langs, lang: ui.lang, named: libs.length > 1 || !ui.lib, blocks });
+  return Checks.gridHtml({ langs, lang: ui.lang, named: libs.length > 1 || !ui.lib, blocks });
 }
 
 // ---------- events ----------
@@ -128,7 +130,8 @@ function pick(lib, lang) {
   load();
 }
 $("body").addEventListener("click", e => {
-  if (e.target.closest('[data-toggle="all"]')) { ui.all = !ui.all; draw(); }
+  const t = e.target.closest('[data-toggle="all"]');
+  if (t) { ui.all = Checks.pickAll(t); draw(); }
 });
 Checks.gridClicks($("body"), {
   pickLang: lang => pick(ui.lib, lang),

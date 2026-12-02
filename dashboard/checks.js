@@ -100,6 +100,29 @@ function libraryBox(select, onChange, only = null) {
   return select.value;
 }
 
+// ---------- only what a PR touches, or everything ----------
+// With a PR in the PR box, every page shows only what the PR touches, or everything on the PR's branch.
+// The pick holds for every page in this tab, so a cell opens its page the same way.
+const ALL_KEY = "checksAll";
+const readAll = () => sessionStorage.getItem(ALL_KEY) === "1";
+const writeAll = all => all ? sessionStorage.setItem(ALL_KEY, "1") : sessionStorage.removeItem(ALL_KEY);
+// The two buttons that switch it, under the CI line. none, when given, says why this page has nothing
+// more to show, like a check that ran on the PR's changed lines only; then the second button is off.
+function allToggleHtml(all, none = "") {
+  const b = (want, on, text, off = "") => off
+    ? `<button class="off" disabled title="${escHtml(off)}">${text}</button>`
+    : `<button data-toggle="all" data-want="${want}"${on ? ' class="on"' : ""}>${text}</button>`;
+  return `<div class="all-toggle">${b("", !all || !!none, "Only what this PR touches")}${b("1", all && !none, "Everything on this PR", none)}`
+    + (none ? `<small>${escHtml(none)}</small>` : "") + `</div>`;
+}
+// What a click on el, a [data-toggle="all"] button or fold row, picks: its data-want, or for a fold row
+// that only names the rows it hides, everything. Keeps the pick for the other pages.
+function pickAll(el) {
+  const all = el.dataset.want === undefined ? true : el.dataset.want === "1";
+  writeAll(all);
+  return all;
+}
+
 // ---------- the Language box ----------
 // The same as the Library box, for one language: ?lang= in the URL, else the one picked last in this tab,
 // else all of them ("").
@@ -548,7 +571,7 @@ async function artifactFor(repo, name, source) {
 const summaries = {};
 
 const Checks = { REPO_RUST, REPO_ESDK, REPO_MPL, REPO_DBESDK, SPEC_REPORT, LIBRARIES, LIBRARY, IMPLEMENTATIONS, implementationsOf,
-  implementationOf, ownsFile, readLibrary, writeLibrary, libraryBox, LANGUAGES, readLanguage, writeLanguage, languageBox, gridOf,
+  implementationOf, ownsFile, readLibrary, writeLibrary, libraryBox, readAll, writeAll, allToggleHtml, pickAll, LANGUAGES, readLanguage, writeLanguage, languageBox, gridOf,
   addedLines, prFiles: prFileList, prChanges, isLibraryCode, scopeFor, prScope, matters, versusMain, openCheck, STATE_NAMES, cellHtml, legendHtml, pctText, shareCell, fmt, plural,
   ROWS, ROW, SUMMARIES, applies, rowsOf, cellOf, prCellOf, prRowsOf, gridHtml, gridClicks, detailHeadHtml, commitHtml, runHtml,
   COMMONS_REPO, parsePR, sourceHtml, fromHtml, overridesOf, prsFor, ciOf, ciLine, ciFor, showCi,
