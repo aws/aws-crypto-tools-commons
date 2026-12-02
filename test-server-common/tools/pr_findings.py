@@ -841,14 +841,14 @@ class PR:
     def excluded(self, file):
         return TEST_FILE.search(file) or any(fnmatch.fnmatch(file, g) for g in self.excludes)
 
-    def dashboard(self, base, file=None, line=None):
-        """The PR Review tab on this PR, at file:line; base may carry a query of its own, such as ?ref=."""
+    def dashboard(self, base, kind=None):
+        """The dashboard page of a finding's check, or All checks, with this PR in its PR box; base may carry
+        a query of its own, such as ?ref=."""
         url = urllib.parse.urlsplit(base)
         query = dict(urllib.parse.parse_qsl(url.query))
         query["pr"] = f"{self.repo}#{self.n}"
-        if file:
-            query["line"] = f"{file}:{line}"
-        return urllib.parse.urlunsplit(url._replace(query=urllib.parse.urlencode(query, safe="/:"), fragment="pr-review"))
+        page = next((p for k, p in DASHBOARD_PAGES if kind and re.match(k, kind)), "all-checks")
+        return urllib.parse.urlunsplit(url._replace(query=urllib.parse.urlencode(query, safe="/:"), fragment=page))
 
     def ci_url(self, check=None):
         if check:
@@ -912,6 +912,12 @@ class PR:
 
 
 # ---------- finding ----------
+
+# Each kind of finding's page on the dashboard, by the start of its kind.
+DASHBOARD_PAGES = [("line-", "line-coverage"), ("branch-", "branch-coverage"), ("mutant-", "mutation"),
+                   ("duvet-test-", "duvet-test-reach"), ("test-server-", "test-servers"), ("fuzz-", "fuzz"),
+                   ("conformance-", "smithy-conformance"), ("api-", "api-types")]
+
 
 def finding(check, kind, level, title, what, file=None, line=None, side="RIGHT", why=(), fix=None, evidence=None,
             rerun=(), patch=None, suggestion=None, key_parts=(), end_line=None):
@@ -998,7 +1004,7 @@ def build_findings(pr, dashboard=DASHBOARD):
             and not pr.api and pr.repo.endswith("/aws-crypto-tools-rust"):
         pr.missing.append("API types")
     for f in out:
-        f["links"]["dashboard"] = pr.dashboard(dashboard, f["file"], f["line"])
+        f["links"]["dashboard"] = pr.dashboard(dashboard, f["kind"])
         if not f["links"].get("ci"):
             check = pr.check_of(f)
             f["links"]["ci"] = check["html_url"] if check else pr.ci_url()

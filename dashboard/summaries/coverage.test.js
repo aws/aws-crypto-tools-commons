@@ -90,3 +90,28 @@ test("a run that covered none of the library's files is not set up", () => {
   assert.strictEqual(got.lines.state, "none");
   assert.match(got.lines.title, /covered none of the library's own files/);
 });
+
+// The PR changes lines 3 and 4 of esdk/src/a.rs: the local tests ran line 3, and nothing ran line 4.
+const changedCov = changes => {
+  const c = cov();
+  c.changedFiles = S.mergeFiles(c, "esdk", ["esdk/shims/aws-esdk-cpp"], new Map(Object.entries(changes)));
+  return c;
+};
+
+test("for a PR, both cells count only the lines it adds or changes", () => {
+  const got = S.cells(data([changedCov({ "esdk/src/a.rs": new Set([3, 4]) })]), "rust");
+  assert.deepStrictEqual([got.lines.text, got.lines.title], ["50%", "1 of 2 changed lines\ntest server 0.0% · local tests 50.0%"]);
+  // Line 3 has two branch sides, and the local tests took one.
+  assert.deepStrictEqual([got.branches.text, got.branches.title], ["50%", "1 of 2 changed branch sides\ntest server 0.0% · local tests 50.0%"]);
+  // A file whose patch GitHub left out counts all of its lines.
+  assert.strictEqual(S.cells(data([changedCov({ "esdk/src/a.rs": null })]), "rust").lines.text, "75%");
+});
+
+test("a PR that changes none of the counted lines, or no line with a branch, says no changes", () => {
+  const none = S.cells(data([changedCov({ "esdk/src/other.rs": new Set([1]) })]), "rust");
+  assert.deepStrictEqual([none.lines.state, none.lines.text, none.branches.text], ["zero", "no changes", "no changes"]);
+  // Line 1 ran on the test server and has no branches.
+  const noBranch = S.cells(data([changedCov({ "esdk/src/a.rs": new Set([1]) })]), "rust");
+  assert.deepStrictEqual([noBranch.lines.state, noBranch.branches.text], ["pass", "no changes"]);
+  assert.strictEqual(noBranch.branches.title, "This PR changes no branches that this coverage counts.");
+});

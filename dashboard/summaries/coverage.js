@@ -10,11 +10,12 @@ const C = node ? require("../checks.js") : window.Checks;
 // run is the test server run (none for S3EC), servers the languages its server-config.json lists. serverPhase
 // is "norun" when there is no run yet and "error" when it could not be read. Each cov is one language:
 //   {language, repository, commit, server, serverBranches, local, pendingLocal, localMissing, localError, localOnly,
-//    libPath, files}
+//    libPath, files, changedFiles}
 // server and local.files are Map(file -> Map(line -> hits)); serverBranches and local.branches are
 // Map(file -> Map(line -> Map(branch id -> times taken))). local is undefined while it loads and null when CI
 // uploaded none. localOnly marks a language with no test server, counted from its own tests alone. files is
-// what mergeFiles makes of them, inside the library's folder.
+// what mergeFiles makes of them, inside the library's folder. When the PR box holds a PR in the language's
+// repository, changedFiles is the same over only the lines that the PR adds or changes; else it is null.
 
 // A file belongs to the test server, not the library, when its path has a test-server directory in it.
 const isServerCode = f => /(^|\/)[\w-]*test-servers?\//.test(f);
@@ -23,16 +24,21 @@ const libraryPath = e => (e.libraryRepository.path || ".").replace(/^\.\/?|\/$/g
 // Per file: the line numbers either side instrumented, and which of them each side ran. A line or branch
 // counts for both when either side ran it. Only files under path count, except folders another server
 // claims (excluded); the test server's own code is kept, marked code, so a page can show it apart.
-function mergeFiles(cov, path = "", excluded = []) {
+// changed, for a PR, is Checks.prChanges' Map: then only the files it changes count, and in each one only
+// the lines it adds or changes. The other lines keep their hits and branches, for the code view.
+function mergeFiles(cov, path = "", excluded = [], changed = null) {
   const local = cov.local ? cov.local.files : new Map();
   const inside = (f, p) => f.startsWith(p + "/");
-  const wanted = f => !excluded.some(p => inside(f, p)) && (!path || inside(f, path) || isServerCode(f));
+  const wanted = f => !excluded.some(p => inside(f, p)) && (!path || inside(f, path) || isServerCode(f)) && (!changed || changed.has(f));
   const names = new Set([...cov.server.keys(), ...local.keys()].filter(wanted));
   const serverBranches = cov.serverBranches || new Map();
   const localBranches = (cov.local && cov.local.branches) || new Map();
   return [...names].map(f => {
+    // A file whose patch GitHub left out counts all of its lines.
+    const lineSet = changed && changed.get(f);
+    const counts = n => !lineSet || lineSet.has(n);
     const s = cov.server.get(f) || new Map(), l = local.get(f) || new Map();
-    const lines = new Set([...s.keys(), ...l.keys()]);
+    const lines = [...new Set([...s.keys(), ...l.keys()])].filter(counts);
     let sh = 0, lh = 0, bh = 0;
     for (const n of lines) {
       const a = s.get(n) > 0, b = l.get(n) > 0;
@@ -45,15 +51,16 @@ function mergeFiles(cov, path = "", excluded = []) {
     for (const n of new Set([...sb.keys(), ...lb.keys()])) {
       const a = sb.get(n) || new Map(), b = lb.get(n) || new Map();
       const ids = new Set([...a.keys(), ...b.keys()]);
-      let taken = 0;
+      let taken = 0, ts = 0, tl = 0;
       for (const id of ids) {
         const x = a.get(id) > 0, y = b.get(id) > 0;
-        bs += x; bl += y; taken += x || y;
+        ts += x; tl += y; taken += x || y;
       }
-      bt += ids.size; bb += taken;
       branchLines.set(n, [taken, ids.size]);
+      if (counts(n)) { bt += ids.size; bb += taken; bs += ts; bl += tl; }
     }
-    return { f, total: lines.size, s: sh, l: lh, b: bh, bt, bs, bl, bb, branchLines, server: s, local: l, code: isServerCode(f) };
+    return { f, total: lines.length, s: sh, l: lh, b: bh, bt, bs, bl, bb, branchLines, server: s, local: l, code: isServerCode(f),
+      changed: lineSet || null };
   }).filter(x => x.total);
 }
 
@@ -147,11 +154,23 @@ async function localOnlyCommit(impl, source) {
   return best ? best.workflow_run.head_sha : null;
 }
 
+// The lines that the PR box's PR adds or changes, when it is a library's PR: {repo, lines: Checks.prChanges'
+// Map}, else null. A commons PR changes tests, not code, so its pages count all of the libraries' lines.
+async function changesFor(source) {
+  if (!source || !C.parsePR(source)) return null;
+  const [pr] = await C.prsFor(source);
+  return pr.repo === C.COMMONS_REPO ? null : { repo: pr.repo, lines: await C.prChanges(pr) };
+}
+
 // ---------- loading ----------
 async function loadLibrary(data, onUpdate) {
   const lib = data.lib, source = data.source;
   const product = C.LIBRARY[lib].product;
   const note = msg => { data.step = msg; onUpdate(data); };
+  // Without the PR's patches, the cells count all of the library's lines. The pages say when they could
+  // not read the PR's files, from Checks.scopeFor, which reads the same list.
+  const changes = await changesFor(source).catch(() => null);
+  const changedIn = c => changes && changes.repo === c.repository ? changes.lines : null;
   try {
     if (product) {
       data.run = source ? await resolveRun(product, source) : await latestGreenRun(product);
@@ -167,7 +186,11 @@ async function loadLibrary(data, onUpdate) {
       const claimed = Object.fromEntries(entries.map(e => [e.language, entries
         .filter(o => o !== e && repoOf(o) === repoOf(e)).map(libraryPath)
         .filter(p => p && p !== libraryPath(e) && (!libraryPath(e) || p.startsWith(libraryPath(e) + "/")))]));
-      const remerge = c => { c.libPath = libPath[c.language] || ""; c.files = mergeFiles(c, c.libPath, claimed[c.language] || []); };
+      const remerge = c => {
+        c.libPath = libPath[c.language] || "";
+        c.files = mergeFiles(c, c.libPath, claimed[c.language] || []);
+        c.changedFiles = changedIn(c) && mergeFiles(c, c.libPath, claimed[c.language] || [], changedIn(c));
+      };
       const list = await serverCoverage(product, data.run, note);
       data.covs = list.map(c => ({ ...c, local: undefined, pendingLocal: true }));
       data.covs.forEach(remerge);
@@ -194,7 +217,9 @@ async function loadLibrary(data, onUpdate) {
       const c = { language: impl.lang, repository: impl.repo, commit, server: new Map(), serverBranches: new Map(),
         local: got.files ? got : null, localMissing: got.missing, localOnly: true };
       c.libPath = (impl.dirs || [""])[0].replace(/\/$/, "");
-      c.files = mergeFiles(c, c.libPath, (impl.not || []).map(d => d.replace(/\/$/, "")));
+      const not = (impl.not || []).map(d => d.replace(/\/$/, ""));
+      c.files = mergeFiles(c, c.libPath, not);
+      c.changedFiles = changedIn(c) && mergeFiles(c, c.libPath, not, changedIn(c));
       data.covs.push(c);
     } catch (err) { data.localOnlyError = String(err.message || err); }
   }
@@ -224,22 +249,28 @@ const LOADING = { state: "load", text: "" };
 
 // lines: the share of the library's lines that the test server or the local tests ran. branches: the share
 // of branch sides taken, or none when the coverage has no branch counts. The test server's own code is left out.
+// For a PR in the language's repository, both count only the lines that the PR adds or changes.
 function cells(data, lang) {
   if (!data) return both(LOADING);
   const impl = C.implementationOf(data.lib, lang), server = (data.servers || []).includes(lang);
   const cov = covOf(data, lang);
   if (cov) {
-    const t = totals(cov.files.filter(x => !x.code));
-    if (!t.total) return both({ state: "none", text: "", title: cov.localOnly
+    const all = totals(cov.files.filter(x => !x.code));
+    if (!all.total) return both({ state: "none", text: "", title: cov.localOnly
       ? `not set up: ${cov.local ? cov.local.artifacts.join(", ") + " has no lines" : "no local test coverage"} at ${cov.commit.slice(0, 7)}`
       : "not set up: the run covered none of the library's own files. The server may use a published package." });
+    const t = cov.changedFiles ? totals(cov.changedFiles.filter(x => !x.code)) : all;
+    const changed = cov.changedFiles ? "changed " : "";
+    const noChanges = what => ({ state: "zero", text: "no changes", title: `This PR changes no ${what} that this coverage counts.` });
+    if (!t.total) return { lines: noChanges("lines"), branches: noChanges("lines") };
     // The split between the test server and the local tests, of lines or of branch sides.
     const localLine = (s, l, of) => cov.localOnly ? "local tests only: no test server"
       : `test server ${pctText(s, of)} · local tests ${cov.pendingLocal ? "loading" : pctText(l, of)}`;
     const missing = !cov.pendingLocal && !cov.local ? `\nno local test coverage at ${cov.commit.slice(0, 7)}` : "";
-    const lines = C.shareCell(t.b, t.total, `${C.fmt(t.b)} of ${C.fmt(t.total)} lines\n${localLine(t.s, t.l, t.total)}${missing}`);
+    const lines = C.shareCell(t.b, t.total, `${C.fmt(t.b)} of ${C.fmt(t.total)} ${changed}lines\n${localLine(t.s, t.l, t.total)}${missing}`);
     const branches = t.bt
-      ? C.shareCell(t.bb, t.bt, `${C.fmt(t.bb)} of ${C.fmt(t.bt)} branch sides\n${localLine(t.bs, t.bl, t.bt)}${missing}`)
+      ? C.shareCell(t.bb, t.bt, `${C.fmt(t.bb)} of ${C.fmt(t.bt)} ${changed}branch sides\n${localLine(t.bs, t.bl, t.bt)}${missing}`)
+      : all.bt ? noChanges("branches")
       : { state: "none", text: "", title: `no branch counts: ${noBranchTip(lang)}` };
     return { lines, branches };
   }

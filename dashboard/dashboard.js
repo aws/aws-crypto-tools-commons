@@ -1,18 +1,21 @@
 // GitHub Dashboard JavaScript
-// The check pages: each section's frame and the page it shows. Each page fetches its own data.
+// The check pages, one per row of All checks: each section's frame, the page it shows, and the view of
+// that page when two sections share one. Each page fetches its own data.
 const CHECK_FRAMES = {
     'all-checks': ['allChecksFrame', 'all-checks/index.html'],
-    'pr-review': ['prReviewFrame', 'pr-review/index.html'],
     'test-servers': ['testServersFrame', 'test-servers/index.html'],
     'fuzz': ['fuzzFrame', 'test-servers/fuzz.html'],
-    'coverage': ['coverageFrame', 'test-servers/coverage.html'],
-    'mutation': ['mutationFrame', 'test-servers/mutation.html'],
     'duvet': ['duvetFrame', 'duvet/index.html'],
+    'duvet-test-reach': ['duvetTestReachFrame', 'duvet/index.html', 'reach'],
+    'line-coverage': ['lineCoverageFrame', 'test-servers/coverage.html'],
+    'branch-coverage': ['branchCoverageFrame', 'test-servers/coverage.html', 'branches'],
+    'mutation': ['mutationFrame', 'test-servers/mutation.html'],
     'proofs': ['proofsFrame', 'proofs/index.html'],
+    'smithy-conformance': ['smithyConformanceFrame', 'conformance/index.html'],
     'api-types': ['apiTypesFrame', 'api-examples/types.html'],
 };
-// Links made before the pages were renamed.
-const RENAMED_SECTIONS = { 'verification': 'proofs', 'api-examples': 'api-types' };
+// Links made before the pages were renamed or split.
+const RENAMED_SECTIONS = { 'verification': 'proofs', 'api-examples': 'api-types', 'coverage': 'line-coverage', 'pr-review': 'all-checks' };
 const SECTIONS = ['dashboard', 'pull-requests', 'issues', 'actions', 'settings', ...Object.keys(CHECK_FRAMES)];
 
 class GitHubDashboard {
@@ -52,7 +55,7 @@ class GitHubDashboard {
     }
 
     init() {
-        // A link's ?pr= becomes the PR box that the PR Review, Duvet and Test Servers tabs share.
+        // A link's ?pr= becomes the PR box that every check page shares.
         const pr = new URLSearchParams(window.location.search).get('pr');
         if (pr) sessionStorage.setItem('testServerSource', pr);
 
@@ -152,13 +155,14 @@ class GitHubDashboard {
             }
         });
 
-        // A check page opens another with Checks.openCheck, which sends the section and the
-        // language to show. The library is in sessionStorage already.
+        // A check page opens another with Checks.openCheck, which sends the section and the library
+        // and language to show.
         window.addEventListener('message', (e) => {
             if (e.origin !== window.location.origin || !e.data || e.data.type !== 'open-check') return;
-            if (!CHECK_FRAMES[e.data.section]) return;
+            const section = RENAMED_SECTIONS[e.data.section] || e.data.section;
+            if (!CHECK_FRAMES[section]) return;
             this.checkParams = e.data.params || {};
-            this.switchSection(e.data.section);
+            this.switchSection(section);
         });
 
         // Filter event listeners
@@ -262,35 +266,35 @@ class GitHubDashboard {
         this.loadSection(section);
     }
 
-    // The check pages share the PR box (sessionStorage testServerSource) and the Library box
-    // (sessionStorage checksLibrary). A frame loads again only when it shows another page, PR or
-    // library than the boxes now hold, or when a link asks for a language.
-    loadFrame(frame, page, params = {}) {
+    // The check pages share the PR box (sessionStorage testServerSource) and the Library and Language
+    // boxes (sessionStorage checksLibrary and checksLanguage). A frame loads again only when it shows
+    // another page, PR, library or language than the boxes now hold, or when a link names them.
+    loadFrame(frame, page, params = {}, view = '') {
         const source = sessionStorage.getItem('testServerSource') || '';
-        const lib = sessionStorage.getItem('checksLibrary') || '';
+        // A link from another check page names its library and language; otherwise the page starts at
+        // the boxes picked last.
+        const link = Object.keys(params).length > 0;
+        const lib = link ? params.lib || '' : sessionStorage.getItem('checksLibrary') || '';
+        const lang = link ? params.lang || '' : sessionStorage.getItem('checksLanguage') || '';
         let shown = null;
         try {
             const loc = frame.contentWindow.location;
             if (loc.pathname.endsWith('/' + page)) {
                 const q = new URLSearchParams(loc.search);
-                shown = (q.get('run') || '') + '|' + (q.get('lib') || '');
+                shown = [q.get('run') || '', q.get('lib') || '', q.get('lang') || ''].join('|');
             }
         } catch (e) { /* not loaded yet */ }
-        if (frame.getAttribute('src') && shown === source + '|' + lib && !Object.keys(params).length) return;
-        // The dashboard's own ?ref= and ?line= go to the page too. ?pr= is in the box already.
+        if (frame.getAttribute('src') && shown === [source, lib, lang].join('|') && !link) return;
+        // The dashboard's own ?ref= goes to the page too. ?pr= is in the box already.
         const query = new URLSearchParams(window.location.search);
         query.delete('pr');
+        if (view) query.set('view', view);
         if (source) query.set('run', source);
         if (lib) query.set('lib', lib);
-        // A link from another check page, like {lang: 'rust'} or {api: 'MPL|aws-kms'}.
-        for (const [k, v] of Object.entries(params)) if (k !== 'lib' && v) query.set(k, v);
+        if (lang) query.set('lang', lang);
+        // Other parts of a link, like {api: 'MPL|aws-kms'}.
+        for (const [k, v] of Object.entries(params)) if (k !== 'lib' && k !== 'lang' && v) query.set(k, v);
         frame.src = page + (query.toString() ? '?' + query : '');
-        // A link's line opens once, in the first page that loads it.
-        if (query.has('line')) {
-            const top = new URLSearchParams(window.location.search);
-            top.delete('line');
-            history.replaceState(null, '', (top.toString() ? '?' + top : window.location.pathname) + window.location.hash);
-        }
     }
 
     async loadSection(section) {
@@ -300,10 +304,10 @@ class GitHubDashboard {
         }
 
         if (CHECK_FRAMES[section]) {
-            const [frame, page] = CHECK_FRAMES[section];
+            const [frame, page, view] = CHECK_FRAMES[section];
             const params = this.checkParams || {};
             this.checkParams = null;
-            this.loadFrame(document.getElementById(frame), page, params);
+            this.loadFrame(document.getElementById(frame), page, params, view);
             return;
         }
 
@@ -1358,13 +1362,13 @@ class GitHubDashboard {
         return el;
     }
 
-    // A link that opens this PR on the PR Review page.
+    // A link that opens this PR on the All checks page.
     reviewLink(pr) {
         const m = (pr.html_url || '').match(/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)/);
         if (!m) return '';
         const query = new URLSearchParams(window.location.search);
         query.set('pr', `${m[1]}#${m[2]}`);
-        return `<a href="?${this.escapeHtml(query.toString())}#pr-review" class="card-body-link" onclick="event.stopPropagation()">Review it here →</a>`;
+        return `<a href="?${this.escapeHtml(query.toString())}#all-checks" class="card-body-link" onclick="event.stopPropagation()">See its checks →</a>`;
     }
 
     createPullRequestCard(pr) {

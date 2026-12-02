@@ -53,7 +53,7 @@ async function open(cells, query = "", replies = {}) {
   const posted = [];
   const fetch = async url => {
     const reply = replies[url.replace("https://api.github.com/", "")];
-    return { ok: reply !== undefined, status: reply === undefined ? 404 : 200, json: async () => structuredClone(reply), text: async () => JSON.stringify(reply) };
+    return { ok: reply !== undefined, status: reply === undefined ? 404 : 200, json: async () => structuredClone(reply), text: async () => JSON.stringify(reply) || "" };
   };
   const els = {};
   const el = id => els[id] || (els[id] = { innerHTML: "", value: "", on: {}, addEventListener(type, f) { this.on[type] = f; } });
@@ -83,18 +83,21 @@ test("the grid shows each summary's cell, and no row for a check that applies to
 
 test("a click on a cell opens that check's page for its library and language", async () => {
   const { posted, click } = await open({ rust: { lines: { state: "part", f: 0.5, text: "50%" } } }, "?lib=MPL");
-  click({ "[data-open]": { open: "coverage", lib: "MPL", lang: "rust" } });
-  assert.deepStrictEqual(posted, [{ type: "open-check", section: "coverage", params: { lib: "MPL", lang: "rust" } }]);
+  click({ "[data-open]": { open: "line-coverage", lib: "MPL", lang: "rust" } });
+  assert.deepStrictEqual(posted, [{ type: "open-check", section: "line-coverage", params: { lib: "MPL", lang: "rust" } }]);
 });
 
 test("a PR's page starts with a line about its CI checks", async () => {
   const sha = "a".repeat(40);
   const { els } = await open({}, "?lib=MPL&run=" + encodeURIComponent("aws/aws-crypto-tools-rust#7"), {
     "repos/aws/aws-crypto-tools-rust/pulls/7": { html_url: "https://github.com/x/pull/7", title: "feat: k", head: { sha }, body: "" },
+    "repos/aws/aws-crypto-tools-rust/pulls/7/files?per_page=100&page=1": [{ filename: "mpl/src/k.rs" }],
     [`repos/aws/aws-crypto-tools-rust/commits/${sha}/check-runs?per_page=100&page=1`]: { check_runs: [
       { id: 1, name: "Build", status: "completed", conclusion: "failure" }, { id: 2, name: "Lint", status: "completed", conclusion: "success" }] },
   });
   await new Promise(r => setTimeout(r, 50));
   assert.match(els.body.innerHTML, /<div class="status bad" title="aws-crypto-tools-rust#7: Build">✗ 1 check failed/);
+  // The PR changes only mpl/, so only the MPL's rust code shows.
+  assert.match(els.body.innerHTML, /<thead><tr><th><\/th><th>rust<\/th><\/tr><\/thead>/);
   assert.match(els.from.innerHTML, /aws-crypto-tools-rust#7<\/a>/);
 });

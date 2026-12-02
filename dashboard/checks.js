@@ -95,11 +95,43 @@ function libraryBox(select, onChange, only = null) {
   return select.value;
 }
 
+// ---------- the Language box ----------
+// The same as the Library box, for one language: ?lang= in the URL, else the one picked last in this tab,
+// else all of them ("").
+const LANGUAGES = [...new Set(IMPLEMENTATIONS.map(i => i.lang))].sort();
+const LANGUAGE_KEY = "checksLanguage";
+function readLanguage() {
+  const q = new URLSearchParams(location.search).get("lang");
+  const v = q !== null ? q : sessionStorage.getItem(LANGUAGE_KEY) || "";
+  return LANGUAGES.includes(v) ? v : "";
+}
+function writeLanguage(v) {
+  v ? sessionStorage.setItem(LANGUAGE_KEY, v) : sessionStorage.removeItem(LANGUAGE_KEY);
+  const q = new URLSearchParams(location.search);
+  v ? q.set("lang", v) : q.delete("lang");
+  history.replaceState(null, "", "?" + q + location.hash);
+}
+function languageBox(select, onChange, only = null) {
+  const names = LANGUAGES.filter(n => !only || only.includes(n));
+  select.innerHTML = `<option value="">All languages</option>` + names.map(n => `<option>${n}</option>`).join("");
+  select.value = names.includes(readLanguage()) ? readLanguage() : "";
+  select.addEventListener("change", () => { writeLanguage(select.value); onChange(select.value); });
+  return select.value;
+}
+
+// ---------- what a grid shows ----------
+// The libraries and languages a grid shows: the ones the Library and Language boxes pick and, for a PR,
+// only the code in its scope (scopeFor). A library with none of its code shown is left out.
+function gridOf(scope, lib = "", lang = "") {
+  const impls = IMPLEMENTATIONS.filter(i => (!lib || i.lib === lib) && (!lang || i.lang === lang) && (!scope || scope.has(i.lib + "|" + i.lang)));
+  return { libs: LIBRARIES.map(l => l.name).filter(n => impls.some(i => i.lib === n)), langs: [...new Set(impls.map(i => i.lang))].sort(), impls };
+}
+
 // ---------- links between check pages ----------
-// Opens another check page in the dashboard: section is its sidebar section, like "coverage", and params
-// go in its URL, like {lib: "MPL", lang: "rust"}. The PR box is shared already.
+// Opens another check page in the dashboard: section is its sidebar section, like "line-coverage", and
+// params go in its URL, like {lib: "MPL", lang: "rust"}, which its Library and Language boxes start at.
+// The boxes of other pages stay as they were. The PR box is shared already.
 function openCheck(section, params = {}) {
-  if (params.lib !== undefined) writeLibrary(params.lib || "");
   if (window.parent !== window) {
     window.parent.postMessage({ type: "open-check", section, params }, location.origin);
     return;
@@ -116,21 +148,23 @@ function openCheck(section, params = {}) {
 //   na    does not apply             load  still loading       err  could not be read
 //   empty this library has no code in this language
 const STATE_NAMES = { pass: "all good", part: "partly", zero: "none yet", fail: "failed", warn: "known bugs", blue: "exception",
-  none: "not set up", na: "doesn't apply", load: "loading", err: "couldn't read" };
+  none: "not set up", na: "doesn't apply", empty: "no code", load: "loading", err: "couldn't read" };
+// These states say the same words in every cell, so no cell of the grid is blank.
+const STATE_TEXT = { none: "not set up", na: "doesn't apply", empty: "no code" };
 // attrs goes on the <td>; a cell with sel set gets the outline of the cell the reader clicked.
 function cellHtml(c, attrs = "") {
-  if (!c || c.state === "empty") return `<td></td>`;
+  c = c || { state: "empty" };
   const style = c.state === "part" ? ` style="--f:${(+c.f || 0).toFixed(2)}"` : "";
   const title = c.title ? ` title="${escHtml(c.title)}"` : "";
   const spin = c.state === "load" ? '<i class="spin"></i>' : "";
   const sub = c.sub ? `<small>${escHtml(c.sub)}</small>` : "";
-  // A cell with no text, like bare "not set up" stripes, keeps the height of one line.
-  const text = c.text ? escHtml(c.text) : "&nbsp;";
+  // A loading cell with no text keeps the height of one line.
+  const text = STATE_TEXT[c.state] || (c.text ? escHtml(c.text) : "&nbsp;");
   return `<td ${attrs}><span class="cell v-${c.state}${c.sel ? " sel" : ""}"${style}${title}>${spin}${text}${sub}</span></td>`;
 }
 // One line naming the states the cells on screen are in, in a fixed order.
 function legendHtml(states) {
-  const order = ["pass", "part", "zero", "warn", "fail", "blue", "none", "na", "err"];
+  const order = ["pass", "part", "zero", "warn", "fail", "blue", "none", "na", "empty", "err"];
   const shown = order.filter(s => states.has(s));
   return shown.length ? `<div class="legend">${shown.map(s => `<span><i class="v-${s}"${s === "part" ? ' style="--f:.5"' : ""}></i>${STATE_NAMES[s]}</span>`).join("")}</div>` : "";
 }
@@ -185,6 +219,54 @@ function prsFor(source) {
   return prsOnce.get(key);
 }
 
+// The files one of prsFor's PRs changes: GitHub's list of {filename, patch}. GitHub leaves out the patch
+// of a file too big to show.
+const prFileList = p => memo(`files:${p.repo}#${p.n}`, () => pages(`repos/${p.repo}/pulls/${p.n}/files`, null, 30));
+
+// The line numbers that one file's patch adds or changes, in the PR's version of the file.
+function addedLines(patch) {
+  const out = new Set();
+  let n = 0;
+  for (const line of String(patch).split("\n")) {
+    const hunk = line.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
+    if (hunk) n = +hunk[1];
+    else if (line.startsWith("+")) out.add(n++);
+    else if (line.startsWith(" ")) n++;
+  }
+  return out;
+}
+// The lines one of prsFor's PRs adds or changes: Map(path -> Set of line numbers), or null for a file
+// whose patch GitHub left out.
+const prChanges = p => memo(`changes:${p.repo}#${p.n}`, async () =>
+  new Map((await prFileList(p)).map(f => [f.filename, typeof f.patch === "string" ? addedLines(f.patch) : null])));
+
+// Whether a changed file is code that a library ships: a source file outside the folders of tests, test
+// servers, examples and benchmarks.
+const SOURCE_FILE = /\.(rs|java|kt|py|js|mjs|ts|go|cs|c|h|cc|cpp|hpp|dfy|smithy)$/;
+const NOT_SHIPPED = /(^|\/)([\w-]*test-server[\w-]*|tests?|test-?vectors|examples?|benches|benchmarks?|fuzz)\/|_test\.go$/i;
+const isLibraryCode = f => SOURCE_FILE.test(f) && !NOT_SHIPPED.test(f);
+
+// The code a PR box value is about, as a Set of "library|language" keys, or null for main (all of it):
+// the code in the PR's repository and in the repositories of the PRs its Test-Server-Override line names.
+// In each repository, that is the code whose source files the PR changes.
+// A PR that changes only tests, test servers or examples is about the code whose folders hold them.
+// One that changes no library's folder, like a CI change, is about all of the repository's code.
+// A commons PR that names no PRs changes the tests every language runs, so it is about all of it.
+async function scopeFor(source) {
+  if (!source || !parsePR(source)) return null;
+  const prs = await prsFor(source), keys = new Set();
+  for (const p of prs) {
+    const impls = IMPLEMENTATIONS.filter(i => i.repo === p.repo);
+    if (!impls.length) continue;
+    const files = (await prFileList(p)).map(f => f.filename);
+    const changing = test => impls.filter(i => files.some(f => ownsFile(i, f) && test(f)));
+    const about = [changing(isLibraryCode), changing(() => true), impls].find(list => list.length);
+    for (const i of about) keys.add(i.lib + "|" + i.lang);
+  }
+  if (!keys.size && prs.length && prs[0].repo === COMMONS_REPO) for (const i of IMPLEMENTATIONS) keys.add(i.lib + "|" + i.lang);
+  return keys;
+}
+
 // ---------- artifacts ----------
 // Where each implementation's own artifacts are: on main, the newest one of a name on its repository's
 // default branch; for a PR, the newest one of a name on the PR's head commit. They use loader.js's
@@ -192,12 +274,14 @@ function prsFor(source) {
 const once = new Map();
 const memo = (key, fn) => once.get(key) || once.set(key, fn()).get(key);
 const defaultBranch = repo => memo("branch:" + repo, async () => (await ghJson(`repos/${repo}`)).default_branch);
+// Every page of a GitHub list; key names the list in each response, or null when the response is the list.
 async function pages(path, key, max) {
   const out = [];
   for (let page = 1; page <= max; page++) {
     const j = await ghJson(`${path}${path.includes("?") ? "&" : "?"}per_page=100&page=${page}`);
-    out.push(...j[key]);
-    if (j[key].length < 100) break;
+    const list = key ? j[key] : j;
+    out.push(...list);
+    if (list.length < 100) break;
   }
   return out;
 }
@@ -240,7 +324,8 @@ async function artifactFor(repo, name, source) {
 const summaries = {};
 
 const Checks = { REPO_RUST, REPO_ESDK, REPO_MPL, REPO_DBESDK, SPEC_REPORT, LIBRARIES, LIBRARY, IMPLEMENTATIONS, implementationsOf,
-  implementationOf, ownsFile, readLibrary, writeLibrary, libraryBox, openCheck, STATE_NAMES, cellHtml, legendHtml,
+  implementationOf, ownsFile, readLibrary, writeLibrary, libraryBox, LANGUAGES, readLanguage, writeLanguage, languageBox, gridOf,
+  addedLines, prChanges, isLibraryCode, scopeFor, openCheck, STATE_NAMES, cellHtml, legendHtml,
   shareCell, fmt, plural, COMMONS_REPO, parsePR, sourceHtml, fromHtml, prsFor, defaultBranch, artifactOnMain, artifactsOnCommit, artifactFor, summaries };
 if (typeof module !== "undefined") module.exports = Checks;
 else window.Checks = Checks;

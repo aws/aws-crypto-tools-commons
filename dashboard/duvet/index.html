@@ -7,7 +7,6 @@
 <style>
   .bar input[type=checkbox] { margin:0; }
   main.split.open { --left:minmax(0, .8fr); }
-  .grid td.sel .cell { outline:2px solid #fff; outline-offset:-2px; }
   .grid thead th a { color:var(--text); }
   .grid thead th.on, .grid thead th.on a { color:var(--blue); }
   .grid thead th small { display:block; font-weight:400; }
@@ -79,23 +78,35 @@
   .ldhead { display:flex; gap:3px; justify-content:flex-end; font-size:10px; color:var(--dim); }
   .ldhead span { width:12px; writing-mode:vertical-rl; transform:rotate(180deg); height:64px; }
   .pane h2 { margin-top:4px; }
+  body.reach .duvet-only { display:none; }
+  #crumbs:not(:empty) { margin-top:18px; }
+
+  /* The test reach list: one row per test annotation. */
+  .res { font-size:11px; white-space:nowrap; }
+  .res.bad { color:#e3b341; } .res.ok { color:#56d364; } .res.dim { color:var(--dim); }
+  .list td.req { min-width:240px; max-width:420px; }
+  .list td.test code { word-break:break-all; }
+  .list td.req .q { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
 </style>
 </head>
 <body class="fill">
 <header class="bar">
-  <h1>Duvet</h1>
+  <h1 id="title">Duvet</h1>
   <label>Library <select id="lib"></select></label>
+  <label>Language <select id="lang"></select></label>
   <label>PR <input type="text" id="source" placeholder="main, or paste a PR"></label>
-  <label>Find requirement <input type="text" class="short" id="search" placeholder="frame length"></label>
-  <label><input type="checkbox" id="mustOnly"> MUST only</label>
+  <label class="duvet-only">Find requirement <input type="text" class="short" id="search" placeholder="frame length"></label>
+  <label class="duvet-only"><input type="checkbox" id="mustOnly"> MUST only</label>
   <span class="from" id="from"></span>
 </header>
 <main class="split">
   <div class="scroll" id="left"><div class="page">
-    <div id="crumbs"></div>
+    <div id="msg"></div>
     <div id="prline"></div>
-    <table class="grid" id="matrix"></table>
+    <table class="grid" id="grid"></table>
     <div id="legend"></div>
+    <div id="crumbs"></div>
+    <table class="grid" id="matrix"></table>
     <div id="lists"></div>
   </div></div>
   <div class="divider" id="divider"></div>
@@ -110,29 +121,66 @@ const esc = escHtml;
 const D = Checks.summaries.duvet;
 const KIND = { C:"code", T:"test", I:"implied", E:"exception", D:"todo" };
 
-// Every count in this page's grids comes from the Duvet summary (../summaries/duvet.js), which All checks
-// reads too. The overview has a column per language. A library's view has a column per duvet report, so
-// the languages built from one Dafny repository share one column, dafny.
+// This file is two pages, which both read the Duvet summary (../summaries/duvet.js), the same code that
+// draws All checks' Duvet and Duvet test reach rows:
+//   Duvet (no ?view=)            the grid's cells are the summary's duvet cells. A library's detail is a
+//                                table of its specs, and a spec opens its requirements in the side pane.
+//   Duvet test reach (?view=reach) the grid's cells are the summary's reach cells. A library's detail lists
+//                                its test annotations and whether each test runs the code it cites.
+// The grid has a row per library and a column per language, picked by the Library and Language boxes and,
+// for a PR, cut to the code the PR is about (Checks.scopeFor). A library's spec table has a column per
+// duvet report, so the languages built from one Dafny repository share one column, dafny.
+const VIEW = new URLSearchParams(location.search).get("view") === "reach" ? "reach" : "duvet";
+const TITLE = VIEW === "reach" ? "Duvet test reach" : "Duvet";
+document.title = `${TITLE} · Crypto Tools Dashboard`;
+$("title").textContent = TITLE;
+document.body.classList.toggle("reach", VIEW === "reach");
+
 const LIBS = Checks.LIBRARIES.map(l => l.name);
-const LANGS = sortLangs(new Set(Checks.IMPLEMENTATIONS.map(i => i.lang)));
+// Code with no spec folder (Primitives) is outside duvet, as on All checks.
+const hasDuvet = impl => (impl.duvetSpecs || Checks.LIBRARY[impl.lib].specs).length > 0;
+const hasSpec = lib => Checks.implementationsOf(lib).some(hasDuvet);
+const LANGS = [...new Set(Checks.IMPLEMENTATIONS.filter(hasDuvet).map(i => i.lang))];
 
 // ---------- loading ----------
-// source is the PR box's pull request, or "" for main. datas[lib] is the summary's data for it.
-let source = "";
+// source is the PR box's pull request, or "" for main. scope is the code the PR is about: undefined while
+// it is read, null on main. datas[lib] is the summary's data for the library.
+let source = "", scope = null, scopeError = null, loadKey = 0;
 const datas = {};
-function loadAll() {
-  const mine = source;
+async function loadAll() {
+  const key = ++loadKey;
   for (const k of Object.keys(datas)) delete datas[k];
-  for (const lib of LIBS) D.load(lib, mine, d => { if (source === mine) { datas[lib] = d; draw(); } });
+  scope = source ? undefined : null;
+  scopeError = null;
+  render();
+  if (source) {
+    // Without the PR's files, the grid shows all the code.
+    try { scope = await Checks.scopeFor(source); } catch (e) { scopeError = e.message || String(e); scope = null; }
+    if (key !== loadKey) return;
+  }
+  for (const lib of Checks.gridOf(scope).libs.filter(hasSpec))
+    D.load(lib, source, d => { if (key === loadKey) { datas[lib] = d; draw(); } });
+  render();
+}
+// The libraries and languages the grid shows.
+function grid() {
+  const impls = Checks.gridOf(scope || null, ui.lib, ui.lang).impls.filter(hasDuvet);
+  return { libs: LIBS.filter(l => impls.some(i => i.lib === l)), langs: [...new Set(impls.map(i => i.lang))].sort(), impls };
 }
 // A column of the open library. r is its key once its report has loaded.
 const view = col => ({ ...col, lang:col.label, r:col.state === "done" ? col.key : undefined, isPR:!!col.n });
-const cols = () => (datas[ui.lib]?.columns || []).map(view);
+// Every column of the open library, and the ones for the languages the grid shows.
+const allCols = () => (datas[ui.lib]?.columns || []).map(view);
+function cols() {
+  const langs = grid().impls.filter(i => i.lib === ui.lib).map(i => i.lang);
+  return allCols().filter(c => c.langs.some(l => langs.includes(l)));
+}
 // The column a language name opens: a Dafny-built language opens its library's dafny column.
-const columnOf = (lib, lang) => (datas[lib]?.columns || []).find(c => c.key === lang || c.label === lang || c.langs.includes(lang)) || null;
+const columnOf = (lib, lang) => (datas[lib]?.columns || D.columnsOf(lib)).find(c => c.key === lang || c.label === lang || c.langs.includes(lang)) || null;
 
 // ---------- shared helpers ----------
-const ui = { lib:"", sel:null, req:null, open:null, lang:null, search:"", mustOnly:false, gapsOnly:false, changedOnly:false, conflictsOnly:false, reachOnly:false };
+// lib and lang are the boxes. col is the spec table's column the reader looked at last.
+const ui = { lib:"", lang:"", col:null, sel:null, req:null, open:null, lang:null, search:"", mustOnly:false, gapsOnly:false, changedOnly:false, conflictsOnly:false, reachOnly:false };
 const state = D.state, isDone = D.isDone;
 // Spec quotes carry markdown links; show only the link text.
 const plain = q => q.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1");
@@ -182,25 +230,21 @@ const states = new Set();
 const put = (cell, attrs = "") => { if (cell.state !== "empty") states.add(cell.state); return Checks.cellHtml(cell, attrs); };
 const naCell = () => put({ state:"na", text:"—", title:"doesn't apply" });
 
-// ---------- overview: library × language ----------
-const ROWS = [["duvet", "Duvet"], ["reach", "Duvet test reach"]];
-const hasSpec = lib => Checks.implementationsOf(lib).some(i => (i.duvetSpecs || Checks.LIBRARY[lib].specs).length);
-function renderOverview() {
-  let h = `<thead><tr><th></th>${LANGS.map(l => `<th>${l}</th>`).join("")}</tr></thead><tbody>`;
-  for (const lib of LIBS.filter(hasSpec)) {
-    h += `<tr><th class="group" colspan="${LANGS.length + 1}" data-go data-lib="${esc(lib)}">${lib}</th></tr>`;
-    for (const [row, name] of ROWS) {
-      h += `<tr><th class="sub" data-go data-lib="${esc(lib)}">${name}</th>`;
-      for (const l of LANGS) {
-        const col = columnOf(lib, l);
-        h += put(D.cells(datas[lib], l)[row], `data-go data-lib="${esc(lib)}"${col ? ` data-c="${esc(col.key)}"` : ""}`);
-      }
-      h += `</tr>`;
+// ---------- the grid: a row per library, a column per language ----------
+// One row per library: the summary's duvet cells, or its reach cells on Duvet test reach. A click on a cell
+// sets both boxes to it.
+function renderGrid(g) {
+  const row = VIEW === "reach" ? "reach" : "duvet";
+  let h = `<thead><tr><th></th>${g.langs.map(l => `<th>${esc(l)}</th>`).join("")}</tr></thead><tbody>`;
+  for (const lib of g.libs) {
+    h += `<tr><th data-go data-lib="${esc(lib)}">${esc(lib)}</th>`;
+    for (const l of g.langs) {
+      const cell = !Checks.implementationOf(lib, l) ? { state:"empty" } : datas[lib] ? D.cells(datas[lib], l)[row] : { state:"load", text:"" };
+      h += put(cell, cell.state === "empty" ? "" : `data-go data-lib="${esc(lib)}" data-lang="${esc(l)}"`);
     }
+    h += `</tr>`;
   }
-  $("matrix").innerHTML = h + `</tbody>`;
-  $("crumbs").innerHTML = "";
-  $("lists").innerHTML = "";
+  $("grid").innerHTML = h + `</tbody>`;
 }
 
 // The bar's source, and the line under it for a commons PR's override PRs and any problem.
@@ -214,7 +258,8 @@ function renderSource() {
   if (prs.length > 1) parts.push(`Override PRs: ${prs.slice(1).map(p => `<a href="${p.url}" target="_blank">${esc(p.repo.split("/")[1])}#${p.n}</a>`).join(", ")}`);
   const err = all.find(d => d.error)?.error;
   if (err) parts.push(`<span class="errors">Could not load the PR: ${esc(err)}</span>`);
-  else if (source && !going && !all.some(d => d.columns.some(c => c.n))) parts.push(`No duvet report from this PR yet.`);
+  else if (source && !going && all.length && VIEW === "duvet" && !all.some(d => d.columns.some(c => c.n))) parts.push(`No duvet report from this PR yet.`);
+  else if (source && !going && all.length && VIEW === "reach" && !all.some(d => d.columns.some(c => c.reach?.state === "done"))) parts.push(`No test reach report from this PR yet.`);
   $("prline").className = parts.length ? "note" : "";
   $("prline").innerHTML = parts.join(" · ");
 }
@@ -234,7 +279,7 @@ function renderMatrix() {
   const groups = [...new Set(specs.map(group))];
   const tag = c => c.n ? `<small>PR #${c.n}</small>` : "";
   const head = c => {
-    const on = ui.lang === c.key ? ` class="on"` : "";
+    const on = ui.col === c.key ? ` class="on"` : "";
     const where = `${c.repo.split("/")[1]}${c.dir ? "/" + c.dir : ""}${c.label === "dafny" ? ` (${c.langs.join(", ")})` : ""}`;
     return c.r
       ? `<th${on} title="${esc(`${where}\n${c.branch} · ${c.ref.slice(0, 7)} · ${c.created.slice(0, 10)}`)}"><a href="${c.run}" target="_blank">${c.lang}</a>${tag(c)}</th>`
@@ -246,9 +291,8 @@ function renderMatrix() {
     for (const s of specs.filter(x => group(x) === g))
       h += `<tr><th data-go data-spec="${esc(s)}" title="${esc(s)}">${esc(titleOf(s))}</th>${C.map(c => specCell(c, s)).join("")}</tr>`;
   }
-  // With MUST only off, these two rows are the summary's cells, the same as on All checks.
-  h += `</tbody><tfoot><tr><th>All specs</th>${C.map(c => put(D.duvetCell(c, keep))).join("")}</tr>`
-    + `<tr><th>Duvet test reach</th>${C.map(c => put(D.reachCell(c, !!source))).join("")}</tr></tfoot>`;
+  // With MUST only off, this row is the summary's cells, the same as on All checks.
+  h += `</tbody><tfoot><tr><th>All specs</th>${C.map(c => put(D.duvetCell(c, keep))).join("")}</tr></tfoot>`;
   $("matrix").innerHTML = h;
 }
 
@@ -289,7 +333,7 @@ function compareView(s, r) {
   let h = `<a data-back>← ${esc(titleOf(s))}</a>
     <h2>${esc(r.sec)}</h2><div class="dim">${esc(s)} · <span class="pill">${r.lvl}</span></div>
     <div class="quote">${esc(plain(r.q))}</div>`;
-  for (const c of cols()) {
+  for (const c of allCols()) {
     if (!c.r) { h += `<div class="lang"><h4>${c.lang} <span class="st none">not set up</span></h4></div>`; continue; }
     const x = index(c).get(k), st = state(x);
     h += `<div class="lang"><h4>${c.lang}${c.isPR ? ` <span class="pill">PR #${c.n}</span>` : ""} <span class="st ${st}">${STATE_LABEL[st]}</span></h4>${changeLine(c, k)}${lintLines(s, x)}${reachLines(c, s, x)}`
@@ -352,7 +396,7 @@ function lintLines(s, r) {
 // Letters for what one language has: C code, T test, I implied, E exception, D todo.
 const letters = r => r ? [...new Set(r.ann.map(a => a[0]))].sort((x, y) => "CTIED".indexOf(x) - "CTIED".indexOf(y)).join(" ") || "·" : "";
 function rmCell(c, s, r) {
-  const on = c.r && c.r === ui.lang ? " on" : "";
+  const on = c.r && c.r === ui.col ? " on" : "";
   if (!c.r) return `<td class="rm none${on}" title="${c.lang}: not set up"></td>`;
   const k = rkey(s, r), x = index(c).get(k), st = state(x), ch = change(c, k), L = D.lint(s, x), R = reachBad(c, s, x);
   const tip = [STATE_LABEL[st], ...L.conflicts.map(m => "⚠ " + m), R ? "⚠ a test doesn't run its code" : "", ...L.notes.map(m => "note: " + m), ch ? "PR: " + CHANGE[ch] : ""].filter(Boolean).join("\n");
@@ -360,7 +404,7 @@ function rmCell(c, s, r) {
 }
 // Section header: how much of the section each language has done.
 function secCell(c, s, list) {
-  const on = c.r && c.r === ui.lang ? " on" : "";
+  const on = c.r && c.r === ui.col ? " on" : "";
   if (!hasSpecs(c) || (!c.specs[s] && !c.base?.specs?.[s])) return `<td class="rm none${on}"></td>`;
   const xs = list.map(r => state(index(c).get(rkey(s, r)))).filter(x => x !== "na");
   if (!xs.length) return `<td class="rm na${on}"></td>`;
@@ -369,14 +413,14 @@ function secCell(c, s, list) {
 }
 // The open row: what the chosen language has, with tabs for the others.
 function rowDetail(s, r) {
-  const C = cols(), withR = C.filter(c => c.r), k = rkey(s, r);
-  const c = withR.find(x => x.r === ui.lang) || withR[0];
+  const C = allCols(), withR = C.filter(c => c.r), k = rkey(s, r);
+  const c = withR.find(x => x.r === ui.col) || withR[0];
   const tabs = C.map(o => o.r
-    ? `<span class="ptab${o === c ? " on" : ""}" data-lang="${esc(o.r)}"><i class="ld ${state(index(o).get(k))}"></i>${o.lang}</span>`
+    ? `<span class="ptab${o === c ? " on" : ""}" data-col="${esc(o.r)}"><i class="ld ${state(index(o).get(k))}"></i>${o.lang}</span>`
     : `<span class="ptab off"><i class="ld none"></i>${o.lang}</span>`).join("");
   const x = c && index(c).get(k);
   const body = !c ? "" : changeLine(c, k) + lintLines(s, x) + reachLines(c, s, x) + (x ? annLines(c, x) : `<div class="ann why">${c.lang}: not in this report.</div>`);
-  return `<tr class="open"><td colspan="${C.length + 1}"><div class="quote">${esc(plain(r.q))}</div>
+  return `<tr class="open"><td colspan="${cols().length + 1}"><div class="quote">${esc(plain(r.q))}</div>
     <div class="ptabs">${tabs}<span class="ptab cmp" data-req="${esc(k)}">Compare all ⤢</span></div>${body}</td></tr>`;
 }
 const LETTER_LEGEND = `<div class="legend"><span><i class="done"></i>done</span><span><i class="part"></i>code or test only</span><span><i class="exception"></i>exception</span><span><i class="missing"></i>nothing</span><span>C code · T test · I implied · E exception · D todo</span></div>`;
@@ -394,7 +438,7 @@ function specView(s) {
     + (nConf ? box("conflictsOnly", ui.conflictsOnly, `Only conflicts (${nConf})`) : "")
     + (nReach ? box("reachOnly", ui.reachOnly, `Only not reached (${nReach})`) : "")
     + (C.some(c => c.base) ? box("changedOnly", ui.changedOnly, `Only PR changes (${rs.filter(changed).length})`) : "")
-    + `</div>${LETTER_LEGEND}<table class="reqm"><thead><tr><th></th>${C.map(c => `<th class="${c.r && c.r === ui.lang ? "on" : ""}" ${c.r ? `data-lang="${esc(c.r)}"` : ""}>${c.lang}${c.isPR ? `<br><span class="pill">PR</span>` : ""}</th>`).join("")}</tr></thead><tbody>`;
+    + `</div>${LETTER_LEGEND}<table class="reqm"><thead><tr><th></th>${C.map(c => `<th class="${c.r && c.r === ui.col ? "on" : ""}" ${c.r ? `data-col="${esc(c.r)}"` : ""}>${c.lang}${c.isPR ? `<br><span class="pill">PR</span>` : ""}</th>`).join("")}</tr></thead><tbody>`;
   for (const sec of [...new Set(rs.map(r => r.sec))]) {
     const all = rs.filter(r => r.sec === sec), list = shown.filter(r => r.sec === sec);
     if (!list.length) continue;
@@ -411,7 +455,7 @@ function specView(s) {
 }
 
 function renderDetail() {
-  const open = !!ui.lib && !!(ui.sel || ui.search || ui.req);
+  const open = VIEW === "duvet" && !!ui.lib && !!(ui.sel || ui.search || ui.req);
   document.querySelector("main").classList.toggle("open", open);
   if (!open) { $("detail").innerHTML = ""; return; }
   let h = `<button class="close" data-close>×</button>`;
@@ -439,12 +483,6 @@ function renderLists() {
   let h = "";
   if (prRows.length) h += `<details class="fold" open><summary>What the PR changed <small>${Checks.plural(prRows.length, "requirement")}</small></summary>${table(["Language", "Change", "Section", "Requirement"], prRows.map(x =>
     `<tr data-open data-req="${esc(x.k)}"><td>${x.c.lang}</td><td><span class="chgbadge chg-${x.ch}">${CHANGE[x.ch]}</span></td><td>${esc(x.r.sec)}</td><td>${esc(plain(x.r.q))}</td></tr>`))}</details>`;
-  const unreached = C.flatMap(c => [...index(c)].flatMap(([k, r]) => {
-    const s = k.split("|")[0];
-    return keep(r) ? reachOf(c, s, r).filter(f => D.REACH_BAD.has(f.state)).map(f => ({ c, k, r, f })) : [];
-  }));
-  if (unreached.length) h += `<details class="fold" open><summary>Tests that don't run their code <small>${Checks.plural(unreached.length, "test annotation")}</small></summary>${table(["Language", "Section", "Requirement", "Test"], unreached.map(x =>
-    `<tr data-open data-req="${esc(x.k)}"><td>${x.c.lang}</td><td>${esc(x.r.sec)}</td><td>${esc(plain(x.r.q))}</td><td><code>${esc((x.f.tests || []).join(", "))}</code></td></tr>`))}</details>`;
   const exc = C.flatMap(c => [...index(c)].filter(([, r]) => state(r) === "exception" && keep(r)).map(([k, r]) => ({ c, k, r })));
   h += `<details class="fold"><summary>Exceptions <small>${Checks.fmt(exc.length)}</small></summary>${table(["Language", "Section", "Requirement", "Why"], exc.map(x =>
     `<tr data-open data-req="${esc(x.k)}"><td>${x.c.lang}</td><td>${esc(x.r.sec)}</td><td>${esc(plain(x.r.q))}</td><td class="why">${esc(x.r.ann.find(a => a[0] === "E")[3])}</td></tr>`))}</details>`;
@@ -456,6 +494,44 @@ function renderLists() {
   $("lists").innerHTML = h;
 }
 
+// ---------- Duvet test reach: one library's test annotations ----------
+// Each finding of a reach report is one test annotation: whether its test runs the code under the
+// implementation annotation of the requirement it cites. The ones that don't come first.
+const REACH_ORDER = { "never-reaches":0, "no-region":1, "not-run":2, "no-coverage":3, ok:4 };
+const REACH_LABEL = { "never-reaches":"doesn't run the code", "no-region":"no code to run", "not-run":"not run",
+  "no-coverage":"no coverage yet", ok:"runs the code" };
+const reachClass = st => D.REACH_BAD.has(st) ? "bad" : st === "ok" ? "ok" : "dim";
+// "spec/client-apis/encrypt.md#behavior" -> "client-apis/encrypt#behavior".
+const targetName = t => t.replace(/^(spec|specification|aws-encryption-sdk-specification)\//, "").replace(/\.md#/, "#");
+function renderReach() {
+  if (!ui.lib) { $("lists").innerHTML = ""; return; }
+  const C = cols().filter(c => c.reach);
+  if (!C.length) { $("lists").innerHTML = `<div class="note">No test reach check for this code.</div>`; return; }
+  const waiting = C.filter(c => c.reach.state !== "done").map(c => `${c.lang}: ${c.reach.state === "load" ? "loading"
+    : c.reach.state === "err" ? "couldn't read" : c.reach.why || "not set up"}`);
+  const rows = C.flatMap(c => c.reach.state === "done" ? c.reach.findings.map(f => ({ c, f })) : [])
+    .sort((a, b) => REACH_ORDER[a.f.state] - REACH_ORDER[b.f.state] || a.f.test_annotation.path.localeCompare(b.f.test_annotation.path) || a.f.test_annotation.line - b.f.test_annotation.line);
+  const many = C.length > 1;
+  let h = waiting.length ? `<div class="note">${esc(waiting.join(" · "))}</div>` : "";
+  if (rows.length) {
+    h += `<h2>Test annotations <small>${Checks.fmt(rows.length)}</small></h2><table class="list"><tr>${many ? "<th>Language</th>" : ""}<th>Result</th><th>Test annotation</th><th>Test</th><th>Requirement</th><th>Code</th></tr>`
+      + rows.map(({ c, f }) => {
+        const t = f.test_annotation, rep = c.reach;
+        const code = f.state === "ok" || f.state === "never-reaches"
+          ? f.implementations.filter(i => i.region).map(i => `<a href="${blobLink(rep.repository, rep.commit, i.path, i.region[0], i.region[1])}" target="_blank"><code>${esc(i.path.split("/").pop())}:${i.region[0]}–${i.region[1]}</code></a>`).join(", ")
+          : `<span class="why">${esc(f.detail || "")}</span>`;
+        return `<tr>${many ? `<td>${esc(c.lang)}</td>` : ""}<td><span class="res ${reachClass(f.state)}">${REACH_LABEL[f.state] || esc(f.state)}</span></td>`
+          + `<td><a href="${blobLink(t.repository, t.commit, t.path, t.line, t.end)}" target="_blank"><code>${esc(t.path.split("/").pop())}:${t.line}</code></a></td>`
+          + `<td class="test"><code>${esc((f.tests || []).join(", "))}</code></td>`
+          + `<td class="req"><div class="dim">${esc(targetName(f.requirement.target))}</div><div class="q" title="${esc(f.requirement.quote)}">${esc(plain(f.requirement.quote))}</div></td>`
+          + `<td>${code}</td></tr>`;
+      }).join("") + `</table>`;
+  } else if (!waiting.length) {
+    h += `<div class="note">${C.some(c => c.reach.mode === "changed") ? "The PR changes no test annotation." : "No test annotation to check."}</div>`;
+  }
+  $("lists").innerHTML = h;
+}
+
 // Loads finish one by one; draw at most once a frame.
 let queued = false;
 function draw() {
@@ -463,56 +539,69 @@ function draw() {
   queued = true;
   requestAnimationFrame(() => { queued = false; render(); });
 }
+function clearBody() { for (const id of ["grid", "legend", "crumbs", "matrix", "lists"]) $(id).innerHTML = ""; }
 function render() {
   $("search").disabled = !ui.lib;
   states.clear();
   renderSource();
-  if (!ui.lib) renderOverview();
-  else if (!cols().length) {
-    renderTop();
-    $("matrix").innerHTML = "";
-    $("lists").innerHTML = `<div class="note">${esc(ui.lib)} has no spec.</div>`;
-  } else { renderTop(); renderMatrix(); renderLists(); }
+  $("msg").className = "";
+  $("msg").innerHTML = scopeError ? `<div class="errors">Couldn't read what the PR changes: ${esc(scopeError)}</div>` : "";
+  if (scope === undefined) {
+    clearBody();
+    $("msg").innerHTML = `<div class="note"><i class="spin"></i>Reading what the PR changes…</div>`;
+    renderDetail();
+    return;
+  }
+  const g = grid();
+  if (!g.libs.length) {
+    clearBody();
+    const none = source && !Checks.gridOf(scope).impls.some(hasDuvet);
+    $("msg").innerHTML += `<div class="note">${none ? "This PR changes none of the code that has a spec." : "No code of this library in this language."}</div>`;
+    renderDetail();
+    return;
+  }
+  renderGrid(g);
+  if (VIEW === "reach") { $("crumbs").innerHTML = ""; $("matrix").innerHTML = ""; renderReach(); }
+  else if (!ui.lib || !cols().length) { $("crumbs").innerHTML = ""; $("matrix").innerHTML = ""; $("lists").innerHTML = ""; }
+  else { renderTop(); renderMatrix(); renderLists(); }
   $("legend").innerHTML = Checks.legendHtml(states);
   renderDetail();
 }
-// The language in the URL (?lang=) is a language name; a dafny column writes its first language.
-function writeLang(key) {
-  const q = new URLSearchParams(location.search), col = (datas[ui.lib]?.columns || []).find(x => x.key === key);
-  col ? q.set("lang", col.langs[0]) : q.delete("lang");
-  history.replaceState(null, "", "?" + q + location.hash);
-}
-function openLib(lib, lang) {
-  ui.lib = lib; ui.lang = lang || null; ui.sel = ui.req = ui.open = null; ui.search = ""; $("search").value = "";
-  $("lib").value = lib;
-  Checks.writeLibrary(lib);
-  writeLang(ui.lang);
+
+// Sets the Library and Language boxes, as a click on a grid cell does, and shows what they pick.
+function setBoxes(lib, lang) {
+  ui.lib = lib; ui.lang = lang;
+  $("lib").value = lib; $("lang").value = lang;
+  Checks.writeLibrary(lib); Checks.writeLanguage(lang);
+  ui.col = lib && lang ? columnOf(lib, lang)?.key || null : null;
+  ui.sel = ui.req = ui.open = null; ui.search = ""; $("search").value = "";
   render();
 }
 
-Checks.libraryBox($("lib"), lib => openLib(lib));
+ui.lib = Checks.libraryBox($("lib"), lib => setBoxes(lib, ui.lang), LIBS.filter(hasSpec));
+ui.lang = Checks.languageBox($("lang"), lang => setBoxes(ui.lib, lang), LANGS);
+ui.col = ui.lib && ui.lang ? columnOf(ui.lib, ui.lang)?.key || null : null;
+$("grid").onclick = e => {
+  const t = e.target.closest("[data-lib]");
+  if (t) setBoxes(t.dataset.lib, t.dataset.lang || ui.lang);
+};
 $("matrix").onclick = e => {
-  if (!ui.lib) {
-    const t = e.target.closest("[data-lib]");
-    if (t) openLib(t.dataset.lib, t.dataset.c);
-    return;
-  }
   const c = e.target.closest("[data-s]"), th = e.target.closest("th[data-spec]");
   const s = c ? c.dataset.s : th && th.dataset.spec;
   if (!s) return;
-  ui.sel = { s, c:c && c.dataset.c }; ui.lang = c ? c.dataset.c : ui.lang; ui.open = null; ui.req = null; ui.search = ""; $("search").value = "";
-  writeLang(ui.lang); render();
+  ui.sel = { s, c:c && c.dataset.c }; ui.col = c ? c.dataset.c : ui.col; ui.open = null; ui.req = null; ui.search = ""; $("search").value = "";
+  render();
 };
 document.body.addEventListener("click", e => {
-  if (e.target.closest("[data-home]")) { openLib(""); return; }
+  if (e.target.closest("[data-home]")) { setBoxes("", ""); return; }
   if (e.target.closest("[data-close]")) { ui.sel = ui.req = null; ui.search = ""; $("search").value = ""; render(); return; }
   if (e.target.closest("[data-back]")) {
     // Back from a requirement opened from the lists goes to its spec.
     if (!ui.sel && !ui.search) ui.sel = { s:ui.req.split("|")[0] };
     ui.req = null; renderDetail(); return;
   }
-  const lt = e.target.closest("[data-lang]");
-  if (lt && $("detail").contains(lt)) { ui.lang = lt.dataset.lang; writeLang(ui.lang); renderDetail(); return; }
+  const lt = e.target.closest("[data-col]");
+  if (lt && $("detail").contains(lt)) { ui.col = lt.dataset.col; renderDetail(); return; }
   const row = e.target.closest("[data-row]");
   if (row) { ui.open = ui.open === row.dataset.row ? null : row.dataset.row; renderDetail(); return; }
   const rq = e.target.closest("[data-req]");
@@ -533,7 +622,7 @@ $("source").onchange = e => {
   const v = e.target.value.trim();
   writeSource(v);
   source = prOnly(v); ui.sel = ui.req = ui.open = null;
-  loadAll(); render();
+  loadAll();
 };
 
 // The divider between the grid and the pane drags to resize them.
@@ -548,15 +637,12 @@ $("divider").addEventListener("mousedown", e => {
 });
 
 if (!localStorage.getItem("github-dashboard-token")) {
-  $("crumbs").className = "note";
-  $("crumbs").innerHTML = "Add a GitHub token on the dashboard's Settings page.";
+  $("msg").innerHTML = `<div class="note">Add a GitHub token on the dashboard's Settings page.</div>`;
 } else {
   const start = readSource();
   $("source").value = start;
   source = prOnly(start);
   loadAll();
-  const lib = Checks.readLibrary(), lang = new URLSearchParams(location.search).get("lang");
-  openLib(lib, lib && lang ? columnOf(lib, lang)?.key : null);
 }
 </script>
 </body>

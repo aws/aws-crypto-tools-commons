@@ -52,10 +52,12 @@ function casesCell(x, lang, lib) {
   const title = `${lang} in ${lib}\n${C.fmt(p)} passed, ${C.fmt(f)} failed\n${C.fmt(x.bugRuns)} skipped for a known bug`
     + `\n${C.fmt(other)} skipped for another reason\n${C.fmt(gated)} not supported`
     + (x.bugs.length ? `\nKnown bugs: ${x.bugs.join(", ")}` : "");
+  // Every cell that ran says how many known bugs its server has, 0 too.
+  const sub = C.plural(x.bugs.length, "known bug");
   if (!p && !f) return { state: "zero", text: "none ran", title };
-  if (f) return { state: "fail", text: `${C.fmt(f)} failed`, title };
-  if (x.bugs.length) return { state: "warn", text: `${C.fmt(p)} passed`, sub: C.plural(x.bugs.length, "known bug"), title };
-  return { state: "pass", text: `${C.fmt(p)} passed`, title };
+  if (f) return { state: "fail", text: `${C.fmt(f)} failed`, sub, title };
+  if (x.bugs.length) return { state: "warn", text: `${C.fmt(p)} passed`, sub, title };
+  return { state: "pass", text: `${C.fmt(p)} passed`, sub, title };
 }
 
 C.summaries.tests = {

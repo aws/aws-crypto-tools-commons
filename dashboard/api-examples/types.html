@@ -362,7 +362,7 @@ function chip(key, l, row, text) {
   if (failed) onScreen.add("failed");
   if (moved(row)) onScreen.add("moved");
   return `<span class="chip b${level(row.calls)}${warn ? " warn" : ""}${failed ? " failed" : ""}"${hover ? ` title="${esc(hover)}"` : ""} `
-    + `data-key="${esc(key)}" data-lang="${l}" data-type="${esc(row.type)}">${esc(text)}${warn ? " ⚠" : ""}${failed ? " ✗" : ""}${moved(row)}</span>`;
+    + `data-key="${esc(key)}" data-lang="${esc(l)}" data-type="${esc(row.type)}">${esc(text)}${warn ? " ⚠" : ""}${failed ? " ✗" : ""}${moved(row)}</span>`;
 }
 
 function propButton(key) {
@@ -555,7 +555,7 @@ function runText(run) {
 }
 
 // A link that opens a type, or a group of types, in the type explorer, which takes over the main view.
-const typeLink = (l, type, text) => `<a class="go" data-x="type" data-lang="${l}" data-type="${esc(type)}">${esc(text || type)}</a>`;
+const typeLink = (l, type, text) => `<a class="go" data-x="type" data-lang="${esc(l)}" data-type="${esc(type)}">${esc(text || type)}</a>`;
 const groupLink = (handle, text) => `<a class="go" data-x="group" data-handle="${esc(handle)}">${esc(text)}</a>`;
 // A type without & and Arc<>, like RawAesKeyring for &RawAesKeyring.
 const baseType = type => type.replace(/^&/, "").replace(/^Arc<(.*)>$/, "$1");
@@ -679,7 +679,7 @@ function usesOf(l, type) {
 function graphHtml(l, left, middle, uses) {
   for (const { row } of uses) onScreen.add("b" + level(row.calls));
   const targets = uses.length ? uses.map(({ a, o, row }) =>
-    `<a class="node opt go" data-go="chip" data-key="${esc(o.key)}" data-lang="${l}" data-type="${esc(row.type)}">`
+    `<a class="node opt go" data-go="chip" data-key="${esc(o.key)}" data-lang="${esc(l)}" data-type="${esc(row.type)}">`
     + `<span class="chip b${level(row.calls)}">${esc(LEVEL[level(row.calls)])}</span> ${esc(a.name)} · <b>${esc(o.names[l] || o.name)}</b>`
     + `${row.type !== middle ? ` <small>as ${esc(row.type)}</small>` : ""}</a>`).join("") : `<span class="ev">No option takes it.</span>`;
   return `<div class="graph">${left ? `<div class="col">${left}</div><span class="arrow">→</span>` : ""}`
@@ -701,7 +701,7 @@ function typeHtml(view) {
     const forms = [base, `&${base}`, `Arc<${base}>`].filter(t => t !== type && usesOf(l, t).length);
     if (forms.length) html += `<p>Also held as ${forms.map(t => typeLink(l, t)).join(", ")}.</p>`;
     const builds = Object.values(catalog).flat().find(a => a.calls.rust && a.calls.rust.split("::")[0] === base);
-    if (builds) html += `<p>Its options: <a class="go" data-go="api" data-lib="${builds.lib}" data-id="${esc(builds.id)}">${esc(builds.name)}</a></p>`;
+    if (builds) html += `<p>Its options: <a class="go" data-go="api" data-lib="${esc(builds.lib)}" data-id="${esc(builds.id)}">${esc(builds.name)}</a></p>`;
   }
   return html;
 }
@@ -744,7 +744,7 @@ function explorerView() {
   const view = explorer[explorer.length - 1];
   const back = explorer.length > 1 ? `<button class="btn" data-xback>← Back</button> ` : "";
   const body = { types: typesHtml, type: typeHtml, group: groupHtml }[view.show](view);
-  return `<div class="crumbs">${back}<a class="go" data-x="types" data-lang="${view.lang || "rust"}">All types</a>`
+  return `<div class="crumbs">${back}<a class="go" data-x="types" data-lang="${esc(view.lang || "rust")}">All types</a>`
     + ` · <a class="go" data-xclose>Back to the options</a></div>` + body;
 }
 

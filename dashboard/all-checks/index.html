@@ -9,6 +9,7 @@
 <header class="bar">
   <h1>All checks</h1>
   <label>Library <select id="lib"></select></label>
+  <label>Language <select id="lang"></select></label>
   <label>PR <input type="text" id="source" placeholder="main, or paste a PR"></label>
   <span class="from" id="from"></span>
 </header>
@@ -28,33 +29,43 @@
 // Every check, for each library's code in every language, on one page: a block of rows per library, a
 // row per check and a column per language. Each row's cells come from that check's summary in
 // ../summaries/, the same code that draws the check's own page, so the two always show the same cell.
-// A click on a cell opens the check's page for that library and language.
+// A click on a cell opens the check's page for that library and language. The Library and Language boxes
+// pick what shows; a PR shows only the code it is about (Checks.scopeFor).
 
 const $ = id => document.getElementById(id);
 const esc = escHtml;
 const F = AllChecks;
 
-const ui = { lib: Checks.readLibrary(), source: readSource() };
-// What each summary read, by library: datas[lib][summary id]. ci is the PR's CI checks line.
-let datas = {}, ci = null, loadKey = null;
+const ui = { lib: Checks.readLibrary(), lang: Checks.readLanguage(), source: readSource() };
+// What each summary read, by library: datas[lib][summary id]. ci is the PR's CI checks line. scope is the
+// code a PR is about: undefined while it is read, null on main.
+let datas = {}, ci = null, loadKey = null, scope = null, scopeError = null;
 
-function load() {
-  const key = ui.lib + "|" + ui.source;
-  if (key === loadKey) return;
+async function load() {
+  const key = ui.lib + "|" + ui.lang + "|" + ui.source;
+  if (key === loadKey) return draw();
   loadKey = key;
   datas = {};
   ci = null;
+  scope = ui.source ? undefined : null;
+  scopeError = null;
   draw();
   if (!token()) return;
   if (ui.source && !Checks.parsePR(ui.source)) return draw();
-  for (const lib of libs()) {
+  if (ui.source) {
+    loadCi(key);
+    // Without the PR's files, the grid shows all the code.
+    try { scope = await Checks.scopeFor(ui.source); } catch (e) { scopeError = e.message || String(e); scope = null; }
+    if (loadKey !== key) return;
+  }
+  for (const lib of grid().libs) {
     datas[lib] = {};
     for (const id of F.SUMMARIES) {
       const update = data => { if (loadKey === key) { datas[lib][id] = data; later(); } };
       Checks.summaries[id].load(lib, ui.source, update).then(update, e => update({ error: e.message || String(e) }));
     }
   }
-  if (ui.source) loadCi(key);
+  draw();
 }
 
 // The CI checks on the PR's head, and on each PR its Test-Server-Override line names.
@@ -76,7 +87,8 @@ async function loadCi(key) {
   }
 }
 
-const libs = () => Checks.LIBRARIES.map(l => l.name).filter(n => !ui.lib || n === ui.lib);
+// The libraries and languages the grid shows.
+const grid = () => Checks.gridOf(scope || null, ui.lib, ui.lang);
 
 // Summaries report often while they load; draw at most once a frame.
 let pending = false;
@@ -91,7 +103,8 @@ function draw() {
   $("from").innerHTML = Checks.sourceHtml(ui.source);
   if (!token()) return void ($("body").innerHTML = `<div class="note">Add a GitHub token on the dashboard's Settings page.</div>`);
   if (ui.source && !Checks.parsePR(ui.source)) return void ($("body").innerHTML = `<div class="note">That is not a pull request: use a URL, owner/repo#N, or #N for commons.</div>`);
-  $("body").innerHTML = ciHtml() + gridHtml();
+  if (scope === undefined) return void ($("body").innerHTML = ciHtml() + `<div class="note"><i class="spin"></i>Reading what the PR changes…</div>`);
+  $("body").innerHTML = ciHtml() + (scopeError ? `<div class="errors">Couldn't read what the PR changes: ${esc(scopeError)}</div>` : "") + gridHtml();
 }
 
 
@@ -101,20 +114,22 @@ function ciHtml() {
   if (ci.error) return `<div class="errors">${esc(ci.error)}</div>`;
   const line = F.ciLine(ci);
   return `<div class="status ${line.good === true ? "good" : line.good === false ? "bad" : ""}"${line.title ? ` title="${esc(line.title)}"` : ""}>${esc(line.text)}`
-    + (line.sub ? ` <small>${esc(line.sub)}</small>` : "") + ` <small>· <a data-page="pr-review">Review it</a></small></div>`;
+    + (line.sub ? ` <small>${esc(line.sub)}</small>` : "") + `</div>`;
 }
 
 function gridHtml() {
-  const shown = libs();
-  const langs = [...new Set(shown.flatMap(F.languagesOf))].sort();
+  const { libs: shown, langs } = grid();
+  if (!shown.length) return `<div class="note">${ui.source ? "This PR changes none of the libraries' code." : "No code of this library in this language."}</div>`;
   const states = new Set();
+  // A block is named unless the Library box names its library: a PR's scope can leave one block.
+  const named = shown.length > 1 || !ui.lib;
   let h = `<table class="grid"><thead><tr><th></th>${langs.map(l => `<th>${esc(l)}</th>`).join("")}</tr></thead><tbody>`;
   for (const lib of shown) {
     const got = datas[lib] || {};
-    if (shown.length > 1) h += `<tr><th class="group" colspan="${langs.length + 1}" data-lib="${esc(lib)}">${esc(lib)}</th></tr>`;
-    for (const row of F.rowsOf(lib)) {
+    if (named) h += `<tr><th class="group" colspan="${langs.length + 1}" data-lib="${esc(lib)}">${esc(lib)}</th></tr>`;
+    for (const row of F.rowsOf(lib, langs)) {
       const open = row.page ? ` data-open="${esc(row.page)}" data-lib="${esc(lib)}"` : "";
-      h += `<tr><th class="${shown.length > 1 ? "sub" : ""}"${open}>${esc(row.name)}</th>`;
+      h += `<tr><th class="${named ? "sub" : ""}"${open}>${esc(row.name)}</th>`;
       for (const lang of langs) {
         const cell = F.cellOf(Checks.summaries, got, lib, lang, row);
         states.add(cell.state);
@@ -128,8 +143,6 @@ function gridHtml() {
 
 // ---------- events ----------
 $("body").addEventListener("click", e => {
-  const page = e.target.closest("[data-page]");
-  if (page) return Checks.openCheck(page.dataset.page, {});
   const open = e.target.closest("[data-open]");
   if (open) return Checks.openCheck(open.dataset.open, { lib: open.dataset.lib, lang: open.dataset.lang || "" });
   const lib = e.target.closest("[data-lib]");
@@ -142,6 +155,7 @@ $("source").addEventListener("change", () => {
 });
 
 Checks.libraryBox($("lib"), lib => { ui.lib = lib; load(); });
+Checks.languageBox($("lang"), lang => { ui.lang = lang; load(); });
 $("source").value = ui.source;
 load();
 </script>

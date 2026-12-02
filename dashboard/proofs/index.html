@@ -40,7 +40,7 @@
   .scroll { padding:14px 20px 40px; }
   .jump { margin:0 4px 4px 0; font-size:12px; padding:2px 8px; }
   .pane .close { background:var(--panel); border-radius:6px; z-index:2; }
-  .grid tbody th[data-lib] { cursor:pointer; }
+  .grid tbody th[data-lib], .grid td[data-cell] { cursor:pointer; }
   .grid tbody th[data-lib]:hover { color:var(--blue); }
   .list tr[data-file] { cursor:pointer; }
   .list tr[data-file]:hover td { background:rgba(56,139,253,.08); }
@@ -50,6 +50,7 @@
 <header class="bar">
   <h1>Proofs</h1>
   <label>Library <select id="lib"></select></label>
+  <label>Language <select id="lang"></select></label>
   <label>PR <input type="text" id="source" placeholder="main, or paste a PR"></label>
   <label>Find <input type="text" class="short" id="find" placeholder="e.g. frame"></label>
   <label class="check" id="provenBox"><input type="checkbox" id="provenOnly"> Only proven files</label>
@@ -86,9 +87,12 @@
 // - By threat lists every threat in docs/threat-model.md with the claims that name it. A threat gets the
 //   best mark of its claims; a threat with no claim shows a dash.
 // - By file shows how the count was made: each source line colored by whether Verus checks it.
-// The Library box limits all three tabs to that crate's files and claims. Claims proven on a model
-// (verification/) are models of ESDK code, so they count as the ESDK's. Assumed claims name no code and
-// show under every library.
+// The grid's rows are the libraries that Checks.gridOf shows in rust:
+// the boxes pick them, and a PR keeps only the code it changes (Checks.scopeFor).
+// The three tabs show only those rows' crates.
+// Any language but rust shows one line instead.
+// Claims proven on a model (verification/) are models of ESDK code, so they count as the ESDK's.
+// Assumed claims name no code and show under every library.
 const $ = id => document.getElementById(id);
 const RUST = Checks.REPO_RUST, FILE = "docs/verification-status.json";
 const LIBS = ["ESDK", "MPL", "Primitives"];
@@ -104,7 +108,9 @@ const KIND_NAMES = { proven:"Proven", no_panic:"No panic only", ghost:"Spec and 
 // fns, so neither counts.
 const CHECKED = ["proven", "no_panic"], SHIPPED = ["proven", "no_panic", "trusted", "unverified"];
 
-const ui = { view:"claims", search:"", provenOnly:false, sort:"path", lib:"", count:null, file:null, line:null };
+const ui = { view:"claims", search:"", provenOnly:false, sort:"path", lib:"", lang:"", count:null, file:null, line:null };
+// The code the PR box value is about (Checks.scopeFor): undefined while it is read, null on main.
+let scope = null;
 // data is the status file shown; sums holds each library's summary data, and prs the links under main's empty grid.
 const src = { state:"loading", note:"", data:null, ref:null, pr:null, source:"", sums:{}, prs:[], history:[] };
 const sources = {};
@@ -150,15 +156,19 @@ async function load() {
   // Only a pull request is a PR box value this page reads; anything else shows main.
   const source = Checks.parsePR(text) ? text : "";
   Object.assign(src, { state:"loading", note:"", data:null, ref:null, pr:null, source, sums:{}, prs:[], history:[] });
+  scope = source ? undefined : null;
   render();
   try {
+    // Without the PR's files, the grid shows all the code.
+    if (source) scope = await Checks.scopeFor(source).catch(() => null);
+    if (src.source !== source) return;
     const sums = await Promise.all(LIBS.map(lib => P.load(lib, source)));
     if (src.source !== source) return;
     LIBS.forEach((lib, i) => { src.sums[lib] = sums[i]; });
     const s = sums[0];
     if (s.error) throw new Error(s.error);
     Object.assign(src, { data:s.status, ref:s.ref, pr:s.pr && s.pr.pr });
-    if (s.status) src.state = "done";
+    if (s.status) { src.state = "done"; openFromBoxes(); }
     else if (!source) {
       src.state = "none"; src.note = "No proof status on main yet.";
       render();
@@ -183,8 +193,17 @@ const fmtPct = p => p == null ? "–" : (p * 100).toFixed(p > 0 && p < 0.1 ? 1 :
 const short = p => p.replace(/^(esdk|prim)\/src\//, "$1/");
 // The crate a path is in; a model in verification/ is a model of ESDK code.
 const crateOfPath = p => { const c = p.split("/")[0]; return c === "verification" ? "esdk" : c; };
-const shownCrate = () => ui.lib ? crateOfLib(ui.lib) : null;
-const inLib = c => !ui.lib || !c.places.length || c.places.some(p => crateOfPath(p.path) === shownCrate());
+// The grid's rows: the libraries with a proofs crate that the boxes and the PR scope show in rust.
+const shownLibs = () => Checks.gridOf(scope || null, ui.lib, "rust").libs.filter(l => LIBS.includes(l));
+// The crates the tabs show: the grid's rows' crates, or null for every crate (no library picked, on main).
+const shownCrates = () => ui.lib || scope ? new Set(shownLibs().map(crateOfLib)) : null;
+const inCrates = path => { const s = shownCrates(); return !s || s.has(crateOfPath(path)); };
+const inLib = c => !c.places.length || c.places.some(p => inCrates(p.path));
+// A link with ?lib= and ?lang=rust, or a click on a cell, opens that library's Verus runs.
+function openFromBoxes() {
+  const name = ui.lib && ui.lang === "rust" ? crateOfLib(ui.lib) : null;
+  if (name && src.data?.counts?.some(c => c.name === name)) { ui.count = name; ui.file = null; }
+}
 
 // ---------- drawing ----------
 function render() {
@@ -192,6 +211,15 @@ function render() {
   $("status").className = "status";
   document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.view === ui.view));
   $("provenBox").style.display = ui.view === "files" ? "" : "none";
+  const why = emptyGrid();
+  if (why) {
+    $("status").style.display = "none";
+    $("gridBox").innerHTML = why;
+    for (const id of ["marks", "body"]) $(id).innerHTML = "";
+    $("tabs").style.display = "none";
+    document.querySelector("main").classList.remove("open");
+    return;
+  }
   if (src.state !== "done") {
     const links = src.prs.map(p => `<a data-pick="${p.number}" title="${escHtml(p.title)}">#${p.number}</a>`).join(", ");
     $("status").style.display = src.state === "loading" ? "" : "none";
@@ -218,10 +246,11 @@ function render() {
     : missing.length ? `✗ ${Checks.plural(missing.length, "Verus run")} couldn't be read` : "✓ All Verus proofs pass")
     + ` <small>${Checks.plural(runs.length, "run")} · Verus ${escHtml(d.verus)}</small>`;
   $("gridBox").innerHTML = grid();
-  if (ui.lib && !d.crates.some(c => c.name === crateOfLib(ui.lib))) {
+  const crates = shownCrates();
+  if (crates && !d.crates.some(c => crates.has(c.name))) {
     $("tabs").style.display = "none";
     $("marks").innerHTML = "";
-    $("body").innerHTML = `<div class="note">No ${escHtml(ui.lib)} proofs yet.</div>`;
+    $("body").innerHTML = `<div class="note">No ${escHtml(shownLibs().join(", "))} proofs yet.</div>`;
   } else if (ui.view === "claims") {
     const claims = d.claims.filter(inLib);
     $("marks").innerHTML = marks(k => claims.filter(c => c.mark === k).length);
@@ -247,19 +276,27 @@ function fromLine() {
   return Checks.fromHtml(src.source, at);
 }
 
-// The grid: a row per library with a proofs crate, one column, rust. The cells come from the summary.
+// One .note line in place of the grid when it has nothing to show, or "".
+function emptyGrid() {
+  if (ui.lang && ui.lang !== "rust") return `<div class="note">Proofs check native Rust only.</div>`;
+  if (scope === undefined) return `<div class="note"><i class="spin"></i>Reading what the PR changes…</div>`;
+  if (!shownLibs().length) return `<div class="note">${scope ? "This PR changes no code Verus checks." : `Verus checks no ${escHtml(ui.lib)} code.`}</div>`;
+  return "";
+}
+
+// The grid: a row per library shown, one column, rust. The cells come from the summary.
 function grid() {
   const d = src.data, states = new Set();
-  const rows = LIBS.filter(l => !ui.lib || l === ui.lib).map(lib => {
+  const rows = shownLibs().map(lib => {
     const name = crateOfLib(lib);
     const cell = P.cells(src.sums[lib] || { lib, loading:true }, "rust").proofs;
     const open = d && d.counts && d.counts.some(c => c.name === name);
     states.add(cell.state);
-    const go = open ? `data-go="${name}" data-lib="${lib}"` : "";
+    const go = `data-cell="${lib}"${open ? ` data-go="${name}"` : ""}`;
     return `<tr><th data-lib="${lib}">${lib}</th>${Checks.cellHtml({ ...cell, sel: ui.count === name }, go)}</tr>`;
   }).join("");
   const models = d && d.counts && d.counts.find(c => c.name === "verification_models");
-  const showModels = models && (!ui.lib || ui.lib === "ESDK");
+  const showModels = models && shownLibs().includes("ESDK");
   const passed = models ? (models.runs || []).filter(r => !r.errors).length : 0;
   const modelLine = showModels ? `<div class="note"><a data-go="verification_models" title="Proofs about copies of ESDK code in verification/: ${escHtml(models.cmd)}">${passed} of ${(models.runs || []).length} models pass</a></div>` : "";
   return `<table class="grid"><thead><tr><th></th><th>rust</th></tr></thead><tbody>${rows}</tbody></table>`
@@ -295,7 +332,7 @@ function claimTable(claims) {
 }
 
 function undescribed() {
-  const u = (src.data.undescribed || []).filter(id => !ui.lib || crateOfPath(id) === shownCrate());
+  const u = (src.data.undescribed || []).filter(id => inCrates(id));
   if (!u.length) return "";
   return `<details class="fold"><summary>${Checks.plural(u.length, "proven fn")} in no claim</summary>${u.map(id => {
     const [path, name] = id.split("::");
@@ -339,7 +376,7 @@ function stack(c) {
   return `<span class="stack">${Object.keys(KIND_NAMES).map(k => c[k] ? `<i class="k-${k}" style="width:${c[k] / n * 100}%"></i>` : "").join("")}</span>`;
 }
 function fileTable() {
-  let fs = src.data.files.filter(f => (!ui.lib || crateOfPath(f.path) === shownCrate()) && matches(f.path)
+  let fs = src.data.files.filter(f => inCrates(f.path) && matches(f.path)
     && (!ui.provenOnly || sum(f.counts, CHECKED) > 0));
   const key = { path:f => f.path, pct:f => -(pct(f.counts) ?? -1), unverified:f => -(f.counts.unverified || 0) }[ui.sort];
   fs = [...fs].sort((a, b) => { const x = key(a), y = key(b); return x < y ? -1 : x > y ? 1 : a.path.localeCompare(b.path); });
@@ -417,6 +454,9 @@ function renderDetail() {
 function pickLibrary(lib) {
   ui.lib = lib; $("lib").value = lib; Checks.writeLibrary(lib);
 }
+function pickLanguage(lang) {
+  ui.lang = lang; $("lang").value = lang; Checks.writeLanguage(lang);
+}
 document.body.addEventListener("click", e => {
   const pk = e.target.closest("[data-pick]");
   if (pk) { $("source").value = `${RUST}#${pk.dataset.pick}`; writeSource($("source").value); load(); return; }
@@ -436,19 +476,23 @@ document.body.addEventListener("click", e => {
   if (file) { ui.file = file.dataset.file; ui.line = null; ui.count = null; render(); $("detail").scrollTop = 0; return; }
   const tab = e.target.closest("[data-view]");
   if (tab) { ui.view = tab.dataset.view; render(); return; }
-  // A cell picks its library and opens its Verus runs; the models line opens the model runs.
-  const go = e.target.closest("[data-go]");
-  if (go) {
-    if (go.dataset.lib) pickLibrary(go.dataset.lib);
-    ui.count = ui.count === go.dataset.go ? null : go.dataset.go; ui.file = null; render(); return;
+  // A cell sets both boxes to its library and rust, and opens its Verus runs.
+  const cell = e.target.closest("[data-cell]");
+  if (cell) {
+    pickLibrary(cell.dataset.cell); pickLanguage("rust");
+    ui.count = cell.dataset.go || null; ui.file = null; render(); return;
   }
+  // The models line opens the model runs.
+  const go = e.target.closest("[data-go]");
+  if (go) { ui.count = ui.count === go.dataset.go ? null : go.dataset.go; ui.file = null; render(); return; }
   const row = e.target.closest("th[data-lib]");
   if (row) { pickLibrary(ui.lib === row.dataset.lib ? "" : row.dataset.lib); render(); }
 });
 $("provenOnly").onchange = e => { ui.provenOnly = e.target.checked; render(); };
 let typing; $("find").oninput = e => { clearTimeout(typing); typing = setTimeout(() => { ui.search = e.target.value.trim(); render(); }, 200); };
 $("source").onchange = e => { writeSource(e.target.value.trim()); load(); };
-ui.lib = Checks.libraryBox($("lib"), lib => { ui.lib = lib; ui.count = ui.file = null; render(); }, LIBS);
+ui.lib = Checks.libraryBox($("lib"), lib => { ui.lib = lib; ui.count = ui.file = null; openFromBoxes(); render(); }, LIBS);
+ui.lang = Checks.languageBox($("lang"), lang => { ui.lang = lang; ui.count = ui.file = null; openFromBoxes(); render(); });
 
 // Drag the divider to resize the two panes; shares the other pages' width.
 (() => {

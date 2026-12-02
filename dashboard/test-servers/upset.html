@@ -41,6 +41,7 @@
 <header class="bar">
   <h1>Test servers · UpSet</h1>
   <label>Library <select id="suite"></select></label>
+  <label>Language <select id="lang"></select></label>
   <label>PR <input type="text" id="source" placeholder="main, or paste a PR"></label>
   <label>Count <select id="unit"><option value="cases">test cases</option><option value="runs">test runs</option></select></label>
   <span class="from" id="run"></span>
@@ -51,12 +52,15 @@
 </main>
 <script src="loader.js"></script>
 <script src="../checks.js"></script>
+<script src="../summaries/tests.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" })[c]);
-const ui = { source:readSource(), filter:new Set(), open:null, unit:"cases" };
-const loaded = {};
-let D;
+// scope is the code the PR box's PR is about (Checks.scopeFor), or null on main.
+const ui = { source:readSource(), scope:null, filter:new Set(), open:null, unit:"cases" };
+let D, gen = 0;
+// The server columns: the run's servers that the Language box and the PR's scope leave.
+const shownServers = () => { const g = Checks.gridOf(ui.scope, $("suite").value, $("lang").value).langs; return D.servers.filter(s => g.includes(s)); };
 
 function build(decl, results) {
   const servers = sortLangs(decl.servers.map(s => s.language));
@@ -93,7 +97,7 @@ const runsOf = combo => Object.values(combo.by).reduce((n, t) => n + t[0] + t[1]
 const sizeOf = combo => ui.unit === "cases" ? combo.cases.length : runsOf(combo);
 
 function verdict(combo, s) {
-  const td = (state, text, title) => { ui.states.add(state); return `<td class="v"><span class="cell v-${state}" title="${esc(title)}">${text}</span></td>`; };
+  const td = (state, text, title) => { ui.states.add(state); return Checks.cellHtml({ state, text, title }, 'class="v"'); };
   if (!combo.feats.every(f => D.sup[s].has(f))) return td("na", "—", `${s} lacks ${combo.feats.filter(f => !D.sup[s].has(f)).join(", ")}`);
   const [p, f, , , k] = combo.by[s] || [0, 0, 0, 0, 0], ran = p + f + k;
   const state = ran === 0 ? "none" : f ? "fail" : k ? "warn" : "pass";
@@ -104,6 +108,8 @@ function render() {
   const r = D.run;
   $("run").innerHTML = Checks.fromHtml(ui.source || "", { url: r.url, at: r.createdAt, title: runTitle(r) }) + (r.note ? ` · <b class="warn">${escHtml(r.note)}</b>` : "");
   ui.states = new Set();
+  const servers = shownServers();
+  if (!servers.length) { $("out").className = "note"; $("out").textContent = `No server in this run runs the ${$("suite").value} code this PR changes.`; $("legend").innerHTML = ""; return; }
   const rows = D.combos.filter(c => [...ui.filter].every(f => c.feats.includes(f)))
     .sort((a, b) => sizeOf(b) - sizeOf(a));
   const max = Math.max(1, ...rows.map(sizeOf));
@@ -112,7 +118,7 @@ function render() {
   for (const f of D.feats)
     h += `<th class="feat ${ui.filter.has(f) ? "on" : ""}" data-f="${esc(f)}" title="${esc(f)}: ${D.used.get(f)} test cases"><div class="size"><i style="height:${Math.max(2, 56 * D.used.get(f) / maxSet)}px"></i></div><div class="name">${esc(f)}</div></th>`;
   h += `<th class="srv" style="text-align:left;padding-left:10px">${ui.unit === "cases" ? "test cases" : "test runs"}</th>`;
-  h += D.servers.map(s => `<th class="srv" title="${esc(D.decl.servers.find(x => x.language === s).repo)}">${s}</th>`).join("") + `</tr></thead><tbody>`;
+  h += servers.map(s => `<th class="srv" title="${esc(D.decl.servers.find(x => x.language === s).repo)}">${s}</th>`).join("") + `</tr></thead><tbody>`;
   rows.forEach((combo, idx) => {
     const ins = D.feats.map(f => combo.feats.includes(f));
     const firstIn = ins.indexOf(true), lastIn = ins.lastIndexOf(true);
@@ -124,11 +130,11 @@ function render() {
     });
     const n = sizeOf(combo);
     h += `<td class="size"><i style="width:${Math.max(2, 110 * n / max)}px"></i><span>${n.toLocaleString()}${combo.feats.length ? "" : " · no feature"}</span></td>`;
-    h += D.servers.map(s => verdict(combo, s)).join("") + `</tr>`;
+    h += servers.map(s => verdict(combo, s)).join("") + `</tr>`;
     if (ui.open === combo) {
       const groups = new Map();
       combo.cases.forEach(c => { const k = `${c.c} · ${c.m}`; groups.set(k, (groups.get(k) || 0) + 1); });
-      h += `<tr class="detail"><td colspan="${D.feats.length + 1 + D.servers.length}">
+      h += `<tr class="detail"><td colspan="${D.feats.length + 1 + servers.length}">
         <b>${combo.feats.length ? combo.feats.map(esc).join(" + ") : "no feature recorded"}</b> · ${combo.cases.length.toLocaleString()} test cases in ${groups.size} test methods
         <div class="tests">${[...groups].sort((a, b) => b[1] - a[1]).map(([k, n]) => `<div title="${esc(k)}">${esc(k)}${n > 1 ? ` <span style="color:var(--dim)">×${n}</span>` : ""}</div>`).join("")}</div></td></tr>`;
     }
@@ -140,13 +146,22 @@ function render() {
 }
 
 async function show() {
-  const name = $("suite").value;
-  if (!localStorage.getItem("github-dashboard-token")) { $("out").className = "note"; $("out").textContent = "Add a GitHub token on the dashboard's Settings page."; return; }
-  const key = name + "|" + ui.source;
-  try {
-    loaded[key] ??= await loadProduct(name, msg => { $("out").className = "note"; $("out").textContent = msg; }, ui.source);
-  } catch (e) { delete loaded[key]; $("out").className = "note"; $("out").textContent = "Couldn't read the run: " + (e.message || e); return; }
-  D = build(loaded[key].decl, loaded[key].results);
+  const name = $("suite").value, my = ++gen;
+  D = null;
+  const note = msg => { if (my === gen) { $("out").className = "note"; $("out").textContent = msg; $("legend").innerHTML = ""; } };
+  if (!localStorage.getItem("github-dashboard-token")) return note("Add a GitHub token on the dashboard's Settings page.");
+  ui.scope = null;
+  if (ui.source) {
+    note("Reading what the PR changes…");
+    // Without the PR's files, the view shows all the code.
+    try { ui.scope = await Checks.scopeFor(ui.source); } catch (e) { console.warn("Couldn't read what the PR changes:", e); }
+    if (my !== gen) return;
+    if (ui.scope && !Checks.gridOf(ui.scope, name).libs.length) return note(`This PR changes no ${name} code.`);
+  }
+  const data = await Checks.summaries.tests.load(name, ui.source, d => { if (d.state === "load" && d.step) note(d.step); });
+  if (my !== gen) return;
+  if (data.state !== "done") return note("Couldn't read the run: " + (data.error || data.reason));
+  D = build(data.decl, data.results);
   ui.filter.clear(); ui.open = null;
   render();
 }
@@ -155,6 +170,7 @@ async function show() {
 Checks.libraryBox($("suite"), show, Object.keys(PRODUCTS));
 $("suite").options[0].remove();
 if (!$("suite").value) $("suite").value = Object.keys(PRODUCTS)[0];
+Checks.languageBox($("lang"), () => { ui.open = null; if (D) render(); });
 $("unit").onchange = e => { ui.unit = e.target.value; if (D) render(); };
 $("source").value = ui.source;
 $("source").onchange = e => { ui.source = e.target.value.trim(); writeSource(ui.source); show(); };

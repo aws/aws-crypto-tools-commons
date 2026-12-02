@@ -382,7 +382,7 @@ def thread(resolved=False, hidden=False):
 
 def findings_data(replies=None):
     pr, findings = build(replies)
-    return {"repository": REPO, "pr": 7, "head": HEAD, "findings": findings, "dashboard": "https://dash/?pr=7#pr-review",
+    return {"repository": REPO, "pr": 7, "head": HEAD, "findings": findings, "dashboard": "https://dash/?pr=7#all-checks",
             "checked": {check: sorted(folders) for check, folders in pr.checked.items()}}
 
 
@@ -457,11 +457,11 @@ class Summaries(unittest.TestCase):
                    {"id": 3, "user": {"login": "someone"}, "body": "CI found 1 thing to look at, says a person"},
                    {"id": 4, "user": {"login": "github-actions[bot]"}, "body": "Another bot review"}]
         self.assertEqual(pf.plan(data, [], {}, reviews=reviews)["summaries"], [(1, now)])
-        self.assertEqual(now, "CI found 5 things to look at on `aaaaaaa` (4 blocking). [View in dashboard](https://dash/?pr=7#pr-review)")
+        self.assertEqual(now, "CI found 5 things to look at on `aaaaaaa` (4 blocking). [View in dashboard](https://dash/?pr=7#all-checks)")
 
     def test_with_no_comments_left_the_summary_says_so(self):
         data = {**findings_data(), "findings": []}
-        self.assertEqual(pf.summary_body(data), "CI found nothing to look at on `aaaaaaa`. [View in dashboard](https://dash/?pr=7#pr-review)")
+        self.assertEqual(pf.summary_body(data), "CI found nothing to look at on `aaaaaaa`. [View in dashboard](https://dash/?pr=7#all-checks)")
 
 
 class Folders(unittest.TestCase):
@@ -523,17 +523,25 @@ class Short(unittest.TestCase):
 class Dashboard(unittest.TestCase):
     def test_the_link_keeps_the_query_of_its_base(self):
         pr, _ = build()
-        self.assertEqual(pr.dashboard("http://localhost:8765/?ref=lucmcdon/x", "mpl/src/k.rs", 4),
-                         "http://localhost:8765/?ref=lucmcdon/x&pr=aws/aws-crypto-tools-rust%237&line=mpl/src/k.rs:4#pr-review")
+        self.assertEqual(pr.dashboard("http://localhost:8765/?ref=lucmcdon/x", "line-not-run"),
+                         "http://localhost:8765/?ref=lucmcdon/x&pr=aws/aws-crypto-tools-rust%237#line-coverage")
+
+    def test_each_kind_of_finding_links_its_check_page_and_the_rest_link_all_checks(self):
+        pr, _ = build()
+        pages = {kind: pr.dashboard("https://dash/", kind).split("#")[-1] for kind in
+                 ("branch-not-taken", "mutant-survived", "duvet-test-misses-code", "api-new", "check-failed", None)}
+        self.assertEqual(pages, {"branch-not-taken": "branch-coverage", "mutant-survived": "mutation",
+                                 "duvet-test-misses-code": "duvet-test-reach", "api-new": "api-types", "check-failed": "all-checks",
+                                 None: "all-checks"})
 
 
 class Body(unittest.TestCase):
-    def test_the_comment_links_the_dashboard_at_its_line_and_carries_its_key(self):
+    def test_the_comment_links_its_check_page_and_carries_its_key(self):
         pr, findings = build()
         f = next(f for f in findings if f["kind"] == "mutant-survived")
         body = pf.comment_body(f)
         self.assertIn("[View in dashboard](https://aws.github.io/aws-crypto-tools-commons/"
-                      "?pr=aws/aws-crypto-tools-rust%237&line=mpl/src/k.rs:4#pr-review) · "
+                      "?pr=aws/aws-crypto-tools-rust%237#mutation) · "
                       "[Mutation testing (mpl)](https://ci/1)", body)
         for gone in ("Run it locally", "Ask AI", "**Fix:**", "👎"):
             self.assertNotIn(gone, body)

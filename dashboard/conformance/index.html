@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Smithy conformance · Crypto Tools Dashboard</title>
+<link rel="stylesheet" href="../checks.css">
+<style>
+  .grid td[data-cell], .grid tbody th[data-lib] { cursor:pointer; }
+  .grid tbody th[data-lib]:hover { color:var(--blue); }
+  .detail h3 { margin:18px 0 6px; font-size:14px; }
+  .detail h4 { margin:14px 0 4px; font-size:13px; color:var(--dim); font-weight:600; }
+  .list td.fail { color:#ffa198; }
+  .list td.pass { color:#56d364; }
+  .list td.id { white-space:nowrap; }
+  .detail table.list { width:auto; min-width:520px; }
+  .detail .list th.n { text-align:right; }
+</style>
+</head>
+<body>
+<header class="bar">
+  <h1>Smithy conformance</h1>
+  <label>Library <select id="lib"></select></label>
+  <label>Language <select id="lang"></select></label>
+  <label>PR <input type="text" id="source" placeholder="main, or paste a PR"></label>
+  <span class="from" id="from"></span>
+</header>
+<div class="page" id="body"></div>
+
+<script src="../test-servers/loader.js"></script>
+<script src="../checks.js"></script>
+<script src="../summaries/conformance.js"></script>
+<script>
+// Each native implementation's CI uploads a smithy-conformance-<crate> artifact per crate,
+// with the crate's result and its findings.
+// ../summaries/conformance.js reads them and makes the cells, the same cells that All checks shows.
+// With both boxes set, by hand or by a click on a cell, the page shows that cell,
+// and under it each crate's result, its open findings and the CI run that uploaded its report.
+
+const $ = id => document.getElementById(id);
+const esc = escHtml;
+const S = Checks.summaries.conformance;
+
+const ui = { lib: Checks.readLibrary(), lang: Checks.readLanguage(), source: readSource() };
+// datas[lib] is what the summary read for one library. scope is the code a PR is about: undefined while it is
+// read, null on main.
+let datas = {}, loadKey = null, scope = null, scopeError = null;
+
+async function load() {
+  const key = ui.lib + "|" + ui.lang + "|" + ui.source;
+  if (key === loadKey) return draw();
+  loadKey = key;
+  datas = {};
+  scope = ui.source ? undefined : null;
+  scopeError = null;
+  draw();
+  if (!token()) return;
+  if (ui.source && !Checks.parsePR(ui.source)) return draw();
+  if (ui.source) {
+    // Without the PR's files, the grid shows all the code.
+    try { scope = await Checks.scopeFor(ui.source); } catch (e) { scopeError = e.message || String(e); scope = null; }
+    if (loadKey !== key) return;
+  }
+  for (const lib of grid().libs) {
+    const update = data => { if (loadKey === key) { datas[lib] = data; later(); } };
+    S.load(lib, ui.source, update).then(update, e => update({ loading: false, error: e.message || String(e), crates: {} }));
+  }
+  draw();
+}
+
+const grid = () => S.gridOf(scope || null, ui.lib, ui.lang);
+
+// The summary reports often while it loads; draw at most once a frame.
+let pending = false;
+function later() {
+  if (pending) return;
+  pending = true;
+  requestAnimationFrame(() => { pending = false; draw(); });
+}
+
+// One cell: a library with no code in the language is "no code"; the rest come from the summary.
+function cellOf(lib, lang) {
+  if (!Checks.implementationOf(lib, lang)) return { state: "empty" };
+  const data = datas[lib];
+  if (!data) return { state: "load", text: "" };
+  return S.cells(data, lang).conformance;
+}
+
+// ---------- drawing ----------
+function draw() {
+  $("from").innerHTML = Checks.fromHtml(ui.source, newestRun());
+  if (!token()) return void ($("body").innerHTML = `<div class="note">Add a GitHub token on the dashboard's Settings page.</div>`);
+  if (ui.source && !Checks.parsePR(ui.source)) return void ($("body").innerHTML = `<div class="note">That is not a pull request: use a URL, owner/repo#N, or #N for commons.</div>`);
+  if (scope === undefined) return void ($("body").innerHTML = `<div class="note"><i class="spin"></i>Reading what the PR changes…</div>`);
+  $("body").innerHTML = (scopeError ? `<div class="errors">Couldn't read what the PR changes: ${esc(scopeError)}</div>` : "")
+    + statusHtml() + gridHtml() + detailHtml();
+}
+
+// The reports shown: [{lib, lang, crate...}] for the cells on screen that have loaded.
+function shownCrates() {
+  const { impls } = grid();
+  return impls.flatMap(i => ((datas[i.lib] && datas[i.lib].crates[i.lang]) || []).map(c => ({ lib: i.lib, lang: i.lang, ...c })));
+}
+
+// The CI run behind the newest report shown, for the bar's source line.
+function newestRun() {
+  const c = shownCrates().filter(c => c.at).sort((a, b) => b.at.localeCompare(a.at))[0];
+  return c ? { url: c.run, at: c.at, title: `${c.lib} ${c.lang} · ${c.crate}` } : null;
+}
+
+// The status line, once everything shown has loaded and at least one report exists.
+function statusHtml() {
+  const { libs } = grid();
+  if (!libs.length || libs.some(l => !datas[l] || datas[l].loading)) return "";
+  const crates = shownCrates();
+  if (!crates.length) return "";
+  const failed = crates.filter(c => c.result === "FAIL" || c.open.length).length;
+  const n = crates.length;
+  if (failed) return `<div class="status bad">✗ ${n === 1 ? "1 crate fails" : `${Checks.fmt(failed)} of ${Checks.fmt(n)} crates fail`}</div>`;
+  return `<div class="status good">✓ ${n === 1 ? "1 crate passes" : `All ${Checks.fmt(n)} crates pass`}</div>`;
+}
+
+function gridHtml() {
+  const { libs, langs } = grid();
+  if (!libs.length) return `<div class="note">${ui.source ? "This PR changes no code with a Smithy conformance check."
+    : "Smithy conformance checks none of this code."}</div>`;
+  const states = new Set();
+  let h = `<table class="grid"><thead><tr><th></th>${langs.map(l => `<th>${esc(l)}</th>`).join("")}</tr></thead><tbody>`;
+  for (const lib of libs) {
+    h += `<tr><th data-lib="${esc(lib)}">${esc(lib)}</th>`;
+    for (const lang of langs) {
+      const cell = cellOf(lib, lang);
+      states.add(cell.state);
+      const sel = ui.lib === lib && ui.lang === lang;
+      h += Checks.cellHtml({ ...cell, sel }, cell.state !== "empty" ? `data-cell data-lib="${esc(lib)}" data-lang="${esc(lang)}"` : "");
+    }
+    h += "</tr>";
+  }
+  return h + "</tbody></table>" + Checks.legendHtml(states);
+}
+
+// The detail of the cell both boxes pick: each crate's result, its open findings, and its CI run.
+function detailHtml() {
+  if (!ui.lib || !ui.lang || !grid().libs.includes(ui.lib)) return "";
+  const impl = Checks.implementationOf(ui.lib, ui.lang);
+  if (!impl) return "";
+  const head = `<h3>${esc(ui.lib)} · ${esc(ui.lang)}</h3>`;
+  if (impl.conformance === undefined) return `<div class="detail">${head}<div class="note">Smithy conformance doesn't apply to this code.</div></div>`;
+  const data = datas[ui.lib], crates = data && data.crates[ui.lang];
+  if (!crates) return `<div class="detail">${head}<div class="note"><i class="spin"></i>Loading…</div></div>`;
+  if (!crates.length) return `<div class="detail">${head}${data.error ? `<div class="errors">Couldn't read: ${esc(data.error)}</div>`
+    : `<div class="note">No report on ${ui.source ? "this PR" : "main"} yet.</div>`}</div>`;
+  const rows = crates.map(c => {
+    const bad = c.result === "FAIL" || c.open.length;
+    return `<tr><td class="path">${esc(c.crate)}</td><td class="${bad ? "fail" : "pass"}">${esc(c.result || "?")}</td>`
+      + `<td class="n">${Checks.fmt(c.open.length)}</td>`
+      + `<td>${c.run ? `<a href="${esc(c.run)}" target="_blank">${esc(c.at ? ago(c.at) : "run")}</a>` : ""}</td></tr>`;
+  }).join("");
+  const findings = crates.filter(c => c.open.length).map(c => `<h4>${esc(c.crate)}: open findings</h4>
+    <table class="list"><tbody>${c.open.map(f => `<tr><td class="id"><code>${esc(f.id)}</code></td><td>${esc(f.message)}</td></tr>`).join("")}</tbody></table>`).join("");
+  return `<div class="detail">${head}<table class="list"><thead><tr><th>Crate</th><th>Result</th><th class="n">Open findings</th><th>CI run</th></tr></thead>`
+    + `<tbody>${rows}</tbody></table>${findings}</div>`;
+}
+
+// ---------- events ----------
+function pick(lib, lang) {
+  ui.lib = lib; $("lib").value = lib; Checks.writeLibrary(lib);
+  ui.lang = lang; $("lang").value = lang; Checks.writeLanguage(lang);
+  load();
+}
+$("body").addEventListener("click", e => {
+  const cell = e.target.closest("[data-cell]");
+  if (cell) return pick(cell.dataset.lib, cell.dataset.lang);
+  const row = e.target.closest("th[data-lib]");
+  if (row) pick(ui.lib === row.dataset.lib ? "" : row.dataset.lib, ui.lang);
+});
+$("source").addEventListener("change", () => {
+  ui.source = $("source").value.trim();
+  writeSource(ui.source);
+  load();
+});
+
+Checks.libraryBox($("lib"), lib => { ui.lib = lib; load(); });
+Checks.languageBox($("lang"), lang => { ui.lang = lang; load(); });
+$("source").value = ui.source;
+load();
+</script>
+</body>
+</html>

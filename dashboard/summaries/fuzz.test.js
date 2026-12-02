@@ -50,7 +50,8 @@ test("a cell says when the reports are loading, still running, unreadable, missi
   const { fuzz } = open();
   assert.deepStrictEqual(fuzz.cells(undefined, "rust").fuzz, { state: "load", text: "" });
   assert.deepStrictEqual(fuzz.cells({ lib: "MPL", phase: "loading" }, "rust").fuzz, { state: "load", text: "" });
-  assert.deepStrictEqual(fuzz.cells({ lib: "MPL", phase: "running" }, "rust").fuzz, { state: "load", text: "", title: "still running" });
+  assert.deepStrictEqual(fuzz.cells({ lib: "MPL", phase: "running" }, "rust").fuzz,
+    { state: "load", text: "CI running", title: "The CI run that uploads fuzz results is still going." });
   assert.deepStrictEqual(fuzz.cells({ lib: "MPL", phase: "error", error: "GitHub 500" }, "rust").fuzz, { state: "err", text: "couldn't read", title: "GitHub 500" });
   assert.deepStrictEqual(fuzz.cells({ lib: "MPL", phase: "none", reason: "no fuzz run yet" }, "rust").fuzz, { state: "none", text: "", title: "no fuzz run yet" });
   assert.deepStrictEqual(fuzz.cells({ lib: "MPL", phase: "done", fuzz: { logged: false, cases: [], langs: [] } }, "rust").fuzz, { state: "none", text: "", title: "fuzzing was off" });
@@ -116,4 +117,23 @@ test("on main, the newest finished fuzz run on commons main is read, and no run 
   assert.strictEqual(got.place.run.databaseId, 20);
   assert.strictEqual(got.place.run.note, "a newer fuzz run is still going");
   assert.deepStrictEqual(one.fuzz.cells(got, "rust").fuzz.text, "1 failed");
+});
+
+test("on a PR with no report yet, only a run of the workflow that uploads the reports is still running", async () => {
+  const COMMONS = "aws/aws-crypto-tools-commons";
+  const runs = { workflow_runs: [{ id: 30, name: "API examples usage", path: ".github/workflows/api-examples-usage.yml", status: "in_progress" }] };
+  const replies = withRun => ({
+    [`repos/${COMMONS}/pulls/89`]: { head: { sha: SHA }, html_url: `https://github.com/${COMMONS}/pull/89`, body: "" },
+    [`repos/${COMMONS}/actions/runs?head_sha=${SHA}&per_page=100&page=1`]: runs,
+    [`repos/${COMMONS}/actions/runs?head_sha=${SHA}&per_page=100`]: withRun ? { workflow_runs: [...runs.workflow_runs,
+      { id: 31, name: "Fuzz", path: ".github/workflows/test-server-fuzz.yml", status: "in_progress" }] } : runs,
+    [`repos/${COMMONS}/actions/runs/30/artifacts?per_page=100&page=1`]: { artifacts: [] },
+    [`repos/${COMMONS}/actions/artifacts?name=mpl-test-server-fuzz-reports&per_page=1`]: { artifacts: [artifact(4, "mpl-test-server-fuzz-reports", 40)] },
+    [`repos/${COMMONS}/actions/runs/40`]: { id: 40, path: ".github/workflows/test-server-fuzz.yml" },
+  });
+  // The customer code search can take an hour, and uploads no fuzz reports.
+  const search = open(replies(false));
+  assert.strictEqual((await search.fuzz.load("MPL", "#89")).phase, "none");
+  const fuzzing = open(replies(true));
+  assert.strictEqual((await fuzzing.fuzz.load("MPL", "#89")).phase, "running");
 });

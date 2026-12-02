@@ -132,10 +132,11 @@ async function resolveFuzzRun(text) {
 }
 
 // Where one PR box value's fuzz reports are, shared by every library:
-//   {repo, arts, going, run}  run is the fuzz run (main, a run, a commit, a branch), or null for a PR
-//   {repo, arts, going, pr}   pr is {repo, n, sha, url}: every run on the PR's head commit, from any workflow
-//   null                      no fuzz run
+//   {repo, arts, going, run}     run is the fuzz run (main, a run, a commit, a branch), or null for a PR
+//   {repo, arts, running, pr}    pr is {repo, n, sha, url}: every run on the PR's head commit, from any workflow
+//   null                         no fuzz run
 // arts are the artifacts, each with its run's id as run; going says a run that may upload more is still going.
+// running is the workflow paths of the PR's runs that are still going.
 const places = new Map();
 function placeOf(source) {
   if (places.has(source)) return places.get(source);
@@ -146,7 +147,7 @@ function placeOf(source) {
       const sha = pr.head.sha;
       const [arts, runs] = await Promise.all([Checks.artifactsOnCommit(want.repo, sha),
         ghJson(`repos/${want.repo}/actions/runs?head_sha=${sha}&per_page=100`)]);
-      return { repo:want.repo, arts, going:runs.workflow_runs.some(r => r.status !== "completed"),
+      return { repo:want.repo, arts, running:runs.workflow_runs.filter(r => r.status !== "completed").map(r => r.path),
         pr:{ repo:want.repo, n:want.n, sha, url:pr.html_url } };
     }
     const run = await resolveFuzzRun(source);
@@ -158,6 +159,25 @@ function placeOf(source) {
   // A failed lookup is tried again on the next load.
   found.catch(() => places.delete(source));
   return found;
+}
+
+// The workflow that uploaded the repository's newest artifact of one name, as its path, or null.
+const uploaders = new Map();
+function uploaderOf(repo, name) {
+  const key = repo + "|" + name;
+  if (!uploaders.has(key)) uploaders.set(key, (async () => {
+    const [art] = (await ghJson(`repos/${repo}/actions/artifacts?name=${encodeURIComponent(name)}&per_page=1`)).artifacts;
+    return art ? (await ghJson(`repos/${repo}/actions/runs/${art.workflow_run.id}`)).path : null;
+  })());
+  return uploaders.get(key);
+}
+
+// Whether a run still going at the place may upload this artifact. On a PR, other workflows can run for
+// a long time, like the customer code search, so only a run of the workflow that uploaded it last counts.
+async function mayUpload(place, name) {
+  if (!place.pr) return place.going;
+  if (!place.running.length) return false;
+  return place.running.includes(await uploaderOf(place.repo, name));
 }
 
 // ---------- the summary ----------
@@ -182,7 +202,7 @@ function load(lib, source = "", onUpdate = () => {}) {
       const mine = place ? place.arts.filter(a => a.name === name) : [];
       const live = mine.filter(a => !a.expired);
       if (!live.length) {
-        data.phase = place && place.going ? "running" : "none";
+        data.phase = place && await mayUpload(place, name) ? "running" : "none";
         data.reason = !place ? "no fuzz run yet" : mine.length ? "fuzz artifact expired" : `no ${name}`;
       } else {
         // A run can upload several artifacts under one name, one per job, and all of them are its results.
@@ -216,7 +236,7 @@ function fuzzCell(data, lang) {
   if (!data || data.phase === "loading") return { state:"load", text:"" };
   // Fuzzing runs on the test servers, so a library without one has fuzz to set up too.
   if (data.reason === "no test server") return { state:"none", text:"", title:"not set up: no test server" };
-  if (data.phase === "running") return { state:"load", text:"", title:"still running" };
+  if (data.phase === "running") return { state:"load", text:"CI running", title:"The CI run that uploads fuzz results is still going." };
   if (data.phase === "error") return { state:"err", text:"couldn't read", title:data.error };
   if (data.phase !== "done") return { state:"none", text:"", title:data.reason || "not set up" };
   if (!data.fuzz.logged && !data.fuzz.cases.length) return { state:"none", text:"", title:"fuzzing was off" };

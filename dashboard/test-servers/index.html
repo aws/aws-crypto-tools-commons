@@ -29,7 +29,6 @@
   .matrix .cell { cursor:pointer; font-variant-numeric:tabular-nums; padding:4px 8px; line-height:1.25; }
   .matrix.lib .cell small { font-size:10px; }
   .matrix .cell:hover { outline:2px solid var(--blue); outline-offset:-2px; }
-  .matrix td.selected > .cell { outline:2px solid var(--blue); outline-offset:-2px; }
   /* A colored cell fills its whole box, even when a neighbor makes the row taller. */
   .matrix tbody td { height:1px; }
   .matrix tbody td > .cell { height:100%; display:flex; flex-direction:column; justify-content:center; }
@@ -94,10 +93,10 @@
 <header class="bar">
   <h1>Test servers</h1>
   <label>Library <select id="lib"></select></label>
+  <label>Language <select id="lang"></select></label>
   <label>PR <input type="text" id="source" placeholder="main, or paste a PR"></label>
   <label>Find test <input type="text" class="short" id="search" placeholder="e.g. bitFlip"></label>
   <details class="view" id="view"><summary>View</summary><div class="menu">
-    <label>Focus server <select id="focus"></select></label>
     <label><input type="checkbox" id="onlyProblems"> Only problems</label>
     <label><input type="checkbox" id="split"> Split enc/dec</label>
     <a href="upset.html" id="upsetLink">UpSet view</a>
@@ -135,14 +134,12 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", "
 const fmt = Checks.fmt;
 
 let S; // current suite
-const ui = { split:false, source:readSource(), focus:"", sel:null, onlyProblems:false, search:"", open:new Set(), openCase:null, shown:{} };
+// scope is the code the PR box's PR is about (Checks.scopeFor), or null on main.
+const ui = { split:false, source:readSource(), scope:null, focus:"", sel:null, onlyProblems:false, search:"", open:new Set(), openCase:null, shown:{} };
 
-// ?lang= names the server the page is focused on, so other pages can link to it.
-function writeLang(l) {
-  const q = new URLSearchParams(location.search);
-  l ? q.set("lang", l) : q.delete("lang");
-  history.replaceState(null, "", "?" + q + location.hash);
-}
+// The servers of the library view's grid: all of them on main, and for a PR only the ones its code is in.
+// The side pane still shows every server, since a pair test needs the other server too.
+const cols = () => !ui.scope ? S.servers : S.servers.filter(s => ui.scope.has(S.name + "|" + s));
 
 function loadSuite(name, d, r) {
   const servers = sortLangs(d.servers.map(s => s.language));
@@ -227,11 +224,11 @@ function renderHeader() {
 function renderSummary() {
   const s = ui.focus, unit = s ? "features" : "pairs";
   const units = n => `${n} ${n === 1 ? unit.slice(0, -1) : unit}`;
-  const st = S.features.filter(f => f !== NONE).flatMap(f => (s ? [s] : S.servers).map(srv => cellStats(srv, f)));
+  const st = S.features.filter(f => f !== NONE).flatMap(f => (s ? [s] : cols()).map(srv => cellStats(srv, f)));
   const supported = st.filter(c => c.state === "supported");
   const n = cls => supported.filter(c => c.cls === cls).length;
   const bad = n("fail") + n("zero");
-  const all = sum(S.cases, s);
+  const all = (s ? [s] : cols()).map(srv => sum(S.cases, srv)).reduce((a, t) => a.map((x, i) => x + t[i]), [0, 0, 0, 0, 0]);
   $("verdict").className = "status " + (bad ? "bad" : "good");
   $("verdict").innerHTML = bad
     ? `<a data-problems="1" title="Show what fails">✗ ${units(bad)} ${bad === 1 ? "fails" : "fail"}${s ? ` on ${esc(s)}` : ""}</a>`
@@ -239,18 +236,17 @@ function renderSummary() {
       ` <small>· ${fmt(all[0])} passed${all[4] ? ` · ${fmt(all[4])} skipped` : ""}</small>`;
 }
 
-// Verdict for one (server, feature): the mark, and one small line with the
-// count that makes the cell that color.
-function verdictCell(c, attrs, compact) {
-  const cell = (text, sub) => `<span class="cell v-${c.cls}" ${attrs}>${text}${sub && !compact ? `<small>${sub}</small>` : ""}</span>`;
+// The grid cell of one (server, feature), for Checks.cellHtml: one count, and in a wide cell one small
+// line with the count that makes the cell that color.
+function verdictCell(c, title, compact) {
+  const cell = (text, sub) => ({ state:c.cls, text, sub:compact ? "" : sub, title });
   switch (c.cls) {
     case "err": return cell("?");
-    case "na": return cell("—");
-    case "none": return cell("");
     case "zero": return cell("0 passed", `${fmt(c.ran)} ran`);
-    case "fail": return cell(`✗ ${fmt(c.fail)} failed`);
-    case "warn": return cell(`✓ ${fmt(c.pass)}`, `${fmt(c.skip)} skipped`);
-    default: return cell(`✓ ${fmt(c.pass)}`);
+    case "fail": return cell(`${fmt(c.fail)} failed`);
+    case "warn": return cell(`${fmt(c.pass)} passed`, `${fmt(c.skip)} skipped`);
+    case "pass": return cell(`${fmt(c.pass)} passed`);
+    default: return cell("");
   }
 }
 
@@ -281,28 +277,29 @@ function legend(states) {
 }
 
 function renderMatrix() {
-  const feats = S.features.filter(f => !ui.onlyProblems || S.servers.some(s => cellStats(s, f).problem));
+  const servers = cols();
+  const feats = S.features.filter(f => !ui.onlyProblems || servers.some(s => cellStats(s, f).problem));
   const split = ui.split, states = new Set();
-  let h = `<thead><tr><th${split ? ' rowspan="2"' : ""}></th>` + S.servers.map(s =>
+  let h = `<thead><tr><th${split ? ' rowspan="2"' : ""}></th>` + servers.map(s =>
     `<th data-server="${s}" ${split ? 'colspan="2"' : ""} class="${s === ui.focus ? 'focus' : ''}" title="${esc(S.src[s].repo + '@' + S.src[s].ref)}">${s}</th>`).join("") + "</tr>";
-  if (split) h += "<tr>" + S.servers.map(() => `<th class="role" title="as encryptor">enc</th><th class="role" title="as decryptor">dec</th>`).join("") + "</tr>";
+  if (split) h += "<tr>" + servers.map(() => `<th class="role" title="as encryptor">enc</th><th class="role" title="as decryptor">dec</th>`).join("") + "</tr>";
   h += "</thead><tbody>";
-  const width = 1 + S.servers.length * (split ? 2 : 1);
+  const width = 1 + servers.length * (split ? 2 : 1);
   for (const [g] of GROUPS) {
     const rows = feats.filter(f => groupOf(f) === g);
     if (!rows.length) continue;
     h += `<tr><th class="group" colspan="${width}">${g}</th></tr>`;
     for (const f of rows) {
       h += `<tr><th data-feature="${esc(f)}" class="${f === NONE ? 'bucket' : ''}">${esc(f)}</th>`;
-      for (const s of S.servers) {
-        const sel = ui.sel && ui.sel.f === f && ui.sel.s === s ? "selected" : "";
+      for (const s of servers) {
+        const sel = ui.sel && ui.sel.f === f && ui.sel.s === s;
         const cells = split ? [roleStats(s, f, "E"), roleStats(s, f, "D")] : [cellStats(s, f)];
         for (const c of cells) {
           states.add(c.cls);
           const tip = c.state === "missing" ? "in neither supportedFeatures nor unsupportedFeatures"
             : (c.cls === "none" ? (S.focusRun ? `not set up in this run: it only tested pairs with ${S.focusRun.join(" and ")}\n` : "not set up\n") : "")
               + `${c.state}: ${fmt(c.pass)} passed · ${fmt(c.fail)} failed · ${fmt(c.skip)} skipped · ${fmt(c.gated)} not supported`;
-          h += `<td class="${sel}">${verdictCell(c, `title="${esc(tip)}" data-f="${esc(f)}" data-s="${s}"`, split)}</td>`;
+          h += Checks.cellHtml({ ...verdictCell(c, tip, split), sel }, `data-f="${esc(f)}" data-s="${s}"`);
         }
       }
       h += "</tr>";
@@ -335,7 +332,7 @@ function pairGrid(cases) {
   return h + "</table>";
 }
 
-const upsetHref = () => `upset.html?run=${encodeURIComponent(ui.source)}&lib=${encodeURIComponent($("lib").value)}`;
+const upsetHref = () => `upset.html?run=${encodeURIComponent(ui.source)}&lib=${encodeURIComponent($("lib").value)}&lang=${encodeURIComponent($("lang").value)}`;
 
 // UpSet-style rows: each exact feature set among this feature's tests.
 // A combo is the exact feature set the gate required of one server in one
@@ -452,9 +449,9 @@ function renderTree(cases, keyPrefix) {
 // The failing verdict opens the one failing cell, or lists every row with a problem.
 $("verdict").addEventListener("click", e => {
   if (!e.target.closest("[data-problems]")) return;
-  const bad = S.features.filter(f => f !== NONE).flatMap(f => (ui.focus ? [ui.focus] : S.servers).map(s => ({ f, s, c:cellStats(s, f) })))
+  const bad = S.features.filter(f => f !== NONE).flatMap(f => (ui.focus ? [ui.focus] : cols()).map(s => ({ f, s, c:cellStats(s, f) })))
     .filter(x => x.c.state === "supported" && (x.c.cls === "fail" || x.c.cls === "zero"));
-  if (bad.length === 1) { ui.sel = { f:bad[0].f, s:bad[0].s }; setFocus(bad[0].s); }
+  if (bad.length === 1) { ui.sel = { f:bad[0].f, s:bad[0].s }; setLang(bad[0].s); }
   else { ui.onlyProblems = true; $("onlyProblems").checked = true; }
   ui.search = ""; ui.reason = null; ui.openCase = null; ui.open.clear(); ui.shown = {};
   render();
@@ -585,21 +582,22 @@ function staleBugs(cases) {
 }
 
 function renderSkips() {
+  const servers = cols();
   // Known bugs: every bug any server declares, with the runs it skipped.
   const stale = staleBugs(S.cases);
   const totals = reasonTotals(S.cases);
-  const ids = new Set([...S.servers.flatMap(s => S.src[s].bugs), ...Object.keys(stale)]);
+  const ids = new Set([...servers.flatMap(s => S.src[s].bugs), ...Object.keys(stale)]);
   const runs = (id, s) => (totals["KNOWN BUG " + id] || {})[s] || 0;
   let h = `<h2>Known bugs</h2>`;
   if (!ids.size) h += '<div class="note">No known bugs.</div>';
   else {
     const declares = (s, id) => S.src[s].bugs.includes(id) || stale[id]?.has(s);
     const bugCount = s => [...ids].filter(id => declares(s, id)).length;
-    const sorted = [...ids].sort((a, b) => S.servers.reduce((n, s) => n + runs(b, s) - runs(a, s), 0) || a.localeCompare(b));
-    h += `<table class="mini reasons"><tr><th>Bug <span class="hcount">${ids.size}</span></th>${S.servers.map(s => `<th title="${bugCount(s)} bugs declared"><a href="https://github.com/${S.src[s].repo}/blob/${S.src[s].ref}/${S.src[s].bugPath}" target="_blank">${s}</a> <span class="hcount">${bugCount(s)}</span></th>`).join("")}</tr>`;
+    const sorted = [...ids].sort((a, b) => servers.reduce((n, s) => n + runs(b, s) - runs(a, s), 0) || a.localeCompare(b));
+    h += `<table class="mini reasons"><tr><th>Bug <span class="hcount">${ids.size}</span></th>${servers.map(s => `<th title="${bugCount(s)} bugs declared"><a href="https://github.com/${S.src[s].repo}/blob/${S.src[s].ref}/${S.src[s].bugPath}" target="_blank">${s}</a> <span class="hcount">${bugCount(s)}</span></th>`).join("")}</tr>`;
     for (const id of sorted) {
       h += `<tr><th>${collapsible(id, S.bugCatalog[id]?.description || "not in the commons bug list")}</th>`;
-      for (const s of S.servers) {
+      for (const s of servers) {
         const n = runs(id, s);
         h += stale[id]?.has(s) ? `<td class="v-err" title="declared, but the bug no longer reproduces: remove it from bug-config.json">fixed?</td>`
           : !S.src[s].bugs.includes(id) ? "<td></td>"
@@ -612,9 +610,9 @@ function renderSkips() {
   }
   const rows = Object.entries(totals).filter(([r, by]) => reasonKind(r) !== "known bug" && rowTotal(by)).sort(byKindThenSize);
   const other = rows.filter(([r]) => reasonKind(r) === "other"), unsup = rows.filter(([r]) => reasonKind(r) === "not supported");
-  h += `<h2>Other skips</h2>` + skipTable(other, S.servers);
+  h += `<h2>Other skips</h2>` + skipTable(other, servers);
   const unsupRuns = unsup.reduce((n, [, by]) => n + rowTotal(by), 0);
-  h += `<details class="fold" id="unsupFold" ${ui.unsupOpen ? "open" : ""}><summary>Not supported <small>· ${fmt(unsupRuns)} runs</small></summary>` + skipTable(unsup, S.servers) + `</details>`;
+  h += `<details class="fold" id="unsupFold" ${ui.unsupOpen ? "open" : ""}><summary>Not supported <small>· ${fmt(unsupRuns)} runs</small></summary>` + skipTable(unsup, servers) + `</details>`;
   $("skips").innerHTML = h;
 }
 
@@ -624,9 +622,11 @@ const summary = Checks.summaries.tests;
 const status = msg => { $("status").textContent = msg; };
 const NO_TOKEN = "Add a GitHub token on the dashboard's Settings page.";
 const clearPage = () => { for (const id of ["matrix", "verdict", "legend", "skips"]) $(id).innerHTML = ""; };
-async function selectSuite(name) {
-  if (!localStorage.getItem("github-dashboard-token")) { clearPage(); status(NO_TOKEN); return false; }
-  const data = await summary.load(name, ui.source, d => { if (d.state === "load" && $("lib").value === name) status(d.step); });
+// gen counts the views asked for, so a read that ends after the reader moved on draws nothing.
+let gen = 0, scopeError = null;
+async function selectSuite(name, my) {
+  const data = await summary.load(name, ui.source, d => { if (d.state === "load" && my === gen) status(d.step); });
+  if (my !== gen) return false;
   if (data.state !== "done") {
     clearPage();
     status("Couldn't read the run: " + (data.error || data.reason));
@@ -634,46 +634,56 @@ async function selectSuite(name) {
   }
   status("");
   loadSuite(name, data.decl, data.results);
-  if (!S.servers.includes(ui.focus)) setFocus("");
+  setFocus($("lang").value);
   ui.sel = null; ui.openCase = null; ui.open.clear(); ui.shown = {};
-  $("focus").innerHTML = `<option value="">(none)</option>` + S.servers.map(s => `<option ${s === ui.focus ? "selected" : ""}>${s}</option>`).join("");
   const bad = S.servers.filter(s => S.src[s].error);
   if (bad.length) console.warn("feature-config.json not readable for", bad.map(s => `${s}: ${S.src[s].error}`));
   return true;
 }
-function setFocus(s) { ui.focus = s; $("focus").value = s; writeLang(s); }
+// The Language box. In the library view it focuses that server's column, counts and dots; a language
+// the grid has no server for focuses none.
+function setFocus(l) { ui.focus = S && cols().includes(l) ? l : ""; }
+function setLang(l) { $("lang").value = l; Checks.writeLanguage(l); setFocus(l); }
+function setLib(name) { $("lib").value = name; Checks.writeLibrary(name); }
 
-// A library with no test server, such as S3EC.
-function showNoServer(name) {
+// Reads what the PR is about, then draws the view the boxes pick: a library's features, or every library.
+async function show() {
+  const my = ++gen;
   S = null; ui.sel = null; renderDetail(); clearPage();
-  $("from").innerHTML = "";
-  status(`${name} has no test server yet.`);
-}
-
-// Opens a library's view, focused on one server when given.
-async function openLibrary(name, server) {
-  $("lib").value = name; Checks.writeLibrary(name);
-  if (!PRODUCTS[name]) return showNoServer(name);
-  clearPage(); S = null; renderDetail();
-  if (await selectSuite(name)) {
-    if (server && S.servers.includes(server)) setFocus(server);
-    render();
+  $("from").innerHTML = Checks.sourceHtml(ui.source);
+  if (!localStorage.getItem("github-dashboard-token")) return status(NO_TOKEN);
+  ui.scope = null; scopeError = null;
+  if (ui.source) {
+    status("Reading what the PR changes…");
+    // Without the PR's files, the grid shows all the code.
+    try { ui.scope = await Checks.scopeFor(ui.source); } catch (e) { scopeError = e.message || String(e); }
+    if (my !== gen) return;
+    status("");
   }
+  return $("lib").value ? openLibrary($("lib").value, my) : showOverview(my);
 }
-const show = name => name ? openLibrary(name, ui.focus) : showOverview();
+const prNote = () => scopeError ? `Couldn't read what the PR changes: ${scopeError}` : "";
+
+// A library's view: a row per feature, a column per server.
+async function openLibrary(name, my) {
+  if (ui.scope && !Checks.gridOf(ui.scope, name).libs.length) return status(`This PR changes no ${name} code.`);
+  if (!PRODUCTS[name]) return status(`${name} has no test server yet.`);
+  if (!(await selectSuite(name, my))) return;
+  if (!cols().length) { S = null; return status(`No server in this run runs the ${name} code this PR changes.`); }
+  status(prNote());
+  render();
+}
 
 // ---- overview: every library × every server ----
 // One cell per library and server, from the test server summary, so All checks shows the same cells.
 // OVERVIEW holds the summary's data per library and PR box value.
 const OVERVIEW = {};
 const overviewData = name => OVERVIEW[name + "|" + ui.source] || { lib:name, source:ui.source, state:"load" };
-async function showOverview() {
-  S = null; ui.sel = null; renderDetail(); setFocus("");
-  clearPage();
-  if (!localStorage.getItem("github-dashboard-token")) { status(NO_TOKEN); return; }
-  const draw = () => { if (!$("lib").value) renderOverview(); };
+const overviewGrid = () => Checks.gridOf(ui.scope, "", $("lang").value);
+async function showOverview(my) {
+  const draw = () => { if (my === gen) renderOverview(); };
   draw();
-  await Promise.all(Checks.LIBRARIES.map(async ({ name }) => {
+  await Promise.all(overviewGrid().libs.map(async name => {
     const key = name + "|" + ui.source;
     const keep = d => { OVERVIEW[key] = d; draw(); };
     keep(await summary.load(name, ui.source, keep));
@@ -681,14 +691,17 @@ async function showOverview() {
 }
 
 function renderOverview() {
-  status("");
-  $("from").innerHTML = Checks.sourceHtml(ui.source);
-  const names = Checks.LIBRARIES.map(l => l.name);
+  const { libs:names, langs: shown } = overviewGrid();
+  if (!names.length) {
+    clearPage();
+    return status(ui.scope ? "This PR changes none of the libraries' code." : "No code of a library in this language.");
+  }
+  status(prNote());
   const data = Object.fromEntries(names.map(n => [n, overviewData(n)]));
-  const langs = sortLangs(new Set([...names.flatMap(n => Object.keys(data[n].servers || {})), ...Checks.IMPLEMENTATIONS.map(i => i.lang)]));
+  const langs = sortLangs(shown);
   const done = names.filter(n => data[n].state === "done");
   const waiting = names.filter(n => data[n].state === "load").length;
-  const failing = done.flatMap(n => Object.entries(data[n].servers).filter(([, x]) => x.t[1]).map(([l]) => `${n} ${l}`));
+  const failing = done.flatMap(n => langs.filter(l => summary.cells(data[n], l).tests.state === "fail").map(l => `${n} ${l}`));
   $("verdict").className = "status " + (failing.length ? "bad" : "good");
   $("verdict").innerHTML = !done.length ? "" : failing.length
     ? `✗ ${failing.length} failing: ${failing.map(esc).join(", ")}`
@@ -701,7 +714,7 @@ function renderOverview() {
     h += `<tr><th data-lib="${esc(n)}">${n}${run}</th>`;
     for (const l of langs) {
       const c = summary.cells(d, l).tests;
-      if (c.state !== "empty") states.add(c.state);
+      states.add(c.state);
       h += Checks.cellHtml(c, c.state === "empty" ? "" : `data-lib="${esc(n)}" data-s="${l}"`);
     }
     h += `</tr>`;
@@ -712,31 +725,38 @@ function renderOverview() {
 }
 
 // ---- controls ----
-const lang = new URLSearchParams(location.search).get("lang") || "";
-const startLib = Checks.libraryBox($("lib"), name => { setFocus(""); show(name); });
+Checks.libraryBox($("lib"), () => show());
+Checks.languageBox($("lang"), l => {
+  if (!$("lib").value) return show();
+  setFocus(l);
+  if (S) render();
+});
 $("source").value = ui.source;
 $("source").onchange = e => {
   ui.source = e.target.value.trim();
   writeSource(ui.source);
-  show($("lib").value);
+  show();
 };
-$("focus").onchange = e => { setFocus(e.target.value); render(); };
 $("onlyProblems").onchange = e => { ui.onlyProblems = e.target.checked; if (S) render(); };
 $("split").onchange = e => { ui.split = e.target.checked; if (S) renderMatrix(); };
 $("upsetLink").onclick = () => { $("upsetLink").href = upsetHref(); };
 let searchTimer;
 $("search").oninput = e => { clearTimeout(searchTimer); searchTimer = setTimeout(() => { ui.search = e.target.value.trim(); ui.open.clear(); renderDetail(); }, 250); };
 $("matrix").onclick = e => {
+  // In the overview, a cell picks its library and language, and a library's name picks the library.
   if (!$("lib").value) {
     const t = e.target.closest("[data-lib]");
-    if (t && !e.target.closest("a")) openLibrary(t.dataset.lib, t.dataset.s);
+    if (!t || e.target.closest("a")) return;
+    setLib(t.dataset.lib);
+    if (t.dataset.s) { $("lang").value = t.dataset.s; Checks.writeLanguage(t.dataset.s); }
+    show();
     return;
   }
   if (!S) return;
-  const c = e.target.closest(".cell"), fh = e.target.closest("tbody th[data-feature]"), sh = e.target.closest("thead th[data-server]");
-  if (c) { ui.sel = { f:c.dataset.f, s:c.dataset.s }; setFocus(c.dataset.s); }
+  const c = e.target.closest("td[data-f]"), fh = e.target.closest("tbody th[data-feature]"), sh = e.target.closest("thead th[data-server]");
+  if (c) { ui.sel = { f:c.dataset.f, s:c.dataset.s }; setLang(c.dataset.s); }
   else if (fh) ui.sel = { f:fh.dataset.feature };
-  else if (sh) { ui.sel = { s:sh.dataset.server }; setFocus(sh.dataset.server); }
+  else if (sh) { ui.sel = { s:sh.dataset.server }; setLang(sh.dataset.server); }
   else return;
   ui.search = ""; $("search").value = ""; ui.reason = null; ui.openCase = null; ui.open.clear(); ui.shown = {};
   render();
@@ -787,7 +807,7 @@ $("detail").addEventListener("click", e => {
   if (t) { const id = +t.dataset.case; ui.openCase = ui.openCase === id ? null : id; renderDetail(); }
 });
 
-startLib ? openLibrary(startLib, lang) : showOverview();
+show();
 </script>
 </body>
 </html>

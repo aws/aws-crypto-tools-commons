@@ -32,12 +32,13 @@ test("a server with known bugs is amber with the bug count; a failure is red", (
   assert.strictEqual(java.text, "8 passed");
   assert.strictEqual(java.sub, "3 known bugs");
   const rust = T.cells(data, "rust").tests;
-  assert.deepStrictEqual([rust.state, rust.text, rust.sub], ["fail", "1 failed", undefined]);
+  assert.deepStrictEqual([rust.state, rust.text, rust.sub], ["fail", "1 failed", "0 known bugs"]);
 });
 
 test("all passed, and none ran", () => {
   const data = done({ go: { t: [4, 0, 0, 0, 0], bugRuns: 0, bugs: [] }, net: { t: [0, 0, 9, 0, 3], bugRuns: 0, bugs: [] } });
   assert.strictEqual(T.cells(data, "go").tests.state, "pass");
+  assert.strictEqual(T.cells(data, "go").tests.sub, "0 known bugs");
   assert.strictEqual(T.cells(data, "go").tests.text, "4 passed");
   assert.deepStrictEqual([T.cells(data, "net").tests.state, T.cells(data, "net").tests.text], ["zero", "none ran"]);
 });

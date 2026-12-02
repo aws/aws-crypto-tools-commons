@@ -7,17 +7,17 @@
 const C = typeof module !== "undefined" ? require("../checks.js") : window.Checks;
 
 // The grid's rows, in order. summary names the file in ../summaries/ that fills the row; page is the
-// dashboard section of the check's own page, which a click on the row's cells opens.
+// dashboard section of the row's own page, which a click on the row or its cells opens.
 const ROWS = [
   { id: "tests", name: "Test servers", summary: "tests", page: "test-servers" },
   { id: "fuzz", name: "Fuzz", summary: "fuzz", page: "fuzz" },
   { id: "duvet", name: "Duvet", summary: "duvet", page: "duvet" },
-  { id: "reach", name: "Duvet test reach", summary: "duvet", page: "duvet" },
-  { id: "lines", name: "Line coverage", summary: "coverage", page: "coverage" },
-  { id: "branches", name: "Branch coverage", summary: "coverage", page: "coverage" },
+  { id: "reach", name: "Duvet test reach", summary: "duvet", page: "duvet-test-reach" },
+  { id: "lines", name: "Line coverage", summary: "coverage", page: "line-coverage" },
+  { id: "branches", name: "Branch coverage", summary: "coverage", page: "branch-coverage" },
   { id: "mutants", name: "Mutation testing", summary: "mutation", page: "mutation" },
   { id: "proofs", name: "Proofs", summary: "proofs", page: "proofs" },
-  { id: "conformance", name: "Smithy conformance", summary: "conformance", page: null },
+  { id: "conformance", name: "Smithy conformance", summary: "conformance", page: "smithy-conformance" },
 ];
 const SUMMARIES = [...new Set(ROWS.map(r => r.summary))];
 
@@ -42,9 +42,9 @@ function applies(row, impl) {
   return true;
 }
 
-// The rows a library's block shows: a row that applies to none of its code is left out, like Proofs for a
-// library with no native Rust code.
-const rowsOf = lib => ROWS.filter(row => C.implementationsOf(lib).some(impl => applies(row, impl)));
+// The rows a library's block shows: a row that applies to none of the code shown is left out, like Proofs
+// for a library with no native Rust code. langs, when given, is the languages shown.
+const rowsOf = (lib, langs = null) => ROWS.filter(row => C.implementationsOf(lib).some(impl => (!langs || langs.includes(impl.lang)) && applies(row, impl)));
 
 const FAILED = new Set(["failure", "timed_out", "cancelled", "action_required", "startup_failure", "stale"]);
 

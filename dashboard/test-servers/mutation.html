@@ -16,6 +16,7 @@
 <header class="bar">
   <h1>Mutation testing</h1>
   <label>Library <select id="lib"></select></label>
+  <label>Language <select id="lang"></select></label>
   <label>PR <input type="text" id="source" placeholder="main, or paste a PR"></label>
   <span class="from" id="from"></span>
 </header>
@@ -27,7 +28,8 @@
 <script>
 // The Mutation testing page. ../summaries/mutation.js reads each library's results and makes the grid's
 // cells, the same ones the All checks page shows; this page draws them and, for the clicked cell, the
-// mutants that survived or that no test runs.
+// mutants that survived or that no test runs. The Library and Language boxes pick the rows and columns;
+// a PR shows only the code it is about (Checks.scopeFor), the same rows and columns as All checks.
 
 const $ = id => document.getElementById(id);
 const esc = escHtml;
@@ -36,21 +38,31 @@ const secs = s => s >= 3600 ? (s / 3600).toFixed(1) + " h" : s >= 60 ? (s / 60).
 const short = repo => repo.split("/")[1];
 const runUrl = (repo, art) => `https://github.com/${repo}/actions/runs/${art.workflow_run.id}`;
 
-// datas[lib]: the summary's data for each library, for the PR box value in source.
-let datas = {}, source = "", problem = null;
-let lib = "", lang = new URLSearchParams(location.search).get("lang") || "";
+// datas[lib]: the summary's data for each library, for the PR box value in source. scope is the code the
+// PR is about: undefined while it is read, null on main. lib and lang are the boxes' picks.
+let datas = {}, source = "", problem = null, scope = null, scopeError = null;
+let lib = "", lang = "";
 
-function load() {
+async function load() {
   source = $("source").value.trim();
   datas = {};
   problem = null;
+  scope = source ? undefined : null;
+  scopeError = null;
   if (!token()) problem = "Add a GitHub token on the dashboard's Settings page.";
   else if (source && !Checks.parsePR(source)) problem = "That is not a pull request: use a URL, owner/repo#N, or #N for commons.";
   if (problem) return render();
   const mine = source;
-  for (const l of Checks.LIBRARIES) {
-    M.load(l.name, mine, d => { if (source === mine) { datas[l.name] = d; render(); } })
-      .then(d => { if (source === mine) { datas[l.name] = d; render(); } });
+  render();
+  if (mine) {
+    // Without the PR's files, the grid shows all the code.
+    try { scope = await Checks.scopeFor(mine); } catch (e) { scopeError = e.message || String(e); scope = null; }
+    if (source !== mine) return;
+  }
+  // Every library in the PR's scope, so the boxes can change without loading again.
+  for (const l of Checks.gridOf(scope).libs) {
+    M.load(l, mine, d => { if (source === mine) { datas[l] = d; render(); } })
+      .then(d => { if (source === mine) { datas[l] = d; render(); } });
   }
   render();
 }
@@ -59,22 +71,17 @@ const cellOf = (l, g) => M.cells(datas[l] || { lib: l, loading: true, langs: {} 
 const resultOf = (l, g) => { const r = datas[l] && datas[l].langs[g]; return r && r.status === "done" ? r : null; };
 
 // ---------- the grid ----------
-function rows() { return Checks.LIBRARIES.map(l => l.name).filter(n => !lib || n === lib); }
-function columns() {
-  const impls = Checks.IMPLEMENTATIONS.filter(i => "mutation" in i && (!lib || i.lib === lib));
-  return sortLangs(new Set(impls.map(i => i.lang)));
-}
+const grid = () => Checks.gridOf(scope || null, lib, lang);
 
 function gridHtml(shown) {
-  const langs = columns();
+  const { libs, langs } = grid();
   let h = `<table class="grid"><thead><tr><th></th>${langs.map(g => `<th>${esc(g)}</th>`).join("")}</tr></thead><tbody>`;
-  for (const l of rows()) {
+  for (const l of libs) {
     h += `<tr><th>${esc(l)}</th>`;
     for (const g of langs) {
       const c = cellOf(l, g);
-      if (c.state !== "empty") shown.add(c.state);
-      const sel = l === lib && g === lang ? ' class="sel"' : "";
-      h += c.state === "empty" ? "<td></td>" : Checks.cellHtml(c, `data-open="${esc(l)}|${esc(g)}"${sel}`);
+      shown.add(c.state);
+      h += Checks.cellHtml(c, c.state === "empty" ? "" : `data-open="${esc(l)}|${esc(g)}"`);
     }
     h += `</tr>`;
   }
@@ -130,19 +137,25 @@ function detailHtml(l, g) {
   return h + r.parts.map(p => partHtml(r.repo, p)).join("") + `</div>`;
 }
 
-// The cells whose detail shows: the clicked one; with only ?lang=, that language's cells; with nothing
-// clicked, every cell with a surviving or uncovered mutant on a PR's changed lines.
+// The cells of the grid that have code.
+function gridCells() {
+  const { libs, langs } = grid();
+  return libs.flatMap(l => langs.map(g => [l, g, cellOf(l, g)])).filter(([, , c]) => c.state !== "empty");
+}
+
+// The cells whose detail shows: with a language picked, every cell of the grid (one, when a library is
+// picked too); with none, every cell with a surviving or uncovered mutant on a PR's changed lines.
 function detailCells() {
-  const all = rows().flatMap(l => columns().map(g => [l, g])).filter(([l, g]) => cellOf(l, g).state !== "empty");
-  if (lang) return all.filter(([, g]) => g === lang);
-  return all.filter(([l, g]) => cellOf(l, g).state === "fail");
+  const all = gridCells();
+  return lang ? all : all.filter(([, , c]) => c.state === "fail");
 }
 
 // ---------- the page ----------
 function fromHtml() {
   const seen = new Map();
-  for (const l of rows()) for (const r of Object.values((datas[l] || {}).langs || {})) {
-    if (r.status !== "done") continue;
+  const { libs, langs } = grid();
+  for (const l of libs) for (const [g, r] of Object.entries((datas[l] || {}).langs || {})) {
+    if (r.status !== "done" || !langs.includes(g)) continue;
     for (const { art } of r.parts) {
       const run = art.workflow_run;
       if (!seen.has(run.id)) seen.set(run.id, { url: runUrl(r.repo, art), at: art.created_at,
@@ -155,9 +168,16 @@ function fromHtml() {
 
 function render() {
   const shown = new Set();
-  let h = problem ? `<div class="note">${esc(problem)}</div>` : "";
-  const grid = gridHtml(shown);
-  const cells = rows().flatMap(l => columns().map(g => [l, g, cellOf(l, g)])).filter(([, , c]) => c.state !== "empty");
+  $("from").innerHTML = fromHtml();
+  if (problem) return void ($("page").innerHTML = `<div class="note">${esc(problem)}</div>`);
+  if (scope === undefined) return void ($("page").innerHTML = `<div class="note"><i class="spin"></i>Reading what the PR changes…</div>`);
+  let h = scopeError ? `<div class="errors">Couldn't read what the PR changes: ${esc(scopeError)}</div>` : "";
+  if (!grid().libs.length) {
+    $("page").innerHTML = h + `<div class="note">${source ? "This PR changes none of the libraries' code." : "No code of this library in this language."}</div>`;
+    return;
+  }
+  const table = gridHtml(shown);
+  const cells = gridCells();
   const busy = cells.some(([, , c]) => c.state === "load");
   const failed = cells.filter(([, , c]) => c.state === "fail");
   const passed = cells.filter(([, , c]) => c.state === "pass" && c.text === "all caught");
@@ -167,33 +187,26 @@ function render() {
   } else if (!busy && passed.length) {
     h += `<div class="status good">✓ Every mutant on changed lines caught</div>`;
   }
-  h += grid + Checks.legendHtml(shown);
+  h += table + Checks.legendHtml(shown);
   if (!busy && cells.every(([, , c]) => c.state === "none")) h += `<div class="note">No mutation results on ${source ? esc(source) : "main"} yet.</div>`;
   for (const [l, g] of detailCells()) h += detailHtml(l, g);
   $("page").innerHTML = h;
-  $("from").innerHTML = fromHtml();
 }
 
-function writeLang(v) {
-  lang = v;
-  const q = new URLSearchParams(location.search);
-  v ? q.set("lang", v) : q.delete("lang");
-  history.replaceState(null, "", "?" + q + location.hash);
-}
-
+// A click on a cell sets both boxes to it, so the grid shows that one cell and its detail.
 $("page").addEventListener("click", e => {
   const td = e.target.closest("[data-open]");
   if (!td) return;
-  const [l, g] = td.dataset.open.split("|");
-  if (l === lib && g === lang) { writeLang(""); return render(); }
-  lib = l;
-  $("lib").value = l;
-  Checks.writeLibrary(l);
-  writeLang(g);
+  [lib, lang] = td.dataset.open.split("|");
+  $("lib").value = lib;
+  $("lang").value = lang;
+  Checks.writeLibrary(lib);
+  Checks.writeLanguage(lang);
   render();
 });
 
-lib = Checks.libraryBox($("lib"), v => { lib = v; if (lang && !columns().includes(lang)) writeLang(""); render(); });
+lib = Checks.libraryBox($("lib"), v => { lib = v; render(); });
+lang = Checks.languageBox($("lang"), v => { lang = v; render(); });
 $("source").value = readSource();
 $("source").addEventListener("change", e => { writeSource(e.target.value.trim()); load(); });
 load();
