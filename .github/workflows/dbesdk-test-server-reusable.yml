@@ -370,8 +370,18 @@ jobs:
                 git -C .dbe-product-repo config "submodule.$name.ignore" all
               done
 
-      # JDK 17 first (the DB-ESDK Java build and the smithy-dafny codegen),
-      # then JDK 21 last so it owns JAVA_HOME (the orchestrator).
+      # JDK 8 and 17 first (the DB-ESDK Java build and the smithy-dafny
+      # codegen), then JDK 21 last so it owns JAVA_HOME (the orchestrator).
+      - name: Set up JDK 8 (Corretto) for the Java libraries' toolchain
+        # DynamoDbEncryption and the MPL libraries compile with a Java 8 Gradle
+        # toolchain; the DB-ESDK repository's ci_test_java.yml sets it up the
+        # same way.
+        if: matrix.language == 'java'
+        uses: actions/setup-java@v5
+        with:
+          distribution: corretto
+          java-version: "8"
+
       - name: Set up JDK 17 (Temurin) for the Dafny builds
         uses: actions/setup-java@v5
         with:
