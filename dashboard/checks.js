@@ -168,6 +168,46 @@ function openCheck(section, params = {}) {
   location.href = `../index.html${q.toString() ? "?" + q : ""}#${section}`;
 }
 
+// ---------- draggable widths ----------
+// Lets the reader drag a handle to make target wider or narrower. handle is an element, or a selector for
+// a handle the page draws again and again; target is an element, or a function that finds it when a drag
+// starts. from is the side of target the handle is on: "left" when dragging left makes it wider. The width
+// is kept in localStorage under key, and a double-click on the handle forgets it, back to the page's
+// default. set(px) puts a width on the page, null for the default; without set, it is target's
+// style.width. width() is the width a drag starts from; without it, target's width on screen. min and max
+// are pixels, or functions of nothing that return them.
+function dragWidth(handle, target, { key, min = 120, max = Infinity, from = "right", set, width } = {}) {
+  const el = () => typeof target === "function" ? target() : target;
+  const put = set || (px => { el().style.width = px == null ? "" : px + "px"; });
+  const saved = +localStorage.getItem(key);
+  if (saved) put(saved);
+  const mine = e => typeof handle === "string" ? e.target.closest(handle) : handle.contains(e.target) ? handle : null;
+  const on = typeof handle === "string" ? document : handle;
+  on.addEventListener("mousedown", e => {
+    const h = mine(e);
+    if (!h || e.button !== 0) return;
+    e.preventDefault();
+    const x0 = e.clientX, w0 = width ? width() : el().getBoundingClientRect().width;
+    h.classList.add("drag"); document.body.classList.add("resizing");
+    const move = ev => {
+      const lo = typeof min === "function" ? min() : min, hi = typeof max === "function" ? max() : max;
+      const px = Math.round(Math.max(lo, Math.min(hi, w0 + (from === "left" ? x0 - ev.clientX : ev.clientX - x0))));
+      put(px);
+      localStorage.setItem(key, px);
+    };
+    const up = () => {
+      h.classList.remove("drag"); document.body.classList.remove("resizing");
+      removeEventListener("mousemove", move); removeEventListener("mouseup", up);
+    };
+    addEventListener("mousemove", move); addEventListener("mouseup", up);
+  });
+  on.addEventListener("dblclick", e => {
+    if (!mine(e)) return;
+    localStorage.removeItem(key);
+    put(null);
+  });
+}
+
 // ---------- cells ----------
 // A cell is {state, text, sub, f, title}. state is one of:
 //   pass  all of it passes          part  some of it (f is the share, 0 to 1)   zero  none of it yet
@@ -573,7 +613,7 @@ const summaries = {};
 
 const Checks = { REPO_RUST, REPO_ESDK, REPO_MPL, REPO_DBESDK, SPEC_REPORT, LIBRARIES, LIBRARY, IMPLEMENTATIONS, implementationsOf,
   implementationOf, ownsFile, readLibrary, writeLibrary, libraryBox, readAll, writeAll, allToggleHtml, pickAll, LANGUAGES, readLanguage, writeLanguage, languageBox, gridOf,
-  addedLines, prFiles: prFileList, prChanges, isLibraryCode, scopeFor, prScope, matters, versusMain, openCheck, STATE_NAMES, cellHtml, legendHtml, pctText, shareCell, fmt, plural,
+  addedLines, prFiles: prFileList, prChanges, isLibraryCode, scopeFor, prScope, matters, versusMain, openCheck, dragWidth, STATE_NAMES, cellHtml, legendHtml, pctText, shareCell, fmt, plural,
   ROWS, ROW, SUMMARIES, applies, rowsOf, cellOf, prCellOf, prRowsOf, gridHtml, gridClicks, detailHeadHtml, commitHtml, runHtml,
   COMMONS_REPO, parsePR, sourceHtml, fromHtml, overridesOf, prsFor, ciOf, ciLine, ciFor, showCi,
   defaultBranch, artifactOnMain, artifactsOnCommit, artifactFor, summaries };

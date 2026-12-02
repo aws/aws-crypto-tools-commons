@@ -13,6 +13,10 @@ const md = s => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\[([^\]
 const reading = `<span class="dim"><i class="spin"></i>reading…</span>`;
 // The words for a duvet annotation's kind, as the report's letters.
 const NOTE_KIND = { C: "code", T: "test", I: "implied", E: "exception", D: "todo" };
+const DRAG = "Drag to change the width. Double-click for the default.";
+// The room the line's column takes in the pane besides its own width: the edge to drag it by and the
+// pane's scrollbar. checks.css adds the same to the pane's width.
+const INFO_EXTRA = 40;
 
 // The marks of one line, in the order the legend names them.
 function marksHtml(m, proofs) {
@@ -53,11 +57,11 @@ function html({ repo, sha, file, line, end, marks, changed, findings, proofs, no
     const after = fs.length && n === (end || line) ? `<tr class="note"><td></td><td></td><td>${fs.map(f => `<b>${esc(f.title)}</b> ${md(f.what || "")}`).join("<br>")}</td></tr>` : "";
     return `<tr class="${cls}" id="code-L${n}" data-line="${n}"><td class="ln">${n}</td><td class="mk">${marksHtml(marks.get(n), proofs)}</td><td class="src">${esc(text) || " "}</td></tr>${after}`;
   }).join("");
-  return `<div class="code-head"><button class="close" data-code-close title="Close">×</button>`
+  return `<div class="drag-edge pane-edge" title="${DRAG}"></div><div class="code-head"><button class="close" data-code-close title="Close">×</button>`
     + `<h3><a href="https://github.com/${esc(repo)}/blob/${esc(sha)}/${esc(file)}${line ? `#L${line}` : ""}" target="_blank">${esc(file)}</a></h3>`
     + legendHtml({ proofs, changed: !!changed, findings: findings !== undefined })
     + `${note ? `<div class="dim">${note}</div>` : ""}<div class="dim">Click a line for what runs it.</div></div>`
-    + `<div class="code-body"><div class="code-scroll"><table class="code"><tbody>${rows}</tbody></table></div><div class="line-info"></div></div>`;
+    + `<div class="code-body"><div class="code-scroll"><table class="code"><tbody>${rows}</tbody></table></div><div class="drag-edge info-edge" title="${DRAG}"></div><div class="line-info"></div></div>`;
 }
 
 // Opens a file in pane when something inside root with data-code is clicked: data-code is the file,
@@ -99,6 +103,17 @@ function attach(root, pane, ctx) {
     const tr = e.target.closest("table.code tr[data-line]");
     if (tr && shown && codeLines() && !window.getSelection().toString()) codeLines().open(pane, shown, +tr.dataset.line);
   });
+  // The pane's left edge sets the width of the code (--code-w), and the line column's left edge sets the
+  // column's width (--info-w). With the column open, the pane is as wide as both, so each edge stays
+  // under the pointer.
+  if (typeof document !== "undefined" && document.addEventListener) {
+    const info = () => pane.querySelector(".line-info");
+    const room = () => pane.classList.contains("wide") && info() ? info().offsetWidth + INFO_EXTRA : 0;
+    const css = name => px => px == null ? pane.style.removeProperty(name) : pane.style.setProperty(name, px + "px");
+    C.dragWidth(".code-pane .pane-edge", pane, { key: "codePaneWidth", from: "left", min: 360,
+      max: () => innerWidth * 0.94 - room(), width: () => pane.offsetWidth - room(), set: css("--code-w") });
+    C.dragWidth(".code-pane .info-edge", info, { key: "codeLineWidth", from: "left", min: 240, max: 900, set: css("--info-w") });
+  }
   // Esc closes the line's column first, then the pane.
   if (typeof document !== "undefined" && document.addEventListener) document.addEventListener("keydown", e => {
     if (e.key !== "Escape" || !pane.classList.contains("open")) return;

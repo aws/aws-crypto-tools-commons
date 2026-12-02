@@ -269,3 +269,21 @@ body.fill > main > .scroll, body.fill > main > .pane { overflow:auto; min-height
 .code-pane .line-info li.dim { color:var(--dim); }
 .code-pane .line-info .li-status { font-size:11px; }
 .code-pane .line-info summary { cursor:pointer; color:var(--blue); margin-top:2px; }
+
+/* ---------- edges the reader drags to change a width (Checks.dragWidth) ---------- */
+.drag-edge { cursor:col-resize; background:transparent; user-select:none; }
+.drag-edge:hover, .drag-edge.drag { background:var(--blue); }
+/* The code pane is as wide as its code (--code-w), plus the line's column (--info-w) and its edge when
+   that is open. pane.js's INFO_EXTRA is the 40px. Its left edge sits over the pane's border. */
+.code-pane { --pane-w:var(--code-w, min(900px, 70vw)); width:var(--pane-w); }
+.code-pane.wide { --pane-w:min(calc(var(--code-w, min(900px, 70vw)) + var(--info-w, 360px) + 40px), 94vw); width:var(--pane-w); }
+.code-pane .pane-edge { position:fixed; top:0; bottom:0; right:calc(var(--pane-w) - 3px); width:6px; z-index:3; }
+.code-pane .line-info { width:var(--info-w, 360px); }
+.code-pane .info-edge { display:none; flex:none; width:6px; margin-right:-6px; position:sticky; top:var(--head, 0px); z-index:1;
+  height:calc(100vh - var(--head, 0px)); }
+.code-pane.wide .info-edge { display:block; }
+/* All checks: the edge between the grid and the column beside it sits in the middle of their gap. */
+.with-side > .side-edge { flex:none; align-self:stretch; width:6px; margin:0 -17px; border-radius:3px; }
+.with-side > .side-edge:has(+ .side:empty) { display:none; }
+/* The small ↗ after a part of a line's details that opens its check page there. */
+.code-pane .line-info a.go { margin-left:4px; font-size:12px; text-transform:none; }

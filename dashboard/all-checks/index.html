@@ -15,7 +15,7 @@
 </header>
 <div class="page">
   <div id="ci"></div>
-  <div class="with-side"><div class="main" id="body"></div><aside class="side" id="side"></aside></div>
+  <div class="with-side" id="split"><div class="main" id="body"></div><div class="drag-edge side-edge" id="sideEdge" title="Drag to change the width. Double-click for the default."></div><aside class="side" id="side"></aside></div>
 </div>
 <aside class="code-pane" id="codePane"></aside>
 
@@ -147,6 +147,20 @@ $("source").addEventListener("change", () => {
 
 // A "code" link in the side column opens its file in the code pane, marked with what the checks found.
 Side.codePane($("side"), $("codePane"), () => ({ impls: grid().impls, datas, ...Side.findingsRead(ui.source) }));
+// The edge between the grid and the side column sets the column's width. While it is dragged, the
+// column's right side stays where it was (right) and the grid's part takes the rest, so the edge stays
+// under the pointer. The grid's part is never narrower than the grid.
+let right = 0;
+const gap = () => parseFloat(getComputedStyle($("split")).columnGap) || 0;
+const gridWidth = () => ($("body").querySelector("table.grid") || $("body")).offsetWidth;
+Checks.dragWidth($("sideEdge"), $("side"), { key: "allChecksSide", from: "left", min: 380,
+  width: () => { right = $("side").getBoundingClientRect().right; return $("side").offsetWidth; },
+  max: () => right - $("body").getBoundingClientRect().left - gridWidth() - gap(),
+  set: px => {
+    $("side").style.flex = px == null ? "" : `0 0 ${px}px`;
+    $("side").style.maxWidth = px == null ? "" : "none";
+    $("body").style.flex = px == null || !right ? "" : `0 0 ${right - px - gap() - $("body").getBoundingClientRect().left}px`;
+  } });
 Checks.libraryBox($("lib"), lib => { ui.lib = lib; load(); });
 Checks.languageBox($("lang"), lang => { ui.lang = lang; load(); });
 $("source").value = ui.source;

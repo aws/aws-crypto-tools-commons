@@ -149,6 +149,43 @@ function findings(c) {
   });
 }
 
+// ---------- links ----------
+// A small ↗ that opens a check page at what it names. section is the dashboard's section, like
+// "line-coverage"; keys are what the page opens to: {lib, lang, file, line} for a line, {test} for a test
+// server test, {spec, quote} for a duvet requirement. follow() turns a click on it into Checks.openCheck.
+function go(section, keys, title) {
+  const attrs = Object.entries(keys).filter(([, v]) => v !== undefined && v !== null && v !== "")
+    .map(([k, v]) => ` data-go-${k}="${esc(v)}"`).join("");
+  return `<a class="go" data-go-section="${section}"${attrs} title="${esc(title)}">↗</a>`;
+}
+// The library, language, file and line of line n of what the pane shows.
+const at = (c, n) => ({ lib: c.impl.lib, lang: c.impl.lang, file: c.file, line: n });
+// A duvet annotation's text is "<spec>#<section>: <the requirement>".
+function specOf(text) {
+  const i = text.indexOf(": ");
+  return i < 0 ? { spec: text } : { spec: text.slice(0, i), quote: text.slice(i + 2) };
+}
+// A local test has no page of its own, so its ↗ searches the repository's code for the test.
+function searchLink(repo, t) {
+  const words = t.test.includes("::") ? `"fn ${t.words}"` : `"${t.words}"`;
+  const href = `https://github.com/search?type=code&q=${encodeURIComponent(`repo:${repo} ${words}`)}`;
+  return `<a class="go" href="${esc(href)}" target="_blank" title="Search ${esc(repo)} for this test">↗</a>`;
+}
+// The params a ↗ gives Checks.openCheck: data-go-file="x" is {file: "x"}.
+function paramsOf(a) {
+  const out = {};
+  for (const [k, v] of Object.entries(a.dataset)) if (k.startsWith("go") && k !== "goSection") out[k[2].toLowerCase() + k.slice(3)] = v;
+  return out;
+}
+// The one click listener for the ↗ links in a pane's column of line details.
+function follow(e) {
+  const a = e.target.closest("a.go[data-go-section]");
+  if (!a) return;
+  e.preventDefault();
+  C.openCheck(a.dataset.goSection, paramsOf(a));
+}
+const following = new WeakSet();
+
 // ---------- drawing ----------
 // A list that shows its first five items, and the rest under "and N more".
 function list(items) {
@@ -156,7 +193,8 @@ function list(items) {
   return `<ul>${items.slice(0, SHOWN).join("")}</ul><details><summary>and ${C.fmt(items.length - SHOWN)} more</summary><ul>${items.slice(SHOWN).join("")}</ul></details>`;
 }
 // The tests that ran the line, grouped by their class, failed ones in red.
-function testsHtml(index, c, n, what) {
+// link(t) is the ↗ after a test.
+function testsHtml(index, c, n, what, link) {
   if (index === undefined) return reading;
   if (index.error) return `<span class="errors">Couldn't read them: ${esc(index.error)}</span>`;
   if (index.none) return esc(index.none);
@@ -171,7 +209,7 @@ function testsHtml(index, c, n, what) {
       last = t.group;
       const st = t.status === "failed" ? " bad" : t.status === "skipped" ? " dim" : "";
       h += `<li class="li-test${st}" title="${esc(t.test)}">${esc(t.words)}${t.pair ? ` <span class="dim">${esc(t.pair)}</span>` : ""}`
-        + `${t.status && t.status !== "passed" ? ` <span class="li-status">${esc(t.status)}</span>` : ""}</li>`;
+        + `${t.status && t.status !== "passed" ? ` <span class="li-status">${esc(t.status)}</span>` : ""}${link(t)}</li>`;
     }
     return h + "</ul>";
   };
@@ -191,32 +229,41 @@ function blameHtml(ranges, c, n) {
   return `${link} · ${esc(who)} · ${esc(typeof ago === "function" ? ago(k.committedDate) : k.committedDate)}<div class="dim">${esc(k.messageHeadline)}</div>`;
 }
 
-// The rows of one line's column, in order: [label, html]. state holds what is read from GitHub.
+// The rows of one line's column, in order: [label, html, link]. link, when there is one, is the ↗ after
+// the label that opens the row's check page. state holds what is read from GitHub.
 function rows(c, n, state = {}) {
   const m = c.marks.get(n) || { mutants: [], allMutants: [], notes: [] };
-  const cov = c.cov;
+  const cov = c.cov, here = at(c, n), lib = { lib: c.impl.lib, lang: c.impl.lang };
   const out = [];
   if (c.onPr) out.push(["This PR", c.changed === null ? "changes this file; GitHub shows no line changes"
     : c.changed && c.changed.has(n) ? "<b>changed in this PR</b>" : "not changed in this PR"]);
-  out.push(["Test server tests", testsHtml(state.server, c, n, "test server test")]);
-  out.push(["Local tests", testsHtml(state.local, c, n, "local test")]);
+  const serverTest = t => go("test-servers", { ...lib, test: t.test }, "Open this test on Test servers");
+  out.push(["Test server tests", testsHtml(state.server, c, n, "test server test", serverTest),
+    C.LIBRARY[c.impl.lib].product ? go("test-servers", lib, "Open Test servers") : ""]);
+  out.push(["Local tests", testsHtml(state.local, c, n, "local test", t => searchLink(c.repo, t)),
+    cov ? go("line-coverage", here, "Open Line coverage at this line") : ""]);
   const hits = map => map && map.has(n) ? `${C.fmt(map.get(n))} ${map.get(n) === 1 ? "time" : "times"}` : null;
   const srv = cov && hits(cov.server), loc = cov && hits(cov.local);
   out.push(["Times run", !cov ? "no coverage for this file"
     : !srv && !loc ? "coverage doesn't count this line"
-    : `the test server ran it ${srv || "0 times"} · local tests ${loc || "0 times"}`]);
-  out.push(["Branch sides", !cov ? "no coverage for this file" : m.br ? `${C.fmt(m.br[0])} of ${C.fmt(m.br[1])} taken` : "no branch on this line"]);
+    : `the test server ran it ${srv || "0 times"} · local tests ${loc || "0 times"}`,
+    cov ? go("line-coverage", here, "Open Line coverage at this line") : ""]);
+  out.push(["Branch sides", !cov ? "no coverage for this file" : m.br ? `${C.fmt(m.br[0])} of ${C.fmt(m.br[1])} taken` : "no branch on this line",
+    cov ? go("branch-coverage", here, "Open Branch coverage at this line") : ""]);
   const mutants = m.allMutants.length ? m.allMutants : m.mutants;
-  out.push(["Mutants", !(c.impl.mutation || []).length ? "mutation testing doesn't run on this code"
+  const mutation = (c.impl.mutation || []).length;
+  out.push(["Mutants", !mutation ? "mutation testing doesn't run on this code"
     : !mutants.length ? "no mutant on this line"
     : list(mutants.map(y => { const w = MUTANT[y.status] || "not covered";
-      return `<li><span class="${w === "caught" ? "ok" : "bad"}">${w}</span> ${esc(y.description || "")}</li>`; }))]);
-  const duvet = m.notes.map(x => `<li>${NOTE_KIND[x.kind] || esc(x.kind)}: ${esc(x.text)}</li>`);
+      return `<li><span class="${w === "caught" ? "ok" : "bad"}">${w}</span> ${esc(y.description || "")}</li>`; })),
+    mutation ? go("mutation", here, "Open Mutation testing at this line") : ""]);
+  const duvet = m.notes.map(x => `<li>${NOTE_KIND[x.kind] || esc(x.kind)}: ${esc(x.text)}${go("duvet", { ...lib, ...specOf(x.text) }, "Open this requirement on Duvet")}</li>`);
   if (m.reach === false) duvet.push(`<li class="bad">a duvet test never runs this code${m.reachWhy ? `: ${esc(m.reachWhy)}` : ""}</li>`);
   else if (m.reach === true) duvet.push(`<li>a duvet test runs this code</li>`);
   out.push(["Duvet", duvet.length ? list(duvet) : "no duvet annotation on this line"]);
   const proofsRead = !c.data || (c.data.proofs && c.data.proofs.status);
-  if (c.proofs) out.push(["Proofs", !proofsRead ? "no Verus results for this code" : m.proof ? `Verus: ${esc(P.KINDS[m.proof] || m.proof)}` : "Verus checks nothing on this line"]);
+  if (c.proofs) out.push(["Proofs", !proofsRead ? "no Verus results for this code" : m.proof ? `Verus: ${esc(P.KINDS[m.proof] || m.proof)}` : "Verus checks nothing on this line",
+    proofsRead ? go("proofs", here, "Open Proofs at this line") : ""]);
   if (c.onPr) {
     const fs = state.findings;
     out.push(["PR finding", fs === undefined ? reading : fs.error ? `<span class="errors">Couldn't read them: ${esc(fs.error)}</span>`
@@ -234,7 +281,7 @@ function columnHtml(c, n) {
   const text = (c.lines || [])[n - 1];
   return `<div class="li-head"><b>Line ${n}</b><button class="close" data-line-close title="Close (Esc)">×</button></div>`
     + (text !== undefined && text.trim() ? `<pre class="li-src">${esc(text.trim())}</pre>` : "")
-    + rows(c, n, state).map(([label, v]) => `<div class="li-row"><div class="li-label">${label}</div><div class="li-val">${v}</div></div>`).join("");
+    + rows(c, n, state).map(([label, v, link]) => `<div class="li-row"><div class="li-label">${label}${link || ""}</div><div class="li-val">${v}</div></div>`).join("");
 }
 
 // ---------- the column ----------
@@ -243,6 +290,7 @@ function columnHtml(c, n) {
 function open(pane, c, n) {
   const col = pane.querySelector(".line-info");
   if (!col || !c.impl) return;
+  if (!following.has(pane)) { following.add(pane); pane.addEventListener("click", follow); }
   for (const tr of pane.querySelectorAll("table.code tr.here")) tr.classList.remove("here");
   const tr = pane.querySelector(`#code-L${n}`);
   if (tr) tr.classList.add("here");
@@ -262,7 +310,7 @@ function close(pane) {
   if (col) col.innerHTML = "";
 }
 
-const CodeLines = { open, close, rows, indexJsonl, merge, testsOn, splitTest, blameAt };
+const CodeLines = { open, close, rows, indexJsonl, merge, testsOn, splitTest, blameAt, specOf, paramsOf };
 if (node) module.exports = CodeLines;
 else window.CodeLines = CodeLines;
 })();

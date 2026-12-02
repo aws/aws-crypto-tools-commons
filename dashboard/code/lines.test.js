@@ -59,3 +59,38 @@ test("every row of a line's column has words", () => {
   assert.deepStrictEqual(empty.map(r => r[0]), ["Test server tests", "Local tests", "Times run", "Branch sides", "Mutants", "Duvet", "Last change"]);
   for (const [label, v] of empty) assert.ok(v.replace(/<[^>]+>/g, "").trim(), `${label} has words`);
 });
+
+// The ↗ links of a line's column, each as the section and params it gives Checks.openCheck.
+const linksOf = html => [...html.matchAll(/<a class="go" data-go-section="([^"]+)"([^>]*)>/g)].map(([, section, attrs]) => ({
+  section, ...Object.fromEntries([...attrs.matchAll(/data-go-(\w+)="([^"]*)"/g)].map(([, k, v]) => [k, v.replace(/&#39;/g, "'").replace(/&quot;/g, '"')])),
+}));
+
+test("each part of a line's column links to its check page at that line", () => {
+  const impl = C.implementationOf("MPL", "rust");
+  const marks = new Map([[2, { br: [1, 2], notes: [{ line: 2, kind: "C", text: "framework/k.md#ondecrypt: r1 MUST" }], mutants: [], allMutants: [{ status: "survived", description: "x" }], proof: "proven" }]]);
+  const c = { repo: "aws/aws-crypto-tools-rust", file: "mpl/src/k.rs", impl, marks, cov: { server: new Map([[2, 1]]), local: new Map() }, proofs: true };
+  const local = L.indexJsonl(JSON.stringify({ test: "aws_kms::tests::encrypt", status: "passed", files: { "mpl/src/k.rs": [2] } }));
+  const rows = L.rows(c, 2, { server: L.indexJsonl(jsonl), local, blame: [] });
+  const by = Object.fromEntries(rows.map(([label, v, link]) => [label, { label: linksOf(link || ""), value: linksOf(v), html: v }]));
+  const line = { lib: "MPL", lang: "rust", file: "mpl/src/k.rs", line: "2" };
+  assert.deepStrictEqual(by["Times run"].label, [{ section: "line-coverage", ...line }]);
+  assert.deepStrictEqual(by["Branch sides"].label, [{ section: "branch-coverage", ...line }]);
+  assert.deepStrictEqual(by.Mutants.label, [{ section: "mutation", ...line }]);
+  assert.deepStrictEqual(by.Proofs.label, [{ section: "proofs", ...line }]);
+  assert.deepStrictEqual(by["Test server tests"].label, [{ section: "test-servers", lib: "MPL", lang: "rust" }]);
+  assert.deepStrictEqual(by["Test server tests"].value.map(x => x.test).sort(),
+    ["a.b.AwsKmsKeyringTest#the KMS client must be provided rust-v1", "a.b.RawAesKeyringTest#wraps a key rust-v1"]);
+  assert.deepStrictEqual(by.Duvet.value, [{ section: "duvet", lib: "MPL", lang: "rust", spec: "framework/k.md#ondecrypt", quote: "r1 MUST" }]);
+  // A local test has no page, so it searches the code for its function.
+  assert.match(by["Local tests"].html, /href="https:\/\/github\.com\/search\?type=code&amp;q=repo%3Aaws%2Faws-crypto-tools-rust%20%22fn%20encrypt%22"/);
+  // Without coverage, the rows about coverage have nothing to open.
+  const bare = Object.fromEntries(L.rows({ ...c, cov: null }, 2, {}).map(([label, , link]) => [label, link || ""]));
+  assert.strictEqual(bare["Times run"], "");
+  assert.strictEqual(bare["Branch sides"], "");
+});
+
+test("a link's data-go- attributes are the params of the page it opens", () => {
+  assert.deepStrictEqual(L.paramsOf({ dataset: { goSection: "proofs", goFile: "a.rs", goLine: "4", goLib: "MPL", other: "x" } }), { file: "a.rs", line: "4", lib: "MPL" });
+  assert.deepStrictEqual(L.specOf("framework/k.md#s: the key MUST: be set"), { spec: "framework/k.md#s", quote: "the key MUST: be set" });
+  assert.deepStrictEqual(L.specOf("framework/k.md#s"), { spec: "framework/k.md#s" });
+});
