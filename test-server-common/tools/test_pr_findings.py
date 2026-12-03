@@ -291,6 +291,85 @@ class ConformanceFindings(unittest.TestCase):
         self.assertIn("```\n// the model:", body)
 
 
+# A config.toml at the merge base with one deviation, and the PR's diffs to it. The diff that adds a
+# deviation shows the next entry's header as added, the way git aligns two entries that start alike.
+CONFIG_BASE = """[smithy]
+x = 1
+
+[[deviation]]
+id = "*_type:mp#KInput$cache*"
+reason = "The keyring takes a shared cache."
+what_differs = "The model takes a CacheType union."
+example = '''
+[[deviation]]
+not a header'''
+"""
+CONFIG_ADDED = CONFIG_BASE.replace("[[deviation]]\nid", """[[deviation]]
+id = "*_type:mp#KInput$kmsClient*"
+reason = "AWS SDK clients are already cheap to share; no extra handle."
+what_differs = "The model wraps the AWS KMS client in a shared handle."
+[[deviation]]
+id""", 1)
+DIFF_ADDED = """@@ -3,3 +3,7 @@ x = 1
+ 
+ [[deviation]]
++id = "*_type:mp#KInput$kmsClient*"
++reason = "AWS SDK clients are already cheap to share; no extra handle."
++what_differs = "The model wraps the AWS KMS client in a shared handle."
++[[deviation]]
+ id = "*_type:mp#KInput$cache*"
+ reason = "The keyring takes a shared cache."
+ what_differs = "The model takes a CacheType union.\""""
+CONFIG_CHANGED = CONFIG_BASE.replace("a shared cache.", "a shared cache handle.")
+DIFF_CHANGED = """@@ -5,3 +5,3 @@
+ id = "*_type:mp#KInput$cache*"
+-reason = "The keyring takes a shared cache."
++reason = "The keyring takes a shared cache handle."
+ what_differs = "The model takes a CacheType union.\""""
+CONFIG_OTHER = CONFIG_BASE.replace("x = 1", "x = 2")
+DIFF_OTHER = "@@ -1,2 +1,2 @@\n [smithy]\n-x = 1\n+x = 2"
+
+
+def documented(config, diff, findings=()):
+    replies = github({f"raw:{pf.CONFORMANCE_CONFIG}@{HEAD}": config, f"raw:{pf.CONFORMANCE_CONFIG}@{BASE}": CONFIG_BASE})
+    replies[f"{PR}/files"] = replies[f"{PR}/files"] + [{"filename": pf.CONFORMANCE_CONFIG, "status": "modified",
+                                                         "patch": diff}]
+    if findings:
+        replies["zip:7"] = zipped({"report.md": "- result: **PASS**\n", "findings.json": json.dumps(findings)})
+    return by_kind(build(replies)[1]).get("conformance-documented", [])
+
+
+class DocumentedDifferences(unittest.TestCase):
+    def test_an_added_deviation_is_a_note_on_its_id_line(self):
+        (f,) = documented(CONFIG_ADDED, DIFF_ADDED)
+        self.assertEqual((f["file"], f["line"], f["level"], f["check"]), (pf.CONFORMANCE_CONFIG, 5, "warn", "conformance"))
+        self.assertEqual((f["title"], f["what"], f["why"], f["fix"]),
+                         ("New documented difference from the Smithy model",
+                          "The model wraps the AWS KMS client in a shared handle.",
+                          ["Reason: AWS SDK clients are already cheap to share; no extra handle."],
+                          "Check that this reason holds before merging: the Rust API will differ from the model here."))
+        self.assertEqual(f["links"]["dashboard"].split("#")[1], "smithy-conformance")
+
+    def test_a_changed_deviation_is_a_note_that_says_changed(self):
+        (f,) = documented(CONFIG_CHANGED, DIFF_CHANGED)
+        self.assertEqual((f["line"], f["title"], f["why"]),
+                         (5, "Changed documented difference from the Smithy model",
+                          ["Reason: The keyring takes a shared cache handle."]))
+
+    def test_an_edit_outside_every_entry_gets_nothing(self):
+        self.assertEqual(documented(CONFIG_OTHER, DIFF_OTHER), [])
+
+    def test_the_note_links_to_the_rust_line_the_tool_matched_to_the_entry(self):
+        (f,) = documented(CONFIG_ADDED, DIFF_ADDED, [
+            {"id": "setter_type:mp#KInput$kmsClient#kms_client", "status": "accepted",
+             "deviation": "*_type:mp#KInput$kmsClient*", "documented": {"reason": "AWS SDK clients are cheap."},
+             "source": {"file": "mpl/src/k.rs", "line": 3}}])
+        self.assertEqual(f["links"]["code"], f"https://github.com/{REPO}/blob/{HEAD}/mpl/src/k.rs#L3")
+        body = pf.comment_body(dict(f, links=dict(f["links"], ci="https://ci")))
+        self.assertIn(f"· [Rust code](https://github.com/{REPO}/blob/{HEAD}/mpl/src/k.rs#L3)", body)
+        self.assertEqual(body.count("documented difference"), 1)
+
+
 class Missing(unittest.TestCase):
     def test_a_code_change_with_no_mutation_results_or_api_types_says_so(self):
         replies = github()
