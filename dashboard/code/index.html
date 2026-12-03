@@ -308,7 +308,11 @@ CodePane.attach($("body"), $("codePane"), want => {
   // The pane marks the PR's changed lines in both toggle modes.
   return { ...base, marks: T.lineMarks(file), changed: changes ? changes.get(want.file) : undefined, proofs: impl.proofs !== undefined, note, cov: file.cov };
 });
-$("codePane").addEventListener("click", e => { if (e.target.closest("[data-code-close]")) { ui.file = null; draw(); } });
+// The tree marks the file of the pane's bottom window.
+$("codePane").addEventListener("codepane", e => {
+  const last = e.detail.files[e.detail.files.length - 1] || null;
+  if (last !== ui.file) { ui.file = last; draw(); }
+});
 Checks.libraryBox($("lib"), lib => pick(lib, ui.lang));
 Checks.languageBox($("lang"), lang => pick(ui.lib, lang));
 $("source").value = ui.source;

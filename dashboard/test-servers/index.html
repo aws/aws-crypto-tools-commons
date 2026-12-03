@@ -95,10 +95,12 @@
 
   /* The code pane here shows the lines one test ran, so its legend of every check's marks and its hint
      about clicking a line say nothing, and a line's number does nothing on a click. */
-  .code-pane .code-head .legend, .code-pane .code-head > div.dim:last-child { display:none; }
+  .code-pane .pane-top { display:none; }
   .code-pane table.code tr[data-line] td.ln, .code-pane table.code tr[data-line] td.mk { cursor:auto; }
   .code-pane table.code tr[data-line] td.ln:hover { color:var(--dim); text-decoration:none; }
   .code-pane .ran-files { margin:4px 0 0; padding-left:18px; max-height:110px; overflow:auto; }
+  /* With windows stacked, each test's list of files takes less of its window. */
+  .code-pane .code-win:not(:only-child) .ran-files { max-height:44px; }
 </style>
 </head>
 <body class="fill">
@@ -699,9 +701,9 @@ function duvetLink(cite, quote) {
 const ranFiles = r => Object.entries(r.files || {}).filter(([, l]) => l.length).sort((a, b) => b[1].length - a[1].length);
 // A link that opens the code pane (../code/pane.js) at one file of the library's code the record's test
 // ran, at the commit it ran, scrolled to the first line it ran. data-ran names the record, for the pane's
-// marks (ranCtx).
+// marks (ranCtx), and data-window keeps each test's window apart from another test's on the same file.
 const ranLink = (r, f, lines, text, title) => `<a data-ran="${r.k}" data-code="${esc(f)}" data-repo="${esc(r.repository)}" data-sha="${esc(r.commit)}"`
-  + ` data-line="${Math.min(...lines)}" title="${esc(title)}">${text}</a>`;
+  + ` data-line="${Math.min(...lines)}" data-window="${r.k}" title="${esc(title)}">${text}</a>`;
 // A link to the lines one record ran, on the file it ran the most lines of.
 function linesLink(r, text) {
   const files = r ? ranFiles(r) : [];
@@ -1058,16 +1060,12 @@ $("pane").addEventListener("click", e => {
   div.addEventListener("dblclick", () => { localStorage.removeItem("leftPane"); set(0); });
 })();
 
-// A "Lines it runs" link opens the code pane with ranCtx's marks. The pane keeps a file's code when the
-// same file opens again, marks too, so a link of another test closes the pane first. This listener
-// comes before the pane's own, so the link's record is known when the pane asks ranCtx.
-$("pane").addEventListener("click", e => {
-  const a = e.target.closest("[data-ran]");
-  if (!a) return;
-  const r = records[+a.dataset.ran];
-  if (r !== shownRan) { const x = $("codePane").querySelector && $("codePane").querySelector("[data-code-close]"); if (x) x.click(); }
-  shownRan = r;
-});
+// A "Lines it runs" link opens a code pane window with ranCtx's marks for its test. These listeners come
+// before the pane's own, so the link's record is known when the pane asks ranCtx; the one on the code
+// pane is for the links to the test's other files inside a window.
+const pickRan = e => { const a = e.target.closest("[data-ran]"); if (a) shownRan = records[+a.dataset.ran]; };
+$("pane").addEventListener("click", pickRan);
+$("codePane").addEventListener("click", pickRan, true);
 if (window.CodePane) CodePane.attach($("pane"), $("codePane"), ranCtx);
 
 $("source").value = ui.source;

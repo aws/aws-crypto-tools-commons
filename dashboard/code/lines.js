@@ -1,6 +1,6 @@
 // dashboard/code/lines.js: what is known about one line of code, in a column on the right of the code
-// pane. pane.js calls open() when the reader clicks a line. The column lists, for that line: whether the
-// PR changes it, every check that ran on it (the test server tests, local tests and fuzz cases that ran
+// pane, beside the code of the window that holds the line. pane.js calls open() when the reader clicks
+// a line. The column lists, for that line: whether the PR changes it, every check that ran on it (the test server tests, local tests and fuzz cases that ran
 // it, its mutants and the test that caught each one, its duvet annotations and the tests that cite the
 // same requirement, its proofs), how often it ran, its branch sides, the PR's findings on it, and the
 // commit that last changed it. Most rows come from the line's marks (tree.js lineMarks). Four rows are
@@ -61,7 +61,10 @@ const blameAt = (ranges, n) => (ranges || []).find(r => r.startingLine <= n && n
 // ---------- reading ----------
 // Each fact is read once per page: undefined while it is read, {error} when that failed.
 const got = new Map();
-let redraw = () => {};
+// The column each window of the pane shows draws again when a fact it waits for arrives. A window that
+// left the page drops out.
+const draws = new Map();
+const redraw = () => { for (const [w, draw] of draws) w.isConnected === false ? draws.delete(w) : draw(); };
 function read(key, fn) {
   if (!got.has(key)) {
     got.set(key, undefined);
@@ -548,20 +551,19 @@ function cellColumnHtml(c) {
     + cellRows(c, state).map(([label, v, link]) => `<div class="li-row"><div class="li-label">${label}${link || ""}</div><div class="li-val">${v}</div></div>`).join("");
 }
 
-// Opens the column of a cell in pane. For a file the pane shows its code; for a folder, the column alone.
+// Opens the column of a cell in pane, one window of the code pane (pane.js). For a file the window shows
+// its code; for a folder, the column alone.
 function openCell(pane, c) {
   const col = pane.querySelector(".line-info");
   if (!col || !c.impl) return;
   listen(pane);
   for (const tr of pane.querySelectorAll("table.code tr.here")) tr.classList.remove("here");
-  const head = pane.querySelector(".code-head");
-  pane.style.setProperty("--head", `${head ? head.offsetHeight : 0}px`);
   if (!c.dir) pane.classList.add("wide");
   delete pane.dataset.line;
   pane.dataset.cell = c.col;
   const key = c.dir || (c.files[0] && c.files[0].entry.f);
   const draw = () => { if (pane.dataset.cell === c.col && pane.dataset.file === key) col.innerHTML = cellColumnHtml(c); };
-  redraw = draw;
+  draws.set(pane, draw);
   draw();
 }
 // Marks lines a to b in the code and scrolls to them.
@@ -573,8 +575,8 @@ function mark(pane, a, b) {
 }
 
 // ---------- the column ----------
-// Opens the column of line n in pane. c is what the pane shows: {repo, sha, file, lines, marks, changed,
-// onPr, findings, proofs, cov, impl, data, source}.
+// Opens the column of line n in pane, one window of the code pane. c is what the window shows: {repo,
+// sha, file, lines, marks, changed, onPr, findings, proofs, cov, impl, data, source}.
 function open(pane, c, n) {
   const col = pane.querySelector(".line-info");
   if (!col || !c.impl) return;
@@ -583,12 +585,10 @@ function open(pane, c, n) {
   for (const tr of pane.querySelectorAll("table.code tr.here")) tr.classList.remove("here");
   const tr = pane.querySelector(`#code-L${n}`);
   if (tr) tr.classList.add("here");
-  const head = pane.querySelector(".code-head");
-  pane.style.setProperty("--head", `${head ? head.offsetHeight : 0}px`);
   pane.classList.add("wide");
   pane.dataset.line = n;
   const draw = () => { if (pane.dataset.line === String(n) && pane.dataset.file === c.file) col.innerHTML = columnHtml(c, n); };
-  redraw = draw;
+  draws.set(pane, draw);
   draw();
 }
 function close(pane) {
