@@ -175,6 +175,8 @@ test("a line's column maps it to every fuzz case, mutant killer and duvet test t
   const fuzz = L.indexJsonl([
     { test: "a.b.FuzzTest#random keyring case 7 rust-v1", source: "fuzz", status: "passed", fuzz: { seed: 9, value: { frame: 84 } }, files: { "mpl/src/k.rs": [2] } },
     { test: "a.b.KeyringTest#not a fuzz case rust-v1", source: "test-server", status: "passed", files: { "mpl/src/k.rs": [2] } },
+    // A regular test the fuzz run reran: source "fuzz", but it ran no random example.
+    { test: "a.b.FuzzTest#encrypts and decrypts rust-v1", source: "fuzz", status: "passed", files: { "mpl/src/k.rs": [2] } },
   ].map(x => JSON.stringify(x)).join("\n"));
   const marks = new Map([[2, { notes: [{ line: 2, kind: "C", text: "framework/k.md#s: r1 MUST", tests: [{ f: "mpl/tests/k_test.rs", line: 40 }, { f: "mpl/build/test-server-duvet/mpl.java", line: 82 }] },
     { line: 2, kind: "C", text: "framework/k.md#s: r2 MUST", tests: [] }], mutants: [],

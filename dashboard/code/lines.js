@@ -130,6 +130,9 @@ function localTests(c) {
 // The fuzz cases: the per-test coverage in the fuzz report artifacts of the run the fuzz summary read
 // (summaries/fuzz.js), the lines of it whose source is "fuzz".
 const NO_FUZZ = "no per-case data for fuzz runs yet";
+// A fuzz run also reruns the regular tests of the classes it fuzzes; only a test that ran a random example
+// is a fuzz case. Its record has a fuzz field, or, from runs before that field, " fuzz " in its name.
+const isFuzzCase = t => t.source === "fuzz" && (t.fuzz ? true : / fuzz \d+ /.test(t.test || ""));
 function fuzzCases(c) {
   const product = C.LIBRARY[c.impl.lib].product;
   if (!product) return none("this library has no test server");
@@ -345,7 +348,7 @@ function rows(c, n, state = {}) {
     go("test-servers", lib, "Open Test servers")]);
   out.push(["Local tests", testsHtml(state.local, c, n, "local test", t => searchLink(c.repo, t), unknown(m.local)),
     cov ? go("line-coverage", here, "Open Line coverage at this line") : ""]);
-  if (product && !off("fuzz")) out.push(["Fuzz cases", testsHtml(state.fuzz, c, n, "fuzz case", () => "", unknown(false), { keep: t => t.source === "fuzz", extra: fuzzValue }),
+  if (product && !off("fuzz")) out.push(["Fuzz cases", testsHtml(state.fuzz, c, n, "fuzz case", () => "", unknown(false), { keep: isFuzzCase, extra: fuzzValue }),
     go("fuzz", lib, "Open Fuzz")]);
   const mutants = m.allMutants.length ? m.allMutants : m.mutants;
   if ((c.impl.mutation || []).length && !off("mutants")) out.push(["Mutants", mutants.length ? list(mutants.map(y => mutantHtml(y, c, state.server))) : "none",
