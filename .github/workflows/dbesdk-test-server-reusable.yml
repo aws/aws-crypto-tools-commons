@@ -533,42 +533,6 @@ jobs:
           TESTSERVER_READY_TIMEOUT_SECONDS: "900"
         run: make orchestrate ORCHESTRATE_ARGS="${OVERLAY//@GITHUB_WORKSPACE@/$GITHUB_WORKSPACE} languages=${{ matrix.language }} stopAfter=launch"
 
-      - name: Show which DB-ESDK library the ${{ matrix.language }} server links
-        # A local path or a -SNAPSHOT version is the library transpiled from the
-        # commit under test; a plain version number is a published release.
-        continue-on-error: true
-        env:
-          LANGUAGE: ${{ matrix.language }}
-          DBE_ROOT: ${{ needs.plan.outputs.dbe_root }}
-        run: |
-          set -euo pipefail
-          config="$GITHUB_WORKSPACE/dbesdk/test-server/config/server-config.json"
-          model="$GITHUB_WORKSPACE/dbesdk/test-server/model"
-          path=$(jq -r --arg l "$LANGUAGE" '.entries[] | select(.language==$l) | .serverLocation.path' "$config")
-          cd "$GITHUB_WORKSPACE/$DBE_ROOT/$path"
-          linked=$(
-            case "$LANGUAGE" in
-              java)
-                out=$(./gradlew -q dependencyInsight --dependency aws-database-encryption-sdk-dynamodb \
-                  --configuration runtimeClasspath -PmodelDir="$model")
-                grep -m1 '^software.amazon.cryptography:aws-database-encryption-sdk-dynamodb:' <<< "$out" ;;
-              net)
-                dotnet list DbesdkTestServer.csproj reference
-                out=$(dotnet list DbesdkTestServer.csproj package 2>&1) || true
-                grep -i 'DbEncryptionSDK' <<< "$out" || echo "No DB-ESDK NuGet package." ;;
-              rust)
-                cargo tree -i aws-db-esdk --depth 0 ;;
-            esac
-          )
-          echo "$linked"
-          # Also on the run's summary page, beside the test results.
-          {
-            echo "### DB-ESDK library linked by the $LANGUAGE server"
-            echo '```'
-            echo "$linked"
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-
       - name: Save the .NET transpile outputs
         if: matrix.language == 'net' && steps.net-transpile.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
@@ -910,6 +874,74 @@ jobs:
             echo "::error::prebuilt servers not restored:$missing"
             exit 1
           fi
+
+      - name: Show which DB-ESDK library each server links
+        # Reads each server's own resolved dependencies, and adds a table to the
+        # run's summary page: whether the server links the library built from
+        # the commit under test, or a published release.
+        continue-on-error: true
+        env:
+          DBE_ROOT: ${{ needs.plan.outputs.dbe_root }}
+        run: |
+          set -euo pipefail
+          config=dbesdk/test-server/config/server-config.json
+          model="$GITHUB_WORKSPACE/dbesdk/test-server/model"
+          in_run() { [ -z "$LANGUAGES" ] || [[ ",$LANGUAGES," == *",$1,"* ]]; }
+          server_dir() {
+            echo "$GITHUB_WORKSPACE/$DBE_ROOT/$(jq -r --arg l "$1" '.entries[] | select(.language==$l) | .serverLocation.path' "$config")"
+          }
+          java_library() {
+            local out version
+            out=$(cd "$1" && ./gradlew -q dependencyInsight --dependency aws-database-encryption-sdk-dynamodb \
+              --configuration runtimeClasspath -PmodelDir="$model")
+            version=$(grep -m1 -o '^software.amazon.cryptography:aws-database-encryption-sdk-dynamodb:[^ ]*' <<< "$out" | cut -d: -f3)
+            case "$version" in
+              "") echo "not found" ;;
+              *-SNAPSHOT) echo "built from this commit ($version, local Maven repository)" ;;
+              *) echo "release $version (Maven Central)" ;;
+            esac
+          }
+          # The build output the server runs: deps.json records each library as
+          # a project reference or a NuGet package.
+          net_library() {
+            local entry
+            entry=$(jq -r '.libraries | to_entries[] | select(.key | startswith("AWS.Cryptography.DbEncryptionSDK.DynamoDb/")) | "\(.key | split("/")[1]) \(.value.type)"' \
+              "$1/bin/Release/net8.0/DbesdkTestServer.deps.json")
+            case "${entry#* }" in
+              project) echo "built from this commit (${entry% *}, project reference)" ;;
+              package) echo "release ${entry% *} (NuGet)" ;;
+              *) echo "not found" ;;
+            esac
+          }
+          # Cargo.lock records a source only for registry packages; a path
+          # dependency has none.
+          rust_library() {
+            local entry
+            entry=$(awk '
+              function flush() { if (name == "\"aws-db-esdk\"") print version, source }
+              /^\[\[package\]\]/ { flush(); name = version = source = "" }
+              /^name = /         { name = $3 }
+              /^version = /      { version = $3 }
+              /^source = /       { source = $3 }
+              END                { flush() }' "$1/Cargo.lock" | tr -d '"')
+            case "$entry" in
+              "") echo "not found" ;;
+              *" registry+"*) echo "release ${entry%% *} (crates.io)" ;;
+              *) echo "built from this commit (${entry%% *}, path dependency)" ;;
+            esac
+          }
+          {
+            echo "### DB-ESDK library each server links"
+            echo
+            echo "| Server | Library |"
+            echo "|---|---|"
+          } >> "$GITHUB_STEP_SUMMARY"
+          for language in java net rust; do
+            in_run "$language" || continue
+            linked=$("${language}_library" "$(server_dir "$language")" 2>/dev/null) || linked="not found"
+            echo "$language: $linked"
+            echo "| $language | $linked |" >> "$GITHUB_STEP_SUMMARY"
+          done
 
       - name: Run the test suite (make orchestrate)
         working-directory: dbesdk/test-server
