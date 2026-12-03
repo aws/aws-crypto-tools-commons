@@ -18,7 +18,6 @@
   .list tr.sum td { color:var(--dim); font-weight:600; }
   .list tr.sum[data-toggle] td { cursor:pointer; }
   .list tr.sum[data-toggle]:hover td { color:var(--text); }
-  table.list.nums { width:auto; margin-bottom:4px; }
   .tag { font:10px system-ui, sans-serif; padding:0 6px; margin-left:6px; border-radius:8px; border:1px solid var(--line); color:var(--dim); }
   .jumps { margin:6px 0 8px; display:flex; gap:6px; flex-wrap:wrap; }
   button.btn:disabled { color:var(--faint); cursor:default; border-color:var(--line); }
@@ -178,34 +177,30 @@ function headHtml(cov) {
   const { lib } = opened(), a = ALL[lib];
   const pr = scoped(cov);
   const t = totals(filesOf(cov).filter(x => !x.code));
-  const sources = [Checks.commitHtml(cov.repository, cov.commit)];
+  const sources = [];
   if (!cov.localOnly && a.run) sources.push(Checks.runHtml({ url: a.run.url, at: a.run.createdAt, name: "test server run" }));
   if (cov.pendingLocal) sources.push(`<span><i class="spin"></i>local tests run</span>`);
   else if (cov.local) sources.push(Checks.runHtml({ url: cov.local.from, at: cov.local.at, name: "local tests run" }));
-  else sources.push(`no local tests run for this commit`);
+  else sources.push(`no local tests run`);
   if (cov.localMissing && cov.localMissing.length && cov.local) sources.push(`missing ${esc(cov.localMissing.join(", "))}`);
   const h = Checks.detailHeadHtml(lib, cov.language, sources);
   // With none of the library's lines in the coverage, the grid's cell says not set up, and why.
   if (!totals(cov.files.filter(x => !x.code)).total) return h + `<div class="note">${esc(S.cells(a, cov.language)[ROW.id].title || "not set up")}.</div>`;
   if (pr && !t.total) return h + `<div class="note">This PR changes no lines that this coverage counts.</div>`;
   const ch = pr ? "changed " : "";
-  const lineNum = n => BRANCHES ? `<td class="n">${pctText(n, t.total)}</td>` : shareTd(n, t.total, ch + "lines");
-  const branchNum = n => BRANCHES ? shareTd(n, t.bt, ch + "branch sides") : `<td class="n">${pctText(n, t.bt)}</td>`;
-  const numRow = (name, n, bn) => `<tr><td>${name}</td>${BRANCHES ? branchNum(bn) + lineNum(n) : lineNum(n) + branchNum(bn)}</tr>`;
-  const lineHead = `<th>Line coverage</th>`, branchHead = `<th title="${t.bt ? "" : esc(noBranchTip(cov.language))}">Branch coverage</th>`;
-  // These counts are the first line of the grid cell's tooltip.
+  // Each side's share is in the file table's first row, so the head gives only the counts. These are
+  // the first line of the grid cell's tooltip.
   const lineCount = `${fmt(t.b)} of ${fmt(t.total)} ${ch}lines`, branchCount = t.bt ? `${fmt(t.bb)} of ${fmt(t.bt)} ${ch}branch sides` : "";
   // A PR's changed lines can hold no branch even when the library's other lines do.
   const noBranches = pr && totals(cov.files.filter(x => !x.code)).bt ? "This PR changes no branches that this coverage counts."
     : `No branch counts: ${esc(noBranchTip(cov.language))}`;
   const counts = BRANCHES ? (t.bt ? `${branchCount} · ${lineCount}` : noBranches) : [lineCount, branchCount].filter(Boolean).join(" · ");
-  return h + `<table class="list nums"><thead><tr><th></th>${BRANCHES ? branchHead + lineHead : lineHead + branchHead}</tr></thead><tbody>
-      ${cov.localOnly ? "" : numRow("Test server", t.s, t.bs)}
-      ${numRow("Local tests", t.l, t.bl)}
-      ${cov.localOnly ? "" : numRow("Both", t.b, t.bb)}
-    </tbody></table>
-    <div class="note">${counts}</div>`;
+  return h + `<div class="note">${counts}</div>`;
 }
+
+// Which sides of the coverage this code has: a test server run (not localOnly) and a local tests run. A
+// table column for a side it doesn't have, or one that only repeats the other side's, is left out.
+const sidesOf = cov => ({ server: !cov.localOnly, local: !!(cov.local || cov.pendingLocal) });
 
 // The file list, filtered by the Find file box. "" when a PR changes none of the counted lines.
 function filesHtml(cov) {
@@ -217,42 +212,57 @@ function filesHtml(cov) {
   const libFiles = files.filter(x => !x.code), srvFiles = files.filter(x => x.code);
   const ch = pr ? "changed " : "";
   const q = ui.search.toLowerCase();
+  const side = sidesOf(cov), both = side.server && side.local;
+  const anyBranch = totals(cov.files.filter(x => !x.code)).bt > 0;
+  const count = n => n ? fmt(n) : "";
+  const sideCell = (n, d, color, title = "") => d ? barCell(n, d, color, title) : `<td class="n dim">–</td>`;
+  // The Both column is the grid's number, so it is a cell for the library's code. The test server's own
+  // code is not counted, so its share stays plain text. With one side only, it is that side's share,
+  // named for the check.
+  const mainTd = (n, d, what, server) => server ? `<td class="n">${pctText(n, d)}</td>` : shareTd(n, d, what);
+  // The table's columns: [sort key, name, tip, a file's cell, a sum row's cell (tt, server)], each kept
+  // only when it says something on this code.
+  const cols = (BRANCHES ? [
+    ["sides", "Branch sides", "", x => `<td class="n">${count(x.bt)}</td>`, tt => `<td class="n">${fmt(tt.bt)}</td>`],
+    both && ["bserver", "Test server", "", x => sideCell(x.bs, x.bt, "var(--purple)"), tt => `<td class="n">${pctText(tt.bs, tt.bt)}</td>`],
+    both && ["blocal", "Local tests", "", x => sideCell(x.bl, x.bt, "var(--blue)"), tt => `<td class="n">${pctText(tt.bl, tt.bt)}</td>`],
+    ["branches", both ? "Both" : "Branch coverage", "", x => mainTd(x.bb, x.bt, ch + "branch sides", x.code), (tt, s) => mainTd(tt.bb, tt.bt, ch + "branch sides", s)],
+    ["untaken", "Not taken", "Branch sides no test took", x => `<td class="n">${count(x.bt - x.bb)}</td>`, tt => `<td class="n">${fmt(tt.bt - tt.bb)}</td>`],
+    ["both", "Line coverage", "", x => `<td class="n">${pctText(x.b, x.total)}</td>`, tt => `<td class="n">${pctText(tt.b, tt.total)}</td>`],
+  ] : [
+    ["lines", "Lines", "", x => `<td class="n">${fmt(x.total)}</td>`, tt => `<td class="n">${fmt(tt.total)}</td>`],
+    both && ["server", "Test server", "", x => barCell(x.s, x.total, "var(--purple)"), tt => `<td class="n">${pctText(tt.s, tt.total)}</td>`],
+    both && ["local", "Local tests", "", x => barCell(x.l, x.total, "var(--blue)"), tt => `<td class="n">${pctText(tt.l, tt.total)}</td>`],
+    ["both", both ? "Both" : "Line coverage", "", x => mainTd(x.b, x.total, ch + "lines", x.code), (tt, s) => mainTd(tt.b, tt.total, ch + "lines", s)],
+    anyBranch && ["branches", "Branch coverage", "Branch sides the test server or local tests took",
+      x => sideCell(x.bb, x.bt, "var(--green)", `${fmt(x.bb)} of ${fmt(x.bt)} ${ch}branch sides`), tt => `<td class="n">${pctText(tt.bb, tt.bt)}</td>`],
+    both && ["gap", "Only local", "Lines only local tests run: the ones to cover from the test server", x => `<td class="n">${count(x.b - x.s)}</td>`, tt => `<td class="n">${fmt(tt.b - tt.s)}</td>`],
+    both && ["srvonly", "Only server", "Lines only the test server runs", x => `<td class="n">${count(x.b - x.l)}</td>`, tt => `<td class="n">${fmt(tt.b - tt.l)}</td>`],
+  ]).filter(Boolean);
   const keyOf = { file:x => x.f, lines:x => -x.total, server:x => pct(x.s, x.total), local:x => pct(x.l, x.total), both:x => pct(x.b, x.total),
     branches:x => x.bt ? pct(x.bb, x.bt) : 101, gap:x => -(x.b - x.s), srvonly:x => -(x.b - x.l),
     sides:x => -x.bt, bserver:x => x.bt ? pct(x.bs, x.bt) : 101, blocal:x => x.bt ? pct(x.bl, x.bt) : 101, untaken:x => -(x.bt - x.bb) };
+  // A sort by a column that is left out sorts by the check's own share instead.
+  const sort = ui.sort === "file" || cols.some(c => c[0] === ui.sort) ? ui.sort : BRANCHES ? "branches" : "both";
   const sorted = list => list.filter(x => !q || x.f.toLowerCase().includes(q)).sort((p, r) => {
-    const k = keyOf[ui.sort], va = k(p), vb = k(r);
+    const k = keyOf[sort], va = k(p), vb = k(r);
     return va < vb ? -1 : va > vb ? 1 : p.f.localeCompare(r.f);
   });
-  const branchCell = x => x.bt ? barCell(x.bb, x.bt, "var(--green)", `${fmt(x.bb)} of ${fmt(x.bt)} ${ch}branch sides`) : `<td class="n dim">–</td>`;
   // Paths are shown from the library's folder; the full path is in the tooltip.
   const shortPath = f => cov.libPath && f.startsWith(cov.libPath + "/") ? f.slice(cov.libPath.length + 1) : f;
-  const fileStart = x => `<tr data-open data-file="${esc(x.f)}"${x.f === ui.file ? ` class="on"` : ""}><td class="path" title="${esc(x.f)}">${esc(shortPath(x.f))}${isGenerated(x.f) ? `<span class="tag">generated</span>` : ""}${changedByPr.has(x.f) ? `<span class="tag">changed in this PR</span>` : ""}</td>`;
-  // Branch coverage: the file's branch sides, the share each side took, the sides neither took, then its line coverage.
-  const sideCell = (n, d, color) => d ? barCell(n, d, color) : `<td class="n dim">–</td>`;
-  const count = n => n ? fmt(n) : "";
-  // The Both column is the grid's number, so it is a cell for the library's code. The test server's own
-  // code is not counted, so its share stays plain text.
-  const mainTd = (n, d, what, server) => server ? `<td class="n">${pctText(n, d)}</td>` : shareTd(n, d, what);
-  const fileRow = BRANCHES
-    ? x => fileStart(x) + `<td class="n">${count(x.bt)}</td>${sideCell(x.bs, x.bt, "var(--purple)")}${sideCell(x.bl, x.bt, "var(--blue)")}${mainTd(x.bb, x.bt, ch + "branch sides", x.code)}<td class="n">${count(x.bt - x.bb)}</td><td class="n">${pctText(x.b, x.total)}</td></tr>`
-    : x => fileStart(x) + `<td class="n">${fmt(x.total)}</td>${barCell(x.s, x.total, "var(--purple)")}${barCell(x.l, x.total, "var(--blue)")}${mainTd(x.b, x.total, ch + "lines", x.code)}${branchCell(x)}<td class="n">${count(x.b - x.s)}</td><td class="n">${count(x.b - x.l)}</td></tr>`;
-  const sumRow = BRANCHES
-    ? (title, tt, server, attrs = "") => `<tr class="sum" ${attrs}><td>${title}</td><td class="n">${fmt(tt.bt)}</td>${["bs", "bl"].map(k => `<td class="n">${pctText(tt[k], tt.bt)}</td>`).join("")}${mainTd(tt.bb, tt.bt, ch + "branch sides", server)}<td class="n">${fmt(tt.bt - tt.bb)}</td><td class="n">${pctText(tt.b, tt.total)}</td></tr>`
-    : (title, tt, server, attrs = "") => `<tr class="sum" ${attrs}><td>${title}</td><td class="n">${fmt(tt.total)}</td>${["s", "l"].map(k => `<td class="n">${pctText(tt[k], tt.total)}</td>`).join("")}${mainTd(tt.b, tt.total, ch + "lines", server)}<td class="n">${pctText(tt.bb, tt.bt)}</td><td class="n">${fmt(tt.b - tt.s)}</td><td class="n">${fmt(tt.b - tt.l)}</td></tr>`;
+  const fileRow = x => `<tr data-open data-file="${esc(x.f)}"${x.f === ui.file ? ` class="on"` : ""}><td class="path" title="${esc(x.f)}">${esc(shortPath(x.f))}${isGenerated(x.f) ? `<span class="tag">generated</span>` : ""}${changedByPr.has(x.f) ? `<span class="tag">changed in this PR</span>` : ""}</td>`
+    + cols.map(c => c[3](x)).join("") + `</tr>`;
+  const sumRow = (title, tt, server, attrs = "") => `<tr class="sum" ${attrs}><td>${title}</td>${cols.map(c => c[4](tt, server)).join("")}</tr>`;
   const libShown = sorted(libFiles), srvShown = sorted(srvFiles);
-  let body = libShown.length ? sumRow(pr ? `<span title="The lines this PR adds or changes">Changed lines</span>` : "Library", totals(libShown), false) + libShown.map(fileRow).join("") : "";
+  // The sum row of the library's files only when there are several: with one, it repeats that file's row.
+  let body = libShown.length > 1 ? sumRow(pr ? `<span title="The lines this PR adds or changes">Changed lines</span>` : "Library", totals(libShown), false) : "";
+  body += libShown.map(fileRow).join("");
   // The test server's own code is folded away: it is not library coverage.
   if (srvShown.length)
     body += sumRow(`${ui.serverCode ? "▾" : "▸"} Test server's own code (not counted)`, totals(srvShown), true, `data-toggle`)
       + (ui.serverCode ? srvShown.map(fileRow).join("") : "");
-  const head = (BRANCHES
-    ? [["file", "File"], ["sides", "Branch sides"], ["bserver", "Test server"], ["blocal", "Local tests"], ["branches", "Both"],
-      ["untaken", "Not taken", "Branch sides neither the test server nor local tests took"], ["both", "Line coverage"]]
-    : [["file", "File"], ["lines", "Lines"], ["server", "Test server"], ["local", "Local tests"], ["both", "Both"],
-      ["branches", "Branch coverage", "Branch sides the test server or local tests took"],
-      ["gap", "Only local", "Lines only local tests run: the ones to cover from the test server"], ["srvonly", "Only server", "Lines only the test server runs"]])
-    .map(([k, n, tip]) => `<th data-sort="${k}"${ui.sort === k ? ` class="on"` : ""} title="${tip || "Sort"}">${n}${ui.sort === k ? " ▾" : ""}</th>`).join("");
+  const head = [["file", "File", ""], ...cols]
+    .map(([k, n, tip]) => `<th data-sort="${k}"${sort === k ? ` class="on"` : ""} title="${tip || "Sort"}">${n}${sort === k ? " ▾" : ""}</th>`).join("");
   return `<h2>${pr ? "Files this PR changes" : "Files"}</h2>` + (body ? `<table class="list"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>` : `<div class="note">No files${q ? ` match "${esc(ui.search)}"` : ""}.</div>`);
 }
 
@@ -316,6 +326,9 @@ async function renderDetail() {
   const hits = (m, n) => m.has(n) ? fmt(m.get(n)) : "";
   // On Branch coverage, the branch marks come first: the column, the legend entry and the jump button.
   const order = list => BRANCHES ? [list[list.length - 1], ...list.slice(0, -1)] : list;
+  const side = sidesOf(cov), both = side.server && side.local;
+  // A side with no run gets no column of counts.
+  const keep = list => list.filter((_, i) => [side.server, side.local, true][i]);
   const rows = srcCache.get(k).split("\n").map((line, i) => {
     const n = i + 1, inS = x.server.has(n), inL = x.local.has(n);
     const a = x.server.get(n) > 0, b = x.local.get(n) > 0;
@@ -325,13 +338,15 @@ async function renderDetail() {
     const br = !of ? "" : `<span class="${taken < of ? "m-br" : ""}" title="${taken} of ${of} branch sides taken">${taken}/${of}</span>`;
     const untaken = of && taken < of ? " br-untaken" : "";
     const chg = x.changed && x.changed.has(n) ? " chg" : "";
-    const marks = [`<td class="mk">${hits(x.server, n)}</td>`, `<td class="mk">${hits(x.local, n)}</td>`, `<td class="mk">${br}</td>`];
+    const marks = keep([`<td class="mk">${hits(x.server, n)}</td>`, `<td class="mk">${hits(x.local, n)}</td>`, `<td class="mk">${br}</td>`]);
     const sel = n === mark ? " sel" : "";
     return `<tr class="${cls}${untaken}${chg}${sel}" id="L${n}"><td class="ln">${n}</td>${order(marks).join("")}<td class="src${cls === "c-miss" ? " miss" : ""}">${esc(line) || " "}</td></tr>`;
   }).join("");
-  const has = cls => rows.includes(cls) ? "" : "disabled";
+  // The legend and the jump buttons name only the kinds of line this file has.
+  const has = cls => rows.includes(cls);
   const ch = scoped(cov) ? "changed " : "";
-  const lineText = `${cov.localOnly ? "" : `test server ${pctText(x.s, x.total)} · `}local tests ${pctText(x.l, x.total)}${cov.localOnly ? "" : ` · both ${pctText(x.b, x.total)}`} of ${fmt(x.total)} ${ch}lines`;
+  const lineText = both ? `test server ${pctText(x.s, x.total)} · local tests ${pctText(x.l, x.total)} · both ${pctText(x.b, x.total)} of ${fmt(x.total)} ${ch}lines`
+    : `${pctText(x.b, x.total)} of ${fmt(x.total)} ${ch}lines`;
   const branchText = x.bt ? `both ${pctText(x.bb, x.bt)} of ${fmt(x.bt)} ${ch}branch sides`
     : BRANCHES ? (ch ? "no branches on the changed lines" : "no branch counts") : "";
   const counts = (BRANCHES ? [branchText, lineText] : [lineText, branchText]).filter(Boolean).join(" · ");
@@ -339,17 +354,20 @@ async function renderDetail() {
     <h3><a href="https://github.com/${esc(cov.repository)}/blob/${esc(cov.commit)}/${esc(x.f)}" target="_blank">${esc(x.f)}</a></h3>
     <div class="note">${counts}</div>
     <div class="legend">${order([
-      `<span><i style="background:rgba(46,160,67,.5)"></i>both</span>`,
-      `<span><i style="background:rgba(163,113,247,.5)"></i>test server only</span>`,
-      `<span><i style="background:rgba(56,139,253,.5)"></i>local tests only</span>`,
-      `<span><i style="background:var(--red)"></i>not run</span>`,
-      `<span><i style="background:var(--amber)"></i>branch not taken</span>`]).join("")}${x.changed
+      has("c-both") && `<span><i style="background:rgba(46,160,67,.5)"></i>both</span>`,
+      // With one side, a line it ran has that side's color.
+      !both && has("c-srv") && `<span><i style="background:rgba(163,113,247,.5)"></i>run</span>`,
+      !both && has("c-loc") && `<span><i style="background:rgba(56,139,253,.5)"></i>run</span>`,
+      has("c-srv") && both && `<span><i style="background:rgba(163,113,247,.5)"></i>test server only</span>`,
+      has("c-loc") && both && `<span><i style="background:rgba(56,139,253,.5)"></i>local tests only</span>`,
+      has("c-miss") && `<span><i style="background:var(--red)"></i>not run</span>`,
+      has("br-untaken") && `<span><i style="background:var(--amber)"></i>branch not taken</span>`]).filter(Boolean).join("")}${x.changed
       ? `<span><i style="background:var(--text)"></i>changed in this PR</span>` : ""}</div>
     <div class="jumps">${order([
-      `<button class="btn" data-jump="c-loc" ${has("c-loc")}>Next local-only line ↓</button>`,
-      `<button class="btn" data-jump="c-miss" ${has("c-miss")}>Next line not run ↓</button>`,
-      `<button class="btn" data-jump="br-untaken" ${has("br-untaken")}>Next untaken branch ↓</button>`]).join("")}</div>
-    <table class="code"><tbody><tr class="code-head"><td>line</td>${order(["<td>server</td>", "<td>local</td>", "<td>branch</td>"]).join("")}<td></td></tr>${rows}</tbody></table>`;
+      has("c-loc") && both && `<button class="btn" data-jump="c-loc">Next local-only line ↓</button>`,
+      has("c-miss") && `<button class="btn" data-jump="c-miss">Next line not run ↓</button>`,
+      has("br-untaken") && `<button class="btn" data-jump="br-untaken">Next untaken branch ↓</button>`]).filter(Boolean).join("")}</div>
+    <table class="code"><tbody><tr class="code-head"><td>line</td>${order(keep(["<td>server</td>", "<td>local</td>", "<td>branch</td>"])).join("")}<td></td></tr>${rows}</tbody></table>`;
   // The linked line scrolls into the middle of the pane once; later redraws keep the reader's scroll.
   const row = mark && !deep.scrolled && $("L" + mark);
   if (row && row.scrollIntoView) { deep.scrolled = true; row.scrollIntoView({ block:"center" }); }

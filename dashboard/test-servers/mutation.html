@@ -6,6 +6,8 @@
 <link rel="stylesheet" href="../checks.css">
 <style>
   table.list.fit { width:auto; }
+  details.steps { margin:0 0 8px; color:var(--dim); }
+  details.steps summary { cursor:pointer; }
   .list tr.file td { background:var(--panel); color:var(--text); font-weight:600; }
   .list td.code { font-family:ui-monospace, monospace; font-size:12px; white-space:pre-wrap; }
   .kind { font-size:11px; padding:0 6px; border-radius:8px; border:1px solid var(--line); color:var(--dim); white-space:nowrap; margin-right:4px; }
@@ -200,27 +202,30 @@ const STATE_OF = { caught: "pass", unviable: "zero" };
 const resultCell = m => Checks.cellHtml({ state: STATE_OF[M.word(m.status)] || "fail", text: M.word(m.status) });
 
 // The rows on the linked line get the sel class. A file's row opens the file in the code pane, and a
-// mutant's line opens it at that line with the line's details.
-function mutantTable(title, mutants, repo, commit) {
+// mutant's line opens it at that line with the line's details. A table of one result, like Survive, has
+// no Result column: its title says it. A file's count shows when the table has more than one file.
+function mutantTable(title, mutants, repo, commit, results = false) {
   const at = f => `data-code="${esc(f)}" data-repo="${esc(repo)}" data-sha="${esc(commit || "HEAD")}"`;
+  const cols = results ? 5 : 4, files = new Set(mutants.map(m => m.file)).size;
   let h = `<h2>${esc(title)} (${Checks.fmt(mutants.length)})</h2>`;
-  h += `<table class="list"><thead><tr><th>Line</th><th>Result</th><th>Mutation</th><th>Code</th><th>Function</th></tr></thead><tbody>`;
+  h += `<table class="list"><thead><tr><th>Line</th>${results ? "<th>Result</th>" : ""}<th>Mutation</th><th>Code</th><th>Function</th></tr></thead><tbody>`;
   let file = null;
   for (const m of [...mutants].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line)) {
     if (m.file !== file) {
       file = m.file;
       const n = mutants.filter(x => x.file === file).length;
-      h += `<tr class="file"><td colspan="5" class="path" ${at(file)}>${esc(file)} <span class="dim">(${Checks.fmt(n)})</span></td></tr>`;
+      h += `<tr class="file"><td colspan="${cols}" class="path" ${at(file)}>${esc(file)}${files > 1 ? ` <span class="dim">(${Checks.fmt(n)})</span>` : ""}</td></tr>`;
     }
     const sel = deep && m.file === deep.file && m.line === deep.line;
-    h += `<tr${sel ? ` class="sel"` : ""}><td class="n"><a ${at(m.file)} data-line="${m.line}" data-line-open>${Checks.fmt(m.line)}</a></td>${resultCell(m)}`
+    h += `<tr${sel ? ` class="sel"` : ""}><td class="n"><a ${at(m.file)} data-line="${m.line}" data-line-open>${Checks.fmt(m.line)}</a></td>${results ? resultCell(m) : ""}`
       + `<td><span class="kind">${esc(m.kind || "")}</span>${esc(m.description || "")}</td>`
       + `<td class="code">${esc(m.source_line || "")}</td><td class="mono">${esc(m.function || "")}</td></tr>`;
   }
   return h + `</tbody></table>`;
 }
 
-// One results.json: its tally in the cells' words, its time per step, and the mutants no test caught.
+// One results.json: its tally in the cells' words, how long it took (each step's time behind a click),
+// and the mutants no test caught.
 function partHtml(repo, { art, results }) {
   const s = results.summary || {};
   const mutants = (results.mutants || []).filter(m => m.status !== "not_sampled");
@@ -228,19 +233,19 @@ function partHtml(repo, { art, results }) {
   for (const m of mutants) byWord[M.word(m.status)] = (byWord[M.word(m.status)] || 0) + 1;
   const order = ["caught", "survive", "unviable", "not covered"];
   const words = Object.keys(byWord).sort((a, b) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99));
-  const tally = words.map(w => `${Checks.fmt(byWord[w])} ${esc(w)}`).join(", ");
-  let h = `<p class="dim">${Checks.plural(mutants.length, "mutant")} by ${esc(s.tool || "mutate.py")}${tally ? ": " + tally : ""}</p>`;
+  const tally = words.map(w => `${Checks.fmt(byWord[w])} ${esc(w)}`).join(" · ");
+  let h = `<p class="dim">${Checks.plural(mutants.length, "mutant")}${tally ? ": " + tally : ""}</p>`;
   if (s.seconds !== undefined && Object.keys(s.phases || {}).length) {
-    h += `<table class="list fit"><thead><tr><th>Step</th><th>Time</th></tr></thead><tbody>`;
+    h += `<details class="steps"><summary>Took ${secs(s.seconds)}</summary><table class="list fit"><thead><tr><th>Step</th><th>Time</th></tr></thead><tbody>`;
     for (const [phase, t] of Object.entries(s.phases)) h += `<tr><td>${esc(phase)}</td><td class="n">${secs(t)}</td></tr>`;
-    h += `<tr><th>Total</th><th class="n">${secs(s.seconds)}</th></tr></tbody></table>`;
+    h += `</tbody></table></details>`;
   }
   const commit = s.commit || art.workflow_run.head_sha;
   const survive = mutants.filter(m => m.status === "survived");
   const uncovered = mutants.filter(m => m.status === "not_covered");
   if (deep) {
     const inFile = mutants.filter(m => m.file === deep.file);
-    return h + (inFile.length ? mutantTable("Mutants in this file", inFile, repo, commit)
+    return h + (inFile.length ? mutantTable("Mutants in this file", inFile, repo, commit, true)
       : `<div class="note">This run made no mutants in ${esc(deep.file)}.</div>`);
   }
   if (survive.length) h += mutantTable("Survive", survive, repo, commit);
@@ -248,15 +253,11 @@ function partHtml(repo, { art, results }) {
   return h;
 }
 
-// Where the detail's numbers come from: each commit the runs mutated, then each run.
+// Where the detail's numbers come from: each run.
 function sourcesOf(r) {
-  const commits = new Map(), runs = new Map();
-  for (const { art, results } of r.parts) {
-    const sha = (results.summary || {}).commit || art.workflow_run.head_sha || "";
-    if (sha) commits.set(sha, Checks.commitHtml(r.repo, sha));
-    runs.set(art.workflow_run.id, Checks.runHtml({ url: runUrl(r.repo, art), at: art.created_at, name: "mutation run" }));
-  }
-  return [...commits.values(), ...runs.values()];
+  const runs = new Map();
+  for (const { art } of r.parts) runs.set(art.workflow_run.id, Checks.runHtml({ url: runUrl(r.repo, art), at: art.created_at, name: "mutation run" }));
+  return [...runs.values()];
 }
 
 function detailHtml(l, g) {
@@ -266,9 +267,11 @@ function detailHtml(l, g) {
   // While it loads, the line under the head holds the place of the sources line that replaces it.
   if (!d || (!r && d.loading !== false) || (r && r.status === "load"))
     return Checks.detailHeadHtml(l, g, [`<i class="spin"></i>Reading the mutation results…`]);
+  // A cell that says not set up or doesn't apply has nothing more under it. Any other, like an error,
+  // says why.
   if (!r || r.status !== "done") {
     const c = cellOf(l, g);
-    return Checks.detailHeadHtml(l, g, [esc(c.title || STATE_WORD[c.state] || "")]);
+    return STATE_WORD[c.state] ? "" : Checks.detailHeadHtml(l, g, [esc(c.title || Checks.STATE_NAMES[c.state] || "")]);
   }
   return Checks.detailHeadHtml(l, g, sourcesOf(r)) + r.parts.map(p => partHtml(r.repo, p)).join("");
 }

@@ -1,6 +1,6 @@
 // dashboard/code/lines.js: what is known about one line of code, in a column on the right of the code
-// pane. pane.js calls open() when the reader clicks a line. The column lists, for that line: whether the
-// PR changes it, every check that ran on it (the test server tests, local tests and fuzz cases that ran
+// pane, beside the code of the window that holds the line. pane.js calls open() when the reader clicks
+// a line. The column lists, for that line: whether the PR changes it, every check that ran on it (the test server tests, local tests and fuzz cases that ran
 // it, its mutants and the test that caught each one, its duvet annotations and the tests that cite the
 // same requirement, its proofs), how often it ran, its branch sides, the PR's findings on it, and the
 // commit that last changed it. Most rows come from the line's marks (tree.js lineMarks). Four rows are
@@ -61,7 +61,10 @@ const blameAt = (ranges, n) => (ranges || []).find(r => r.startingLine <= n && n
 // ---------- reading ----------
 // Each fact is read once per page: undefined while it is read, {error} when that failed.
 const got = new Map();
-let redraw = () => {};
+// The column each window of the pane shows draws again when a fact it waits for arrives. A window that
+// left the page drops out.
+const draws = new Map();
+const redraw = () => { for (const [w, draw] of draws) w.isConnected === false ? draws.delete(w) : draw(); };
 function read(key, fn) {
   if (!got.has(key)) {
     got.set(key, undefined);
@@ -71,6 +74,10 @@ function read(key, fn) {
 }
 // A fact that has no data says why in none.
 const none = why => ({ none: why });
+// A row with no data says so in two words, with the why in its title.
+const noData = why => `<span class="dim" title="${esc(why)}">no data</span>`;
+// Why the tests that ran a line marked from its branch sides (tree.js lineMarks) are unknown.
+const SIDES_ONLY = "Rust's coverage keeps only this line's branch sides, as in an #[async_trait] fn, so the per-test data has no record of the line";
 
 // The jsonl files in an artifact's zip, as one index. want picks the entries.
 const readIndex = (repo, art, want) => cachedArtifact(repo, art, () => {}, async (zip, entries) => {
@@ -126,6 +133,9 @@ function localTests(c) {
 // The fuzz cases: the per-test coverage in the fuzz report artifacts of the run the fuzz summary read
 // (summaries/fuzz.js), the lines of it whose source is "fuzz".
 const NO_FUZZ = "no per-case data for fuzz runs yet";
+// A fuzz run also reruns the regular tests of the classes it fuzzes; only a test that ran a random example
+// is a fuzz case. Its record has a fuzz field, or, from runs before that field, " fuzz " in its name.
+const isFuzzCase = t => t.source === "fuzz" && (t.fuzz ? true : / fuzz \d+ /.test(t.test || ""));
 function fuzzCases(c) {
   const product = C.LIBRARY[c.impl.lib].product;
   if (!product) return none("this library has no test server");
@@ -226,12 +236,12 @@ function list(items) {
 // link(t) is the ↗ after a test.
 // empty is what to say when no test in the index ran the line. keep(t) picks the tests to list, and
 // extra(t) is shown after a test's name.
-function testsHtml(index, c, n, what, link, empty = `no ${what} runs it`, { keep = () => true, extra } = {}) {
+function testsHtml(index, c, n, what, link, empty = "none", { keep = () => true, extra } = {}) {
   if (index === undefined) return reading;
   if (index.error) return `<span class="errors">Couldn't read them: ${esc(index.error)}</span>`;
-  if (index.none) return esc(index.none);
+  if (index.none) return noData(index.none);
   const tests = testsOn(index, c.file, n).filter(keep);
-  if (!tests.length) return empty || `no ${what} runs it`;
+  if (!tests.length) return empty || "none";
   return C.plural(tests.length, what) + groupedHtml(tests, link, extra);
 }
 // A fuzz case's value, when its line of per-test data has one, after its name.
@@ -308,7 +318,7 @@ function blameHtml(ranges, c, n) {
   if (ranges === undefined) return reading;
   if (ranges.error) return `<span class="errors">Couldn't read it: ${esc(ranges.error)}</span>`;
   const r = blameAt(ranges, n);
-  if (!r) return "GitHub's blame has no commit for this line";
+  if (!r) return noData("GitHub's blame has no commit for this line");
   const k = r.commit, pr = k.associatedPullRequests.nodes[0];
   const who = (k.author.user && k.author.user.login) || k.author.name || "someone";
   const link = pr ? `<a href="${esc(pr.url)}" target="_blank">${esc(c.repo.split("/")[1].replace(/^aws-crypto-tools-/, ""))}#${pr.number}</a>`
@@ -322,49 +332,52 @@ function rows(c, n, state = {}) {
   const m = c.marks.get(n) || { mutants: [], allMutants: [], notes: [] };
   const cov = c.cov, here = at(c, n), lib = { lib: c.impl.lib, lang: c.impl.lang };
   const out = [];
-  if (c.onPr) out.push(["This PR", c.changed === null ? "changes this file; GitHub shows no line changes"
-    : c.changed && c.changed.has(n) ? "<b>changed in this PR</b>" : "not changed in this PR"]);
+  if (c.onPr) out.push(["This PR", c.changed === null ? `<span title="GitHub shows no line changes in this file">changes this file</span>`
+    : c.changed && c.changed.has(n) ? "<b>changed</b>" : "not changed"]);
   // On a line with branch sides but no line count (tree.js lineMarks), the per-test data, which lists
-  // lines, has no record of it either, so the tests that ran it are unknown.
+  // lines, has no record of it either, so the tests that ran it are unknown. The why is in the title.
   const sides = m.fromSides;
-  const unknown = ran => sides ? `${ran ? "it ran, but " : ""}the per-test data has no record of this line: Rust's coverage keeps only its branch sides, as in an #[async_trait] fn` : undefined;
+  const unknown = ran => sides ? `<span title="${esc(SIDES_ONLY)}">${ran ? "ran it; which tests is unknown" : "unknown"}</span>` : undefined;
   const serverTest = t => go("test-servers", { ...lib, test: t.test }, "Open this test on Test servers");
+  // A row for a check that never runs on this code is left out. A row that runs on it always shows, so
+  // lines can be compared, and says "none" when nothing of it is on this line.
   const product = !!C.LIBRARY[c.impl.lib].product;
-  out.push(["Test server tests", testsHtml(state.server, c, n, "test server test", serverTest, unknown(m.server), { keep: t => t.source !== "fuzz" }),
-    product ? go("test-servers", lib, "Open Test servers") : ""]);
+  // A check whose All checks cell for this code says not set up, or doesn't apply, gets no row.
+  const off = id => {
+    if (!c.data || !C.summaries || !C.summaries[C.ROW[id].summary]) return false;
+    return ["none", "na", "empty"].includes(C.cellOf(C.summaries, c.data, c.impl.lib, c.impl.lang, C.ROW[id]).state);
+  };
+  if (product) out.push(["Test server tests", testsHtml(state.server, c, n, "test server test", serverTest, unknown(m.server), { keep: t => t.source !== "fuzz" }),
+    go("test-servers", lib, "Open Test servers")]);
   out.push(["Local tests", testsHtml(state.local, c, n, "local test", t => searchLink(c.repo, t), unknown(m.local)),
     cov ? go("line-coverage", here, "Open Line coverage at this line") : ""]);
-  out.push(["Fuzz cases", testsHtml(state.fuzz, c, n, "fuzz case", () => "", unknown(false), { keep: t => t.source === "fuzz", extra: fuzzValue }),
-    product ? go("fuzz", lib, "Open Fuzz") : ""]);
+  if (product && !off("fuzz")) out.push(["Fuzz cases", testsHtml(state.fuzz, c, n, "fuzz case", () => "", unknown(false), { keep: isFuzzCase, extra: fuzzValue }),
+    go("fuzz", lib, "Open Fuzz")]);
   const mutants = m.allMutants.length ? m.allMutants : m.mutants;
-  const mutation = (c.impl.mutation || []).length;
-  out.push(["Mutants", !mutation ? "mutation testing doesn't run on this code"
-    : !mutants.length ? "no mutant on this line"
-    : list(mutants.map(y => mutantHtml(y, c, state.server))),
-    mutation ? go("mutation", here, "Open Mutation testing at this line") : ""]);
+  if ((c.impl.mutation || []).length && !off("mutants")) out.push(["Mutants", mutants.length ? list(mutants.map(y => mutantHtml(y, c, state.server))) : "none",
+    go("mutation", here, "Open Mutation testing at this line")]);
   const duvet = m.notes.map(x => noteHtml(x, c, lib));
   if (m.reach === false) duvet.push(`<li class="bad">a duvet test never runs this code${m.reachWhy ? `: ${esc(m.reachWhy)}` : ""}</li>`);
   else if (m.reach === true) duvet.push(`<li>a duvet test runs this code</li>`);
-  out.push(["Duvet", duvet.length ? list(duvet) : "no duvet annotation on this line"]);
+  if (duvet.length || (c.impl.duvet && !off("duvet"))) out.push(["Duvet", duvet.length ? list(duvet) : "none"]);
   const proofsRead = !c.data || (c.data.proofs && c.data.proofs.status);
-  if (c.proofs) out.push(["Proofs", !proofsRead ? "no Verus results for this code" : m.proof ? `Verus: ${esc(P.KINDS[m.proof] || m.proof)}` : "Verus checks nothing on this line",
-    proofsRead ? go("proofs", here, "Open Proofs at this line") : ""]);
+  if (c.proofs && proofsRead && !off("proofs")) out.push(["Proofs", m.proof ? `Verus: ${esc(P.KINDS[m.proof] || m.proof)}` : "none", go("proofs", here, "Open Proofs at this line")]);
   const times = k => `${C.fmt(k)} ${k === 1 ? "time" : "times"}`;
-  const hits = map => map && map.has(n) ? times(map.get(n)) : null;
+  const hits = map => map && map.has(n) ? map.get(n) : null;
   const srv = cov && hits(cov.server), loc = cov && hits(cov.local);
-  out.push(["Times run", !cov ? "no coverage for this file"
-    : !srv && !loc && sides ? `coverage keeps no count for this line, only for its branch sides: the test server took them ${times(sides.server)} · local tests ${times(sides.local)}`
-    : !srv && !loc ? "coverage doesn't count this line"
-    : `the test server ran it ${srv || "0 times"} · local tests ${loc || "0 times"}`,
-    cov ? go("line-coverage", here, "Open Line coverage at this line") : ""]);
-  out.push(["Branch sides", !cov ? "no coverage for this file" : m.br ? `${C.fmt(m.br[0])} of ${C.fmt(m.br[1])} taken` : "no branch on this line",
-    cov ? go("branch-coverage", here, "Open Branch coverage at this line") : ""]);
+  // Each part that ran the line, and how often. A part that never ran it is left out.
+  const ran = (s, l) => [s ? `test server ${times(s)}` : "", l ? `local tests ${times(l)}` : ""].filter(Boolean).join(" · ") || "never";
+  if (cov) out.push(["Times run", srv === null && loc === null && sides ? `<span title="${esc(SIDES_ONLY)}">its branch sides: ${ran(sides.server, sides.local)}</span>`
+    : srv === null && loc === null ? "not counted" : ran(srv, loc),
+    go("line-coverage", here, "Open Line coverage at this line")]);
+  if (cov && !off("branches")) out.push(["Branch sides", m.br ? `${C.fmt(m.br[0])} of ${C.fmt(m.br[1])} taken` : "none",
+    go("branch-coverage", here, "Open Branch coverage at this line")]);
   if (c.onPr) {
     const fs = state.findings;
     out.push(["PR finding", fs === undefined ? reading : fs.error ? `<span class="errors">Couldn't read them: ${esc(fs.error)}</span>`
-      : fs.none ? esc(fs.none) : (() => {
+      : fs.none ? noData(fs.none) : (() => {
         const here = fs.filter(f => f.file === c.file && f.line && n >= f.line && n <= (f.end_line || f.line));
-        return here.length ? list(here.map(f => `<li><b>${esc(f.title)}</b> ${esc(f.what || "").replace(/`([^`]+)`/g, "<code>$1</code>")}</li>`)) : "no finding on this line";
+        return here.length ? list(here.map(f => `<li><b>${esc(f.title)}</b> ${esc(f.what || "").replace(/`([^`]+)`/g, "<code>$1</code>")}</li>`)) : "none";
       })()]);
   }
   out.push(["Last change", blameHtml(state.blame, c, n)]);
@@ -439,19 +452,19 @@ function missedHtml(c, bad, what) {
     n += missed.length;
     for (const [a, b] of ranges(missed)) items.push(`<li>${jump(c, x.entry.f, a, b)}</li>`);
   }
-  if (!of) return `coverage counts no ${what} in it`;
-  if (!n) return `none: tests run all ${C.fmt(of)} ${what}`;
+  if (!of) return noData(`coverage counts no ${what} in it`);
+  if (!n) return "none";
   return `${C.fmt(n)} of ${C.fmt(of)} ${what}${list(items)}`;
 }
 // The tests that ran the files, by class, each with how many lines it ran.
 function testsOverHtml(index, c, what, link) {
   if (index === undefined) return reading;
   if (index.error) return `<span class="errors">Couldn't read them: ${esc(index.error)}</span>`;
-  if (index.none) return esc(index.none);
+  if (index.none) return noData(index.none);
   const tests = testsOver(index, c.files, c.only);
-  if (!tests.length) return `its per-test data names no ${what} that runs it`;
+  if (!tests.length) return "none";
   const lines = c.only ? "changed line" : "line";
-  return `${C.plural(tests.length, what)} ran ${c.dir ? "its files" : "it"}`
+  return C.plural(tests.length, what)
     + groupedHtml(tests, link, t => ` <span class="dim">· ${C.plural(t.lines, lines)}</span>`);
 }
 
@@ -460,7 +473,6 @@ function cellRows(c, state = {}) {
   const lib = { lib: c.impl.lib, lang: c.impl.lang };
   const keys = c.dir ? lib : { ...lib, file: c.files[0] && c.files[0].entry.f };
   const what = c.only ? "changed lines" : "lines";
-  const of = c.dir ? "this folder's files" : "this file";
   const cov = c.files.some(x => x.entry.cov);
   const ran = key => c.files.some(x => countedLines(x, c.only).some(n => x.entry.cov[key].get(n) > 0));
   const entries = c.files.map(x => x.entry);
@@ -470,9 +482,8 @@ function cellRows(c, state = {}) {
     const who = c.col === "tests" ? "test server test" : "local test";
     const link = c.col === "tests" ? t => go("test-servers", { ...lib, test: t.test }, "Open this test on Test servers") : t => searchLink(c.repo, t);
     const index = c.col === "tests" ? state.server : state.local;
-    const zero = cov && !ran(key) && `No ${who} runs any ${c.only ? "changed line" : "line"} of ${of}.`;
-    out.push([c.col === "tests" ? "Test server tests" : "Local tests", !cov ? `coverage counts no ${what} in it`
-      : zero || testsOverHtml(index, c, who, link),
+    out.push([c.col === "tests" ? "Test server tests" : "Local tests", !cov ? noData(`coverage counts no ${what} in it`)
+      : !ran(key) ? "none" : testsOverHtml(index, c, who, link),
       c.col === "tests" ? go("test-servers", lib, "Open Test servers") : go("line-coverage", keys, "Open Line coverage")]);
     out.push([`${c.only ? "Changed lines" : "Lines"} no ${who} runs`, missedHtml(c, (x, n) => !(x[key].get(n) > 0), what)]);
   } else if (c.col === "lines") {
@@ -490,14 +501,15 @@ function cellRows(c, state = {}) {
         if (t < all) items.push(`<li>${jump(c, x.entry.f, n)} <span class="dim">· ${C.fmt(t)} of ${C.fmt(all)} taken</span></li>`);
       }
     }
-    out.push([`${c.only ? "Changed lines" : "Lines"} with a branch side not taken`, !sides ? `no branch sides on its ${what}`
+    out.push([`${c.only ? "Changed lines" : "Lines"} with a branch side not taken`, !sides ? "none"
       : `${C.fmt(sides - taken)} of ${C.fmt(sides)} branch sides not taken${items.length ? list(items) : ""}`,
       go("branch-coverage", keys, "Open Branch coverage")]);
   } else if (c.col === "mutants") {
     const order = y => y.status === "survived" ? 0 : MUTANT[y.status] ? 2 : 1;
     const all = entries.flatMap(e => e.allMutants.map(y => ({ ...y, f: e.f }))).sort((a, b) => order(a) - order(b) || a.f.localeCompare(b.f) || a.line - b.line);
     const n = w => all.filter(y => (MUTANT[y.status] || "not covered") === w).length;
-    out.push(["Mutants", !all.length ? "no mutants in it" : `${C.fmt(n("caught"))} caught · ${C.fmt(n("survives"))} survive · ${C.fmt(n("not covered"))} not covered`
+    const counts = [["caught", "caught"], ["survives", "survive"], ["not covered", "not covered"]].filter(([w]) => n(w)).map(([w, words]) => `${C.fmt(n(w))} ${words}`).join(" · ");
+    out.push(["Mutants", !all.length ? "none" : counts
       + list(all.map(y => { const w = MUTANT[y.status] || "not covered";
         return `<li><span class="${w === "caught" ? "ok" : "bad"}">${w}</span> ${esc(y.description || "")} · ${jump(c, y.f, y.line)}</li>`; })),
       go("mutation", keys, "Open Mutation testing")]);
@@ -508,55 +520,50 @@ function cellRows(c, state = {}) {
       if (!reqs.has(x.text)) reqs.set(x.text, { text: x.text, done: x.done, f: e.f, line: x.line });
     }
     const all = [...reqs.values()].sort((a, b) => a.done - b.done);
-    out.push(["Requirements cited here", !all.length ? "no requirement cites it" : `${C.fmt(all.filter(r => r.done).length)} of ${C.plural(all.length, "requirement")} done`
+    out.push(["Requirements cited here", !all.length ? "none" : `${C.fmt(all.filter(r => r.done).length)} of ${C.plural(all.length, "requirement")} done`
       + list(all.map(r => `<li><span class="${r.done ? "ok" : "bad"}">${r.done ? "done" : "not done"}</span> ${esc(r.text)} · ${jump(c, r.f, r.line)}`
         + `${go("duvet", { ...lib, ...specOf(r.text) }, "Open this requirement on Duvet")}</li>`))]);
   } else if (c.col === "reach") {
     const all = entries.flatMap(e => e.reach.map(x => ({ ...x, f: e.f }))).sort((a, b) => a.ok - b.ok);
-    out.push(["Test annotations", !all.length ? "no test annotation's code is in it" : `${C.fmt(all.filter(x => x.ok).length)} of ${C.plural(all.length, "test annotation")} run their code`
+    out.push(["Test annotations", !all.length ? "none" : `${C.fmt(all.filter(x => x.ok).length)} of ${C.plural(all.length, "test annotation")} run their code`
       + list(all.map(x => `<li><span class="${x.ok ? "ok" : "bad"}">${x.ok ? "reached" : "not reached"}</span> ${esc(x.quote)}`
         + `${x.tests.length ? ` <span class="dim">· ${x.ok ? "run by" : "not run by"}</span> <code>${esc(x.tests.join(", "))}</code>` : ""}`
         + `${x.line ? ` · ${jump(c, x.f, x.line, x.end)}` : ""}</li>`)), go("duvet", lib, "Open Duvet")]);
   } else if (c.col === "proofs") {
     const proofs = entries.filter(e => e.proof);
     const sum = ks => proofs.reduce((t, e) => t + ks.reduce((s, k) => s + (e.proof.counts[k] || 0), 0), 0);
-    out.push(["Fn lines Verus checks", !proofs.length ? "Verus checks nothing in it" : `${C.fmt(sum(P.CHECKED))} of ${C.fmt(sum(P.SHIPPED))} shipped fn lines`,
+    out.push(["Fn lines Verus checks", !proofs.length ? "none" : `${C.fmt(sum(P.CHECKED))} of ${C.fmt(sum(P.SHIPPED))} shipped fn lines`,
       go("proofs", keys, "Open Proofs")]);
     const kinds = Object.keys(P.KINDS);
     const fns = proofs.flatMap(e => (e.proof.fns || []).map(x => ({ ...x, f: e.f }))).sort((a, b) => kinds.indexOf(b.kind) - kinds.indexOf(a.kind));
-    if (proofs.length) out.push(["Fns", !fns.length ? "no fns in it" : C.plural(fns.length, "fn")
+    if (proofs.length) out.push(["Fns", !fns.length ? "none" : C.plural(fns.length, "fn")
       + list(fns.map(x => `<li><span class="${P.CHECKED.includes(x.kind) ? "ok" : "bad"}">${esc(P.KINDS[x.kind] || x.kind)}</span> <code>${esc(x.name)}</code> · ${jump(c, x.f, x.first, x.last)}</li>`))]);
   }
   return out;
 }
 
-// The columns that count only a PR's changed lines in "Only what this PR touches"; the others count
-// whole files.
-const COVERAGE = new Set(["tests", "local", "lines", "branches"]);
 function cellColumnHtml(c) {
   const state = c.col === "tests" ? { server: serverTests(c) } : c.col === "local" ? { local: localTests(c) } : {};
   const name = c.dir ? `${c.dirName || c.dir.split("/").pop()}/` : (c.files[0] ? c.files[0].entry.f.split("/").pop() : "");
   const text = c.cell && c.cell.text && c.cell.text !== "—" ? c.cell.text : "";
   return `<div class="li-head"><b>${esc(name)} · ${esc(c.colName || c.col)}${text ? ` ${esc(text)}` : ""}</b>`
     + `${c.dir ? "" : `<button class="close" data-line-close title="Close (Esc)">×</button>`}</div>`
-    + (c.only && COVERAGE.has(c.col) ? `<div class="dim li-note">Counts only the lines this PR changes, as the cell does.</div>` : "")
     + cellRows(c, state).map(([label, v, link]) => `<div class="li-row"><div class="li-label">${label}${link || ""}</div><div class="li-val">${v}</div></div>`).join("");
 }
 
-// Opens the column of a cell in pane. For a file the pane shows its code; for a folder, the column alone.
+// Opens the column of a cell in pane, one window of the code pane (pane.js). For a file the window shows
+// its code; for a folder, the column alone.
 function openCell(pane, c) {
   const col = pane.querySelector(".line-info");
   if (!col || !c.impl) return;
   listen(pane);
   for (const tr of pane.querySelectorAll("table.code tr.here")) tr.classList.remove("here");
-  const head = pane.querySelector(".code-head");
-  pane.style.setProperty("--head", `${head ? head.offsetHeight : 0}px`);
   if (!c.dir) pane.classList.add("wide");
   delete pane.dataset.line;
   pane.dataset.cell = c.col;
   const key = c.dir || (c.files[0] && c.files[0].entry.f);
   const draw = () => { if (pane.dataset.cell === c.col && pane.dataset.file === key) col.innerHTML = cellColumnHtml(c); };
-  redraw = draw;
+  draws.set(pane, draw);
   draw();
 }
 // Marks lines a to b in the code and scrolls to them.
@@ -568,8 +575,8 @@ function mark(pane, a, b) {
 }
 
 // ---------- the column ----------
-// Opens the column of line n in pane. c is what the pane shows: {repo, sha, file, lines, marks, changed,
-// onPr, findings, proofs, cov, impl, data, source}.
+// Opens the column of line n in pane, one window of the code pane. c is what the window shows: {repo,
+// sha, file, lines, marks, changed, onPr, findings, proofs, cov, impl, data, source}.
 function open(pane, c, n) {
   const col = pane.querySelector(".line-info");
   if (!col || !c.impl) return;
@@ -578,12 +585,10 @@ function open(pane, c, n) {
   for (const tr of pane.querySelectorAll("table.code tr.here")) tr.classList.remove("here");
   const tr = pane.querySelector(`#code-L${n}`);
   if (tr) tr.classList.add("here");
-  const head = pane.querySelector(".code-head");
-  pane.style.setProperty("--head", `${head ? head.offsetHeight : 0}px`);
   pane.classList.add("wide");
   pane.dataset.line = n;
   const draw = () => { if (pane.dataset.line === String(n) && pane.dataset.file === c.file) col.innerHTML = columnHtml(c, n); };
-  redraw = draw;
+  draws.set(pane, draw);
   draw();
 }
 function close(pane) {

@@ -256,17 +256,28 @@ public class AwsKmsKeyringTest implements KeyringTestDefaults, KeyringContract {
         //# The AWS KMS key identifier MUST be [a valid identifier](aws-kms-key-arn.md#a-valid-aws-kms-identifier).
 
         // a valid identifier: succeeds
-        mockKms.allowOneEncryptAndDecrypt(KMS_KEY_ARN);
+        // OnDecrypt needs a key ARN, so a keyring for a raw key ID or an alias only runs OnEncrypt.
+        // MockKms then replies with KMS_KEY_ARN, because KMS always replies with a key ARN.
+        boolean isKeyArn = isKeyArn(kmsKeyId.value());
+        mockKms.allowOneEncryptAndDecrypt(isKeyArn ? kmsKeyId.value() : KMS_KEY_ARN);
         Keyring keyring = mpl.awsKmsKeyring()
             .kmsKeyId(kmsKeyId.value())
             .kmsClient(mockKms.client())
             .create();
-        // OnDecrypt needs a key ARN, so a keyring for a raw key ID or an alias only runs OnEncrypt.
-        if (kmsKeyId.value().equals(KMS_KEY_ARN)) {
+        if (isKeyArn) {
             keyring.assertEncryptsAndDecrypts();
         } else {
             keyring.onEncrypt(mpl.newEncryptionMaterials());
         }
+    }
+
+    /** Whether {@code kmsIdentifier} has the form {@code arn:<partition>:kms:<Region>:<account>:key/<key ID>}. */
+    private static boolean isKeyArn(String kmsIdentifier) {
+        String[] parts = kmsIdentifier.split(":", 6);
+        return parts.length == 6
+            && parts[0].equals("arn")
+            && parts[2].equals("kms")
+            && parts[5].startsWith("key/");
     }
 
     // -----------------------------------------------------------------------
@@ -644,10 +655,13 @@ public class AwsKmsKeyringTest implements KeyringTestDefaults, KeyringContract {
     // -----------------------------------------------------------------------
     // The KMS client that the keyring was given, with real KMS
     //
+    // Each test builds two keyrings for KMS_KEY_ARN, which is a us-west-2 key.
+    // One keyring gets a us-west-2 KMS client, and the other gets a us-east-2 KMS client.
     // A us-east-2 KMS client cannot use a us-west-2 key.
-    // Each test makes the same call twice.
-    // Through a us-west-2 client the call works, which shows that the server's AWS credentials work.
-    // Through a us-east-2 client it fails, which happens only if the keyring uses the client it was given.
+    // The us-west-2 keyring's call works, which shows that the server's AWS credentials work.
+    // The us-east-2 keyring's call fails only if the keyring sends it through the us-east-2 client.
+    // A keyring that made its own client from the key ARN's Region would reach us-west-2 and succeed,
+    // so the test would catch it.
     // -----------------------------------------------------------------------
 
     @UsesRealKms
@@ -755,8 +769,8 @@ public class AwsKmsKeyringTest implements KeyringTestDefaults, KeyringContract {
     // -----------------------------------------------------------------------
 
     /**
-     * The MockKms for the {@link KeyringContract} tests, which never see it.
-     * {@link #workingKeyring} starts it, and {@link #stopContractMockKms} stops it after the test.
+     * The MockKms behind the keyring that {@link #workingKeyring} gives the {@link KeyringContract} tests.
+     * Those tests only get the keyring, so this class starts the MockKms and closes it after each test.
      */
     private MockKms contractMockKms;
 

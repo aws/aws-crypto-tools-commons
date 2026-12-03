@@ -117,7 +117,6 @@ function verdict(combo, s) {
 function render() {
   const r = D.run;
   $("dhead").innerHTML = Checks.detailHeadHtml($("lib").value, $("lang").value || "all languages", [
-    Checks.commitHtml(r.repo, r.headSha),
     Checks.runHtml({ url: r.url, at: r.createdAt, name: "test server run" }),
     ...(r.note ? [esc(r.note)] : []),
   ]);

@@ -154,13 +154,27 @@ a, button, select, summary, label:has(input[type=checkbox]), input[type=checkbox
 .card blockquote.spec b { color:#ffa657; }
 .card blockquote.spec .where { margin-top:4px; font-size:12px; }
 
-/* A file of the PR, opened from a "code" link, over the right part of the page. */
-.code-pane { display:none; position:fixed; top:0; right:0; bottom:0; width:min(900px, 70vw); z-index:20; overflow:auto;
+/* Files opened from "code" links, over the right part of the page: the legend once at the top, then a
+   window per file, stacked, which share the pane's height and each scroll on their own. */
+.code-pane { display:none; position:fixed; top:0; right:0; bottom:0; width:min(900px, 70vw); z-index:20; overflow:hidden;
   background:var(--panel); border-left:1px solid var(--line); box-shadow:-12px 0 32px #0009; }
-.code-pane.open { display:block; }
-.code-pane .code-head { position:sticky; top:0; z-index:1; background:var(--panel); padding:12px 16px 8px; border-bottom:1px solid var(--line); }
-.code-pane .code-head h3 { margin:0 0 6px; font-size:14px; padding-right:30px; word-break:break-all; }
-.code-pane .close { position:absolute; top:8px; right:12px; background:none; border:0; color:var(--dim); font-size:22px; cursor:pointer; }
+.code-pane.open { display:flex; flex-direction:column; }
+.code-pane .pane-top { flex:none; padding:8px 16px 6px; border-bottom:1px solid var(--line); }
+.code-pane .pane-top:empty { display:none; }
+.code-pane .pane-top .legend { margin:0 0 2px; }
+.code-pane .code-wins { flex:1; min-height:0; display:flex; flex-direction:column; }
+/* A window keeps its file and line in data-file, data-line and data-cell, which match the pointer rule. */
+.code-pane .code-win { position:relative; min-height:60px; display:flex; flex-direction:column; overflow:hidden; cursor:auto; }
+.code-pane .win-edge { flex:none; height:6px; cursor:row-resize; background:var(--line); user-select:none; }
+.code-pane .win-edge:hover, .code-pane .win-edge.drag { background:var(--blue); }
+body.resizing-rows { cursor:row-resize; user-select:none; }
+.code-pane .code-head { position:relative; flex:none; background:var(--panel); padding:8px 16px 6px; border-bottom:1px solid var(--line); }
+.code-pane .code-head h3 { margin:0 0 2px; font-size:14px; padding-right:30px; word-break:break-all; }
+.code-pane .win-note:empty { display:none; }
+.code-pane .close { position:absolute; top:2px; right:10px; background:none; border:0; color:var(--dim); font-size:22px; cursor:pointer; }
+/* A link to a file a window already shows scrolls it there and flashes the lines, or the head. */
+@keyframes code-flash { from { box-shadow:inset 0 0 0 999px rgba(56,139,253,.5); } to { box-shadow:inset 0 0 0 999px transparent; } }
+.code-pane tr.flash td.src, .code-pane .code-win.flash > .code-head { animation:code-flash 1.2s ease-out; }
 .code-pane .legend i { width:auto; height:auto; background:none; font-style:normal; margin-right:4px; }
 .code-pane .legend i.sw-found, .code-pane .legend i.sw-changed { display:inline-block; width:14px; height:10px; }
 .code-pane .sw-found { background:rgba(218,54,51,.35) !important; }
@@ -256,19 +270,15 @@ body.fill > .bar { flex:none; }
 body.fill > main { flex:1; min-height:0; }
 body.fill > main > .scroll, body.fill > main > .pane { overflow:auto; min-height:0; }
 /* Code pane: one line's details */
-.code-pane.wide { width:min(1300px, 94vw); }
-.code-pane .code-body { display:flex; align-items:flex-start; }
-.code-pane .code-scroll { flex:1; min-width:0; overflow-x:auto; }
-/* The pane keeps which file and line it shows in data-file, data-line and data-cell. Those match the
-   pointer rule for clickable things above, and the whole pane would inherit the pointer. */
+.code-pane .code-body { flex:1; min-height:0; display:flex; align-items:stretch; }
+.code-pane .code-scroll { flex:1; min-width:0; overflow:auto; }
 aside.code-pane { cursor:auto; }
 .code-pane table.code tr[data-line] td { cursor:pointer; }
 .code-pane table.code tr[data-line] td.ln:hover { color:var(--blue); text-decoration:underline; }
 .code-pane tr.here td.src { background:rgba(56,139,253,.16) !important; }
-.code-pane .line-info { display:none; flex:none; width:360px; box-sizing:border-box; position:sticky; top:var(--head, 0px);
-  max-height:calc(100vh - var(--head, 0px)); overflow:auto; border-left:1px solid var(--line); background:var(--panel);
+.code-pane .line-info { display:none; flex:none; width:360px; box-sizing:border-box; overflow:auto; border-left:1px solid var(--line); background:var(--panel);
   padding:10px 12px 16px; font:13px/1.45 system-ui, sans-serif; color:var(--text); }
-.code-pane.wide .line-info { display:block; }
+.code-pane .code-win.wide .line-info { display:block; }
 .code-pane .line-info .li-head { display:flex; align-items:center; justify-content:space-between; margin-bottom:6px; }
 .code-pane .line-info .li-head .close { position:static; font-size:20px; }
 .code-pane .line-info .li-src { margin:0 0 8px; padding:4px 6px; background:var(--bg); border-radius:4px; font:12px/1.4 ui-monospace, Menlo, monospace; white-space:pre-wrap; word-break:break-all; }
@@ -290,12 +300,11 @@ aside.code-pane { cursor:auto; }
 /* The code pane is as wide as its code (--code-w), plus the line's column (--info-w) and its edge when
    that is open. pane.js's INFO_EXTRA is the 40px. Its left edge sits over the pane's border. */
 .code-pane { --pane-w:var(--code-w, min(900px, 70vw)); width:var(--pane-w); }
-.code-pane.wide { --pane-w:min(calc(var(--code-w, min(900px, 70vw)) + var(--info-w, 360px) + 40px), 94vw); width:var(--pane-w); }
+.code-pane:has(.code-win.wide) { --pane-w:min(calc(var(--code-w, min(900px, 70vw)) + var(--info-w, 360px) + 40px), 94vw); width:var(--pane-w); }
 .code-pane .pane-edge { position:fixed; top:0; bottom:0; right:calc(var(--pane-w) - 3px); width:6px; z-index:3; }
 .code-pane .line-info { width:var(--info-w, 360px); }
-.code-pane .info-edge { display:none; flex:none; width:6px; margin-right:-6px; position:sticky; top:var(--head, 0px); z-index:1;
-  height:calc(100vh - var(--head, 0px)); }
-.code-pane.wide .info-edge { display:block; }
+.code-pane .info-edge { display:none; flex:none; width:6px; margin-right:-6px; position:relative; z-index:1; }
+.code-pane .code-win.wide .info-edge { display:block; }
 /* All checks: the edge between the grid and the column beside it sits in the middle of their gap. */
 .with-side > .side-edge { flex:none; align-self:stretch; width:6px; margin:0 -17px; border-radius:3px; }
 .with-side > .side-edge:has(+ .side:empty) { display:none; }
@@ -309,13 +318,10 @@ aside.code-pane { cursor:auto; }
 .tree td[data-cell-col] { cursor:pointer; }
 .tree td[data-cell-col]:hover > .cell { outline:2px solid var(--blue); outline-offset:-2px; }
 /* A folder's cell: its column fills the pane, with no code beside it. */
-.code-pane.dir .line-info { display:block; flex:1; width:auto; position:static; max-height:none; border-left:0; }
+.code-pane .code-win.dir .line-info { display:block; flex:1; width:auto; position:static; max-height:none; border-left:0; }
 .code-pane .line-info a.li-jump { cursor:pointer; color:var(--blue); }
 .code-pane .line-info .li-note { margin-bottom:6px; }
 .code-pane .line-info code { font-size:12px; word-break:break-all; }
-/* All checks: the PR card's line that says the PR changes public API. */
-.card .pr-api { margin:2px 0 4px; font-size:13px; }
-.card .pr-api a.api-link { color:var(--blue); cursor:pointer; white-space:nowrap; }
 /* Examples */
 /* A ✓ cell opens its example; a ✗ cell does nothing. */
 .examples-page .grid td[data-lib]:not([data-code]) { cursor:auto; }
@@ -323,7 +329,7 @@ aside.code-pane { cursor:auto; }
 /* An example has no check results, so its lines have no marks and no details to open. */
 .examples-page .code-pane table.code tr[data-line] td { cursor:auto; }
 .examples-page .code-pane table.code tr[data-line] td.ln:hover { color:inherit; text-decoration:none; }
-.examples-page .code-pane .code-head .legend, .examples-page .code-pane .code-head > .dim:last-child { display:none; }
+.examples-page .code-pane .pane-top { display:none; }
 /* Code pane: a click anywhere on a line opens its details */
 .code-pane table.code tr[data-line]:not(.here):hover td.src { background:rgba(56,139,253,.06); }
 .examples-page .code-pane table.code tr[data-line]:hover td.src { background:none; }
@@ -331,3 +337,70 @@ aside.code-pane { cursor:auto; }
 /* Under a duvet code annotation, the tests that cite the same requirement. */
 .code-pane .line-info .li-cites { margin:1px 0 3px; font-size:12px; }
 .code-pane .line-info .li-cites ul { margin-top:0; }
+/* All checks: a cell with no results while the PR's CI is still running. Like a loading cell, with no spinner. */
+.v-ci { color:var(--dim); background:var(--panel); }
+.legend i.v-ci { border:1px dashed var(--dim); }
+/* Conformance */
+/* The Smithy conformance page: each difference is a card, its top line what differs and its result, then the
+   model's code above the Rust code with the part that differs marked. */
+.conformance-page #find { width:340px; }
+.conformance-page #filters { margin:16px 0 8px; }
+.conformance-page .cf-list { max-width:1100px; margin-bottom:20px; }
+.conformance-page .cf-crate { display:flex; gap:10px; align-items:center; margin:14px 0 6px; font-size:13px; }
+.conformance-page .cf-crate .cell { min-width:80px; }
+.conformance-page .cf-h { font-size:14px; margin:16px 0 8px; display:flex; align-items:baseline; gap:8px; }
+.conformance-page .cf-h.fail { color:#ffa198; }
+.conformance-page .cf-h.warn { color:#e3b341; }
+.conformance-page .cf-h.doc { color:#79c0ff; }
+.conformance-page .cf-h small { font-weight:400; font-size:12px; }
+.conformance-page .tw { display:inline-block; width:14px; color:var(--dim); }
+.conformance-page .cf-ok { color:#56d364; margin:12px 0 4px; }
+.conformance-page .cf-group { padding:5px 8px; border-bottom:1px solid #1c2029; display:flex; gap:8px; align-items:baseline; }
+.conformance-page .cf-group small { margin-left:auto; }
+.conformance-page .cf-group:hover, .conformance-page .cf-h[data-toggle]:hover, .conformance-page .cf-fold:hover { background:rgba(56,139,253,.08); }
+.conformance-page .cf-in { padding:4px 0 6px 22px; }
+.conformance-page .cf-fold { color:var(--dim); padding:6px 8px; margin-top:8px; }
+.conformance-page .cf-card { background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:8px 10px; margin:0 0 8px; }
+.conformance-page .cf-top { display:flex; align-items:center; gap:10px; margin-bottom:6px; }
+.conformance-page .cf-what { font-weight:600; }
+.conformance-page .cf-chip { font-size:11px; padding:1px 8px; border-radius:9px; white-space:nowrap; color:#fff; }
+.conformance-page .cf-chip.fail { background:rgba(218,54,51,.62); }
+.conformance-page .cf-chip.warn { background:rgba(210,153,34,.42); }
+.conformance-page .cf-chip.doc { background:rgba(56,139,253,.35); }
+.conformance-page .cf-code { border:1px solid var(--line); border-radius:4px; background:var(--bg); }
+.conformance-page .cf-side { display:flex; align-items:flex-start; gap:10px; padding:4px 8px; }
+.conformance-page .cf-side + .cf-side { border-top:1px solid var(--line); }
+.conformance-page .cf-lab { flex:none; width:42px; color:var(--faint); font-size:11px; padding-top:2px; }
+.conformance-page .cf-side pre { flex:1; margin:0; white-space:pre-wrap; overflow-wrap:anywhere; font-size:12px; color:var(--text); }
+.conformance-page .cf-side pre .hi { background:rgba(210,153,34,.28); color:#ffdf8a; border-radius:2px; padding:0 2px; }
+.conformance-page .cf-side pre .dim { color:var(--dim); }
+.conformance-page .cf-at { flex:none; display:flex; gap:10px; font-size:12px; padding-top:1px; }
+.conformance-page .cf-why { margin-top:6px; padding:6px 10px; border-left:3px solid var(--blue); background:rgba(56,139,253,.08); border-radius:0 4px 4px 0; font-size:13px; }
+.conformance-page .cf-why div + div { margin-top:3px; }
+.conformance-page .cf-q { margin-top:6px; font-size:13px; }
+/* The code pane here has no line details to open, so its lines don't take clicks. */
+.conformance-page .code-pane table.code tr[data-line] td { cursor:auto; }
+.conformance-page .code-pane table.code tr[data-line] td.ln:hover { color:inherit; text-decoration:none; }
+.conformance-page .code-pane table.code tr[data-line]:not(.here):hover td.src { background:none; }
+.conformance-page .code-pane .code-head > .dim:last-child { display:none; }
+.conformance-page .cf-short { padding:6px 10px; }
+.conformance-page .cf-short .cf-top { margin-bottom:2px; }
+.conformance-page .cf-short .cf-q { margin-top:0; }
+/* Compare a PR to its parent */
+/* All checks: the PR card's warnings to review the public API and the differences from the Smithy model the
+   PR documents. Each box ends with its links; the model's code sits above the Rust code, as on the Smithy
+   conformance page, and the reason the PR gives is in its own box. */
+.card li.finding .go { margin-top:6px; font-size:12px; display:flex; gap:6px; flex-wrap:wrap; }
+.card a.api-link, .card a.check-link { color:var(--blue); cursor:pointer; white-space:nowrap; }
+.card .smithy-code { border:1px solid var(--line); border-radius:4px; margin:4px 0; }
+.card .smithy-code > div { display:flex; gap:8px; padding:3px 8px; }
+.card .smithy-code > div + div { border-top:1px solid var(--line); }
+.card .smithy-code .lab { flex:none; width:36px; color:var(--faint); font-size:11px; padding-top:2px; }
+.card .smithy-code pre { flex:1; margin:0; white-space:pre-wrap; overflow-wrap:anywhere; font-size:12px; }
+.card .smithy-code pre .hi { background:rgba(210,153,34,.28); color:#ffdf8a; border-radius:2px; padding:0 2px; }
+.card .smithy-code pre .dim { color:var(--dim); }
+.card li.finding .reason { margin-top:4px; padding:4px 8px; border-left:3px solid var(--amber); background:rgba(210,153,34,.08); border-radius:0 4px 4px 0; font-size:12px; }
+.card li.finding .reason div + div { margin-top:3px; }
+/* The Smithy conformance page: the differences this PR documents, and their "new" chip. */
+.conformance-page .cf-h.review { color:#e3b341; }
+.conformance-page .cf-chip.new { background:rgba(210,153,34,.42); }

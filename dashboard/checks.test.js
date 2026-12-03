@@ -85,11 +85,12 @@ test("test servers and fuzz matter for code a PR tested; the other checks only f
 });
 
 test("a PR's result is faded when main has the same, and says what main had when it differs", () => {
-  const pass = { state: "pass", text: "9 passed", sub: "0 known bugs" };
+  const pass = { state: "pass", text: "9 passed" };
   assert.strictEqual(C.versusMain(pass, { ...pass }, C.ROW.tests).sub, "same as main");
   assert.ok(C.versusMain(pass, { ...pass }, C.ROW.tests).same);
   assert.strictEqual(C.versusMain({ ...pass, sub: "2 known bugs" }, pass, C.ROW.tests).sub, "+2 known bugs");
   assert.strictEqual(C.versusMain(pass, { ...pass, sub: "1 known bug" }, C.ROW.tests).sub, "−1 known bug");
+  assert.strictEqual(C.versusMain({ ...pass, sub: "3 known bugs" }, { ...pass, sub: "1 known bug" }, C.ROW.tests).sub, "+2 known bugs");
   assert.strictEqual(C.versusMain({ state: "fail", text: "1 failed" }, { state: "pass", text: "9 passed" }, C.ROW.tests).sub,
     `main: ${C.STATE_NAMES.pass}`);
   // Coverage counts only the PR's changed lines, so main's number is not the same thing.
@@ -114,6 +115,45 @@ test("a PR's cell of code it doesn't change is faded; one it changes is put next
   assert.match(C.prCellOf(summaries, pr, main, "ESDK", "rust", row, SCOPE).title, /doesn't change this code/);
   assert.strictEqual(C.prCellOf(summaries, pr, main, "MPL", "rust", row, SCOPE).sub, "same as main");
   assert.strictEqual(C.prCellOf(summaries, pr, main, "MPL", "rust", row, null).sub, undefined);
+});
+
+test("a PR stacked on another PR is compared with that PR, in that PR's name", () => {
+  const pass = { state: "pass", text: "9 passed" };
+  const same = C.versusMain(pass, { ...pass }, C.ROW.tests, "#179");
+  assert.strictEqual(same.sub, "same as #179");
+  assert.match(same.title, /#179 has the same result/);
+  const differs = C.versusMain({ state: "fail", text: "1 failed" }, pass, C.ROW.tests, "#179");
+  assert.strictEqual(differs.sub, "#179: all good");
+  assert.doesNotMatch(differs.title, /main/);
+  // A parent that fell back to main says why in the tooltip.
+  const fell = C.versusMain(pass, { ...pass }, C.ROW.tests, { label: "main", fallback: true, title: "Compared with main: the base branch x has no open PR." });
+  assert.strictEqual(fell.sub, "same as main");
+  assert.match(fell.title, /base branch x has no open PR/);
+  // prCellOf passes the parent on, and a summary with its own vsParent compares the two itself.
+  const summaries = { s: { cells: (data, lang) => ({ duvet: { state: "pass", text: data.t } }) } };
+  const row = { ...C.ROW.duvet, summary: "s" }, data = { s: { t: "100%" } };
+  assert.strictEqual(C.prCellOf(summaries, data, data, "MPL", "rust", row, SCOPE, null, { label: "#179" }).sub, "same as #179");
+  summaries.s.vsParent = (cell, pr, parent, lang, label) => ({ ...cell, sub: `vs ${label.label} in ${lang}` });
+  assert.strictEqual(C.prCellOf(summaries, data, data, "MPL", "rust", row, SCOPE, null, { label: "#179" }).sub, "vs #179 in rust");
+});
+
+test("a PR's parent is main for a PR into the default branch, the PR whose head is its base, or main when no PR has it", async () => {
+  const base = (n, ref) => ({ ...pr(n), base: { ref } });
+  Object.assign(REPLIES, {
+    [`repos/${RUST}`]: { default_branch: "mainline" },
+    [`repos/${RUST}/pulls/20`]: base(20, "mainline"),
+    [`repos/${RUST}/pulls/21`]: base(21, "lucmcdon/aws-kms-keyring"),
+    [`repos/${RUST}/pulls?head=aws:lucmcdon%2Faws-kms-keyring&state=open&per_page=5`]: [{ number: 179 }],
+    [`repos/${RUST}/pulls/22`]: base(22, "gone"),
+    [`repos/${RUST}/pulls?head=aws:gone&state=open&per_page=5`]: [],
+  });
+  assert.deepStrictEqual(await C.parentOf(`${RUST}#20`), { source: "", label: "main" });
+  assert.deepStrictEqual(await C.parentOf(`${RUST}#21`), { source: `${RUST}#179`, label: "#179" });
+  const fell = await C.parentOf(`${RUST}#22`);
+  assert.deepStrictEqual([fell.source, fell.label, fell.fallback], ["", "main", true]);
+  assert.match(fell.title, /base branch gone has no open PR/);
+  assert.strictEqual(await C.parentOf(""), null);
+  assert.strictEqual(C.labelOf(null), "main");
 });
 
 test("the Test-Server-Override line is read from the description's last code block", () => {
@@ -179,4 +219,63 @@ test("every grid has a column head per language, a block per library and room fo
   const marked = C.gridHtml({ langs: ["java", "rust"], blocks, marks: { java: "not main" } });
   assert.match(marked, /<th data-pick-lang="java" title="Show only java">java <span class="mark" title="not main">⚠\uFE0E<\/span><\/th>/);
   assert.match(marked, /<th data-pick-lang="rust" title="Show only rust">rust<\/th>/);
+});
+
+test("CI on a commit is done only when every workflow run finished and the repository's CI workflow has run", () => {
+  const r = (name, status) => ({ name, status });
+  // rust#210: the coverage report workflows finished, and CI waits in its queue.
+  assert.deepStrictEqual(C.ciDone([r("Library Rust Coverage Report", "completed"), r("CI", "queued")], C.REPO_RUST), { done: false, waiting: 1 });
+  // CI has no run on the commit yet.
+  assert.deepStrictEqual(C.ciDone([r("Library Rust Coverage Report", "completed")], C.REPO_RUST), { done: false, waiting: 1 });
+  assert.deepStrictEqual(C.ciDone([r("CI", "completed"), r("Duvet Report", "completed")], C.REPO_RUST), { done: true, waiting: 0 });
+  // A repository with no CI workflow named is done when its runs are.
+  assert.deepStrictEqual(C.ciDone([r("Build", "completed")], "o/other"), { done: true, waiting: 0 });
+  assert.deepStrictEqual(C.ciDone([r("Build", "in_progress"), r("Lint", "pending")], "o/other"), { done: false, waiting: 2 });
+});
+
+test("a cell with no results says CI running until the PR's CI is done", () => {
+  const impl = C.implementationOf("MPL", "rust");
+  const none = { state: "none", text: "", title: "not set up" };
+  const waiting = new Map([[C.REPO_RUST, { done: false, waiting: 2, url: "u" }]]);
+  assert.deepStrictEqual(C.whileCi(none, impl, waiting), { state: "ci", text: "", title: "CI on this PR is still running: 2 workflows not finished" });
+  assert.strictEqual(C.whileCi(none, impl, new Map([[C.REPO_RUST, { done: true, waiting: 0 }]])), none);
+  // On main, for code outside the PR's repositories, and for a cell with results, nothing changes.
+  assert.strictEqual(C.whileCi(none, impl, null), none);
+  assert.strictEqual(C.whileCi(none, C.implementationOf("MPL", "go"), waiting), none);
+  const pass = { state: "pass", text: "9 passed" };
+  assert.strictEqual(C.whileCi(pass, impl, waiting), pass);
+  assert.match(C.cellHtml(C.whileCi(none, impl, waiting)), /class="cell v-ci"[^>]*>CI running</);
+  assert.match(C.legendHtml(new Set(["ci"])), /<i class="v-ci"><\/i>CI running/);
+  // prCellOf does it for All checks.
+  const summaries = { s: { cells: () => ({ duvet: none }) } };
+  const row = { ...C.ROW.duvet, summary: "s" }, scope = { changed: new Set(["MPL|rust"]), tested: new Set(), all: new Set(["MPL|rust"]) };
+  assert.strictEqual(C.prCellOf(summaries, { s: {} }, { s: {} }, "MPL", "rust", row, scope, waiting).state, "ci");
+  assert.strictEqual(C.prCellOf(summaries, { s: {} }, { s: {} }, "MPL", "rust", row, scope).state, "none");
+});
+
+test("counts leave out their zeros, and the toggle's buttons are Changed in this PR and All code", () => {
+  assert.strictEqual(C.countsText([[83, "passed"], [0, "failed"], [5, "skipped"]]), "83 passed · 5 skipped");
+  assert.match(C.allToggleHtml(false), />Changed in this PR<\/button><button data-toggle="all" data-want="1">All code</);
+});
+
+test("every summary's 'not set up' cell says 'CI running' while the PR's CI runs, on every page", async () => {
+  // PR 7's head has one workflow run with no status yet, and no run of the repository's CI workflow.
+  let calls = 0;
+  const inner = { lib: "MPL" }, once = Promise.resolve(inner);
+  C.summaries.fake = { load: () => { calls++; return once; }, cells: () => ({ duvet: { state: "none", text: "" } }), other: 1 };
+  const S = C.summaries.fake;
+  const first = S.load("MPL", `${RUST}#7`), second = S.load("MPL", `${RUST}#7`);
+  assert.strictEqual(first, second, "the same promise from the summary stays the same promise");
+  let updated = null;
+  const data = await S.load("MPL", `${RUST}#7`, d => { updated = d; });
+  await new Promise(r => setTimeout(r, 0));
+  assert.strictEqual(S.cells(data, "rust").duvet.state, "ci");
+  assert.strictEqual(updated, data, "a page that reads only onUpdate gets the same data");
+  // On main nothing changes, and the summary's other parts are still there.
+  const main = await S.load("MPL", "");
+  assert.strictEqual(main, inner);
+  assert.strictEqual(S.cells(main, "rust").duvet.state, "none");
+  assert.strictEqual(S.other, 1);
+  assert.strictEqual(calls, 4);
+  delete C.summaries.fake;
 });

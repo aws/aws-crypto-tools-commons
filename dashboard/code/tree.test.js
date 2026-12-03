@@ -175,3 +175,14 @@ test("a line with branch sides but no line count is marked from its sides", () =
   // A line with its own count keeps it.
   assert.deepStrictEqual([...at(1), marks.get(1).fromSides], [true, true, true, undefined]);
 });
+
+test("only a cell short of all good is named under a file's name", () => {
+  const T = require("./tree.js");
+  assert.ok(T.saysSomething({ state: "part", text: "85%" }));
+  assert.ok(T.saysSomething({ state: "fail", text: "2 survive" }));
+  assert.ok(T.saysSomething({ state: "err", text: "couldn't read" }));
+  assert.ok(!T.saysSomething({ state: "pass", text: "56 of 56" }));
+  assert.ok(!T.saysSomething({ state: "zero", text: "none" }));
+  assert.ok(!T.saysSomething({ state: "none", text: "not set up" }));
+  assert.ok(!T.saysSomething({ state: "na", text: "—" }));
+});

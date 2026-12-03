@@ -32,7 +32,7 @@ findings.json:
   A finding:
   {"key", "check", "kind", "level", "file", "line", "end_line", "side", "title", "what", "why": [<sentence>],
    "fix", "evidence": {...}, "patch": [<old line>, <new line>] or null, "rerun": [<shell command>],
-   "suggestion": <replacement for the line> or null, "links": {"dashboard", "ci", "ci_name"}}
+   "suggestion": <replacement for the line> or null, "links": {"dashboard", "ci", "ci_name", "code"?}}
   level is "block" for a gap in testing, which a required check fails on too, and "warn" for a note
   for the reviewer, on a change to the public API. file and line are null for a finding about no one
   line, such as a failed test server case. end_line is the last line of a finding on several lines,
@@ -55,6 +55,7 @@ import re
 import subprocess
 import sys
 import time
+import tomllib
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -124,8 +125,12 @@ class GitHub:
                 break
             except urllib.error.HTTPError as e:
                 if e.code == 302 and raw:
-                    with urllib.request.urlopen(e.headers["Location"], timeout=600) as res:
-                        return res.read()
+                    # The artifact's storage can refuse too, such as a 503 when the account's egress runs out.
+                    try:
+                        with urllib.request.urlopen(e.headers["Location"], timeout=600) as res:
+                            return res.read()
+                    except urllib.error.HTTPError as stored:
+                        raise RuntimeError(f"artifact storage {stored.code} for {path}: {stored.reason}") from None
                 if e.code >= 500 and attempt < 3:
                     time.sleep(2 ** attempt)
                     continue
@@ -823,7 +828,8 @@ class PR:
             crate = art["name"][len("smithy-conformance-"):]
             self.read["smithy conformance"].append(f"{crate} {result[1] if result else '?'}")
             self.conformance.append({"crate": crate, "result": result[1] if result else None,
-                                     "open": [f for f in findings if f.get("status") not in ("accepted", "deferred")]})
+                                     "open": [f for f in findings if f.get("status") not in ("accepted", "deferred")],
+                                     "documented": [f for f in findings if f.get("status") in ("accepted", "deferred")]})
 
     def _read_api(self):
         """rust-api.json and types-rust.json at the head commit, and rust-api.json at the merge base."""
@@ -1117,6 +1123,7 @@ def build_findings(pr, dashboard=DASHBOARD):
     out += reach_findings(pr)
     out += server_findings(pr)
     out += conformance_findings(pr)
+    out += documented_findings(pr)
     out += api_findings(pr)
     out += example_findings(pr)
     out = merge_untested(pr, out)
@@ -1293,18 +1300,170 @@ def server_findings(pr):
     return out
 
 
+CONFORMANCE_FIX = ("Change it to match the model, or record why it differs as a `[[deviation]]` in "
+                   "`scripts/smithy-conformance/config.toml`.")
+
+
 def conformance_findings(pr):
+    """A blocking finding for each open or proposed difference from the Smithy model, at most 30 per crate.
+
+    The Smithy conformance tool (aws-crypto-tools-rust scripts/smithy-conformance) writes findings.json.
+    A finding's `source` names the Rust file and lines it is about, and the comment goes on the first of
+    those lines the PR's diff can take one on, else on no line. Its `model` holds the model shape's text
+    (`structure X {\\n  member: Target\\n}`) and the model file, which the comment shows beside the Rust code.
+    """
     out = []
     for c in pr.conformance:
         for item in c["open"][:30]:
-            out.append(finding("conformance", "conformance-open", "block", "Smithy conformance",
-                               f"{c['crate']}: {item.get('message', item.get('id'))}",
-                               why=[f"Observed `{item.get('observed')}`, expected `{item.get('expected')}`."
-                                    if item.get("observed") else None],
-                               fix="Make the code match the Smithy model.",
-                               evidence={k: item.get(k) for k in ("id", "check", "subject", "where", "status")},
+            src = item.get("source") or {}
+            file, line = None, None
+            if src.get("file") and src.get("line"):
+                line = next((n for n in range(src["line"], (src.get("end_line") or src["line"]) + 1)
+                             if pr.commentable(src["file"], n)), None)
+                file = src["file"] if line else None
+            model = item.get("model") or {}
+            model_line, rust_line = conformance_lines(item)
+            # Older tool output has no `model`; then the block shows the Rust type the model maps to.
+            label = "the model" if model.get("shape") else "the Rust type the model wants"
+            why = [f"```\n// {label}:\n{model_line}\n// the Rust code:\n{rust_line}\n```" if model_line else None]
+            url = model_url(model)
+            if url:
+                why.append(f"[The model's definition]({url})")
+            out.append(finding("conformance", "conformance-open", "block", "Differs from the Smithy model",
+                               conformance_what(item, model_line), file, line, why=why, fix=CONFORMANCE_FIX,
+                               evidence={k: item.get(k) for k in ("id", "check", "subject", "where", "status",
+                                                                  "source")},
                                rerun=[f'cd "$RUST" && python3 scripts/smithy-conformance/conform.py --crate {c["crate"]}'],
                                key_parts=[c["crate"], item.get("id")]))
+    return out
+
+
+def conformance_lines(item):
+    """(model line, Rust line) for one conformance finding, shown one above the other.
+
+    The model line is the member line of the finding's model shape (or the whole shape when it names no
+    member), else the type the model expects. The Rust line is the Rust member with the type it has.
+    """
+    shape = (item.get("model") or {}).get("shape") or ""
+    inner = [x.strip() for x in shape.split("\n")[1:-1] if x.strip() and x.strip() != "..."]
+    model_line = inner[0] if len(inner) == 1 else shape or item.get("expected") or ""
+    member, observed = item.get("rust_member") or "", item.get("observed") or ""
+    if not observed:
+        rust_line = f"// no {member} on {item.get('rust_type')}" if member else f"// no {item.get('rust_type')}"
+    elif item.get("check") in ("getter_type", "member_type", "member_required", "list_getter_option",
+                               "operation_output"):
+        rust_line = f"{member}() -> {observed}"
+    elif member:
+        rust_line = f"{member}({observed})"
+    else:
+        rust_line = observed
+    return model_line, rust_line
+
+
+def conformance_what(item, model_line):
+    """One plain sentence: what the Rust code does and what the model says."""
+    member, observed = item.get("rust_member"), item.get("observed")
+    target = model_line.split(": ", 1)[1] if ": " in model_line and "\n" not in model_line else None
+    if member and observed and target:
+        verb = "returns" if item.get("check") in ("getter_type", "member_type", "operation_output") else "takes"
+        return f"`{member}` {verb} `{observed}`; the model says `{target}`."
+    # The tool's message names model shapes as `namespace#Shape`; the shape name alone reads plainer.
+    message = re.sub(r"\b\w+#(\w+)", r"\1", item.get("message") or item.get("id") or "")
+    return message.rstrip(".") + "."
+
+
+def model_url(model):
+    """A GitHub link to the model line, when the finding says which repo, ref and file declare it."""
+    if not all(model.get(k) for k in ("repo", "ref", "file")) or "github.com/" not in model["repo"]:
+        return None
+    base = model["repo"].removesuffix(".git").rstrip("/")
+    return f"{base}/blob/{model['ref']}/{model['file']}" + (f"#L{model['line']}" if model.get("line") else "")
+
+
+CONFORMANCE_CONFIG = "scripts/smithy-conformance/config.toml"
+# The config.toml entries that each record one place where the Rust API differs from the model on purpose.
+DOCUMENTED = ("deviation", "rename", "out_of_scope")
+TOML_HEADER = re.compile(r"^\s*\[\[?\s*([\w.]+)\s*\]\]?\s*(#.*)?$")
+TOML_KEY = re.compile(r"^\s*(id|shape)\s*=")
+DOCUMENTED_FIX = "Check that this reason holds before merging: the Rust API will differ from the model here."
+
+
+def config_entries(text):
+    """The [[deviation]], [[rename]] and [[out_of_scope]] entries of a config.toml, in file order.
+
+    Each is {"kind", "key", "start", "end", "key_line", "fields"}: start is the entry's header line, end
+    its last line before the next header (leaving out blank and comment lines), key its `id` or `shape`,
+    and key_line the line that sets it. tomllib reads the fields; the n-th header of a kind is the n-th
+    table of that kind. A header-like line inside a multi-line string is not a header.
+    """
+    try:
+        data = tomllib.loads(text or "")
+    except tomllib.TOMLDecodeError:
+        return []
+    lines, heads, quote = (text or "").split("\n"), [], None
+    for n, line in enumerate(lines, 1):
+        head = TOML_HEADER.match(line) if quote is None else None
+        if head:
+            heads.append((n, head[1] if line.lstrip().startswith("[[") else None))
+        for q in re.findall(r"'''|\"\"\"", line):
+            quote = q if quote is None else None if q == quote else quote
+    out, seen = [], collections.Counter()
+    for i, (start, kind) in enumerate(heads):
+        if kind not in DOCUMENTED:
+            continue
+        tables = data.get(kind) if isinstance(data.get(kind), list) else []
+        fields = tables[seen[kind]] if seen[kind] < len(tables) else {}
+        seen[kind] += 1
+        end = heads[i + 1][0] - 1 if i + 1 < len(heads) else len(lines)
+        while end > start and re.match(r"^\s*(#.*)?$", lines[end - 1]):
+            end -= 1
+        key_line = next((n for n in range(start, end + 1) if TOML_KEY.match(lines[n - 1])), start)
+        out.append({"kind": kind, "key": fields.get("id") or fields.get("shape"), "start": start, "end": end,
+                    "key_line": key_line, "fields": fields})
+    return out
+
+
+def documented_findings(pr):
+    """A note for each documented difference from the Smithy model that the PR adds or changes.
+
+    An entry of scripts/smithy-conformance/config.toml counts when a line the PR adds falls inside it.
+    It is new when the merge base has no entry of its kind with its `id` or `shape`, and changed when
+    that entry's fields differ; an entry whose fields stay the same, such as one whose header line the
+    diff shows as added, gets nothing. The note goes on the entry's `id` or `shape` line. When the
+    conformance tool's results name a Rust line that the entry covers, the note links to that line.
+    """
+    added = set(pr.changed(CONFORMANCE_CONFIG))
+    if not added:
+        return []
+    before = {(e["kind"], e["key"]): e["fields"] for e in config_entries(pr.base_text(CONFORMANCE_CONFIG))}
+    code = {}
+    for c in pr.conformance:
+        for item in c.get("documented", []):
+            # `deviation` holds the entry's id; `documented` holds the entry's fields, or its id in older output.
+            src, doc = item.get("source") or {}, item.get("documented")
+            doc = (doc.get("id") or doc.get("shape")) if isinstance(doc, dict) else doc
+            for key in (item.get("deviation"), doc):
+                if isinstance(key, str) and src.get("file") and src.get("line"):
+                    code.setdefault(key, f"https://github.com/{pr.repo}/blob/{pr.head}/{src['file']}#L{src['line']}")
+    out = []
+    for e in config_entries(pr.text(CONFORMANCE_CONFIG)):
+        if not e["key"] or not added & set(range(e["start"], e["end"] + 1)):
+            continue
+        was = before.get((e["kind"], e["key"]))
+        if was == e["fields"]:
+            continue
+        line = next((n for n in [e["key_line"], *range(e["start"], e["end"] + 1)]
+                     if pr.commentable(CONFORMANCE_CONFIG, n)), None)
+        reason = (e["fields"].get("reason") or "").strip()
+        what = (e["fields"].get("what_differs") or reason or e["key"]).strip()
+        title = ("New" if was is None else "Changed") + " documented difference from the Smithy model"
+        f = finding("conformance", "conformance-documented", "warn", title, what.rstrip(".") + ".",
+                    CONFORMANCE_CONFIG if line else None, line, why=[f"Reason: {reason}" if reason else None],
+                    fix=DOCUMENTED_FIX, evidence={"entry": e["kind"], "id": e["key"], "new": was is None},
+                    key_parts=[e["kind"], e["key"]])
+        if code.get(e["key"]):
+            f["links"]["code"] = code[e["key"]]
+        out.append(f)
     return out
 
 
@@ -1512,7 +1671,8 @@ def comment_body(f):
     if f.get("fix"):
         out += ["", f["fix"]]
     ci = f["links"].get("ci_name") or "CI run"
-    out += ["", f"[View in dashboard]({f['links']['dashboard']}) · [{ci}]({f['links']['ci']})"]
+    code = f" · [Rust code]({f['links']['code']})" if f["links"].get("code") else ""
+    out += ["", f"[View in dashboard]({f['links']['dashboard']}) · [{ci}]({f['links']['ci']}){code}"]
     out.append(MARKER + json.dumps({"key": f["key"], "kind": f["kind"], "check": f["check"]}) + " -->")
     return "\n".join(out)
 
