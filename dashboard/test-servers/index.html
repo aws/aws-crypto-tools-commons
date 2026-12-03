@@ -160,9 +160,12 @@ const ui = { lib: Checks.readLibrary(), lang: Checks.readLanguage(), source: rea
   // runs: the side pane cell whose runs are listed; folds: the side pane's folds that are open.
   runs: null, folds: new Set() };
 // datas[lib] is what the test server summary read for a library, and for a PR mains[lib] is what it read on
-// main to compare with. scope is Checks.prScope's for a PR: undefined while it is read, null on main.
-// S is the picked library's run, once it is read, and M is main's run of it.
-let datas = {}, mains = {}, loadKey = null, scope = null, scopeError = null, S = null, M = null;
+// the PR's parent to compare with: parent is Checks.parentOf's answer, main or the PR it is stacked on.
+// scope is Checks.prScope's for a PR: undefined while it is read, null on main.
+// S is the picked library's run, once it is read, and M is the parent's run of it.
+let datas = {}, mains = {}, parent = null, loadKey = null, scope = null, scopeError = null, S = null, M = null;
+// The parent's name in the page's words, like "#179".
+const parentName = () => Checks.labelOf(parent);
 // branches maps a repository that S's servers were built from to its default branch, once it is read.
 let branches = {};
 // What S's tests ran and what they cite, read once S is (readTestExtras). Each is undefined while it is
@@ -231,7 +234,7 @@ async function load() {
   const key = ui.lib + "|" + ui.source;
   if (key === loadKey) return draw();
   loadKey = key;
-  datas = {}; mains = {}; S = null; M = null; branches = {}; ran = undefined; cites = undefined; quotes = undefined; records.length = 0;
+  datas = {}; mains = {}; parent = null; S = null; M = null; branches = {}; ran = undefined; cites = undefined; quotes = undefined; records.length = 0;
   scope = ui.source ? undefined : null;
   scopeError = null;
   // A click on the library's Test servers cell while it loads opens its pane once it is read.
@@ -243,6 +246,7 @@ async function load() {
   if (ui.source) {
     // Without the PR's files, the grid shows all the code.
     try { scope = await Checks.prScope(ui.source); } catch (e) { scopeError = e.message || String(e); scope = null; }
+    if (scope) parent = await Checks.parentOf(ui.source).catch(() => ({ source: "", label: "main" }));
     if (loadKey !== key) return;
   }
   for (const lib of Checks.gridOf(scope && scope.all, ui.lib).libs) {
@@ -253,7 +257,7 @@ async function load() {
       later();
     };
     T.load(lib, ui.source, update).then(update, e => update({ lib, state: "err", error: e.message || String(e) }));
-    // Main's run of the same library, to say which of the PR's results are new.
+    // The parent's run of the same library, to say which of the PR's results are new.
     if (!scope) continue;
     const main = data => {
       if (loadKey !== key) return;
@@ -261,7 +265,7 @@ async function load() {
       if (lib === ui.lib && data.state === "done" && !M) M = suiteOf(lib, data);
       later();
     };
-    T.load(lib, "", main).then(main, e => main({ lib, state: "err", error: e.message || String(e) }));
+    T.load(lib, parent.source, main).then(main, e => main({ lib, state: "err", error: e.message || String(e) }));
   }
   draw();
 }
@@ -357,8 +361,8 @@ function featureCell(f, l, run = S) {
 const isProblem = c => c.state === "fail" || c.state === "warn";
 
 // One feature's cell on a PR. Where the PR doesn't change or test the code, the cell is faded. Else it is
-// next to main's cell with versusMain, which compares only cells with a result, so a cell with none, like
-// a feature neither run supports, is the same as main's when its state is.
+// next to the parent's cell with versusMain, which compares only cells with a result, so a cell with none,
+// like a feature neither run supports, is the same as the parent's when its state is.
 function prFeatureCell(f, l) {
   const cell = featureCell(f, l), row = Checks.ROW.tests;
   if (!scope || cell.state === "empty") return cell;
@@ -367,10 +371,10 @@ function prFeatureCell(f, l) {
   if (main && ["na", "none"].includes(cell.state) && cell.state === main.state) return { ...cell, same: true };
   // A feature that only one of the two runs tests, like one this PR adds, says so on the second line.
   if (main && cell.state !== main.state && ["na", "none"].includes(main.state))
-    return { ...cell, sub: "new on this PR", title: `${cell.title}\nmain: ${Checks.STATE_NAMES[main.state]}` };
+    return { ...cell, sub: "new on this PR", title: `${cell.title}\n${parentName()}: ${Checks.STATE_NAMES[main.state]}` };
   if (main && cell.state !== main.state && ["na", "none"].includes(cell.state) && main.text)
-    return { ...cell, sub: `main: ${main.text}`, title: `${cell.title}\nmain: ${main.text}` };
-  return Checks.versusMain(cell, main, row);
+    return { ...cell, sub: `${parentName()}: ${main.text}`, title: `${cell.title}\n${parentName()}: ${main.text}` };
+  return Checks.versusMain(cell, main, row, parent || "main");
 }
 // Whether a feature's row shows on a PR before the fold is opened.
 const differs = cells => cells.some(c => !c.same && c.state !== "empty");
@@ -402,7 +406,7 @@ function gridHtml() {
   const picked = lib => lib === ui.lib;
   const blocks = libs.map(lib => ({ lib, rows: [
     { label: row.name, lines: row.lines, attrs: picked(lib) ? `data-open="all"` : `data-pick-lib="${esc(lib)}"`,
-      cells: langs.map(lang => ({ cell: Checks.prCellOf(Checks.summaries, { tests: datas[lib] }, { tests: mains[lib] }, lib, lang, row, scope),
+      cells: langs.map(lang => ({ cell: Checks.prCellOf(Checks.summaries, { tests: datas[lib] }, { tests: mains[lib] }, lib, lang, row, scope, null, parent || "main"),
         attrs: `data-open="${picked(lib) ? "all" : "check"}"` })) },
     ...(S && S.name === lib ? featureRows(langs) : []),
   ] }));
@@ -412,8 +416,8 @@ function gridHtml() {
 }
 
 // A row per feature, under the name of its group. Only problems keeps the features with a failure or a
-// known bug in a language shown. On a PR, the features whose result is the same as on main fold into one
-// row, and a click on it shows them. Their rows wait for main's run, so they don't show and then fold.
+// known bug in a language shown. On a PR, the features whose result is the same as on its parent fold into
+// one row, and a click on it shows them. Their rows wait for the parent's run, so they don't show and then fold.
 function featureRows(langs) {
   const main = mains[S.name];
   if (scope && !M && (!main || main.state === "load")) return [];
@@ -432,7 +436,7 @@ function featureRows(langs) {
     }
     if (feats.length) rows.push({ heading: g, depth: 1 }, ...feats);
   }
-  if (same) rows.push({ fold: `▸ ${plural(same, "feature")} same as main`, depth: 1, attrs: `data-toggle="all"` });
+  if (same) rows.push({ fold: `▸ ${plural(same, "feature")} same as ${parentName()}`, depth: 1, attrs: `data-toggle="all"` });
   return rows;
 }
 

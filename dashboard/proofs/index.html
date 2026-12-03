@@ -90,8 +90,9 @@
 // - Verus runs: each run's verified count and errors, and for the ESDK the runs of its models.
 // Claims proven on a model (verification/) are models of ESDK code, so they count as the ESDK's. Assumed
 // claims name no code and show under every library. Every result word is the summary's (P.MARKS, P.KINDS).
-// For a PR, the grid's cells and each claim, threat and file are put next to main's (compare.js). A table
-// shows the ones that differ from main or name a file the PR changes; a fold row stands for the rest.
+// For a PR, the grid's cells and each claim, threat and file are put next to its parent's (compare.js): main,
+// or the PR it is stacked on. A table shows the ones that differ from the parent or name a file the PR
+// changes; a fold row stands for the rest.
 const $ = id => document.getElementById(id);
 const RUST = Checks.REPO_RUST, FILE = "docs/verification-status.json";
 const P = Checks.summaries.proofs;
@@ -116,10 +117,13 @@ const kindName = k => P.KINDS[k][0].toUpperCase() + P.KINDS[k].slice(1);
 // all: for a PR, show every claim, threat and file, also those that are the same as main's.
 const ui = { lib: Checks.readLibrary(), lang: Checks.readLanguage(), source: readSource(),
   view: "claims", search: "", provenOnly: false, sort: "path", file: null, line: null, all: Checks.readAll() };
-// The code the PR box value is about (Checks.prScope): undefined while it is read, null on main.
-let scope = null, scopeError = null;
-// sums holds each library's summary data, and for a PR mains holds main's, to compare with. data is the
-// status file, main main's status file for a PR, changed the Rust PR's changed paths (Checks.prChanges),
+// The code the PR box value is about (Checks.prScope): undefined while it is read, null on main. parent is
+// what a PR is compared with (Checks.parentOf): main, or the PR it is stacked on; null on main.
+let scope = null, scopeError = null, parent = null;
+// The parent's name in the page's words, like "#179".
+const parentName = () => Checks.labelOf(parent);
+// sums holds each library's summary data, and for a PR mains holds the parent's, to compare with. data is
+// the status file, main the parent's status file for a PR, changed the Rust PR's changed paths (Checks.prChanges),
 // ref the commit data was read at, pr the Rust PR, prs the open PRs that have a status file (named when
 // main has none), history the earlier files.
 const EMPTY = () => ({ state: "loading", note: "", data: null, main: null, changed: new Map(), ref: null, sha: null, pr: null,
@@ -183,6 +187,7 @@ async function load() {
   if (key === loadKey) return render();
   loadKey = key;
   Object.assign(src, EMPTY());
+  parent = null;
   scope = ui.source ? undefined : null;
   scopeError = null;
   ui.file = ui.line = null;
@@ -192,15 +197,16 @@ async function load() {
   if (ui.source) {
     // Without the PR's files, the grid shows all the code.
     try { scope = await Checks.prScope(ui.source); } catch (e) { scopeError = e.message || String(e); scope = null; }
+    parent = await Checks.parentOf(ui.source).catch(() => ({ source: "", label: "main" }));
     if (loadKey !== key) return;
     render();
   }
   try {
-    // For a PR, main's file and the PR's changed paths are read with the PR's file, so the tables are drawn
+    // For a PR, the parent's file and the PR's changed paths are read with the PR's file, so the tables are drawn
     // once, already compared. Without them, the PR's results show as they are.
     const [sums, mains, changed] = await Promise.all([
       Promise.all(LIBS.map(lib => P.load(lib, ui.source))),
-      ui.source ? Promise.all(LIBS.map(lib => P.load(lib, ""))) : [],
+      ui.source ? Promise.all(LIBS.map(lib => P.load(lib, parent ? parent.source : ""))) : [],
       ui.source ? changesOf(ui.source).catch(() => new Map()) : new Map(),
     ]);
     if (loadKey !== key) return;
@@ -246,10 +252,10 @@ const shownLibs = () => shown().libs;
 // The library the detail shows: the Library box's, when the Language box is rust and the grid shows it.
 const detailLib = () => ui.lib && ui.lang === "rust" && shownLibs().includes(ui.lib) ? ui.lib : null;
 const inCrate = path => P.crateOfPath(path) === crateOfLib(detailLib());
-// Main's status file, when the page shows a PR and main has claims to compare with; else null.
+// The parent's status file, when the page shows a PR and the parent has claims to compare with; else null.
 const mainToCompare = () => ui.source && src.main && src.main.claims ? src.main : null;
 // The row a table shows in place of the rows that are the same as main.
-const foldRow = (n, what, span) => n ? `<tr><td class="fold" colspan="${span}" data-toggle="all">▸ ${Checks.plural(n, what)} same as main</td></tr>` : "";
+const foldRow = (n, what, span) => n ? `<tr><td class="fold" colspan="${span}" data-toggle="all">▸ ${Checks.plural(n, what)} same as ${parentName()}</td></tr>` : "";
 
 // ---------- drawing ----------
 function render() {
@@ -291,7 +297,7 @@ function gridArea() {
   const blocks = libs.map(lib => ({ lib, rows: [{
     label: ROW.name, lines: ROW.lines, attrs: `data-pick-lib="${escHtml(lib)}"`,
     cells: langs.map(lang => ({ cell: Checks.prCellOf(Checks.summaries, { proofs: src.sums[lib] },
-      src.mains[lib] && { proofs: src.mains[lib] }, lib, lang, ROW, scope) })),
+      src.mains[lib] && { proofs: src.mains[lib] }, lib, lang, ROW, scope, null, parent || "main") })),
   }] }));
   return errors + Checks.gridHtml({ langs, lang: ui.lang, named: libs.length > 1 || !ui.lib, blocks });
 }
@@ -340,7 +346,7 @@ function claimView(all) {
   const main = mainToCompare(), crate = crateOfLib(detailLib());
   // For a PR, each claim gets main's result, and main's claims the PR dropped get a row that says so.
   const mainClaims = main ? P.claimsOf(main, new Set([crate])) : [];
-  const rows = all.filter(claimMatches).map(c => ({ c, vs: main && V.claimVersus(c, mainClaims) }));
+  const rows = all.filter(claimMatches).map(c => ({ c, vs: main && V.claimVersus(c, mainClaims, parentName()) }));
   const gone = V.removedClaims(all, mainClaims).filter(claimMatches).map(c => ({ c, gone: true }));
   const { shown, hidden } = main
     ? V.split(rows, r => !r.vs.same || V.claimTouched(r.c, src.changed), ui.all)
@@ -353,7 +359,7 @@ function claimView(all) {
     : `<a href="${blob(p.path)}" target="_blank">${escHtml(p.path.replace(/^verification\//, ""))}</a>`).join("");
   // A claim the PR dropped names main's code, so its places are plain text.
   const row = ({ c, vs, gone }) => gone
-    ? `<tr>${Checks.cellHtml({ state: "zero", text: "removed", sub: `main: ${P.MARKS[c.mark]}`, title: "Main has this claim; this PR doesn't." }, 'class="r"')}
+    ? `<tr>${Checks.cellHtml({ state: "zero", text: "removed", sub: `${parentName()}: ${P.MARKS[c.mark]}`, title: `${parentName()} has this claim; this PR doesn't.` }, 'class="r"')}
       <td>${escHtml(c.text)}</td><td class="w">${c.places.map(p => escHtml(p.name || p.path)).join(" ")}</td></tr>`
     : `<tr>${markCell(c.mark, 'class="r"', vs)}<td>${escHtml(c.text)}</td><td class="w">${places(c)}</td></tr>`;
   const areas = [...new Set(claims.map(r => r.c.area))];
@@ -383,7 +389,7 @@ function threatView(all) {
   const main = mainToCompare();
   const mainRows = main ? threatRows(P.claimsOf(main, new Set([crateOfLib(detailLib())])), main.threats) : [];
   const found = all.filter(r => matches(r.id + " " + r.name + " " + r.claims.map(c => c.text).join(" ")))
-    .map(r => main ? { ...r, vs: V.threatVersus(r, mainRows) } : r);
+    .map(r => main ? { ...r, vs: V.threatVersus(r, mainRows, parentName()) } : r);
   const { shown: rows, hidden } = main
     ? V.split(found, r => !r.vs.same || V.threatTouched(r, src.changed), ui.all)
     : { shown: found, hidden: 0 };
@@ -433,7 +439,7 @@ function fileView() {
   const versus = f => {
     const v = vs.get(f.path);
     if (!v) return "";
-    return ` <small>${v.same ? "same as main" : v.main ? `main ${share(v.main)}` : "new"}</small>`;
+    return ` <small>${v.same ? `same as ${parentName()}` : v.main ? `${parentName()} ${share(v.main)}` : "new"}</small>`;
   };
   const cols = [["path", "File"], ["pct", "Checked"], ["", "Lines"], ...KINDS.map(k => [k === "unverified" ? k : "", kindName(k)])];
   const head = `<thead><tr>${cols.map(([k, n]) => `<th ${k ? `data-sort="${k}"` : ""} class="${ui.sort === k ? "on" : ""}">${n}</th>`).join("")}</tr></thead>`;

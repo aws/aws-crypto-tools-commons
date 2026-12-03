@@ -1,8 +1,9 @@
 // The column beside the All checks grid. It shows only what is wrong; what is fine takes one line.
 // With a PR in the PR box, the PR's card lists what fails and why: each finding that its CI wrote, with
 // the line of code it is about, each known bug that keeps tests from running, and each failed check that
-// no finding explains. A PR that adds, changes or removes public API gets a line under its title that says
-// so, with a link to the API types page.
+// no finding explains. Above those, two warnings ask a person to review what passing checks don't judge:
+// each public API the PR adds, changes or removes, and each difference from the Smithy model that the PR
+// documents and its parent doesn't.
 // With one language picked, or a PR, each repository of the code that the grid shows gets a card of its
 // problems: its main branch's failed checks, daily CI that failed or stopped, and for each library the
 // known bugs, missing test server features and spec requirements not done.
@@ -126,37 +127,69 @@ const API_NAME = {
   "api-option-changed": / on the (.+) took /,
   "api-option-removed": / is gone from the (.+)\.$/,
 };
-const OPTION_WORDS = { "api-option-new": ["Adds", "to"], "api-option-changed": ["Changes", "on"], "api-option-removed": ["Removes", "from"] };
-// The line under a PR's title that says what the PR does to the public API, from its findings:
-// {text, title, params}, or null when it changes none. text is like "Adds 1 public API: Caching CMM; changes
-// 2 options on the Raw AES keyring". title lists each change in CI's words. params open the API types page
-// at the API, when the PR changes only one; with more, the page opens at its first.
-function apiLine(fs) {
-  const api = fs.filter(f => API_NAME[f.kind]);
-  if (!api.length) return null;
-  const nameOf = f => { const m = API_NAME[f.kind].exec(f.what || ""); return m ? m[1] : (f.evidence || {}).api || "API"; };
-  const parts = [];
-  for (const [kind, verb] of [["api-new", "Adds"], ["api-removed", "Removes"]]) {
-    const names = api.filter(f => f.kind === kind).map(nameOf);
-    if (names.length) parts.push(`${verb} ${C.plural(names.length, "public API")}: ${names.join(", ")}`);
-  }
-  // Option changes, by kind and then by the API they are on, in CI's order.
-  for (const [kind, [verb, to]] of Object.entries(OPTION_WORDS)) {
-    const byApi = new Map();
-    for (const f of api.filter(x => x.kind === kind)) byApi.set(nameOf(f), (byApi.get(nameOf(f)) || 0) + 1);
-    for (const [name, n] of byApi) parts.push(`${verb} ${C.plural(n, "option")} ${to} the ${name}`);
-  }
-  const text = parts.map((p, i) => i ? p[0].toLowerCase() + p.slice(1) : p).join("; ");
-  const ids = [...new Set(api.map(f => `${(f.evidence || {}).lib}|${(f.evidence || {}).api}`))];
-  const one = ids.length === 1 && !/undefined/.test(ids[0]);
-  return { text, title: api.map(f => (f.what || "").replace(/`/g, "")).join("\n"), params: one ? { api: ids[0] } : {} };
+// The API a finding names, from its words, else its evidence.api.
+const apiNameOf = f => { const m = API_NAME[f.kind].exec(f.what || ""); return m ? m[1] : (f.evidence || {}).api || "API"; };
+// The API findings among a PR's findings, in CI's order.
+const apiFindings = fs => fs.filter(f => API_NAME[f.kind]);
+// What one API finding does to the API. An option's finding says it best in CI's words; a whole API's
+// words only repeat its name.
+const API_WORDS = { "api-new": "New public API.", "api-removed": "Removed from the public API." };
+// The warning that asks a person to review the public API a PR changes, one box per change, or "" when it
+// changes none. Each box's link opens the API types page at that API, with this PR in its PR box
+// (Checks.openCheck); codePane's click listener follows it. href is where the link goes when the page is
+// opened alone.
+function apiReviewHtml(fs) {
+  const api = apiFindings(fs);
+  if (!api.length) return "";
+  const heading = api.length === 1 && api[0].kind === "api-new" ? "Review the new public API" : `Review ${C.plural(api.length, "public API change")}`;
+  return warn(heading, `<ul class="findings">${api.map(f => {
+    const e = f.evidence || {}, id = e.lib && e.api ? `${e.lib}|${e.api}` : "";
+    const href = `../index.html${id ? "?" + esc(new URLSearchParams({ api: id })) : ""}#api-types`;
+    return `<li class="finding"><div class="at"><code>${esc(apiNameOf(f))}</code></div>`
+      + `<div class="v">${API_WORDS[f.kind] || md(f.what || "")}</div>`
+      + `<div class="go"><a class="api-link" href="${href}" data-api="${esc(id)}">Review how callers pass it ↗</a></div></li>`;
+  }).join("")}</ul>`);
 }
-// The line's HTML. Its link opens the API types page with this PR in its PR box (Checks.openCheck);
-// codePane's click listener follows it. href is where the link goes when the page is opened alone.
-function apiLineHtml(line) {
-  const q = new URLSearchParams(line.params).toString();
-  return `<div class="pr-api" title="${esc(line.title)}">${esc(line.text)} · `
-    + `<a class="api-link" href="../index.html${q ? "?" + esc(q) : ""}#api-types" data-api="${esc(line.params.api || "")}">review types ↗</a></div>`;
+
+// ---------- Smithy conformance ----------
+// The differences from the Smithy model that a PR documents and its parent doesn't, in the code the card is
+// about: [{impl, crate, finding}]. A documented difference passes the check, so only a person reading its
+// reason can tell whether it should. datas and mains are All checks' data by library, on the PR and on its
+// parent.
+function newDocs(impls, datas, mains) {
+  const SC = conformance();
+  // A page that loads no Smithy conformance summary has nothing to compare.
+  if (!SC || !SC.newlyDocumentedIn) return [];
+  return impls.filter(i => i.conformance !== undefined).flatMap(i => (SC.newlyDocumentedIn(
+    (datas[i.lib] || {}).conformance, ((mains || {})[i.lib] || {}).conformance, i.lang) || []).map(x => ({ impl: i, ...x })));
+}
+const conformance = () => node ? require("../summaries/conformance.js") : C.summaries.conformance;
+// One line of a difference's code, as the Smithy conformance page draws it: plain parts, the part that
+// differs marked, comments dim.
+const codeLineHtml = parts => parts.map(p => typeof p === "string" ? esc(p) : `<span class="${p[0]}">${esc(p[1])}</span>`).join("");
+const SMITHY_CAP = 8;
+// The warning that asks a person to review the differences from the Smithy model this PR documents, one
+// box each: what differs, the model's code above the Rust code, the reason the PR gives, and links to the
+// Rust code and to the Smithy conformance page. "" when there are none.
+function smithyReviewHtml(docs, label) {
+  if (!docs.length) return "";
+  const SC = conformance();
+  const page = x => `<a class="check-link" data-check="smithy-conformance" data-lib="${esc(x.impl.lib)}" data-lang="${esc(x.impl.lang)}">Smithy conformance ↗</a>`;
+  const box = x => {
+    const f = x.finding, code = SC.codeOf(f), d = f.documented || {}, src = f.source;
+    const reason = [f.accepted || d.reason, d.justification].filter(Boolean).map(r => `<div>${md(r)}</div>`).join("");
+    return `<li class="finding"><div class="at"><b>${esc(SC.whatWords(f))}</b></div>`
+      + `<div class="smithy-code"><div><span class="lab">model</span><pre>${code.model.map(codeLineHtml).join("\n")}</pre></div>`
+      + `<div><span class="lab">rust</span><pre>${code.rust.map(codeLineHtml).join("\n")}</pre></div></div>`
+      + (reason ? `<div class="reason">${reason}</div>` : "")
+      + `<div class="go">${src && src.file ? `${codeLink(x.impl.repo, x.crate.sha || "HEAD", src.file, src.line, src.end_line, "open")} · ` : ""}${page(x)}</div></li>`;
+  };
+  const more = docs.length - SMITHY_CAP;
+  const heading = `Review ${C.plural(docs.length, "difference")} from the Smithy model this PR documents`;
+  return `<div class="fail-group warn" title="Compared with ${esc(label)}"><h3>⚠ ${esc(heading)}</h3><ul class="findings">`
+    + docs.slice(0, SMITHY_CAP).map(box).join("")
+    + (more > 0 ? `<li><a class="check-link" data-check="smithy-conformance" data-lib="${esc(docs[0].impl.lib)}" data-lang="${esc(docs[0].impl.lang)}">and ${C.fmt(more)} more ↗</a></li>` : "")
+    + `</ul></div>`;
 }
 
 // The failed checks that no finding explains, without the check that only sums up the required ones.
@@ -202,10 +235,12 @@ const reading = `<span class="dim"><i class="spin"></i>reading…</span>`;
 const prLink = (repo, n, here) => `<a href="https://github.com/${esc(repo)}/pull/${n}" target="_blank">${here === repo ? "" : esc(short(repo))}#${n}</a>`;
 // Markdown on one line: code spans and links.
 const md = s => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank">$1</a>');
-// A link that opens one file of a commit in the code pane, at a line.
-const codeLink = (repo, sha, file, line, end) =>
-  `<a class="code-link" data-code="${esc(file)}" data-repo="${esc(repo)}" data-sha="${esc(sha)}" data-line="${line || ""}" data-end="${end || ""}">`
-  + `<code>${esc(file.split("/").pop())}${line ? `:${line}${end && end !== line ? `–${end}` : ""}` : ""}</code></a>`;
+// A link that opens one file of a commit in the code pane, at a line. Its words are the file and line,
+// or text when given.
+const codeLink = (repo, sha, file, line, end, text = "") =>
+  `<a class="code-link" data-code="${esc(file)}" data-repo="${esc(repo)}" data-sha="${esc(sha)}" data-line="${line || ""}" data-end="${end || ""}"`
+  + (text ? ` title="${esc(file)}${line ? `:${line}` : ""}">${esc(text)}</a>`
+    : `><code>${esc(file.split("/").pop())}${line ? `:${line}${end && end !== line ? `–${end}` : ""}` : ""}</code></a>`);
 const ok = text => `<p class="ok">✓ ${text}</p>`;
 const bad = (heading, body = "") => `<div class="fail-group"><h3>✗ ${heading}</h3>${body}</div>`;
 const warn = (heading, body = "") => `<div class="fail-group warn"><h3>⚠ ${heading}</h3>${body}</div>`;
@@ -262,18 +297,21 @@ function findingHtml(f, repo, sha, onRead) {
   return `<li class="finding">${at}${src}${factsOf(f).join("")}</li>`;
 }
 
-// The card of the PR in the PR box. impls is the code the grid shows, and datas All checks' data by library.
-function prCard(prs, source, impls, datas, onRead) {
+// The card of the PR in the PR box. impls is the code the grid shows, and datas and mains All checks' data
+// by library, on the PR and on its parent (parent, Checks.parentOf's answer).
+function prCard(prs, source, impls, datas, mains, parent, onRead) {
   const [p, ...named] = prs, pr = p.pr, repo = p.repo, sha = pr.head.sha;
   const state = pr.merged_at ? "merged" : pr.state === "closed" ? "closed" : pr.draft ? "draft" : "open";
   // A commons PR has no library code, so no public API of its own.
   const all = repo === C.COMMONS_REPO ? null : read(`findings:${repo}#${p.n}`, findingsOf(p, source), onRead);
   const fs = Array.isArray(all) ? all : [];
-  const api = apiLine(fs);
   // The bar names the PR already; the card says only a state that changes what to do, merged or closed.
+  // Then what a person has to review even when every check passes: the public API the PR changes, and the
+  // differences from the Smithy model it documents.
   let h = `<section class="card"><h2><a href="${esc(pr.html_url)}" target="_blank">${esc(pr.title)}</a></h2>`
-    + (api ? apiLineHtml(api) : "")
-    + (state === "merged" || state === "closed" ? `<div class="meta">${state}</div>` : "");
+    + (state === "merged" || state === "closed" ? `<div class="meta">${state}</div>` : "")
+    + apiReviewHtml(fs)
+    + (repo === C.COMMONS_REPO ? "" : smithyReviewHtml(newDocs(impls.filter(i => i.repo === repo), datas, mains), C.labelOf(parent)));
 
   // Context, one line each, only when it can explain a failure: a red PR under it, conflicts.
   const notes = [];
@@ -402,13 +440,14 @@ function repoCard(repo, impls, datas, onRead) {
 
 // The column's HTML. source is the PR box when it holds a PR, else "". lang is the Language box. impls is
 // the code the grid shows, and datas All checks' data for each library, by summary id.
-function html({ source, lang, impls, datas, onRead }) {
+// mains is All checks' data on the PR's parent, and parent Checks.parentOf's answer; both are empty on main.
+function html({ source, lang, impls, datas, mains = {}, parent = null, onRead }) {
   const out = [];
   if (source) {
     const prs = read("prs:" + source, () => C.prsFor(source), onRead);
     out.push(prs === undefined ? `<section class="card"><p>${reading}</p></section>`
       : prs.error ? `<section class="card"><p class="errors">Couldn't read the PR: ${esc(prs.error)}</p></section>`
-      : prCard(prs, source, impls, datas, onRead));
+      : prCard(prs, source, impls, datas, mains, parent, onRead));
   }
   const repos = [...new Set(impls.map(i => i.repo))];
   // Every language's code at once spans a dozen repositories, too many cards to read.
@@ -422,13 +461,17 @@ function html({ source, lang, impls, datas, onRead }) {
 // what the checks found on it (../code/tree.js) and the lines a finding is about. The marks come from the
 // data All checks already read for the code that holds the file. ctx() returns {impls, datas, findings, prs}
 // for the page as it is now drawn.
-// It also makes the PR card's "review types" link open the API types page inside the dashboard.
+// It also makes the PR card's API links open the API types page inside the dashboard, and its Smithy
+// conformance links open that page at their library and language.
 function codePane(root, pane, ctx) {
   root.addEventListener("click", e => {
     const a = e.target.closest("a.api-link");
-    if (!a) return;
-    e.preventDefault();
-    C.openCheck("api-types", a.dataset.api ? { api: a.dataset.api } : {});
+    if (a) {
+      e.preventDefault();
+      C.openCheck("api-types", a.dataset.api ? { api: a.dataset.api } : {});
+    }
+    const c = e.target.closest("a.check-link");
+    if (c) C.openCheck(c.dataset.check, { lib: c.dataset.lib, lang: c.dataset.lang });
   });
   window.CodePane.attach(root, pane, async want => {
     const c = ctx();
@@ -453,7 +496,7 @@ const findingsRead = source => {
   return { prs, findings: Array.isArray(fs) ? fs : [] };
 };
 
-const Side = { html, codePane, findingsRead, findingHtml, dailyCi, runCell, checksCell, lastLine, groupFindings, unexplained, knownBugs, apiLine, apiLineHtml };
+const Side = { html, codePane, findingsRead, findingHtml, dailyCi, runCell, checksCell, lastLine, groupFindings, unexplained, knownBugs, apiReviewHtml, newDocs, smithyReviewHtml };
 if (node) module.exports = Side;
 else window.Side = Side;
 })();

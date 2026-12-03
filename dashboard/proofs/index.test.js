@@ -124,3 +124,11 @@ test("?file= for a file with no proof data says so in one line", async () => {
   const { els } = await open("?run=&lib=MPL&lang=rust&file=mpl/src/gone.rs&line=2", onMain);
   assert.match(els.body.innerHTML, /^<div class="note">The proofs have no data for mpl\/src\/gone.rs.<\/div>/);
 });
+
+test("a stacked PR's claims and threats name the PR it is stacked on", () => {
+  const main = [claim("x is checked", "model")];
+  assert.deepStrictEqual(V.claimVersus(claim("x is checked", "model"), main, "#179"), { same: true, sub: "same as #179" });
+  assert.deepStrictEqual(V.claimVersus(claim("x is checked", "proven"), main, "#179"), { same: false, sub: "#179: on a model" });
+  const row = { id: "T1", best: "proven", claims: [] };
+  assert.deepStrictEqual(V.threatVersus(row, [{ ...row, best: null }], "#179"), { same: false, sub: "#179: not proven" });
+});

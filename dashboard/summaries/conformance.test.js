@@ -233,3 +233,37 @@ test("the find box also finds a kind of check by its words", () => {
   const { findings } = S.parseArtifact(REPORT, FINDINGS);
   assert.deepStrictEqual(S.find(findings, "doc comment").map(f => f.id), ["doc_missing:c"]);
 });
+
+// A crate as load makes it, with findings of the given ids and statuses.
+const withFindings = (name, statuses, result = "PASS") => ({ ...crate(name, result, Object.entries(statuses).filter(([, s]) => s === "open").map(([id]) => ({ id, message: "x" }))),
+  findings: Object.entries(statuses).map(([id, status]) => ({ id, status, check: "setter_type", subject: id, message: "", observed: "", path: "", accepted: "" })) });
+
+test("the differences a PR documents are those its parent has open or doesn't have", () => {
+  const pr = withFindings("mpl", { a: "accepted", b: "accepted", c: "deferred", d: "accepted", e: "open" });
+  const parent = withFindings("mpl", { a: "accepted", b: "open", d: "deferred" });
+  assert.deepStrictEqual(S.newlyDocumented(pr, parent).map(f => f.id), ["b", "c"]);
+  // With no parent crate there is nothing to compare.
+  assert.deepStrictEqual(S.newlyDocumented(pr, undefined), []);
+  // A difference the PR documents is in "Changed in this PR" even in a file it doesn't change.
+  assert.deepStrictEqual(S.changedBy(pr.findings, new Set(), new Set(["a", "b", "c", "d", "e"]), new Set(["b"])).map(f => f.id), ["b"]);
+});
+
+test("a PR's cell asks for a review of the differences it documents, compared with its parent by name", () => {
+  const pr = { crates: { rust: [withFindings("mpl", { a: "accepted", b: "accepted" })] } };
+  const parent = { crates: { rust: [withFindings("mpl", { a: "accepted", b: "open" }, "FAIL")] } };
+  const cell = S.vsParent(S.cells(pr, "rust").conformance, pr, parent, "rust", "#179");
+  assert.strictEqual(cell.state, "warn");
+  assert.strictEqual(cell.text, "1 to review");
+  assert.strictEqual(cell.sub, "not in #179");
+  assert.match(cell.title, /^This PR documents 1 new difference from the Smithy model. Read each reason.\nCompared with #179./);
+  assert.doesNotMatch(cell.title + cell.sub, /main/);
+  // A failing check still fails.
+  const failing = { crates: { rust: [withFindings("mpl", { a: "accepted", b: "accepted", c: "open" })] } };
+  assert.strictEqual(S.vsParent(S.cells(failing, "rust").conformance, failing, parent, "rust", "#179").state, "fail");
+  // Nothing new documented: the cell is compared as every check's is.
+  const same = S.vsParent(S.cells(pr, "rust").conformance, pr, pr, "rust", "#179");
+  assert.deepStrictEqual([same.state, same.sub], ["pass", "same as #179"]);
+  // With no parent data, the cell stays as it is.
+  const alone = S.cells(pr, "rust").conformance;
+  assert.deepStrictEqual(S.vsParent(alone, pr, undefined, "rust", "#179"), alone);
+});

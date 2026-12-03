@@ -117,6 +117,45 @@ test("a PR's cell of code it doesn't change is faded; one it changes is put next
   assert.strictEqual(C.prCellOf(summaries, pr, main, "MPL", "rust", row, null).sub, undefined);
 });
 
+test("a PR stacked on another PR is compared with that PR, in that PR's name", () => {
+  const pass = { state: "pass", text: "9 passed" };
+  const same = C.versusMain(pass, { ...pass }, C.ROW.tests, "#179");
+  assert.strictEqual(same.sub, "same as #179");
+  assert.match(same.title, /#179 has the same result/);
+  const differs = C.versusMain({ state: "fail", text: "1 failed" }, pass, C.ROW.tests, "#179");
+  assert.strictEqual(differs.sub, "#179: all good");
+  assert.doesNotMatch(differs.title, /main/);
+  // A parent that fell back to main says why in the tooltip.
+  const fell = C.versusMain(pass, { ...pass }, C.ROW.tests, { label: "main", fallback: true, title: "Compared with main: the base branch x has no open PR." });
+  assert.strictEqual(fell.sub, "same as main");
+  assert.match(fell.title, /base branch x has no open PR/);
+  // prCellOf passes the parent on, and a summary with its own vsParent compares the two itself.
+  const summaries = { s: { cells: (data, lang) => ({ duvet: { state: "pass", text: data.t } }) } };
+  const row = { ...C.ROW.duvet, summary: "s" }, data = { s: { t: "100%" } };
+  assert.strictEqual(C.prCellOf(summaries, data, data, "MPL", "rust", row, SCOPE, null, { label: "#179" }).sub, "same as #179");
+  summaries.s.vsParent = (cell, pr, parent, lang, label) => ({ ...cell, sub: `vs ${label.label} in ${lang}` });
+  assert.strictEqual(C.prCellOf(summaries, data, data, "MPL", "rust", row, SCOPE, null, { label: "#179" }).sub, "vs #179 in rust");
+});
+
+test("a PR's parent is main for a PR into the default branch, the PR whose head is its base, or main when no PR has it", async () => {
+  const base = (n, ref) => ({ ...pr(n), base: { ref } });
+  Object.assign(REPLIES, {
+    [`repos/${RUST}`]: { default_branch: "mainline" },
+    [`repos/${RUST}/pulls/20`]: base(20, "mainline"),
+    [`repos/${RUST}/pulls/21`]: base(21, "lucmcdon/aws-kms-keyring"),
+    [`repos/${RUST}/pulls?head=aws:lucmcdon%2Faws-kms-keyring&state=open&per_page=5`]: [{ number: 179 }],
+    [`repos/${RUST}/pulls/22`]: base(22, "gone"),
+    [`repos/${RUST}/pulls?head=aws:gone&state=open&per_page=5`]: [],
+  });
+  assert.deepStrictEqual(await C.parentOf(`${RUST}#20`), { source: "", label: "main" });
+  assert.deepStrictEqual(await C.parentOf(`${RUST}#21`), { source: `${RUST}#179`, label: "#179" });
+  const fell = await C.parentOf(`${RUST}#22`);
+  assert.deepStrictEqual([fell.source, fell.label, fell.fallback], ["", "main", true]);
+  assert.match(fell.title, /base branch gone has no open PR/);
+  assert.strictEqual(await C.parentOf(""), null);
+  assert.strictEqual(C.labelOf(null), "main");
+});
+
 test("the Test-Server-Override line is read from the description's last code block", () => {
   const body = "```\nTest-Server-Override: aws/a#1\n```\ntext\n```\nTest-Server-Override: aws/b#2, aws/c#3\n```\n";
   assert.deepStrictEqual(C.overridesOf(body), [{ repo: "aws/b", n: 2 }, { repo: "aws/c", n: 3 }]);

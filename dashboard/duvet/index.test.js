@@ -1,5 +1,5 @@
 // Run with: node --test dashboard/duvet/index.test.js
-// Runs the page's "a spec against main" section on its own, with the real checks.js as Checks, and then
+// Runs the page's "a spec against the PR's parent" section on its own, with the real checks.js as Checks, and then
 // the whole page for its toggle.
 "use strict";
 const test = require("node:test");
@@ -9,7 +9,7 @@ const path = require("node:path");
 const Checks = require("../checks.js");
 
 const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
-const section = html.split("// ---------- a spec against main ----------")[1].split("// ---------- the grid ----------")[0];
+const section = html.split("// ---------- a spec against the PR's parent ----------")[1].split("// ---------- the grid ----------")[0];
 const specVersusMain = new Function("Checks", section + "\nreturn specVersusMain;")(Checks);
 
 const cell = { state:"part", f:.8, text:"80%", title:"8 of 10 requirements done" };
@@ -30,6 +30,12 @@ test("a spec with a different number of requirements says what main had", () => 
   const got = specVersusMain(cell, { n:10, done:8 }, { n:12, done:8 });
   assert.strictEqual(got.sub, "main: 8 of 12");
   assert.ok(!got.same);
+});
+
+test("a stacked PR's spec counts name the PR it is stacked on", () => {
+  assert.strictEqual(specVersusMain(cell, { n:10, done:8 }, { n:10, done:8 }, "#179").sub, "same as #179");
+  assert.strictEqual(specVersusMain(cell, { n:10, done:8 }, { n:12, done:8 }, "#179").sub, "#179: 8 of 12");
+  assert.strictEqual(specVersusMain(cell, { n:10, done:8 }, null, "#179").sub, "not on #179");
 });
 
 test("a spec with no report on main is not faded", () => {

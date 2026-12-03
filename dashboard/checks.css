@@ -322,9 +322,6 @@ aside.code-pane { cursor:auto; }
 .code-pane .line-info a.li-jump { cursor:pointer; color:var(--blue); }
 .code-pane .line-info .li-note { margin-bottom:6px; }
 .code-pane .line-info code { font-size:12px; word-break:break-all; }
-/* All checks: the PR card's line that says the PR changes public API. */
-.card .pr-api { margin:2px 0 4px; font-size:13px; }
-.card .pr-api a.api-link { color:var(--blue); cursor:pointer; white-space:nowrap; }
 /* Examples */
 /* A ✓ cell opens its example; a ✗ cell does nothing. */
 .examples-page .grid td[data-lib]:not([data-code]) { cursor:auto; }
@@ -389,3 +386,21 @@ aside.code-pane { cursor:auto; }
 .conformance-page .cf-short { padding:6px 10px; }
 .conformance-page .cf-short .cf-top { margin-bottom:2px; }
 .conformance-page .cf-short .cf-q { margin-top:0; }
+/* Compare a PR to its parent */
+/* All checks: the PR card's warnings to review the public API and the differences from the Smithy model the
+   PR documents. Each box ends with its links; the model's code sits above the Rust code, as on the Smithy
+   conformance page, and the reason the PR gives is in its own box. */
+.card li.finding .go { margin-top:6px; font-size:12px; display:flex; gap:6px; flex-wrap:wrap; }
+.card a.api-link, .card a.check-link { color:var(--blue); cursor:pointer; white-space:nowrap; }
+.card .smithy-code { border:1px solid var(--line); border-radius:4px; margin:4px 0; }
+.card .smithy-code > div { display:flex; gap:8px; padding:3px 8px; }
+.card .smithy-code > div + div { border-top:1px solid var(--line); }
+.card .smithy-code .lab { flex:none; width:36px; color:var(--faint); font-size:11px; padding-top:2px; }
+.card .smithy-code pre { flex:1; margin:0; white-space:pre-wrap; overflow-wrap:anywhere; font-size:12px; }
+.card .smithy-code pre .hi { background:rgba(210,153,34,.28); color:#ffdf8a; border-radius:2px; padding:0 2px; }
+.card .smithy-code pre .dim { color:var(--dim); }
+.card li.finding .reason { margin-top:4px; padding:4px 8px; border-left:3px solid var(--amber); background:rgba(210,153,34,.08); border-radius:0 4px 4px 0; font-size:12px; }
+.card li.finding .reason div + div { margin-top:3px; }
+/* The Smithy conformance page: the differences this PR documents, and their "new" chip. */
+.conformance-page .cf-h.review { color:#e3b341; }
+.conformance-page .cf-chip.new { background:rgba(210,153,34,.42); }

@@ -292,14 +292,19 @@ function cellOf(summaries, datas, lib, lang, row) {
   return summaries[row.summary].cells(data, lang)[row.id] || { state: "load", text: "" };
 }
 
-// One row's cell for a PR, against main: cellOf for the PR, put next to main's cell with versusMain. A cell
-// of code that the check doesn't matter for, in this PR, is faded. scope is prScope's, or null on main.
-// wait is ciWaitFor's answer: a cell with no results says "CI running" until the PR's CI is done.
-function prCellOf(summaries, datas, mains, lib, lang, row, scope, wait = null) {
+// One row's cell for a PR, against its parent's: cellOf for the PR, put next to the parent's cell with
+// versusMain. mains is what the summaries read on the parent, and label is parentOf's answer or just its
+// name, like "#179", for the cell's words. A summary with its own vsParent(cell, prData, parentData, lang, label)
+// compares the two itself. A cell of code that the check doesn't matter for, in this PR, is faded. scope
+// is prScope's, or null on main. wait is ciWaitFor's answer: a cell with no results says "CI running"
+// until the PR's CI is done.
+function prCellOf(summaries, datas, mains, lib, lang, row, scope, wait = null, label = "main") {
   const cell = whileCi(cellOf(summaries, datas, lib, lang, row), implementationOf(lib, lang), wait);
   if (!scope || cell.state === "empty") return cell;
   if (!matters(row, lib + "|" + lang, scope)) return { ...cell, same: true, title: `${cell.title ? cell.title + "\n" : ""}this PR doesn't change this code` };
-  return versusMain(cell, mains && cellOf(summaries, mains, lib, lang, row), row);
+  const s = summaries[row.summary];
+  if (s && s.vsParent && cell.state !== "load") return s.vsParent(cell, datas[row.summary], mains && mains[row.summary], lang, label);
+  return versusMain(cell, mains && cellOf(summaries, mains, lib, lang, row), row, label);
 }
 
 // The rows of a library's block for a PR: the rows that matter for some of the languages shown, and
@@ -558,6 +563,23 @@ function prScope(source) {
   return got;
 }
 
+// ---------- a PR against its parent ----------
+// What a PR's results are compared with: its parent, the branch it merges into. {source, label}, where
+// source is the PR box value that reads the parent's results ("" for main) and label is its name in the
+// page's words. A PR into the default branch has main as its parent. A PR stacked on another PR, whose
+// base branch is that PR's head branch, has that PR: {source: "owner/repo#179", label: "#179"}. A base
+// branch that no open PR has as its head falls back to main, with fallback set and title saying why.
+// null on main.
+const parentOf = source => !parsePR(source) ? Promise.resolve(null) : memo("parent:" + source, async () => {
+  const [p] = await prsFor(source);
+  const base = p.pr.base.ref;
+  if (base === await defaultBranch(p.repo)) return { source: "", label: "main" };
+  const owner = p.repo.split("/")[0];
+  const [under] = await ghJson(`repos/${p.repo}/pulls?head=${owner}:${encodeURIComponent(base)}&state=open&per_page=5`);
+  if (under) return { source: `${p.repo}#${under.number}`, label: `#${under.number}` };
+  return { source: "", label: "main", fallback: true, title: `Compared with main: the base branch ${base} has no open PR.` };
+});
+
 // ---------- a PR against main ----------
 // Which checks matter for a PR's code. Test servers and fuzz run every library together, so a change to
 // one can break another: they matter for code the PR changes and for code its CI only tested. The other
@@ -565,17 +587,21 @@ function prScope(source) {
 const ACROSS = new Set(["tests", "fuzz"]);
 const matters = (row, key, scope) => !scope || scope.changed.has(key) || (ACROSS.has(row.id) && scope.tested.has(key));
 
-// A PR's cell next to main's cell of the same check, library and language. A result that main has too is
-// faded and says so; one that differs says what main had. Cells still loading, or with no main to compare,
-// stay as they are.
+// A PR's cell next to its parent's cell of the same check, library and language. A result that the parent
+// has too is faded and says so; one that differs says what the parent had. Cells still loading, or with no
+// parent to compare, stay as they are.
 // A PR's coverage, mutation and test reach count only its changed lines, and main's count all of them, so
 // those rows have nothing to compare.
 const SAME = new Set(["pass", "part", "zero", "warn", "fail", "blue"]);
 const COMPARED = new Set(["tests", "fuzz", "duvet", "conformance", "proofs"]);
-function versusMain(cell, main, row) {
+// parent is the parent's label, like "#179", or parentOf's answer, whose title, when it fell back to main,
+// goes in the cell's tooltip.
+function versusMain(cell, main, row, parent = "main") {
   if (!main || !COMPARED.has(row.id) || !SAME.has(cell.state) || !SAME.has(main.state)) return cell;
+  const label = typeof parent === "string" ? parent : parent.label, why = typeof parent === "string" ? "" : parent.title || "";
+  const title = t => `${cell.title ? cell.title + "\n" : ""}${t}${why ? "\n" + why : ""}`;
   if (cell.state === main.state && (cell.sub || "") === (main.sub || "") && (cell.state !== "part" || cell.text === main.text))
-    return { ...cell, same: true, sub: "same as main", title: `${cell.title ? cell.title + "\n" : ""}main has the same result` };
+    return { ...cell, same: true, sub: `same as ${label}`, title: title(`${label} has the same result`) };
   const was = `${main.text}${main.sub ? `, ${main.sub}` : ""}`;
   // The second line has to fit one line of the cell. When both count the same thing, it is the change,
   // like "+2 known bugs"; else it is what main had, like "main: all good". The title has both in full.
@@ -586,9 +612,11 @@ function versusMain(cell, main, row) {
   const of = counted(cell.sub) ? cell.sub : main.sub;
   const n = s => counted(s) ? num(s) : s ? NaN : 0;
   const delta = counted(of) && (!cell.sub || !main.sub || unit(cell.sub) === unit(main.sub)) ? n(cell.sub) - n(main.sub) : 0;
-  const sub = delta ? `${delta > 0 ? "+" : "−"}${plural(Math.abs(delta), unit(of))}` : `main: ${main.state === "part" ? main.text : STATE_NAMES[main.state]}`;
-  return { ...cell, sub, title: `${cell.title ? cell.title + "\n" : ""}this PR: ${cell.text}${cell.sub ? `, ${cell.sub}` : ""}\nmain: ${was}` };
+  const sub = delta ? `${delta > 0 ? "+" : "−"}${plural(Math.abs(delta), unit(of))}` : `${label}: ${main.state === "part" ? main.text : STATE_NAMES[main.state]}`;
+  return { ...cell, sub, title: title(`this PR: ${cell.text}${cell.sub ? `, ${cell.sub}` : ""}\n${label}: ${was}`) };
 }
+// The parent's label from parentOf's answer: "main" while it is read and on main.
+const labelOf = parent => parent ? parent.label : "main";
 
 // ---------- artifacts ----------
 // Where each implementation's own artifacts are: on main, the newest one of a name on its repository's
@@ -678,7 +706,7 @@ const summaries = new Proxy({}, {
 
 const Checks = { REPO_RUST, REPO_ESDK, REPO_MPL, REPO_DBESDK, SPEC_REPORT, LIBRARIES, LIBRARY, IMPLEMENTATIONS, implementationsOf,
   implementationOf, ownsFile, readLibrary, writeLibrary, libraryBox, readAll, writeAll, allToggleHtml, pickAll, LANGUAGES, readLanguage, writeLanguage, languageBox, gridOf,
-  addedLines, prFiles: prFileList, prChanges, isLibraryCode, scopeFor, prScope, matters, versusMain, openCheck, dragWidth, STATE_NAMES, cellHtml, legendHtml, pctText, shareCell, fmt, plural, countsText,
+  addedLines, prFiles: prFileList, prChanges, isLibraryCode, scopeFor, prScope, parentOf, labelOf, matters, versusMain, openCheck, dragWidth, STATE_NAMES, cellHtml, legendHtml, pctText, shareCell, fmt, plural, countsText,
   ROWS, ROW, SUMMARIES, EXAMPLE_LIBRARIES, applies, rowsOf, cellOf, prCellOf, prRowsOf, gridHtml, gridClicks, detailHeadHtml, commitHtml, runHtml,
   COMMONS_REPO, parsePR, sourceHtml, fromHtml, overridesOf, prsFor, ciOf, ciLine, ciFor, CI_WORKFLOW, ciDone, ciWaitFor, whileCi,
   defaultBranch, artifactOnMain, artifactsOnCommit, artifactFor, summaries };

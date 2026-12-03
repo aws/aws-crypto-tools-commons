@@ -215,10 +215,11 @@ const split = findings => ({
   documented: byReason(findings),
 });
 
-// The differences a PR is about: those on a Rust item in a file it changes, and those main doesn't have.
-// files is the Set of paths the PR changes in the crate's repository, mainIds the Set of main's finding ids.
-const changedBy = (findings, files, mainIds) =>
-  findings.filter(f => (f.source && files.has(f.source.file)) || !mainIds.has(f.id));
+// The differences a PR is about: those on a Rust item in a file it changes, those its parent doesn't have,
+// and those it documents (newIds, the ids newlyDocumented found). files is the Set of paths the PR changes
+// in the crate's repository, mainIds the Set of the parent's finding ids.
+const changedBy = (findings, files, mainIds, newIds = new Set()) =>
+  findings.filter(f => (f.source && files.has(f.source.file)) || !mainIds.has(f.id) || newIds.has(f.id));
 
 // The findings or questions whose shape, Rust name or kind of check has the find box's text in it,
 // ignoring case. "doc comment" finds every missing doc comment.
@@ -304,6 +305,40 @@ function cells(data, lang) {
   return { conformance: { state: "pass", text: "pass", title } };
 }
 
+// ---------- what a PR documents ----------
+// A documented difference is accepted or deferred in config.toml, so it doesn't fail the check. One that a
+// PR documents and its parent doesn't (the parent has it open, or doesn't have it) needs a person to read
+// its reason, even though the check passes.
+const isDocumented = f => f.status === "accepted" || f.status === "deferred";
+// The findings of prCrate that are documented there and not in parentCrate, the same crate on the parent.
+// With no parentCrate there is nothing to compare, so none.
+function newlyDocumented(prCrate, parentCrate) {
+  if (!prCrate || !parentCrate) return [];
+  const before = new Set(parentCrate.findings.filter(isDocumented).map(f => f.id));
+  return prCrate.findings.filter(f => isDocumented(f) && !before.has(f.id));
+}
+// newlyDocumented for every crate of one language: [{crate, finding}], or null when either side's reports
+// aren't read yet.
+function newlyDocumentedIn(prData, parentData, lang) {
+  const pr = prData && prData.crates && prData.crates[lang], parent = parentData && parentData.crates && parentData.crates[lang];
+  if (!Array.isArray(pr) || !Array.isArray(parent)) return null;
+  return pr.flatMap(c => newlyDocumented(c, parent.find(p => p.crate === c.crate)).map(f => ({ crate: c, finding: f })));
+}
+// A PR's cell against its parent's. Differences the PR documents make the cell "N to review", whether the
+// check passes or not; a failing check still shows as failing, because its open differences come first.
+// Else the cell is compared as every check's is (versusMain). label is the parent's name or parentOf's answer.
+function vsParent(cell, prData, parentData, lang, label = "main") {
+  const name = typeof label === "string" ? label : label.label;
+  const parentCell = parentData ? cells(parentData, lang).conformance : null;
+  const plain = () => C.versusMain(cell, parentCell, C.ROW.conformance, label);
+  const docs = newlyDocumentedIn(prData, parentData, lang);
+  if (!docs || !docs.length || cell.state === "fail") return plain();
+  const n = docs.length;
+  return { state: "warn", text: `${C.fmt(n)} to review`, sub: `not in ${name}`,
+    title: `This PR documents ${C.plural(n, "new difference")} from the Smithy model. Read each reason.\nCompared with ${name}.`
+      + (typeof label !== "string" && label.title ? `\n${label.title}` : "") };
+}
+
 // The libraries and languages the Smithy conformance page's grid shows: Checks.gridOf's, less the libraries
 // none of whose shown code has a conformance check (DB-ESDK, S3EC), like the All checks page's rows.
 function gridOf(scope, lib = "", lang = "") {
@@ -315,7 +350,7 @@ function gridOf(scope, lib = "", lang = "") {
 
 const summary = { load, cells, gridOf, runUrl, resultOf, crateTitle, crateCell, parseReport, parseArtifact, rustPath,
   checkWords, whatWords, notAccepted, byReason, byCheck, split, changedBy, find, statusCell, groupCell, describe,
-  parseSubject, modelTarget, codeOf };
+  parseSubject, modelTarget, codeOf, newlyDocumented, newlyDocumentedIn, vsParent };
 if (typeof module !== "undefined") module.exports = summary;
 else Checks.summaries.conformance = summary;
 })();

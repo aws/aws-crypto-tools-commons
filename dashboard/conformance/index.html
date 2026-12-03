@@ -42,9 +42,12 @@
 // questions. Every group but the failing one starts closed. A Rust line with a source opens that file in the
 // code pane (../code/pane.js).
 //
-// On a PR, the toggle picks "Changed in this PR": only the differences on Rust code the PR changes, or that
-// main doesn't have (S.changedBy). "All code" shows all of them. The find box keeps the differences and
-// questions whose shape, Rust name or kind of check has its text in it.
+// A PR is compared with its parent (Checks.parentOf): main, or the PR it is stacked on. The differences the
+// PR documents and its parent doesn't get their own open group, above the documented ones, because a
+// person has to read each reason. The toggle picks "Changed in this PR": only the differences on Rust code
+// the PR changes, that the parent doesn't have, or that the PR documents (S.changedBy). "All code" shows all
+// of them. The find box keeps the differences and questions whose shape, Rust name or kind of check has its
+// text in it.
 
 const $ = id => document.getElementById(id);
 const esc = escHtml;
@@ -53,10 +56,11 @@ const ROW = Checks.ROW.conformance;
 
 // open: the groups the reader opened, keyed "<crate>|<group>". find: the find box's text. all: the toggle's pick.
 const ui = { lib: Checks.readLibrary(), lang: Checks.readLanguage(), source: readSource(), open: new Set(), find: "", all: Checks.readAll() };
-// datas[lib] is what the summary read for one library, and mains[lib] the same on main, which a PR's
-// differences are compared with. files[repo] is the Set of paths the PR changes there: null while it is
-// read. scope is the code a PR is about: undefined while it is read, null on main.
-let datas = {}, mains = {}, files = {}, loadKey = null, scope = null, scopeError = null;
+// datas[lib] is what the summary read for one library, and mains[lib] the same on the PR's parent (parent,
+// Checks.parentOf's answer: main or the PR it is stacked on), which a PR's differences are compared with.
+// files[repo] is the Set of paths the PR changes there: null while it is read. scope is the code a PR is
+// about: undefined while it is read, null on main.
+let datas = {}, mains = {}, parent = null, files = {}, loadKey = null, scope = null, scopeError = null;
 
 async function load() {
   const key = ui.lib + "|" + ui.lang + "|" + ui.source;
@@ -64,6 +68,7 @@ async function load() {
   loadKey = key;
   datas = {};
   mains = {};
+  parent = null;
   files = {};
   ui.open.clear();
   scope = ui.source ? undefined : null;
@@ -74,22 +79,24 @@ async function load() {
   if (ui.source) {
     // Without the PR's files, the grid shows all the code.
     try { scope = await Checks.scopeFor(ui.source); } catch (e) { scopeError = e.message || String(e); scope = null; }
+    parent = await Checks.parentOf(ui.source).catch(() => ({ source: "", label: "main" }));
     if (loadKey !== key) return;
   }
   for (const lib of grid().libs) {
     const update = data => { if (loadKey === key) { datas[lib] = data; later(); } };
     S.load(lib, ui.source, update).then(update, e => update({ loading: false, error: e.message || String(e), crates: {} }));
+    if (parent) mainOf(lib);
   }
   draw();
 }
 
-// What "Changed in this PR" compares with, read once the detail shows a library: main's differences, and
-// the files the PR changes in the library's repository.
+// What a PR is compared with: the parent's differences, and the files the PR changes in the library's
+// repository. null while they are read.
 function mainOf(lib) {
   if (!(lib in mains)) {
     mains[lib] = null;
     const key = loadKey;
-    S.load(lib, "").then(d => d, () => ({ crates: {} })).then(d => { if (loadKey === key && !d.loading) { mains[lib] = d; later(); } });
+    S.load(lib, parent ? parent.source : "").then(d => d, () => ({ crates: {} })).then(d => { if (loadKey === key && !d.loading) { mains[lib] = d; later(); } });
   }
   return mains[lib];
 }
@@ -135,12 +142,20 @@ function draw() {
 function gridHtml() {
   const { libs, langs } = grid();
   if (!libs.length) return `<div class="note">${ui.source ? "This PR changes none of the libraries' code." : "No code of this library in this language."}</div>`;
-  const datasOf = lib => datas[lib] === undefined ? {} : { conformance: datas[lib] };
   const blocks = libs.map(lib => ({ lib, rows: [{
     label: ROW.name, lines: ROW.lines, attrs: `data-pick-lib="${esc(lib)}"`,
-    cells: langs.map(lang => ({ cell: Checks.cellOf(Checks.summaries, datasOf(lib), lib, lang, ROW) })),
+    cells: langs.map(lang => ({ cell: cellOf(lib, lang) })),
   }] }));
   return Checks.gridHtml({ langs, lang: ui.lang, named: libs.length > 1 || !ui.lib, blocks });
+}
+
+// One cell. On a PR it is put next to the parent's, as All checks does (S.vsParent): "2 to review" when the
+// PR documents differences the parent doesn't.
+function cellOf(lib, lang) {
+  const data = datas[lib] === undefined ? {} : { conformance: datas[lib] };
+  const cell = Checks.cellOf(Checks.summaries, data, lib, lang, ROW);
+  if (!parent || !mains[lib] || cell.state === "load" || cell.state === "empty") return cell;
+  return S.vsParent(cell, datas[lib], mains[lib], lang, parent);
 }
 
 // The crates of the cell both boxes pick, once their reports are read; null when no cell is picked or it loads.
@@ -195,8 +210,10 @@ function whyHtml(f, withReason) {
   const parts = [reason && `<b>${esc(reason)}</b>`, d.justification && esc(d.justification), later && esc(later)].filter(Boolean);
   return parts.length ? `<div class="cf-why">${parts.map(p => `<div>${p}</div>`).join("")}</div>` : "";
 }
-const cardHtml = (f, at, withReason = true) => `<div class="cf-card"><div class="cf-top">`
-  + `<span class="cf-what" title="${esc(f.check)}: ${esc(f.message)}">${esc(S.whatWords(f))}</span>${chipHtml(f.status)}</div>`
+// isNew: the PR documents it and its parent doesn't, so it gets a "new" chip.
+const cardHtml = (f, at, withReason = true, isNew = false) => `<div class="cf-card"><div class="cf-top">`
+  + `<span class="cf-what" title="${esc(f.check)}: ${esc(f.message)}">${esc(S.whatWords(f))}</span>${chipHtml(f.status)}`
+  + `${isNew ? `<span class="cf-chip new" title="Documented in this PR">new</span>` : ""}</div>`
   + sidesHtml(f, at) + whyHtml(f, withReason) + `</div>`;
 
 // A review question as a card: what to check, the model's shape and the Rust type, and the question.
@@ -223,9 +240,13 @@ function shownFindings(c) {
   if (!ui.source || ui.all) return c.findings;
   const impl = Checks.implementationOf(ui.lib, ui.lang), main = mainOf(ui.lib), changed = impl && filesIn(impl.repo);
   if (!main || !changed) return null;
-  const mainCrate = (main.crates[ui.lang] || []).find(m => m.crate === c.crate);
-  return S.changedBy(c.findings, changed, new Set(mainCrate ? mainCrate.findings.map(f => f.id) : []));
+  const mainCrate = parentCrate(c);
+  return S.changedBy(c.findings, changed, new Set(mainCrate ? mainCrate.findings.map(f => f.id) : []), newIds(c));
 }
+// The same crate on the PR's parent, once it is read.
+const parentCrate = c => { const m = parent && mains[ui.lib]; return m ? (m.crates[ui.lang] || []).find(x => x.crate === c.crate) : undefined; };
+// The ids of the differences this PR documents and its parent doesn't (S.newlyDocumented).
+const newIds = c => new Set(S.newlyDocumented(c, parentCrate(c)).map(f => f.id));
 
 // named: the cell shows more than one crate, so each crate's cards get a line with its name and result.
 function crateHtml(c, named) {
@@ -235,7 +256,9 @@ function crateHtml(c, named) {
   const head = named ? `<div class="cf-crate" title="${esc(S.describe(c))}">${Checks.cellHtml(S.crateCell(c)).replace(/^<td >|<\/td>$/g, "")}<span>${esc(c.crate)}</span></div>` : "";
   const shown = shownFindings(c);
   if (!shown) return `${head}<div class="note"><i class="spin"></i>Reading what this PR changes…</div>`;
-  const findings = S.find(shown, q), questions = S.find(c.questions, q), { fails, deferred, documented } = S.split(findings);
+  // The differences this PR documents show in their own group, so the documented groups leave them out.
+  const fresh = newIds(c), findings = S.find(shown, q), questions = S.find(c.questions, q);
+  const mine = findings.filter(f => fresh.has(f.id)), { fails, deferred, documented } = S.split(findings.filter(f => !fresh.has(f.id)));
   let h = "";
 
   // 1. What fails the check, always open. A crate with nothing failing says so in one green line.
@@ -248,7 +271,11 @@ function crateHtml(c, named) {
     if (isOpen(k("deferred"))) h += deferred.map(f => cardHtml(f, at)).join("");
   }
 
-  // 3. The documented ones, a group per reason. The group's heading is the reason, so its cards don't repeat it.
+  // 3. The ones this PR documents and its parent doesn't, always open: a person reads each reason.
+  if (mine.length) h += `<h3 class="cf-h review">Documented in this PR: ${Checks.fmt(mine.length)} — review each reason</h3>`
+    + mine.map(f => cardHtml(f, at, true, true)).join("");
+
+  // 4. The documented ones, a group per reason. The group's heading is the reason, so its cards don't repeat it.
   if (documented.length) {
     const n = documented.reduce((s, g) => s + g.findings.length, 0);
     h += `<h3 class="cf-h doc" data-toggle="${esc(k("doc"))}">${twisty(k("doc"))}Documented divergences: ${Checks.fmt(n)}</h3>`;
@@ -259,7 +286,7 @@ function crateHtml(c, named) {
     }
   }
 
-  // 4. The questions the check can't answer by itself.
+  // 5. The questions the check can't answer by itself.
   if (questions.length) {
     h += `<h3 class="cf-h" data-toggle="${esc(k("questions"))}">${twisty(k("questions"))}Review questions: ${Checks.fmt(questions.length)}</h3>`;
     if (isOpen(k("questions"))) h += questions.map(questionHtml).join("");
