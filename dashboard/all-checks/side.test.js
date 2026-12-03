@@ -81,3 +81,20 @@ test("a PR's API findings make one line under its title, and none when it change
   assert.strictEqual(S.apiLine([{ kind: "line-not-run", check: "lines" }]), null);
   assert.match(S.apiLineHtml(added), /Adds 1 public API: Caching CMM · <a class="api-link" href="..\/index.html\?api=mpl%7Ccaching-cmm#api-types" data-api="mpl\|caching-cmm">review types ↗<\/a>/);
 });
+
+test("a PR's card never says everything passes while its CI workflows haven't finished", () => {
+  const ci = { failed: [], running: 0, total: 8 };
+  const waiting = { done: false, waiting: 1, url: "https://github.com/o/r/pull/210/checks" };
+  const line = S.lastLine({ ci, w: waiting, any: false });
+  assert.doesNotMatch(line, /Nothing fails/);
+  assert.match(line, /<a href="https:\/\/github.com\/o\/r\/pull\/210\/checks" target="_blank">CI is still running on this commit<\/a>: 1 workflow not finished/);
+  assert.match(S.lastLine({ ci, w: { done: true, waiting: 0 }, any: false }), /Nothing fails. All 8 checks pass./);
+  assert.strictEqual(S.lastLine({ ci, w: { done: true, waiting: 0 }, any: true }), "");
+  assert.match(S.lastLine(undefined), /reading/);
+});
+
+test("a finding about the whole PR has no place line", () => {
+  const h = S.findingHtml({ kind: "smithy", title: "Smithy conformance", what: "mpl: `B` has no `get_x`." }, "o/r", "s", () => {});
+  assert.doesNotMatch(h, /the whole PR|class="at"/);
+  assert.match(h, /mpl: <code>B<\/code> has no <code>get_x<\/code>/);
+});

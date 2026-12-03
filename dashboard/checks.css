@@ -331,3 +331,6 @@ aside.code-pane { cursor:auto; }
 /* Under a duvet code annotation, the tests that cite the same requirement. */
 .code-pane .line-info .li-cites { margin:1px 0 3px; font-size:12px; }
 .code-pane .line-info .li-cites ul { margin-top:0; }
+/* All checks: a cell with no results while the PR's CI is still running. Like a loading cell, with no spinner. */
+.v-ci { color:var(--dim); background:var(--panel); }
+.legend i.v-ci { border:1px dashed var(--dim); }

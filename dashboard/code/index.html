@@ -185,6 +185,11 @@ function cellCtx(impl) {
   return { cov, pr: !!ui.source, changed: !!(cov && cov.changedFiles) && !ui.all, mutScope: m && m.scope, whole };
 }
 
+// The tree's columns: those that can apply to the code, less a check that is not set up or doesn't
+// apply to it, which would say so in every row. The grid above already says it once.
+const shownColumns = (impl, ctx) => T.columnsOf(impl, ctx.cov).filter(c => !SAYS_NOTHING.has((ctx.whole[c.row] || {}).state));
+const SAYS_NOTHING = new Set(["none", "na", "empty"]);
+
 // The tree of the library's files, without the test server's own code.
 function treeOf(impl, got, ctx) {
   const root = (impl.dirs || [""])[0].replace(/\/$/, "") || (ctx.cov && ctx.cov.libPath) || "";
@@ -193,9 +198,8 @@ function treeOf(impl, got, ctx) {
 
 function treeHtml(impl) {
   const got = filesOf(impl), only = scoped();
-  const ctx = cellCtx(impl), cols = T.columnsOf(impl, ctx.cov);
-  const note = only ? `<div class="note">Only the files and lines this PR changes.</div>`
-    : changes ? `<div class="note">Every file on this PR's branch. The files it doesn't change are faded.</div>` : "";
+  const ctx = cellCtx(impl), cols = shownColumns(impl, ctx);
+  const note = !only && changes ? `<div class="note">Faded: files this PR doesn't change.</div>` : "";
   if (!cols.length) return `<h2>Files</h2><div class="note">No check has results per file for this code.</div>`;
   if (!got) return `<h2>Files</h2><div class="note"><i class="spin"></i>Reading…</div>`;
   const all = [...got.files.values()];
@@ -298,7 +302,9 @@ CodePane.attach($("body"), $("codePane"), want => {
   const c = T.cellsOf(file.counts, ctx);
   base.files = [one(file)];
   base.cell = c[want.col];
-  const note = T.columnsOf(impl, ctx.cov).map(col => `${escHtml(col.name)} ${escHtml(c[col.id].text && c[col.id].text !== "—" ? c[col.id].text : Checks.STATE_NAMES[c[col.id].state])}`).join(" · ");
+  // Under the file's name, only the checks that find something short of all good in it.
+  const note = shownColumns(impl, ctx).filter(col => T.saysSomething(c[col.id]))
+    .map(col => `${escHtml(col.name)} ${escHtml(c[col.id].text || Checks.STATE_NAMES[c[col.id].state])}`).join(" · ");
   // The pane marks the PR's changed lines in both toggle modes.
   return { ...base, marks: T.lineMarks(file), changed: changes ? changes.get(want.file) : undefined, proofs: impl.proofs !== undefined, note, cov: file.cov };
 });

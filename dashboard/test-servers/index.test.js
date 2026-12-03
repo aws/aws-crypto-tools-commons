@@ -72,13 +72,13 @@ test("on a PR, only the features whose result differs from main's show, and a fo
   assert.deepStrictEqual(featureRows(els.grid.innerHTML), ["aws-kms-keyring"]);
   assert.match(els.grid.innerHTML, /data-f="aws-kms-keyring"><span class="cell v-fail"[^>]*>1 failed<small>main: all good<\/small><\/span>/);
   assert.match(els.grid.innerHTML, /<th class="hidden-rows d1" colspan="2" data-toggle="all"><div class="fit">▸ 2 features same as main<\/div><\/th>/);
-  assert.match(els.grid.innerHTML, /<button data-toggle="all" data-want="" class="on">Only what this PR touches<\/button>/);
+  assert.match(els.grid.innerHTML, /<button data-toggle="all" data-want="" class="on">Changed in this PR<\/button>/);
 
   // A click on the fold row shows every feature, the same ones faded, and turns on the toggle's second button.
   click({ "data-toggle": {} });
   assert.deepStrictEqual(featureRows(els.grid.innerHTML), ["core (no feature needed)", "raw-aes-keyring", "aws-kms-keyring"]);
   assert.match(els.grid.innerHTML, /<span class="cell v-pass same"[^>]*>1 passed<small>same as main<\/small>/);
-  assert.match(els.grid.innerHTML, /<button data-toggle="all" data-want="1" class="on">Everything on this PR<\/button>/);
+  assert.match(els.grid.innerHTML, /<button data-toggle="all" data-want="1" class="on">All code<\/button>/);
   assert.doesNotMatch(els.grid.innerHTML, /hidden-rows/);
   // The first button folds them again.
   click({ "data-toggle": { want: "" } });
@@ -133,14 +133,36 @@ function pairRun() {
 }
 replies["repos/aws/mpl"] = { default_branch: "main" };
 
-test("a language built from a branch that isn't main gets a ⚠ in the grid and in the Built from table", async () => {
+test("a language built from a branch that isn't main gets a ⚠ in the grid and a row under Not built from main", async () => {
   const { els } = await open({ main: pairRun() }, "?lib=MPL&run=");
   await wait();
   const off = "java&#39;s library and server are built from mpl branch k \\(08efcff\\), not main\\.";
   assert.match(els.grid.innerHTML, new RegExp(`java <span class="mark" title="${off}">⚠\uFE0E</span></th>`));
   assert.doesNotMatch(els.grid.innerHTML, /rust <span class="mark"/);
-  assert.match(els.dhead.innerHTML, new RegExp(`<th>java <span class="mark" title="${off}">⚠\uFE0E</span></th><td><a href="https://github.com/aws/mpl/commit/08efcff0+" target="_blank">mpl · k · 08efcff</a>`));
-  assert.match(els.dhead.innerHTML, /<th>rust <span class="mark off">⚠\uFE0E<\/span><\/th><td><a [^>]*>commons · this run&#39;s checkout · 08efcff<\/a>/);
+  assert.match(els.skips.innerHTML, new RegExp(`<h2>Not built from main</h2>.*<th>java <span class="mark" title="${off}">⚠\uFE0E</span></th><td><a href="https://github.com/aws/mpl/commit/08efcff0+" target="_blank">mpl · k</a>`, "s"));
+  // rust is the run's own checkout, so it is on main and has no row.
+  assert.doesNotMatch(els.skips.innerHTML, /<th>rust/);
+  // The run says which run and how old, without its commit, and the sections with nothing in them don't show.
+  assert.doesNotMatch(els.dhead.innerHTML, /commit/);
+  assert.doesNotMatch(els.skips.innerHTML, /Known bugs|Skipped for another reason|Not supported|None\./);
+});
+
+test("on one server, a known bug's skipped runs sit under the bug, named once, and the runs say nothing twice", async () => {
+  const r = run([1, 1, 1]), bug = "kms-bug";
+  r.decl.servers[0].bugs = [bug];
+  r.decl.bugCatalog = { [bug]: { description: "The keyring accepts it." } };
+  const kase = n => ({ c: "C", m: n, n, f: ["aws-kms-keyring"], why: { ["KNOWN BUG " + bug]: { rust: 1 } }, err: {}, r: [[0, 0, 0, 0, 1]] });
+  r.results.cases.push(kase("s1"), kase("s2"));
+  const { els, click } = await open({ main: r }, "?lib=MPL&run=&lang=rust");
+  click({ "td[data-lib]": { lib: "MPL", lang: "rust", open: "feature", f: "aws-kms-keyring" } }, "TD");
+  const pane = els.pane.innerHTML;
+  assert.match(pane, /<h3>aws-kms-keyring on rust<\/h3>/);
+  assert.match(pane, /<h4 id="runsHead">Runs<\/h4><div class="sub">1 passed · 2 skipped<\/div>/);
+  assert.match(pane, /<div class="runwhy bug" title="The keyring accepts it.">known bug: kms-bug <small>· 2 tests<\/small><\/div>/);
+  // The bug's name shows once; the top cell's tooltip names it too.
+  assert.strictEqual(pane.replace(/title="[^"]*"/g, "").split(bug).length - 1, 1);
+  assert.doesNotMatch(pane, /supported in|<span class="pill">rust<\/span>|skipped for a known bug:|No line data|It ran no library lines|Why tests were kept|Feature combinations/);
+  assert.match(pane, /<div class="runcls">C · passed<\/div><div class="run" [^>]*><span class="label" title="m2">m2<\/span><\/div>/);
 });
 
 test("the library's Test servers cell opens every feature on its language, about that language first", async () => {
@@ -148,8 +170,8 @@ test("the library's Test servers cell opens every feature on its language, about
   click({ "td[data-lib]": { lib: "MPL", lang: "rust", open: "all" } }, "TD");
   assert.match(els.pane.innerHTML, /<h3>MPL on rust<\/h3>/);
   // rust's runs come first, failed before passed, and the other server's columns fold away.
-  assert.match(els.pane.innerHTML, /<h4 id="runsHead">Runs: every feature on rust<\/h4>/);
-  assert.match(els.pane.innerHTML, /data-reveal="0" data-labels="rust"[^>]*><span class="label">roundTrip<\/span><span class="pill">rust<\/span><span class="pill bad">failed<\/span><span class="pill">passed<\/span><span class="ran">.*?<\/span><\/span><span class="why bad">boom<\/span>/);
+  assert.match(els.pane.innerHTML, /<h4 id="runsHead">Runs<\/h4><div class="sub">1 passed · 1 failed<\/div>/);
+  assert.match(els.pane.innerHTML, /data-reveal="0" data-labels="rust"[^>]*><span class="label" title="roundTrip">roundTrip<\/span><span class="pill bad">failed<\/span><span class="pill">passed<\/span><span class="why bad">boom<\/span>/);
   assert.match(els.pane.innerHTML, /<details class="pfold" ><summary data-fold="others">Other languages <small>· java<\/small>/);
   // A feature's cell opens that feature on rust.
   click({ "data-pick-f": { pickF: "aws-kms-keyring", pickS: "rust" } }, "TD", "pane");
@@ -163,7 +185,7 @@ test("with no language picked, a pair's cell lists its runs, and a run opens in 
   assert.doesNotMatch(els.pane.innerHTML, /id="runsHead"/);
   click({ "data-runs": { runs: "pair", enc: "rust", dec: "java" } }, "TD", "pane");
   assert.match(els.pane.innerHTML, /<h4 id="runsHead">Runs: rust encrypts, java decrypts · <a href="#" data-clear-runs="1">close<\/a><\/h4>/);
-  assert.match(els.pane.innerHTML, /<span class="pill">rust → java<\/span><span class="pill bad">failed<\/span>/);
+  assert.match(els.pane.innerHTML, /<span class="label" title="roundTrip">roundTrip<\/span><span class="pill bad">failed<\/span>/);
   assert.match(els.pane.innerHTML, /<span class="cell v-fail sel"/);
   click({ "data-reveal": { reveal: "0", labels: "rust,java" } }, "DIV", "pane");
   assert.match(els.pane.innerHTML, /<div class="test hit" data-case="0">/);
@@ -181,17 +203,17 @@ test("a test that cites the spec gets a duvet chip and a link to the lines it ra
   // The link opens the file it ran the most lines of, at its first line.
   assert.match(els.pane.innerHTML, /<a data-ran="0" data-code="mpl\/src\/a.rs" data-repo="aws\/aws-crypto-tools-rust" data-sha="c{40}" data-line="7" [^>]*>Lines it runs ↗<\/a>/);
   assert.match(els.pane.innerHTML, /1 case · 1 cite the spec/);
-  // rust encrypting and java decrypting wrote no per-test coverage, so its run says so.
+  // rust encrypting and java decrypting wrote no per-test coverage, so its run has no link.
   click({ "data-runs": { runs: "pair", enc: "rust", dec: "java" } }, "TD", "pane");
-  assert.match(els.pane.innerHTML, /<span class="ran"><span class="dim">No line data for this test.<\/span><\/span>/);
+  assert.doesNotMatch(els.pane.innerHTML, /class="ran"|No line data/);
   els.onlyCited.onchange({ target: { checked: true } });
   assert.match(els.pane.innerHTML, /data-reveal="0"/);
 });
 
-test("with Duvet annotation only, a test that cites nothing is left out, and one with no per-test data says so", async () => {
+test("with Duvet annotation only, a test that cites nothing is left out, and one with no per-test data has no link", async () => {
   const { els } = await open({ main: pairRun() }, "?lib=MPL&run=&test=" + encodeURIComponent("a.b.KmsTest#roundTrip java-v1->rust-v1"));
   await wait();
-  assert.match(els.pane.innerHTML, /<div><span class="dim">No line data for this test.<\/span><\/div>/);
+  assert.doesNotMatch(els.pane.innerHTML, /Lines it runs|No line data/);
   assert.doesNotMatch(els.pane.innerHTML, /duvet-chip/);
   els.onlyCited.onchange({ target: { checked: true } });
   assert.doesNotMatch(els.pane.innerHTML, /data-case="0"/);

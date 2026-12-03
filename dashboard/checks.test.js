@@ -85,11 +85,12 @@ test("test servers and fuzz matter for code a PR tested; the other checks only f
 });
 
 test("a PR's result is faded when main has the same, and says what main had when it differs", () => {
-  const pass = { state: "pass", text: "9 passed", sub: "0 known bugs" };
+  const pass = { state: "pass", text: "9 passed" };
   assert.strictEqual(C.versusMain(pass, { ...pass }, C.ROW.tests).sub, "same as main");
   assert.ok(C.versusMain(pass, { ...pass }, C.ROW.tests).same);
   assert.strictEqual(C.versusMain({ ...pass, sub: "2 known bugs" }, pass, C.ROW.tests).sub, "+2 known bugs");
   assert.strictEqual(C.versusMain(pass, { ...pass, sub: "1 known bug" }, C.ROW.tests).sub, "−1 known bug");
+  assert.strictEqual(C.versusMain({ ...pass, sub: "3 known bugs" }, { ...pass, sub: "1 known bug" }, C.ROW.tests).sub, "+2 known bugs");
   assert.strictEqual(C.versusMain({ state: "fail", text: "1 failed" }, { state: "pass", text: "9 passed" }, C.ROW.tests).sub,
     `main: ${C.STATE_NAMES.pass}`);
   // Coverage counts only the PR's changed lines, so main's number is not the same thing.
@@ -179,4 +180,41 @@ test("every grid has a column head per language, a block per library and room fo
   const marked = C.gridHtml({ langs: ["java", "rust"], blocks, marks: { java: "not main" } });
   assert.match(marked, /<th data-pick-lang="java" title="Show only java">java <span class="mark" title="not main">⚠\uFE0E<\/span><\/th>/);
   assert.match(marked, /<th data-pick-lang="rust" title="Show only rust">rust<\/th>/);
+});
+
+test("CI on a commit is done only when every workflow run finished and the repository's CI workflow has run", () => {
+  const r = (name, status) => ({ name, status });
+  // rust#210: the coverage report workflows finished, and CI waits in its queue.
+  assert.deepStrictEqual(C.ciDone([r("Library Rust Coverage Report", "completed"), r("CI", "queued")], C.REPO_RUST), { done: false, waiting: 1 });
+  // CI has no run on the commit yet.
+  assert.deepStrictEqual(C.ciDone([r("Library Rust Coverage Report", "completed")], C.REPO_RUST), { done: false, waiting: 1 });
+  assert.deepStrictEqual(C.ciDone([r("CI", "completed"), r("Duvet Report", "completed")], C.REPO_RUST), { done: true, waiting: 0 });
+  // A repository with no CI workflow named is done when its runs are.
+  assert.deepStrictEqual(C.ciDone([r("Build", "completed")], "o/other"), { done: true, waiting: 0 });
+  assert.deepStrictEqual(C.ciDone([r("Build", "in_progress"), r("Lint", "pending")], "o/other"), { done: false, waiting: 2 });
+});
+
+test("a cell with no results says CI running until the PR's CI is done", () => {
+  const impl = C.implementationOf("MPL", "rust");
+  const none = { state: "none", text: "", title: "not set up" };
+  const waiting = new Map([[C.REPO_RUST, { done: false, waiting: 2, url: "u" }]]);
+  assert.deepStrictEqual(C.whileCi(none, impl, waiting), { state: "ci", text: "", title: "CI on this PR is still running: 2 workflows not finished" });
+  assert.strictEqual(C.whileCi(none, impl, new Map([[C.REPO_RUST, { done: true, waiting: 0 }]])), none);
+  // On main, for code outside the PR's repositories, and for a cell with results, nothing changes.
+  assert.strictEqual(C.whileCi(none, impl, null), none);
+  assert.strictEqual(C.whileCi(none, C.implementationOf("MPL", "go"), waiting), none);
+  const pass = { state: "pass", text: "9 passed" };
+  assert.strictEqual(C.whileCi(pass, impl, waiting), pass);
+  assert.match(C.cellHtml(C.whileCi(none, impl, waiting)), /class="cell v-ci"[^>]*>CI running</);
+  assert.match(C.legendHtml(new Set(["ci"])), /<i class="v-ci"><\/i>CI running/);
+  // prCellOf does it for All checks.
+  const summaries = { s: { cells: () => ({ duvet: none }) } };
+  const row = { ...C.ROW.duvet, summary: "s" }, scope = { changed: new Set(["MPL|rust"]), tested: new Set(), all: new Set(["MPL|rust"]) };
+  assert.strictEqual(C.prCellOf(summaries, { s: {} }, { s: {} }, "MPL", "rust", row, scope, waiting).state, "ci");
+  assert.strictEqual(C.prCellOf(summaries, { s: {} }, { s: {} }, "MPL", "rust", row, scope).state, "none");
+});
+
+test("counts leave out their zeros, and the toggle's buttons are Changed in this PR and All code", () => {
+  assert.strictEqual(C.countsText([[83, "passed"], [0, "failed"], [5, "skipped"]]), "83 passed · 5 skipped");
+  assert.match(C.allToggleHtml(false), />Changed in this PR<\/button><button data-toggle="all" data-want="1">All code</);
 });

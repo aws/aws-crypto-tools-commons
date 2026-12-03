@@ -51,7 +51,6 @@
     <div id="dhead"></div>
     <div class="filters" id="filters">
       <label><input type="checkbox" id="problems"> Only values that didn't pass</label>
-      <span class="dim">Click a family to see its lists, and a list to see the values it made.</span>
     </div>
     <div id="tree"></div>
   </div>
@@ -120,11 +119,17 @@ const RESULT_CELL = { fail:{ state:"fail", text:"failed" }, bug:{ state:"warn", 
 const chip = (result, title = "") => Checks.cellHtml({ ...RESULT_CELL[result], title }, `class="chip"`);
 const caseResult = c => c.st === "fail" ? "fail" : c.st === "pass" ? "pass" : (FUZZ.skipOf(c) || {}).kind === "bug" ? "bug"
   : (FUZZ.skipOf(c) || {}).kind === "unsupported" ? "unsupported" : "other";
+// The reasons a row of the tree shows in full: its first three. named is the set of those its family and
+// list rows already show.
+const namedOf = (cases, lang, named = new Set()) => new Set([...named, ...FUZZ.skipsOf(cases, lang).slice(0, 3).map(s => s.why)]);
+// A reason in words. A known bug that a row above already names is just "known bug", with its id in the
+// title, so a list's values don't each repeat a long id.
+const whyText = (why, named) => named.has(why) && why.startsWith("known bug ") ? "known bug" : why;
 // Why some cases didn't run, in words: each reason with how many cases it skipped.
-function whyHtml(cases, lang) {
+function whyHtml(cases, lang, named = new Set()) {
   const skips = FUZZ.skipsOf(cases, lang);
   if (!skips.length) return `<td class="why">—</td>`;
-  const shown = skips.slice(0, 3).map(s => `<b>${Checks.fmt(s.n)}</b> ${escHtml(s.why)}`);
+  const shown = skips.slice(0, 3).map(s => `<b>${Checks.fmt(s.n)}</b> ${escHtml(whyText(s.why, named))}`);
   return `<td class="why" title="${escHtml(skips.map(s => `${s.n} ${s.why}`).join("\n"))}">${shown.join("<br>")}${skips.length > 3 ? `<br>and ${skips.length - 3} more reasons` : ""}</td>`;
 }
 
@@ -181,7 +186,7 @@ function drawDetail() {
   }
   const entries = data.fuzz ? data.fuzz.entries.filter(e => e.cases.some(c => FUZZ.servedBy(c, lang))) : [];
   const sources = [];
-  if (data.commit) sources.push(Checks.commitHtml(data.commit.repo, data.commit.sha));
+  // The run link and its age say which run this is.
   if (data.run) sources.push(Checks.runHtml(data.run));
   if (!sources.length) sources.push(escHtml(FUZZ.cells(data, lang).fuzz.title || "not set up"));
   $("dhead").innerHTML = Checks.detailHeadHtml(lib, lang, sources);
@@ -206,10 +211,10 @@ function drawTree(data, entries, lang) {
     const { t:[p, f, k] } = FUZZ.countsOf(cases, lang);
     return `${Checks.fmt(p + f + k)} cases`;
   };
-  const row = (cls, key, label, list) => {
+  const row = (cls, key, label, list, named) => {
     const cases = FUZZ.casesOf(list), open = ui.open.has(key);
     return `<tr class="${cls}" data-toggle="${escHtml(key)}"><th><span class="tw">${open ? "▾" : "▸"}</span>${label}</th>`
-      + `<td class="n">${Checks.plural(list.length, "value")}</td><td class="n">${casesText(cases)}</td>${chip(worst(list))}${whyHtml(cases, lang)}</tr>`;
+      + `<td class="n">${Checks.plural(list.length, "value")}</td><td class="n">${casesText(cases)}</td>${chip(worst(list))}${whyHtml(cases, lang, named)}</tr>`;
   };
   let h = `<table class="list tree"><thead><tr><th>Family, list and value</th><th>values</th><th>cases</th><th>result</th>`
     + `<th>why some cases didn't run</th></tr></thead><tbody>`;
@@ -221,9 +226,10 @@ function drawTree(data, entries, lang) {
   for (const [family, inFamily] of groupBy(shown, e => e.family)) {
     h += row("family", "f:" + family, escHtml(family), inFamily);
     if (!ui.open.has("f:" + family)) continue;
+    const byFamily = namedOf(FUZZ.casesOf(inFamily), lang);
     for (const [list, inList] of groupBy(inFamily, e => e.list)) {
-      h += row("lst", "l:" + list, `<code>${escHtml(list)}</code>`, inList);
-      if (ui.open.has("l:" + list)) h += valueRows(data, list, inList, lang);
+      h += row("lst", "l:" + list, `<code>${escHtml(list)}</code>`, inList, byFamily);
+      if (ui.open.has("l:" + list)) h += valueRows(data, list, inList, lang, namedOf(FUZZ.casesOf(inList), lang, byFamily));
     }
   }
   if (hidden) h += `<tr data-toggle="all"><th colspan="5" class="dim">${foldText(hidden)}</th></tr>`;
@@ -232,7 +238,7 @@ function drawTree(data, entries, lang) {
 
 // The rows of the values one list made, worst first, after a line naming the tests that used them. A
 // value's row shows what the value is in words, and the value itself under it when that says more.
-function valueRows(data, list, inList, lang) {
+function valueRows(data, list, inList, lang, named) {
   const rows = inList.map(e => ({ e, r:resultOf(e.cases, lang) })).sort((a, b) => RANK[a.r] - RANK[b.r] || a.e.index - b.e.index);
   const most = ui.shown[list] || 50;
   const tests = [...new Set(inList.flatMap(e => e.tests))].sort();
@@ -245,9 +251,10 @@ function valueRows(data, list, inList, lang) {
     const length = e.length != null && what === raw ? ` <span class="dim">(${Checks.plural(e.length, "char")})</span>` : "";
     const label = `<span class="val-text"><code>#${e.index}</code> ${escHtml(what)}${length}${what !== raw ? `<span class="val-raw">${escHtml(raw)}</span>` : ""}</span>`;
     const cases = e.cases;
-    h += `<tr class="val" data-value="${escHtml(id)}"><th><span class="tw">${open ? "▾" : "▸"}</span>${label}</th><td class="n">1 value</td>`
-      + `<td class="n">${Checks.fmt(cases.filter(c => FUZZ.servedBy(c, lang)).length)} cases</td>${chip(r)}${whyHtml(cases, lang)}</tr>`;
-    if (open) h += `<tr class="detail"><td colspan="5">${valueDetail(data, e, lang)}</td></tr>`;
+    // A value is one value, so its row says only its cases, across both count columns.
+    h += `<tr class="val" data-value="${escHtml(id)}"><th><span class="tw">${open ? "▾" : "▸"}</span>${label}</th>`
+      + `<td class="n" colspan="2">${Checks.plural(cases.filter(c => FUZZ.servedBy(c, lang)).length, "case")}</td>${chip(r)}${whyHtml(cases, lang, named)}</tr>`;
+    if (open) h += `<tr class="detail"><td colspan="5">${valueDetail(data, e, lang, named)}</td></tr>`;
   }
   if (rows.length > most) h += `<tr><td colspan="5"><div class="more" data-more="${escHtml(list)}">Show all ${Checks.fmt(rows.length)} values</div></td></tr>`;
   return h;
@@ -261,23 +268,28 @@ function repeatCommand(data, e) {
 }
 
 // One value's cases on the language's server, and how to make the value again when one failed.
-function valueDetail(data, e, lang) {
+// The value's name in the test results and the command show only when a case failed, to find and repeat
+// it. The servers column shows only when a case ran on a pair: else every case ran on the picked language.
+function valueDetail(data, e, lang, named) {
   const cases = e.cases.filter(c => FUZZ.servedBy(c, lang));
-  let h = `<div class="meta">Its name in the test results: <code>${escHtml(e.name)}</code></div>`;
+  let h = "";
   if (cases.some(c => c.st === "fail")) {
     const cmd = repeatCommand(data, e);
-    h += `<div class="cmd"><span class="dim">Repeat it, from a commons checkout:</span><code>${escHtml(cmd)}</code><button class="btn" data-copy="${escHtml(cmd)}">Copy</button></div>`;
+    h += `<div class="meta">Its name in the test results: <code>${escHtml(e.name)}</code></div>`
+      + `<div class="cmd"><span class="dim">Repeat it, from a commons checkout:</span><code>${escHtml(cmd)}</code><button class="btn" data-copy="${escHtml(cmd)}">Copy</button></div>`;
   }
   if (!cases.length) return h + `<div class="note">No testcase in this run ran this value on ${escHtml(lang)}.</div>`;
-  h += `<table class="list cases"><tr><th>test</th><th>servers</th><th>result</th><th>why</th></tr>`;
+  const pairs = cases.some(c => c.labels.length === 2);
+  h += `<table class="list cases"><tr><th>test</th>${pairs ? "<th>servers</th>" : ""}<th>result</th><th>why</th></tr>`;
   const sorted = [...cases].sort((a, b) => RANK[caseResult(a)] - RANK[caseResult(b)] || a.method.localeCompare(b.method) || a.labels.join().localeCompare(b.labels.join()));
   for (const c of sorted) {
     // A skip says why in words; a failure shows its whole message.
     const s = FUZZ.skipOf(c);
-    const why = s ? escHtml(s.why) : c.msg ? `<pre>${escHtml(c.msg)}</pre>` : "—";
+    // A known bug named above is the result chip's "known bug" already, so its why is the title alone.
+    const why = s ? (whyText(s.why, named) === "known bug" ? "—" : escHtml(s.why)) : c.msg ? `<pre>${escHtml(c.msg)}</pre>` : "—";
     h += `<tr><td class="m" title="${escHtml(c.cls)}">${escHtml(c.method || "(no method name)")}</td>`
-      + `<td class="nowrap">${escHtml(c.labels.map(langOf).join(" encrypts, ") + (c.labels.length === 2 ? " decrypts" : "") || "—")}</td>`
-      + `${chip(caseResult(c))}<td${s ? ` title="${escHtml(c.msg)}"` : ""}>${why}</td></tr>`;
+      + (pairs ? `<td class="nowrap">${escHtml(c.labels.map(langOf).join(" encrypts, ") + (c.labels.length === 2 ? " decrypts" : "") || "—")}</td>` : "")
+      + `${chip(caseResult(c))}<td${s ? ` title="${escHtml(s.why === whyText(s.why, named) ? c.msg : s.why + "\n" + c.msg)}"` : ""}>${why}</td></tr>`;
   }
   return h + `</table>`;
 }

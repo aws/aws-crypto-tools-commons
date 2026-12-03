@@ -64,20 +64,20 @@ const mutantLines = html => [...html.matchAll(/data-line="(\d+)"/g)].map(m => +m
 
 test("a PR whose run mutated only its changed lines has nothing more to show, so its second button is off", async () => {
   const { els } = await open("changed", "?lib=MPL&lang=rust&run=" + encodeURIComponent(PR));
-  assert.match(els.toggle.innerHTML, /<button class="off" disabled[^>]*>Everything on this PR<\/button><small>This PR&#39;s mutation run tested only its changed lines<\/small>/);
+  assert.match(els.toggle.innerHTML, /<button class="off" disabled[^>]*>All code<\/button><small>This PR&#39;s mutation run tested only its changed lines<\/small>/);
   assert.deepStrictEqual(mutantLines(els.detail.innerHTML), [3, 9]);
 });
 
 test("a PR whose run mutated the whole library shows its changed lines' mutants, or every mutant", async () => {
   const { els, pickAll, session } = await open("full", "?lib=MPL&lang=rust&run=" + encodeURIComponent(PR));
-  assert.match(els.toggle.innerHTML, /data-want="" class="on">Only what this PR touches/);
+  assert.match(els.toggle.innerHTML, /data-want="" class="on">Changed in this PR/);
   assert.deepStrictEqual(mutantLines(els.detail.innerHTML), [3]);
   assert.match(els.grid.innerHTML, /<span class="cell v-fail"[^>]*>1 survive/);
 
   pickAll("1");
   await wait();
   assert.equal(session.getItem("checksAll"), "1");
-  assert.match(els.toggle.innerHTML, /data-want="1" class="on">Everything on this PR/);
+  assert.match(els.toggle.innerHTML, /data-want="1" class="on">All code/);
   assert.deepStrictEqual(mutantLines(els.detail.innerHTML), [3, 9]);
   assert.match(els.grid.innerHTML, /<span class="cell v-zero"[^>]*>0%/);
 
@@ -96,7 +96,7 @@ test("a link to a file and line lists that file's mutants with the line's marked
   // Line 9 is not a line the PR changes, so the link shows everything on the PR without saving that pick.
   const { els, pickAll, session, urls, scrolls } = await open("full", "?lib=MPL&lang=rust&run=" + encodeURIComponent(PR) + "&file=mpl/src/k.rs&line=9");
   await wait();
-  assert.match(els.toggle.innerHTML, /data-want="1" class="on">Everything on this PR/);
+  assert.match(els.toggle.innerHTML, /data-want="1" class="on">All code/);
   assert.equal(session.getItem("checksAll"), null);
   assert.match(els.detail.innerHTML, /<h2>Mutants in this file \(2\)<\/h2>/);
   assert.deepStrictEqual(mutantLines(els.detail.innerHTML), [3, 9]);
@@ -120,7 +120,7 @@ test("a link to a file with no mutants says so", async () => {
 test("a mutant's line and its file's row open the code pane, with the mutant marked on its line", async () => {
   const { els, win } = await open("full", "?lib=MPL&lang=rust&run=");
   const sha = "a".repeat(40);
-  assert.match(els.detail.innerHTML, new RegExp(`<td colspan="5" class="path" data-code="mpl/src/k.rs" data-repo="aws/aws-crypto-tools-rust" data-sha="${sha}">`));
+  assert.match(els.detail.innerHTML, new RegExp(`<td colspan="4" class="path" data-code="mpl/src/k.rs" data-repo="aws/aws-crypto-tools-rust" data-sha="${sha}">`));
   assert.match(els.detail.innerHTML, new RegExp(`<a data-code="mpl/src/k.rs" data-repo="aws/aws-crypto-tools-rust" data-sha="${sha}" data-line="3" data-line-open>3</a>`));
   assert.doesNotMatch(els.detail.innerHTML, /href="https:\/\/github\.com\/[^"]*\/blob\//);
   const marks = win.paneCtx({ file: "mpl/src/k.rs" }).marks;

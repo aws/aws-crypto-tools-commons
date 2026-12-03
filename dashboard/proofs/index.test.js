@@ -91,9 +91,9 @@ test("on a PR, the toggle is above the grid and a click on its buttons switches 
   const { els, click } = await open("?run=" + encodeURIComponent("aws/aws-crypto-tools-rust#7"));
   assert.match(els.grid.innerHTML, /^<div class="all-toggle"><button data-toggle="all" data-want="" class="on">/);
   click({ want: "1" });
-  assert.match(els.grid.innerHTML, /data-want="1" class="on">Everything on this PR/);
+  assert.match(els.grid.innerHTML, /data-want="1" class="on">All code/);
   click({ want: "" });
-  assert.match(els.grid.innerHTML, /data-want="" class="on">Only what this PR touches/);
+  assert.match(els.grid.innerHTML, /data-want="" class="on">Changed in this PR/);
 });
 
 test("on main, Proofs has no toggle", async () => {

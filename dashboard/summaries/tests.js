@@ -107,15 +107,14 @@ async function read(data, tell) {
 // its tooltip, like "rust in MPL" or "raw-aes-keyring on rust".
 function casesCell(x, lang, lib, what = `${lang} in ${lib}`) {
   const [p, f, gated, , k] = x.t, other = Math.max(k - x.bugRuns, 0);
-  const title = `${what}\n${C.fmt(p)} passed, ${C.fmt(f)} failed\n${C.fmt(x.bugRuns)} skipped for a known bug`
-    + `\n${C.fmt(other)} skipped for another reason\n${C.fmt(gated)} not supported`
-    + (x.bugs.length ? `\nKnown bugs: ${x.bugs.join(", ")}` : "");
-  // Every cell that ran says how many known bugs its server has, 0 too.
-  const sub = C.plural(x.bugs.length, "known bug");
+  const title = `${what}\n${C.countsText([[p, "passed"], [f, "failed"], [x.bugRuns, "skipped for a known bug"],
+    [other, "skipped for another reason"], [gated, "not supported"]])}` + (x.bugs.length ? `\nKnown bugs: ${x.bugs.join(", ")}` : "");
+  // A cell with known bugs says how many its server has.
+  const sub = x.bugs.length ? { sub: C.plural(x.bugs.length, "known bug") } : {};
   if (!p && !f) return { state: "zero", text: "none ran", title };
-  if (f) return { state: "fail", text: `${C.fmt(f)} failed`, sub, title };
-  if (x.bugs.length) return { state: "warn", text: `${C.fmt(p)} passed`, sub, title };
-  return { state: "pass", text: `${C.fmt(p)} passed`, sub, title };
+  if (f) return { state: "fail", text: `${C.fmt(f)} failed`, ...sub, title };
+  if (x.bugs.length) return { state: "warn", text: `${C.fmt(p)} passed`, ...sub, title };
+  return { state: "pass", text: `${C.fmt(p)} passed`, ...sub, title };
 }
 
 // ---------- what each server was built from ----------

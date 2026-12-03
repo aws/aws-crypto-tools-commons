@@ -163,7 +163,8 @@ async function read(data, tell) {
 // ---------- cells ----------
 const nameOf = (data, feature) => (data.keyrings.find(k => k.feature === feature) || { name: feature }).name;
 // The Examples cell of one language on All checks. On main: how many of the keyrings have an example.
-// On a PR: ✓ when every keyring the PR adds has one, ✗ when one has none, and – when it adds none.
+// On a PR: ✓ when every keyring the PR adds has one, ✗ when one has none, and "no new keyring" when it
+// adds none.
 function cells(data, lang) {
   if (!data || !C.implementationOf(data.lib, lang)) return { examples: { state: "empty" } };
   if (data.state === "na") return { examples: { state: "na", text: "", title: "no keyrings of this library in the catalog" } };
@@ -178,7 +179,7 @@ function cells(data, lang) {
     return { examples: { state: n === of ? "pass" : n ? "part" : "zero", f: of ? n / of : 0, text: `${C.fmt(n)} of ${C.fmt(of)}`,
       title: `${C.fmt(n)} of ${C.fmt(of)} keyrings have an example in ${lang}` + (missing.length ? `\nNo example: ${missing.map(k => k.name).join(", ")}` : "") } };
   }
-  if (!col.added.length) return { examples: { state: "zero", text: "–", title: "This PR adds no keyring" } };
+  if (!col.added.length) return { examples: { state: "zero", text: "no new keyring", title: "This PR adds no keyring" } };
   const none = col.added.filter(f => !col.found[f].length);
   if (none.length) return { examples: { state: "fail", text: "✗", title: `This PR adds ${none.map(f => `the ${nameOf(data, f)}`).join(", ")} with no example` } };
   return { examples: { state: "pass", text: "✓", title: `This PR adds ${col.added.map(f => `the ${nameOf(data, f)}`).join(", ")}, and its example` } };

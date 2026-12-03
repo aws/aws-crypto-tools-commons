@@ -69,9 +69,9 @@ const PR = "?run=" + encodeURIComponent("aws/aws-crypto-tools-rust#7");
 
 test("on a PR, Duvet has the toggle with both buttons, and test reach turns the second off and says why", async () => {
   const duvet = await open(PR);
-  assert.match(duvet.msg.innerHTML, /<button data-toggle="all" data-want="1">Everything on this PR<\/button><\/div>/);
+  assert.match(duvet.msg.innerHTML, /<button data-toggle="all" data-want="1">All code<\/button><\/div>/);
   const reach = await open(PR + "&view=reach");
-  assert.match(reach.msg.innerHTML, /<button class="off" disabled title="This PR&#39;s CI checked only its changed annotations">Everything on this PR<\/button><small>This PR&#39;s CI checked only its changed annotations<\/small>/);
+  assert.match(reach.msg.innerHTML, /<button class="off" disabled title="This PR&#39;s CI checked only its changed annotations">All code<\/button><small>This PR&#39;s CI checked only its changed annotations<\/small>/);
 });
 
 test("on main, Duvet has no toggle", async () => {
@@ -126,7 +126,7 @@ test("test reach has a row per requirement, the ones not reached first, and no l
   assert.match(h, /<tr><th>Result<\/th><th>Requirement<\/th><\/tr>/);
   const rows = [...h.matchAll(/<tr class="rreq" data-rreq="[^"]*">([\s\S]*?)<\/tr>/g)].map(m => m[1]);
   assert.strictEqual(rows.length, 2);
-  assert.match(rows[0], /1 of 2 reached[\s\S]*The keyring MUST fail\.<\/div><div class="dim">aws-kms-keyring · ondecrypt<\/div>/);
+  assert.match(rows[0], /1 of 2 reached[\s\S]*The keyring MUST fail\.<\/div><div class="dim">ondecrypt<\/div>/);
   assert.match(rows[1], /reached[\s\S]*It MUST call KMS Decrypt\./);
   assert.doesNotMatch(h, /<a |rtests/);
 });
@@ -221,13 +221,15 @@ test("an open requirement shows each annotation's code, with a code pane link an
   const els = await open(AT + QUOTE, TWO, FILE);
   await settle();
   const h = els.detail.innerHTML;
-  assert.match(h, /<span class="kind k-C">code<\/span><code class="dim">mpl\/src\/k.rs:2<\/code>/);
+  assert.match(h, /<span class="kind k-C">code<\/span><code class="dim" title="mpl\/src\/k.rs">k.rs:2<\/code>/);
   const rows = [...h.matchAll(/<td class="ln">(\d+)<\/td>/g)].map(m => +m[1]);
   assert.deepStrictEqual(rows, [2, 3, 4, 5, 6]);
   assert.match(h, /<a data-code="mpl\/src\/k.rs" data-repo="aws\/aws-crypto-tools-rust" data-sha="r" data-line="2" data-end="6">open<\/a>/);
   assert.match(h, /href="https:\/\/github.com\/aws\/aws-crypto-tools-rust\/blob\/r\/mpl\/src\/k.rs#L2-L6" target="_blank">GitHub ↗<\/a>/);
-  // With rust picked, only rust shows, and a link opens every language.
+  // With rust picked, only rust shows, with no heading or quote the row above already has, and a link
+  // opens every language.
   assert.doesNotMatch(h, /java-native: not annotated/);
+  assert.doesNotMatch(h, /<h4>|class="quote"/);
   assert.match(h, /Every language ⤢/);
 });
 
@@ -243,5 +245,5 @@ test("with the Language box empty, every language with a report shows, and one w
 test("a file that can't be read says so under its annotation", async () => {
   const els = await open(AT + QUOTE, TWO);
   await settle();
-  assert.match(els.detail.innerHTML, /<span class="kind k-C">code<\/span><code class="dim">src\/k.rs:3<\/code><\/div><div class="msg bad">Couldn't read it: GitHub 404/);
+  assert.match(els.detail.innerHTML, /<span class="kind k-C">code<\/span><code class="dim" title="src\/k.rs">k.rs:3<\/code><\/div><div class="msg bad">Couldn't read it: GitHub 404/);
 });

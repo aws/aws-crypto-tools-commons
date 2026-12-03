@@ -7,6 +7,7 @@
 <style>
   .filters[hidden] { display:none; }
   .filters .tabs { margin:0; }
+  #filters { margin-top:16px; }
   .counts { font-size:12px; color:var(--dim); margin:0 0 6px; }
   table.claims tr.group td { padding:14px 8px 4px; font-weight:600; border-bottom:0; }
   table.claims td.r { width:1%; padding:2px 8px 2px 0; }
@@ -27,6 +28,7 @@
   .k-unverified { background:rgba(218,54,51,.22); }
   .legend i[class^="k-"] { border:0; }
   .list td.path { word-break:normal; white-space:nowrap; }
+  .list td.path.sub { padding-left:22px; }
   .list td.z { color:var(--faint); }
   .list tr.dir td { color:var(--dim); font-weight:600; }
   .list tr.sel td { background:rgba(56,139,253,.12); }
@@ -211,11 +213,11 @@ async function load() {
     Object.assign(src, { data: s.status, main: mains[0]?.status || null, changed, ref: s.ref, sha, pr: s.pr && s.pr.pr });
     if (s.status) { src.state = "done"; openLink(); }
     else if (!ui.source) {
-      src.state = "none"; src.note = "No proof status on main yet.";
+      src.state = "none";
       render();
       src.prs = await openPRsWithFile();
     } else if (!s.pr) { src.state = "none"; src.note = `${ui.source} has no Rust PR.`; }
-    else { src.state = "none"; src.note = `PR #${s.pr.n} has no proof status.`; }
+    else src.state = "none";
   } catch (err) {
     src.state = "error"; src.note = "Couldn't read: " + (err.message || err);
   }
@@ -261,7 +263,8 @@ function render() {
     main.classList.remove("open");
     return;
   }
-  $("head").innerHTML = Checks.detailHeadHtml(lib, "rust", headSources());
+  // The boxes name the library and language and the grid's cell the result, so the detail has no head.
+  $("head").innerHTML = "";
   // The filters show while the file is read, so the tables don't push them down when they arrive.
   const d = src.data;
   $("filters").hidden = src.state !== "loading" && !(d && d.claims && d.crates && d.crates.some(c => c.name === crateOfLib(lib)));
@@ -270,16 +273,6 @@ function render() {
   $("provenBox").style.display = ui.view === "files" ? "" : "none";
   $("body").innerHTML = detailBody(lib);
   renderPane();
-}
-
-// The detail's sources: the commit the file was read at, then the Verus run that wrote it. While they are
-// read, a line of the same height.
-function headSources() {
-  if (src.state === "loading") return [`<i class="spin"></i>Reading the proof status…`];
-  const out = [];
-  if (src.sha) out.push(Checks.commitHtml(RUST, src.sha));
-  if (src.data) out.push(Checks.runHtml({ url: `https://github.com/${RUST}/commit/${src.data.commit}`, at: src.data.generated, name: "Verus run" }));
-  return out.length ? out : ["&nbsp;"];
 }
 
 function gridArea() {
@@ -304,10 +297,12 @@ function gridArea() {
 }
 
 function detailBody(lib) {
-  if (src.state === "loading") return "";
+  if (src.state === "loading") return `<div class="note"><i class="spin"></i>Reading the proof status…</div>`;
   if (src.state !== "done") {
+    // The grid's cell already says "not set up"; what's left to say is where proofs can be seen.
     const links = src.prs.map(p => `<a data-pick="${p.number}" title="${escHtml(p.title)}">#${p.number}</a>`).join(", ");
-    return `<div class="note">${escHtml(src.note)}${links ? ` Open PRs with one: ${links}` : ""}</div>`;
+    if (links) return `<div class="note">Open PRs with proofs: ${links}</div>`;
+    return src.note ? `<div class="note">${escHtml(src.note)}</div>` : "";
   }
   const d = src.data;
   if (!d.claims || !d.crates) return `<div class="note">This status file is too old to show. Run <code>cargo xtask verification-status</code>.</div>`;
@@ -325,12 +320,14 @@ function viewBody(lib, crate) {
 }
 
 // The number of claims with each mark, in the result words.
-const countsLine = n => `<div class="counts">${Object.keys(P.MARKS).map(m => `${Checks.fmt(n(m))} ${P.MARKS[m]}`).join(" · ")}</div>`;
+// Marks no claim has are left out.
+const countsLine = n => `<div class="counts">${Object.keys(P.MARKS).filter(m => n(m)).map(m => `${Checks.fmt(n(m))} ${P.MARKS[m]}`).join(" · ")}</div>`;
 
 // A small line of fns proven over time, once there are two or more versions of the file.
 function spark(name) {
   const pts = src.history.map(h => h.crates.find(c => c.name === name)?.fns_checked).filter(n => n != null);
-  if (pts.length < 2) return "";
+  // A flat line says nothing, so it shows only once the count has changed.
+  if (pts.length < 2 || pts.every(v => v === pts[0])) return "";
   const w = 200, h = 28, max = Math.max(...pts), min = Math.min(...pts);
   const xy = pts.map((v, i) => `${(i / (pts.length - 1) * w).toFixed(1)},${(h - 2 - (max === min ? 0 : (v - min) / (max - min)) * (h - 4)).toFixed(1)}`);
   return `<h3 class="part">Fns proven over time</h3><svg width="${w}" height="${h}"><polyline points="${xy.join(" ")}" fill="none" stroke="#56d364" stroke-width="1.5"/></svg>`;
@@ -391,22 +388,25 @@ function threatView(all) {
     ? V.split(found, r => !r.vs.same || V.threatTouched(r, src.changed), ui.all)
     : { shown: found, hidden: 0 };
   const best = m => all.filter(r => r.best === m).length;
-  const head = `<div class="counts">${[...Object.keys(P.MARKS).map(m => `${Checks.fmt(best(m))} ${P.MARKS[m]}`),
-    `${Checks.fmt(best(null))} ${P.NOT_PROVEN}`].join(" · ")}</div>`;
+  const head = `<div class="counts">${[...Object.keys(P.MARKS), null].filter(m => best(m))
+    .map(m => `${Checks.fmt(best(m))} ${m ? P.MARKS[m] : P.NOT_PROVEN}`).join(" · ")}</div>`;
   if (!rows.length && !hidden) return head + `<div class="note">No threat matches.</div>`;
-  const cats = [...new Set(rows.map(r => r.category))];
+  // The threats no claim names go in one group at the end, so "no claim names it" is said once.
+  const named = rows.filter(r => r.claims.length), unnamed = rows.filter(r => !r.claims.length);
+  const cats = [...new Set(named.map(r => r.category))];
   const place = c => c.places.find(p => p.name);
   const claimTds = c => {
     const p = place(c);
     return markCell(c.mark, 'class="r"') + `<td>${p ? `<a data-open="${escHtml(p.path)}" data-at="${p.first}">${escHtml(c.text)}</a>` : escHtml(c.text)}</td>`;
   };
+  const unnamedRows = unnamed.length ? `<tr class="group"><td colspan="4">No claim names these</td></tr>` + unnamed.map(r =>
+    `<tr>${markCell(r.best, 'class="r"', r.vs)}<td colspan="3"><b>${escHtml(r.id)}</b> ${escHtml(r.name)}</td></tr>`).join("") : "";
   return head + `<table class="list claims"><tbody>${cats.map(cat => `<tr class="group"><td colspan="4">${escHtml(cat)}</td></tr>` +
-    rows.filter(r => r.category === cat).map(r => {
-      const span = Math.max(1, r.claims.length);
+    named.filter(r => r.category === cat).map(r => {
+      const span = r.claims.length;
       const lead = markCell(r.best, `class="r" rowspan="${span}"`, r.vs) + `<td class="tid" rowspan="${span}"><b>${escHtml(r.id)}</b><small>${escHtml(r.name)}</small></td>`;
-      if (!r.claims.length) return `<tr>${lead}<td class="none" colspan="2">No claim names it.</td></tr>`;
       return r.claims.map((c, i) => `<tr>${i ? "" : lead}${claimTds(c)}</tr>`).join("");
-    }).join("")).join("")}${foldRow(hidden, "threat", 4)}</tbody></table>`;
+    }).join("")).join("")}${unnamedRows}${foldRow(hidden, "threat", 4)}</tbody></table>`;
 }
 
 // ---------- files ----------
@@ -416,7 +416,9 @@ function stack(c) {
 }
 function fileView() {
   const d = src.data;
-  const legend = `<div class="legend">${Object.keys(P.KINDS).map(k =>
+  // A kind of line no file of the crate has gets no column and no legend entry.
+  const KINDS = Object.keys(P.KINDS).filter(k => d.files.some(f => inCrate(f.path) && f.counts[k]));
+  const legend = `<div class="legend">${KINDS.map(k =>
     `<span title="${escHtml(d.line_kinds?.[k] || "")}"><i class="k-${k}"></i>${kindName(k)}</span>`).join("")}</div>`;
   let fs = d.files.filter(f => inCrate(f.path) && matches(f.path) && (!ui.provenOnly || sum(f.counts, P.CHECKED) > 0));
   const ratio = c => { const n = sum(c, P.SHIPPED); return n ? sum(c, P.CHECKED) / n : -1; };
@@ -433,11 +435,13 @@ function fileView() {
     if (!v) return "";
     return ` <small>${v.same ? "same as main" : v.main ? `main ${share(v.main)}` : "new"}</small>`;
   };
-  const cols = [["path", "File"], ["pct", "Checked"], ["", "Lines"], ...Object.keys(P.KINDS).map(k => [k === "unverified" ? k : "", kindName(k)])];
+  const cols = [["path", "File"], ["pct", "Checked"], ["", "Lines"], ...KINDS.map(k => [k === "unverified" ? k : "", kindName(k)])];
   const head = `<thead><tr>${cols.map(([k, n]) => `<th ${k ? `data-sort="${k}"` : ""} class="${ui.sort === k ? "on" : ""}">${n}</th>`).join("")}</tr></thead>`;
-  const nums = c => Object.keys(P.KINDS).map(k => `<td class="n ${c[k] ? "" : "z"}">${c[k] ? Checks.fmt(c[k]) : "·"}</td>`).join("");
+  const nums = c => KINDS.map(k => `<td class="n ${c[k] ? "" : "z"}">${c[k] ? Checks.fmt(c[k]) : "·"}</td>`).join("");
+  // Under a folder's row a file shows by its name; sorted by a number, by its whole path.
+  const name = f => ui.sort === "path" ? f.path.split("/").pop() : f.path;
   const row = f => `<tr class="${ui.file === f.path ? "sel" : ""}${vs.get(f.path)?.same ? " same" : ""}" data-file="${escHtml(f.path)}">
-    <td class="path">${escHtml(f.path)}</td><td class="n">${share(f.counts)}${versus(f)}</td><td>${stack(f.counts)}</td>${nums(f.counts)}</tr>`;
+    <td class="path${ui.sort === "path" ? " sub" : ""}" title="${escHtml(f.path)}">${escHtml(name(f))}</td><td class="n">${share(f.counts)}${versus(f)}</td><td>${stack(f.counts)}</td>${nums(f.counts)}</tr>`;
   const fold = foldRow(hidden, "file", cols.length);
   if (ui.sort !== "path") return legend + `<table class="list">${head}<tbody>${shown.map(row).join("")}${fold}</tbody></table>`;
   // Grouped by folder when sorted by path, so each folder shows its total.
@@ -455,14 +459,14 @@ function runsTable(c) {
   if (!c) return `<div class="note">No Verus runs.</div>`;
   if (!c.runs) return `<table class="list"><tbody><tr>${Checks.cellHtml({ state: "err", text: "couldn't read", title: c.unavailable || "" }, 'class="r"')}
     <td><code>${escHtml(c.cmd)}</code></td></tr></tbody></table>`;
-  return `<div class="note"><code>${escHtml(c.cmd)}</code></div><table class="list claims"><thead><tr><th></th><th>Run</th><th>Verified</th></tr></thead><tbody>${c.runs.map(r =>
+  return `<table class="list claims" title="${escHtml(c.cmd)}"><thead><tr><th></th><th>Run</th><th>Verified</th></tr></thead><tbody>${c.runs.map(r =>
     `<tr>${Checks.cellHtml({ state: r.errors ? "fail" : "pass", text: Checks.plural(r.errors, "error") }, 'class="r"')}
      <td>${escHtml(r.label)}</td><td class="n">${Checks.fmt(r.verified)}</td></tr>`).join("")}</tbody></table>`;
 }
 function runsView(lib, crate) {
   const d = src.data, find = name => d.counts.find(c => c.name === name);
   const models = lib === "ESDK" && find("verification_models");
-  return `<div class="counts">Verus ${escHtml(d.verus || "")}</div>` + runsTable(find(crate)) + spark(crate)
+  return runsTable(find(crate)) + spark(crate)
     + (models ? `<h3 class="part" title="Proofs about copies of ESDK code in verification/">Models</h3>` + runsTable(models) : "");
 }
 

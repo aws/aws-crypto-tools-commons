@@ -35,14 +35,30 @@ function marksHtml(m, proofs) {
   return out.join("");
 }
 
-function legendHtml({ proofs, changed, findings }) {
-  return `<div class="legend"><span><i class="m-srv">S</i>the test server runs it</span><span><i class="m-loc">L</i>local tests run it</span>`
-    + `<span><i class="m-bad">●</i>no test runs it</span><span><i class="m-br">◐</i>branch side not taken</span>`
-    + `<span><i class="m-bad">M</i>mutant survives</span><span><i class="m-duvet">D</i>duvet annotation</span>`
-    + `<span><i class="m-bad">R</i>a duvet test never runs it</span>`
-    + (proofs ? Object.keys(P.KINDS).map(k => `<span><i class="m-proof p-${k}">P</i>${esc(P.KINDS[k])}</span>`).join("") : "")
-    + (findings ? `<span><i class="sw-found"></i>a finding</span>` : "")
-    + (changed ? `<span><i class="sw-changed"></i>changed in this PR</span><span><i class="sw-same"></i>not changed in this PR</span>` : "") + `</div>`;
+// The marks that appear on some line of a file, as the keys legendHtml names them by: "srv", "loc",
+// "none", "br", "mut", "duvet", "reach", and "p-<kind>" for each kind of proof.
+function marksUsed(marks, proofs) {
+  const used = new Set();
+  for (const m of marks.values()) {
+    if (m.run !== undefined) { if (!m.run) used.add("none"); if (m.server) used.add("srv"); if (m.local) used.add("loc"); }
+    if (m.br && m.br[0] < m.br[1]) used.add("br");
+    if (m.mutants.length) used.add("mut");
+    if (m.notes.length) used.add("duvet");
+    if (m.reach === false) used.add("reach");
+    if (proofs && m.proof) used.add(`p-${m.proof}`);
+  }
+  return used;
+}
+
+// The legend names only the marks and colors that appear in this file. used is marksUsed's Set.
+function legendHtml({ used, changed, findings }) {
+  const MARKS = [["srv", "m-srv", "S", "the test server runs it"], ["loc", "m-loc", "L", "local tests run it"], ["none", "m-bad", "●", "no test runs it"],
+    ["br", "m-br", "◐", "branch side not taken"], ["mut", "m-bad", "M", "mutant survives"], ["duvet", "m-duvet", "D", "duvet annotation"],
+    ["reach", "m-bad", "R", "a duvet test never runs it"], ...Object.keys((P && P.KINDS) || {}).map(k => [`p-${k}`, `m-proof p-${k}`, "P", P.KINDS[k]])];
+  const items = MARKS.filter(([key]) => used.has(key)).map(([, cls, mark, words]) => `<span><i class="${cls}">${mark}</i>${esc(words)}</span>`)
+    .concat(findings ? [`<span><i class="sw-found"></i>a finding</span>`] : [])
+    .concat(changed ? [`<span><i class="sw-changed"></i>changed in this PR</span>`] : []);
+  return items.length ? `<div class="legend">${items.join("")}</div>` : "";
 }
 
 // The pane's HTML for one file. marks is CodeTree.lineMarks' Map, changed the Set of lines the PR adds or
@@ -61,7 +77,7 @@ function html({ repo, sha, file, line, end, marks, changed, findings, proofs, no
   }).join("");
   return `<div class="drag-edge pane-edge" title="${DRAG}"></div><div class="code-head"><button class="close" data-code-close title="Close">×</button>`
     + `<h3><a href="https://github.com/${esc(repo)}/blob/${esc(sha)}/${esc(file)}${line ? `#L${line}` : ""}" target="_blank">${esc(file)}</a></h3>`
-    + legendHtml({ proofs, changed: !!changed, findings: findings !== undefined })
+    + legendHtml({ used: marksUsed(marks, proofs), changed: !!(changed && changed.size), findings: mine.length > 0 })
     + `${note ? `<div class="dim">${note}</div>` : ""}<div class="dim">Click a line for what runs it.</div></div>`
     + `<div class="code-body"><div class="code-scroll"><table class="code"><tbody>${rows}</tbody></table></div><div class="drag-edge info-edge" title="${DRAG}"></div><div class="line-info"></div></div>`;
 }
@@ -154,7 +170,7 @@ function attach(root, pane, ctx) {
   });
 }
 
-const CodePane = { html, attach, marksHtml };
+const CodePane = { html, attach, marksHtml, marksUsed, legendHtml };
 if (node) module.exports = CodePane;
 else window.CodePane = CodePane;
 })();

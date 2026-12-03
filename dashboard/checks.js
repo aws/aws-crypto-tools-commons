@@ -113,7 +113,7 @@ function allToggleHtml(all, none = "") {
   const b = (want, on, text, off = "") => off
     ? `<button class="off" disabled title="${escHtml(off)}">${text}</button>`
     : `<button data-toggle="all" data-want="${want}"${on ? ' class="on"' : ""}>${text}</button>`;
-  return `<div class="all-toggle">${b("", !all || !!none, "Only what this PR touches")}${b("1", all && !none, "Everything on this PR", none)}`
+  return `<div class="all-toggle">${b("", !all || !!none, "Changed in this PR")}${b("1", all && !none, "All code", none)}`
     + (none ? `<small>${escHtml(none)}</small>` : "") + `</div>`;
 }
 // What a click on el, a [data-toggle="all"] button or fold row, picks: its data-want, or for a fold row
@@ -216,10 +216,11 @@ function dragWidth(handle, target, { key, min = 120, max = Infinity, from = "rig
 //   blue  an exception               none  not set up: no results on this branch
 //   na    does not apply             load  still loading       err  could not be read
 //   empty this library has no code in this language
+//   ci    no results yet, because CI on the PR is still running (whileCi)
 const STATE_NAMES = { pass: "all good", part: "partly", zero: "none yet", fail: "failed", warn: "known bugs", blue: "exception",
-  none: "not set up", na: "doesn't apply", empty: "no code", load: "loading", err: "couldn't read" };
+  none: "not set up", na: "doesn't apply", empty: "no code", load: "loading", err: "couldn't read", ci: "CI running" };
 // These states say the same words in every cell, so no cell of the grid is blank.
-const STATE_TEXT = { none: "not set up", na: "doesn't apply", empty: "no code" };
+const STATE_TEXT = { none: "not set up", na: "doesn't apply", empty: "no code", ci: "CI running" };
 // attrs goes on the <td>; a cell with sel set gets the outline of the cell the reader clicked.
 function cellHtml(c, attrs = "") {
   c = c || { state: "empty" };
@@ -235,7 +236,7 @@ function cellHtml(c, attrs = "") {
 // One line naming the states the cells on screen are in, in a fixed order. While every cell loads the
 // line is empty, but it keeps its height, so the page under it doesn't move when the names arrive.
 function legendHtml(states) {
-  const order = ["pass", "part", "zero", "warn", "fail", "blue", "none", "na", "empty", "err"];
+  const order = ["pass", "part", "zero", "warn", "fail", "blue", "ci", "none", "na", "empty", "err"];
   const shown = order.filter(s => states.has(s));
   return `<div class="legend">${shown.map(s => `<span><i class="v-${s}"${s === "part" ? ' style="--f:.5"' : ""}></i>${STATE_NAMES[s]}</span>`).join("")}</div>`;
 }
@@ -293,8 +294,9 @@ function cellOf(summaries, datas, lib, lang, row) {
 
 // One row's cell for a PR, against main: cellOf for the PR, put next to main's cell with versusMain. A cell
 // of code that the check doesn't matter for, in this PR, is faded. scope is prScope's, or null on main.
-function prCellOf(summaries, datas, mains, lib, lang, row, scope) {
-  const cell = cellOf(summaries, datas, lib, lang, row);
+// wait is ciWaitFor's answer: a cell with no results says "CI running" until the PR's CI is done.
+function prCellOf(summaries, datas, mains, lib, lang, row, scope, wait = null) {
+  const cell = whileCi(cellOf(summaries, datas, lib, lang, row), implementationOf(lib, lang), wait);
   if (!scope || cell.state === "empty") return cell;
   if (!matters(row, lib + "|" + lang, scope)) return { ...cell, same: true, title: `${cell.title ? cell.title + "\n" : ""}this PR doesn't change this code` };
   return versusMain(cell, mains && cellOf(summaries, mains, lib, lang, row), row);
@@ -377,6 +379,9 @@ const runHtml = run => `<a href="${escHtml(run.url || "")}" target="_blank">${es
   + (run.at && typeof ago === "function" ? ` ${escHtml(ago(run.at))}` : "");
 const fmt = n => (+n || 0).toLocaleString("en-US");
 const plural = (n, one, many = one + "s") => `${fmt(n)} ${n === 1 ? one : many}`;
+// Counts as one line, leaving out the zeros: [[83, "passed"], [0, "failed"], [5, "skipped"]] is
+// "83 passed · 5 skipped".
+const countsText = parts => parts.filter(([n]) => n).map(([n, words]) => `${fmt(n)} ${words}`).join(" · ");
 
 // ---------- the PR box ----------
 const COMMONS_REPO = "aws/aws-crypto-tools-commons";
@@ -448,6 +453,37 @@ function ciLine(prs) {
 // The CI checks on the head of each PR that a PR box value is about: [{name, ci}].
 const ciFor = source => memo("ci:" + source, async () => Promise.all((await prsFor(source)).map(async p =>
   ({ name: `${p.repo.split("/")[1]}#${p.n}`, ci: ciOf(await pages(`repos/${p.repo}/commits/${p.pr.head.sha}/check-runs`, "check_runs", 30)) }))));
+// ---------- whether a PR's CI is done ----------
+// A PR's checks can all be green while its CI hasn't run yet: a new push's CI workflow waits in a queue
+// behind the last push's, and the commit has only the few checks of other workflows. So a page asks
+// GitHub's workflow runs on the commit, not its check runs, whether CI is done.
+// CI_WORKFLOW names the workflow that builds and tests each repository's code. Until that workflow has a
+// run on a commit, CI on the commit hasn't started. A repository not listed counts as done once every
+// run on the commit has finished.
+const CI_WORKFLOW = { [REPO_RUST]: "CI", "aws/aws-crypto-tools-java": "CI" };
+// Whether CI on one commit of repo is done, from the workflow runs on it: {done, waiting}. waiting counts
+// the runs not finished, and the CI workflow when it has no run yet.
+function ciDone(runs, repo) {
+  const open = runs.filter(r => r.status !== "completed").length;
+  const name = CI_WORKFLOW[repo];
+  const missing = name && !runs.some(r => r.name === name) ? 1 : 0;
+  return { done: !open && !missing, waiting: open + missing };
+}
+// CI on the head of each PR that a PR box value is about: Map(repo -> {done, waiting, url}), where url is
+// the PR's checks tab. An empty Map for main.
+const ciWaitFor = source => memo("wait:" + source, async () => new Map(await Promise.all((await prsFor(source)).map(async p => {
+  const runs = await pages(`repos/${p.repo}/actions/runs?head_sha=${p.pr.head.sha}`, "workflow_runs", 10);
+  return [p.repo, { ...ciDone(runs, p.repo), url: `https://github.com/${p.repo}/pull/${p.n}/checks` }];
+}))));
+// A cell with no results ("not set up") while CI on its repository's PR is still running says "CI
+// running" instead: the results may be on their way. impl is the cell's code, and wait is ciWaitFor's Map,
+// or null on main.
+function whileCi(cell, impl, wait) {
+  const w = wait && impl && wait.get(impl.repo);
+  if (!w || w.done || !cell || cell.state !== "none") return cell;
+  return { state: "ci", text: "", title: `CI on this PR is still running: ${plural(w.waiting, "workflow")} not finished` };
+}
+
 // The files one of prsFor's PRs changes: GitHub's list of {filename, patch}. GitHub leaves out the patch
 // of a file too big to show.
 const prFileList = p => memo(`files:${p.repo}#${p.n}`, () => pages(`repos/${p.repo}/pulls/${p.n}/files`, null, 30));
@@ -542,8 +578,11 @@ function versusMain(cell, main, row) {
   const num = s => +String(s).match(/^[\d,]+/)[0].replace(/,/g, "");
   const unit = s => s.replace(/^[\d,]+\s*/, "").replace(/s$/, "");
   const counted = s => /^[\d,]+ /.test(s || "");
-  const delta = counted(cell.sub) && counted(main.sub) && unit(cell.sub) === unit(main.sub) ? num(cell.sub) - num(main.sub) : 0;
-  const sub = delta ? `${delta > 0 ? "+" : "−"}${plural(Math.abs(delta), unit(cell.sub))}` : `main: ${main.state === "part" ? main.text : STATE_NAMES[main.state]}`;
+  // A cell leaves out a count of 0, like "0 known bugs", so a missing second line counts 0 of the other's.
+  const of = counted(cell.sub) ? cell.sub : main.sub;
+  const n = s => counted(s) ? num(s) : s ? NaN : 0;
+  const delta = counted(of) && (!cell.sub || !main.sub || unit(cell.sub) === unit(main.sub)) ? n(cell.sub) - n(main.sub) : 0;
+  const sub = delta ? `${delta > 0 ? "+" : "−"}${plural(Math.abs(delta), unit(of))}` : `main: ${main.state === "part" ? main.text : STATE_NAMES[main.state]}`;
   return { ...cell, sub, title: `${cell.title ? cell.title + "\n" : ""}this PR: ${cell.text}${cell.sub ? `, ${cell.sub}` : ""}\nmain: ${was}` };
 }
 
@@ -605,9 +644,9 @@ const summaries = {};
 
 const Checks = { REPO_RUST, REPO_ESDK, REPO_MPL, REPO_DBESDK, SPEC_REPORT, LIBRARIES, LIBRARY, IMPLEMENTATIONS, implementationsOf,
   implementationOf, ownsFile, readLibrary, writeLibrary, libraryBox, readAll, writeAll, allToggleHtml, pickAll, LANGUAGES, readLanguage, writeLanguage, languageBox, gridOf,
-  addedLines, prFiles: prFileList, prChanges, isLibraryCode, scopeFor, prScope, matters, versusMain, openCheck, dragWidth, STATE_NAMES, cellHtml, legendHtml, pctText, shareCell, fmt, plural,
+  addedLines, prFiles: prFileList, prChanges, isLibraryCode, scopeFor, prScope, matters, versusMain, openCheck, dragWidth, STATE_NAMES, cellHtml, legendHtml, pctText, shareCell, fmt, plural, countsText,
   ROWS, ROW, SUMMARIES, EXAMPLE_LIBRARIES, applies, rowsOf, cellOf, prCellOf, prRowsOf, gridHtml, gridClicks, detailHeadHtml, commitHtml, runHtml,
-  COMMONS_REPO, parsePR, sourceHtml, fromHtml, overridesOf, prsFor, ciOf, ciLine, ciFor,
+  COMMONS_REPO, parsePR, sourceHtml, fromHtml, overridesOf, prsFor, ciOf, ciLine, ciFor, CI_WORKFLOW, ciDone, ciWaitFor, whileCi,
   defaultBranch, artifactOnMain, artifactsOnCommit, artifactFor, summaries };
 if (typeof module !== "undefined") module.exports = Checks;
 else window.Checks = Checks;

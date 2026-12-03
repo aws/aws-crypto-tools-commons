@@ -29,6 +29,7 @@
   .found td.doc { max-width:360px; }
   .found td.k { white-space:nowrap; }
   #find { width:240px; }
+  #filters { margin:16px 0 8px; }
 </style>
 </head>
 <body>
@@ -44,7 +45,6 @@
   <div class="detail">
     <div class="filters" id="filters" hidden>
       <label>Find <input type="search" id="find" placeholder="a shape or Rust name"></label>
-      <span class="dim">Click a row to open it.</span>
     </div>
     <div id="tree"></div>
   </div>
@@ -59,9 +59,10 @@
 // Smithy model and the crate's public Rust API. ../summaries/conformance.js reads and groups them and makes the
 // cells, and the grid draws its Smithy conformance row the way All checks does, so the two pages show the same
 // cells. With both boxes set, by hand or by a click on a cell, the page shows under the grid, for each crate, a
-// line saying what the check compares and a tree that opens on click: the differences nobody accepted, the
-// accepted ones by reason, all of them by kind of check, and the review questions. The find box above the tree
-// keeps only the findings and questions whose shape or Rust name has its text in it.
+// tree that opens on click: the differences nobody accepted, the accepted ones by reason, all of them by kind
+// of check, and the review questions. A section with nothing in it is left out. When the cell has more than
+// one crate, each tree starts with a line naming its crate and result. The find box above the tree keeps only
+// the findings and questions whose shape or Rust name has its text in it.
 
 const $ = id => document.getElementById(id);
 const esc = escHtml;
@@ -113,7 +114,7 @@ function draw() {
   $("from").innerHTML = Checks.sourceHtml(ui.source);
   const crates = shownCrates();
   $("filters").hidden = !(crates && crates.length);
-  $("tree").innerHTML = crates && crates.length ? crates.map(crateHtml).join("") : "";
+  $("tree").innerHTML = crates && crates.length ? crates.map(c => crateHtml(c, crates.length > 1)).join("") : "";
   if (!token()) return void ($("body").innerHTML = `<div class="note">Add a GitHub token on the dashboard's Settings page.</div>`);
   if (ui.source && !Checks.parsePR(ui.source)) return void ($("body").innerHTML = `<div class="note">That is not a pull request: use a URL, owner/repo#N, or #N for commons.</div>`);
   if (scope === undefined) return void ($("body").innerHTML = `<div class="note"><i class="spin"></i>Reading what the PR changes…</div>`);
@@ -133,17 +134,6 @@ function gridHtml() {
   return Checks.gridHtml({ langs, lang: ui.lang, named: libs.length > 1 || !ui.lib, blocks });
 }
 
-// Where the detail's numbers come from: each commit the reports were made on, then each CI run that
-// uploaded one.
-function sourcesOf(repo, crates) {
-  const shas = [...new Set(crates.map(c => c.sha).filter(Boolean))];
-  const commits = shas.map(sha => Checks.commitHtml(repo, sha));
-  const runs = new Map();
-  for (const c of crates) if (c.run) runs.set(c.run, runs.has(c.run) ? { ...runs.get(c.run), crates: [...runs.get(c.run).crates, c.crate] } : { url: c.run, at: c.at, crates: [c.crate] });
-  const many = runs.size > 1;
-  return [...commits, ...[...runs.values()].map(r => Checks.runHtml({ url: r.url, at: r.at, name: many ? `${r.crates.join(", ")} conformance run` : "conformance run" }))];
-}
-
 // The crates of the cell both boxes pick, once their reports are read; null when no cell is picked or it loads.
 function shownCrates() {
   if (!token() || scope === undefined || !ui.lib || !ui.lang || !grid().libs.includes(ui.lib)) return null;
@@ -151,20 +141,12 @@ function shownCrates() {
   return (data && data.crates[ui.lang]) || null;
 }
 
-// The head of the detail of the cell both boxes pick, with where its numbers come from. The tree under it is
-// crateHtml's.
+// What shows over the tree of the cell both boxes pick: only an error. The boxes name the library and
+// language, and the grid's cell says when the check doesn't apply or has no report. The tree is crateHtml's.
 function detailHtml() {
   if (!ui.lib || !ui.lang || !grid().libs.includes(ui.lib)) return "";
-  const impl = Checks.implementationOf(ui.lib, ui.lang);
-  if (!impl) return "";
-  const wrap = (sources, body) => `<div class="detail">${Checks.detailHeadHtml(ui.lib, ui.lang, sources)}${body}</div>`;
-  if (impl.conformance === undefined) return wrap([], `<div class="note">Smithy conformance doesn't apply to this code.</div>`);
   const data = datas[ui.lib], crates = data && data.crates[ui.lang];
-  // While the reports load, the line of sources holds its place.
-  if (!crates) return wrap([`<i class="spin"></i>Loading…`], "");
-  if (!crates.length) return wrap([], data.error ? `<div class="errors">Couldn't read: ${esc(data.error)}</div>`
-    : `<div class="note">No report on ${ui.source ? "this PR" : "main"} yet.</div>`);
-  return wrap(sourcesOf(impl.repo, crates), "");
+  return crates && !crates.length && data.error ? `<div class="detail"><div class="errors">Couldn't read: ${esc(data.error)}</div></div>` : "";
 }
 
 // ---------- the tree ----------
@@ -188,16 +170,16 @@ const typeCells = (f, list) => !typed(list) ? ""
   : `<td class="${f.check === "doc_missing" ? "doc" : "ty"}">${dash(f.expected)}</td><td class="ty">${dash(f.observed)}</td>`;
 const typeHead = list => typed(list) ? TYPE_HEAD : [];
 
-function crateHtml(c) {
+// named: the cell shows more than one crate, so each tree gets a line with its crate's name and result.
+function crateHtml(c, named) {
   const q = ui.find, findings = S.find(c.findings, q), questions = S.find(c.questions, q);
   const k = s => `${c.crate}|${s}`;
-  let h = `<table class="list tree"><thead><tr><th>Differences between the model and the Rust API</th><th class="n">count</th><th>result</th></tr></thead><tbody>`;
+  let h = `<table class="list tree"><tbody>`;
 
-  // 1. The differences nobody accepted.
+  // 1. The differences nobody accepted. A section with none is left out.
   const allOpen = S.notAccepted(c.findings), open = S.notAccepted(findings);
-  if (!allOpen.length) h += `<tr><td colspan="3" class="ok">No open differences.</td></tr>`;
-  else if (!open.length) h += `<tr><td colspan="3" class="dim">No open difference matches "${esc(q)}".</td></tr>`;
-  else {
+  if (allOpen.length && !open.length) h += `<tr><td colspan="3" class="dim">No open difference matches "${esc(q)}".</td></tr>`;
+  else if (open.length) {
     h += toggleRow("section", k("open"), "Open, proposed and deferred differences", Checks.plural(open.length, "difference"), S.groupCell(open));
     if (isOpen(k("open"))) h += foundRow(["shape", "Rust path", ...typeHead(open), "what's wrong", "result"],
       open.map(f => `<tr>${shapeCells(f)}${typeCells(f, open)}<td>${esc(f.message)}</td>${Checks.cellHtml(S.statusCell(f))}</tr>`));
@@ -222,7 +204,7 @@ function crateHtml(c) {
     h += toggleRow("section", k("checks"), "By kind of check", Checks.plural(findings.length, "difference"), S.groupCell(findings));
     if (isOpen(k("checks"))) for (const g of kinds) {
       const key = k("checks|" + g.key);
-      h += toggleRow("group", key, `${esc(S.checkWords(g.key))}<code>${esc(g.key)}</code>`, Checks.fmt(g.findings.length), S.groupCell(g.findings));
+      h += toggleRow("group", key, `<span title="${esc(g.key)}">${esc(S.checkWords(g.key))}</span>`, Checks.fmt(g.findings.length), S.groupCell(g.findings));
       if (isOpen(key)) h += foundRow(["shape", "Rust path", ...typeHead(g.findings), "result"],
         g.findings.map(f => `<tr>${shapeCells(f)}${typeCells(f, g.findings)}${Checks.cellHtml(S.statusCell(f))}</tr>`));
     }
@@ -234,10 +216,12 @@ function crateHtml(c) {
       { state: "zero", text: "to answer", title: "Answer each with file:line in the report" });
     if (isOpen(k("questions"))) h += foundRow(["kind", "shape", "Rust type", "question"],
       questions.map(x => `<tr><td class="k">${dash(x.kind.replace(/_/g, " "))}</td><td class="m">${dash(x.subject)}</td><td class="m">${dash(x.rust)}</td><td>${esc(x.question)}</td></tr>`));
-  } else if (!q) h += `<tr><td colspan="3" class="ok">No review questions.</td></tr>`;
+  }
 
   if (q && !findings.length && !questions.length) h += `<tr><td colspan="3" class="dim">Nothing else matches "${esc(q)}".</td></tr>`;
-  return `<div class="what">${Checks.cellHtml(S.crateCell(c)).replace(/^<td >|<\/td>$/g, "")}<span>${esc(S.describe(c))}</span></div>${h}</tbody></table>`;
+  // With one crate, the grid's cell is its result; what the check compares is the line's tooltip.
+  const what = named ? `<div class="what" title="${esc(S.describe(c))}">${Checks.cellHtml(S.crateCell(c)).replace(/^<td >|<\/td>$/g, "")}<span>${esc(c.crate)}</span></div>` : "";
+  return `${what}${h}</tbody></table>`;
 }
 
 // ---------- events ----------

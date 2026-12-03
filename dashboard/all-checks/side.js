@@ -15,7 +15,6 @@ const node = typeof module !== "undefined";
 const C = node ? require("../checks.js") : window.Checks;
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const short = repo => repo.split("/")[1];
-const agoText = at => (typeof ago === "function" ? ago(at) : at);
 const DAY = 864e5;
 
 // ---------- reading ----------
@@ -259,7 +258,8 @@ function findingHtml(f, repo, sha, onRead) {
     const lines = read(`file:${repo}@${sha}:${f.file}`, fileLines(repo, f.file, sha), onRead);
     if (Array.isArray(lines) && lines[f.line - 1] !== undefined) src = `<pre class="src">${esc(lines[f.line - 1].trim())}</pre>`;
   }
-  return `<li class="finding"><div class="at">${f.file ? codeLink(repo, sha, f.file, f.line, f.end_line) : "the whole PR"}</div>${src}${factsOf(f).join("")}</li>`;
+  const at = f.file ? `<div class="at">${codeLink(repo, sha, f.file, f.line, f.end_line)}</div>` : "";
+  return `<li class="finding">${at}${src}${factsOf(f).join("")}</li>`;
 }
 
 // The card of the PR in the PR box. impls is the code the grid shows, and datas All checks' data by library.
@@ -270,24 +270,29 @@ function prCard(prs, source, impls, datas, onRead) {
   const all = repo === C.COMMONS_REPO ? null : read(`findings:${repo}#${p.n}`, findingsOf(p, source), onRead);
   const fs = Array.isArray(all) ? all : [];
   const api = apiLine(fs);
+  // The bar names the PR already; the card says only a state that changes what to do, merged or closed.
   let h = `<section class="card"><h2><a href="${esc(pr.html_url)}" target="_blank">${esc(pr.title)}</a></h2>`
     + (api ? apiLineHtml(api) : "")
-    + `<div class="meta">${prLink(repo, p.n)} · ${state} · by ${esc(pr.user.login)} · updated ${esc(agoText(pr.updated_at))}</div>`;
+    + (state === "merged" || state === "closed" ? `<div class="meta">${state}</div>` : "");
 
   // Context, one line each, only when it can explain a failure: a red PR under it, conflicts.
   const notes = [];
   const tested = impls.filter(i => i.repo === repo);
-  if (pr.mergeable_state === "dirty") notes.push("It has merge conflicts.");
-  if (pr.mergeable_state === "behind") notes.push(`It is behind its base branch <code>${esc(pr.base.ref)}</code>.`);
+  if (pr.mergeable_state === "dirty") notes.push("Merge conflicts.");
+  if (pr.mergeable_state === "behind") notes.push(`Behind <code>${esc(pr.base.ref)}</code>.`);
   if (repo !== C.COMMONS_REPO) {
     const below = read(`stack:${repo}#${p.n}`, stackOf(p), onRead);
     for (const q of Array.isArray(below) ? below : []) {
       const cis = read(`ci:${repo}#${q.number}`, () => C.ciFor(`${repo}#${q.number}`), onRead);
       const ci = Array.isArray(cis) && cis[0] && cis[0].ci;
-      if (ci && ci.failed.length) notes.push(`It is stacked on ${prLink(repo, q.number, repo)}, which has ${C.plural(ci.failed.length, "failed check")}.`);
+      if (ci && ci.failed.length) notes.push(`Stacked on ${prLink(repo, q.number, repo)}: ${C.plural(ci.failed.length, "failed check")}.`);
     }
   }
   if (notes.length) h += `<ul class="notes">${notes.map(n => `<li>${n}</li>`).join("")}</ul>`;
+
+  // Whether CI on each PR's head is done: until it is, green checks don't mean the PR passes.
+  const wait = read("wait:" + source, () => C.ciWaitFor(source), onRead);
+  const waitOf = q => wait instanceof Map ? wait.get(q.repo) : undefined;
 
   // A commons PR's changes are the tests that every language runs: what fails is in its language PRs.
   if (repo === C.COMMONS_REPO) {
@@ -295,9 +300,12 @@ function prCard(prs, source, impls, datas, onRead) {
     const lines = red.map(([q, cis]) => {
       const ci = Array.isArray(cis) && cis[0] && cis[0].ci;
       return !ci ? `<li>${prLink(q.repo, q.n)} ${reading}</li>` : ci.failed.length
-        ? `<li>${prLink(q.repo, q.n)} ${esc(q.pr.title)}: ${C.plural(ci.failed.length, "failed check")}</li>` : "";
+        ? `<li><span title="${esc(q.pr.title)}">${prLink(q.repo, q.n)}</span>: ${C.plural(ci.failed.length, "failed check")}</li>` : "";
     }).filter(Boolean);
-    h += lines.length ? bad("Language PRs with failed checks", `<ul class="findings">${lines.join("")}</ul>`) : ok("No language PR has a failed check.");
+    const running = named.filter(q => waitOf(q) && !waitOf(q).done);
+    if (lines.length) h += bad("Language PRs with failed checks", `<ul class="findings">${lines.join("")}</ul>`);
+    if (running.length) h += `<p class="dim">CI is still running on ${running.map(q => `<a href="${esc(waitOf(q).url)}" target="_blank">${esc(short(q.repo))}#${q.n}</a>`).join(", ")}.</p>`;
+    else if (!lines.length) h += wait === undefined ? `<p>${reading}</p>` : ok("No language PR has a failed check.");
     return h + `</section>`;
   }
 
@@ -308,29 +316,46 @@ function prCard(prs, source, impls, datas, onRead) {
     any = true;
     h += bad(g.heading, `<ul class="findings">${g.findings.map(f => findingHtml(f, repo, sha, onRead)).join("")}</ul>`);
   }
-  // A known bug skips tests; it doesn't fail a check, but it is what the PR hasn't fixed yet.
+  // A known bug skips tests; it doesn't fail a check, but it is what the PR hasn't fixed yet. Its
+  // library and language show only when the bugs are in more than one.
   const bugs = knownBugs(tested, datas);
   if (bugs.length) {
     any = true;
+    const several = new Set(bugs.map(b => b.lib + "|" + b.lang)).size > 1;
+    const where = b => several ? ` on ${esc(b.lib)} ${esc(b.lang)}` : "";
     h += warn(`${C.plural(bugs.length, "known bug")} ${bugs.length === 1 ? "skips" : "skip"} tests`, `<ul class="findings">${bugs.map(b =>
-      `<li class="finding"><div class="at"><code>${esc(b.id)}</code></div>${fact("skips", `${C.plural(b.tests.length, "test")} on ${esc(b.lib)} ${esc(b.lang)}`)}`
+      `<li class="finding"><div class="at"><code>${esc(b.id)}</code></div>${fact("skips", `${C.plural(b.tests.length, "test")}${where(b)}`)}`
       + `${b.description ? fact("bug", md(b.description)) : ""}</li>`).join("")}</ul>`);
   }
-  if (ci) for (const c of unexplained(ci.failed, fs)) {
+  // The failed checks that no finding explains, one link each to its log.
+  const other = ci ? unexplained(ci.failed, fs) : [];
+  if (other.length) {
     any = true;
-    h += bad(`<a href="${esc(c.html_url)}" target="_blank">${esc(c.name)}</a> failed`, `<p class="dim">No finding explains it. Open its log.</p>`);
+    h += bad(`${C.plural(other.length, "check")} failed`, `<ul class="findings">${other.map(c =>
+      `<li><a href="${esc(c.html_url)}" target="_blank">${esc(c.name)}</a></li>`).join("")}</ul>`);
   }
-  if (all === undefined || !ci) h += `<p>${reading}</p>`;
-  else if (all === null && ci.failed.length) h += `<p class="dim">Its CI wrote no findings for this commit.</p>`;
-  else if (ci.running) h += `<p class="dim">${C.plural(ci.running, "check")} still running, so more may fail.</p>`;
-  else if (!any) h += ok(`Nothing fails. All ${C.fmt(ci.total)} checks pass.`);
+  h += lastLine(all === undefined || !ci || wait === undefined ? undefined : { ci, w: waitOf(p), any });
   return h + `</section>`;
 }
 
-// What is missing for one library's code in one language, as list items: known bugs, test server
-// features it lacks, and spec requirements not done. d is All checks' data for the library.
-function codeProblems(i, d) {
-  const out = [], where = `${esc(i.lib)} · ${esc(i.lang)}`;
+// The line that ends a PR's card: whether more may fail. got is undefined while the PR's findings, checks
+// or workflow runs are read, else {ci, w, any}: ci is Checks.ciOf's, w the PR's entry of Checks.ciWaitFor,
+// and any whether the card lists something that fails. All checks green says nothing while the PR's CI
+// workflows haven't finished: they add the checks that test its code.
+function lastLine(got) {
+  if (!got) return `<p>${reading}</p>`;
+  const { ci, w, any } = got;
+  if (w && !w.done) return `<p class="dim"><a href="${esc(w.url)}" target="_blank">CI is still running on this commit</a>: `
+    + `${C.plural(w.waiting, "workflow")} not finished</p>`;
+  if (ci.running) return `<p class="dim">${C.plural(ci.running, "check")} still running, so more may fail.</p>`;
+  return any ? "" : ok(`Nothing fails. All ${C.fmt(ci.total)} checks pass.`);
+}
+
+// What is missing for one library's code in one language, as list items: test server features it lacks
+// and its known bugs, by name. The grid shows the rest, like the share of spec requirements done. d is All
+// checks' data for the library. withLang names the language too, for a card of more than one.
+function codeProblems(i, d, withLang = true) {
+  const out = [], where = withLang ? `${esc(i.lib)} · ${esc(i.lang)}` : esc(i.lib);
   const t = d.tests;
   if (!C.LIBRARY[i.lib].product) out.push(`${where} has no test server.`);
   else if (t && t.state === "done") {
@@ -338,17 +363,11 @@ function codeProblems(i, d) {
     if (!s) out.push(`${where} has no test server in this run.`);
     else {
       const all = new Set([...t.decl.catalog, ...s.supported, ...s.unsupported]);
-      if (s.unsupported.length) out.push(`${where}'s test server lacks ${C.fmt(s.unsupported.length)} of ${C.fmt(all.size)} features: `
+      if (s.unsupported.length) out.push(`${where}: test server lacks ${C.fmt(s.unsupported.length)} of ${C.fmt(all.size)} features: `
         + `${s.unsupported.slice(0, 6).map(f => `<code>${esc(f)}</code>`).join(" ")}${s.unsupported.length > 6 ? ` and ${s.unsupported.length - 6} more` : ""}.`);
       const bugs = (t.servers[i.lang] || {}).bugs || [];
-      if (bugs.length) out.push(`${where} has ${C.plural(bugs.length, "known bug")}: ${bugs.map(b => `<code>${esc(b)}</code>`).join(" ")}.`);
+      if (bugs.length) out.push(`${where}: ${C.plural(bugs.length, "known bug")}: ${bugs.map(b => `<code>${esc(b)}</code>`).join(" ")}.`);
     }
-  }
-  const duvet = d.duvet;
-  const col = duvet && (duvet.columns || []).find(c => c.langs.includes(i.lang));
-  if (C.applies(C.ROW.duvet, i) && col && col.state === "done") {
-    const n = C.summaries.duvet.count(col.specs);
-    if (n.done < n.n) out.push(`${where} has ${C.fmt(n.n - n.done)} of ${C.fmt(n.n)} spec requirements not done.`);
   }
   return out;
 }
@@ -362,23 +381,22 @@ function repoCard(repo, impls, datas, onRead) {
   let any = false;
   if (f.ci.failed.length) {
     any = true;
-    h += bad(`${C.plural(f.ci.failed.length, "check")} failed on ${esc(f.branch)}`, `<p class="dim">On its newest commit ${C.commitHtml(repo, f.head.sha)}, `
-      + `${esc(agoText(f.head.commit.committer.date))}.</p><ul class="findings">${f.ci.failed.slice(0, 5).map(c => `<li><a href="${esc(c.html_url)}" target="_blank">${esc(c.name)}</a></li>`).join("")}`
+    h += bad(`${C.plural(f.ci.failed.length, "check")} failed on ${esc(f.branch)}`, `<ul class="findings">${f.ci.failed.slice(0, 5).map(c => `<li><a href="${esc(c.html_url)}" target="_blank">${esc(c.name)}</a></li>`).join("")}`
       + `${f.ci.failed.length > 5 ? `<li><a href="https://github.com/${esc(repo)}/commit/${esc(f.head.sha)}" target="_blank">and ${C.fmt(f.ci.failed.length - 5)} more</a></li>` : ""}</ul>`);
   }
   const daily = f.daily.map(r => [r, runCell(r)]).filter(([, c]) => c.state === "fail");
   if (daily.length) {
     any = true;
     h += bad(`Daily CI ${daily.every(([, c]) => c.text === "stopped") ? "stopped" : "failed"}`, `<ul class="findings">${daily.map(([r, c]) =>
-      `<li>${C.runHtml({ url: r.html_url, at: r.created_at, name: r.name })} ${c.text}${c.title ? ` <span class="dim">(${esc(c.title)})</span>` : ""}</li>`).join("")}</ul>`);
+      `<li>${C.runHtml({ url: r.html_url, at: r.created_at, name: r.name })}${c.text === "stopped" ? ` <span class="dim">${esc(c.title)}</span>` : ""}</li>`).join("")}</ul>`);
   }
   const order = i => C.LIBRARIES.findIndex(l => l.name === i.lib);
-  const problems = [...impls].sort((a, b) => order(a) - order(b) || a.lang.localeCompare(b.lang)).flatMap(i => codeProblems(i, datas[i.lib] || {}));
+  const problems = [...impls].sort((a, b) => order(a) - order(b) || a.lang.localeCompare(b.lang)).flatMap(i => codeProblems(i, datas[i.lib] || {}, new Set(impls.map(x => x.lang)).size > 1));
   if (problems.length) {
     any = true;
     h += warn("What its code still lacks", `<ul class="findings">${problems.map(x => `<li>${x}</li>`).join("")}</ul>`);
   }
-  if (!any) h += ok(`${esc(f.branch)}, daily CI, test servers and specs are all fine.`);
+  if (!any) h += ok("Nothing wrong.");
   return h + `</section>`;
 }
 
@@ -435,7 +453,7 @@ const findingsRead = source => {
   return { prs, findings: Array.isArray(fs) ? fs : [] };
 };
 
-const Side = { html, codePane, findingsRead, findingHtml, dailyCi, runCell, checksCell, groupFindings, unexplained, knownBugs, apiLine, apiLineHtml };
+const Side = { html, codePane, findingsRead, findingHtml, dailyCi, runCell, checksCell, lastLine, groupFindings, unexplained, knownBugs, apiLine, apiLineHtml };
 if (node) module.exports = Side;
 else window.Side = Side;
 })();

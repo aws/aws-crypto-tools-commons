@@ -489,21 +489,23 @@ function mapView() {
   const a = currentApis()[api];
   if (!a) return `<p class="note">No ${lib ? esc(libName(lib)) + " " : ""}data yet.</p>`;
   if (!a.options.some(o => o.takes[lang])) return `<p class="note">The ${esc(a.name)} isn't in ${esc(langName(lang))} yet.</p>`;
-  const levels = [0, 1, 2, "x"];
-  let html = `<table class="list"><thead><tr><th>Option · takes</th>` + levels.map(l => `<th>${esc(LEVEL[l][0].toUpperCase() + LEVEL[l].slice(1))}</th>`).join("")
-    + `<th title="Public ${esc(langName(lang))} code on GitHub that sets this option">Customers</th></tr></thead><tbody>`;
-  for (const o of a.options) {
-    const takes = takesOf(o.key, lang);
-    html += "<tr>" + optionCell(o.key, takes);
-    if (!takes) {
-      html += `<td class="none" colspan="${levels.length + 1}">Not offered</td></tr>`;
-      continue;
-    }
+  // The options of other languages that this one doesn't offer are named once under the table, and a
+  // level column no option has a type in is left out.
+  const offered = a.options.filter(o => takesOf(o.key, lang)), missing = a.options.filter(o => !takesOf(o.key, lang));
+  const cellsOf = o => {
     const cells = { 0: "", 1: "", 2: "", x: "" };
     for (const row of rowsOf(o.key, lang)) cells[level(row.calls)] += chip(o.key, lang, row, row.type);
-    html += levels.map(l => `<td>${cells[l]}</td>`).join("") + `<td>${custCell(o.key, conversions(o.key), { lang }, "")}</td></tr>`;
-  }
-  return html + "</tbody></table>" + (usage ? "" : `<p class="note">Customer counts didn't load.</p>`);
+    return cells;
+  };
+  const byOption = offered.map(o => [o, cellsOf(o)]);
+  const levels = [0, 1, 2, "x"].filter(l => byOption.some(([, cells]) => cells[l]));
+  let html = `<table class="list"><thead><tr><th>Option · takes</th>` + levels.map(l => `<th>${esc(LEVEL[l][0].toUpperCase() + LEVEL[l].slice(1))}</th>`).join("")
+    + `<th title="Public ${esc(langName(lang))} code on GitHub that sets this option">Customers</th></tr></thead><tbody>`;
+  for (const [o, cells] of byOption)
+    html += "<tr>" + optionCell(o.key, takesOf(o.key, lang)) + levels.map(l => `<td>${cells[l]}</td>`).join("") + `<td>${custCell(o.key, conversions(o.key), { lang }, "")}</td></tr>`;
+  return html + "</tbody></table>"
+    + (missing.length ? `<p class="note">Not in ${esc(langName(lang))}: ${missing.map(o => `<code>${esc(optionName(o.key, lang))}</code>`).join(" · ")}</p>` : "")
+    + (usage ? "" : `<p class="note">Customer counts didn't load.</p>`);
 }
 
 // The cheaper of two rows. A row with no fix found loses.

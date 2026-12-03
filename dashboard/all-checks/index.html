@@ -46,7 +46,8 @@ const $ = id => document.getElementById(id);
 const ui = { lib: Checks.readLibrary(), lang: Checks.readLanguage(), source: readSource(), all: Checks.readAll() };
 // What each summary read, by library: datas[lib][summary id], and for a PR mains[lib][summary id], what it
 // read on main to compare with. scope is Checks.prScope's for a PR: undefined while it is read, null on main.
-let datas = {}, mains = {}, loadKey = null, scope = null, scopeError = null;
+// wait is Checks.ciWaitFor's answer for a PR, so cells with no results yet say "CI running" until its CI is done.
+let datas = {}, mains = {}, loadKey = null, scope = null, scopeError = null, wait = null;
 
 async function load() {
   const key = ui.lib + "|" + ui.lang + "|" + ui.source;
@@ -55,6 +56,7 @@ async function load() {
   datas = {}; mains = {};
   scope = ui.source ? undefined : null;
   scopeError = null;
+  wait = null;
   draw();
   if (!token()) return;
   if (ui.source && !Checks.parsePR(ui.source)) return draw();
@@ -62,6 +64,7 @@ async function load() {
     // Without the PR's files, the grid shows all the code.
     try { scope = await Checks.prScope(ui.source); } catch (e) { scopeError = e.message || String(e); scope = null; }
     if (loadKey !== key) return;
+    Checks.ciWaitFor(ui.source).then(w => { if (loadKey === key) { wait = w; later(); } }, () => {});
   }
   for (const lib of grid().libs) {
     datas[lib] = {};
@@ -112,11 +115,11 @@ function gridHtml() {
     const { rows, hidden } = Checks.prRowsOf(lib, langs, ui.all ? null : scope);
     const out = rows.map(row => ({
       label: row.name, lines: scope ? 2 : row.lines, attrs: `data-open="${row.page}" data-lib="${escHtml(lib)}"`,
-      cells: langs.map(lang => ({ cell: Checks.prCellOf(Checks.summaries, datas[lib] || {}, mains[lib], lib, lang, row, scope), attrs: `data-open="${row.page}"` })),
+      cells: langs.map(lang => ({ cell: Checks.prCellOf(Checks.summaries, datas[lib] || {}, mains[lib], lib, lang, row, scope, wait), attrs: `data-open="${row.page}"` })),
     }));
-    if (hidden) out.push({ fold: `▸ ${Checks.plural(hidden, "more check")}: ${changes(lib) ? "this PR doesn't touch what they check"
-      : `this PR changes no ${lib} code, so only its test servers and fuzz matter`}`,
-      attrs: `data-toggle="all"` });
+    // The fold says why its rows are hidden in its tooltip only.
+    const why = () => changes(lib) ? "This PR doesn't touch what they check." : `This PR changes no ${lib} code, so only its test servers and fuzz matter.`;
+    if (hidden) out.push({ fold: `▸ ${Checks.plural(hidden, "more check")}`, attrs: `data-toggle="all" title="${escHtml(why())}"` });
     return { lib, rows: out };
   });
   return Checks.gridHtml({ langs, lang: ui.lang, named: libs.length > 1 || !ui.lib, blocks });
