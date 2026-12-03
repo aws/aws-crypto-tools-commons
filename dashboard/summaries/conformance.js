@@ -47,10 +47,12 @@ function rustPath(f) {
   return member && !base.endsWith("::" + member) ? `${base}::${member}` : base;
 }
 
-// The parts of a findings.json entry the page shows. status is accepted, proposed, deferred or open.
+// The parts of a findings.json entry the page shows. status is accepted, proposed, deferred or open. The
+// tool adds source (where the Rust item is), model (the shape's Smithy text and file) and documented (the
+// config.toml entry that records why it differs) when it can; each is null when it doesn't.
 const slim = f => ({ id: f.id, check: f.check, subject: f.subject || "", message: f.message || "", expected: f.expected || "",
-  observed: f.observed || "", path: rustPath(f), rust_type: f.rust_type || "", rust_member: f.rust_member || "",
-  status: f.status || "open", accepted: f.accepted || "" });
+  observed: f.observed || "", path: rustPath(f), where: f.where || "", rust_type: f.rust_type || "", rust_member: f.rust_member || "",
+  status: f.status || "open", accepted: f.accepted || "", source: f.source || null, model: f.model || null, documented: f.documented || null });
 
 // One smithy-conformance-<crate> artifact's report.md and findings.json.
 function parseArtifact(text, findings) {
@@ -63,7 +65,7 @@ async function readReport(repo, art) {
   return cachedArtifact(repo, art, () => {}, async (zip, entries) => {
     const md = entries.find(x => x.name.endsWith("report.md")), fj = entries.find(x => x.name.endsWith("findings.json"));
     return parseArtifact(md ? await zipText(zip, md) : "", fj ? JSON.parse(await zipText(zip, fj)) : []);
-  }, "conf2");
+  }, "conf3");
 }
 
 // Each kind of check in plain words. A kind not named here shows its name with spaces.
@@ -89,6 +91,109 @@ const CHECK_WORDS = {
 };
 const checkWords = check => CHECK_WORDS[check] || String(check || "").replace(/[._]/g, " ");
 
+// ---------- a difference as code ----------
+// Each difference shows as two short blocks of code, the model's above the Rust code's, so a reader sees
+// what the model says and what the crate has, with the part that differs marked. A block is a list of
+// lines, and a line a list of parts: a plain string, or [kind, text] where kind is "hi" for the part that
+// differs and "dim" for a comment, like "// no get_kms_key_id()".
+
+// A finding's subject in pieces. "materialProviders#CreateAwsKmsKeyringInput$kmsClient#kms_client" is the
+// kmsClient member of the CreateAwsKmsKeyringInput shape, checked on the Rust method kms_client.
+function parseSubject(subject) {
+  const m = String(subject || "").match(/^([^#$]+)#([^#$]+)(?:\$([^#]+))?(?:#(.+))?$/);
+  return m ? { ns: m[1], shape: m[2], member: m[3] || "", method: m[4] || "" } : { ns: "", shape: subject || "", member: "", method: "" };
+}
+
+// The shape the model's member targets, from the finding's message, like KmsClientReference from
+// "`kms_client` should take materialProviders#KmsClientReference values". Option<> and & are Rust's, not
+// the model's, so they are left off.
+function modelTarget(f) {
+  const m = String(f.message || "").match(/(?:should take|should return|targets|should carry one) ([&\w.#<>]+)/);
+  if (!m) return "";
+  return m[1].replace(/^&/, "").replace(/^Option</, "").replace(/>$/, "").replace(/^[\w.]+#/, "");
+}
+
+// The Rust type a finding is on, by its short name, and the method, member or variant it is about.
+const rustTypeOf = f => f.rust_type || (f.where || "").split("::").pop() || "";
+const rustMemberOf = f => f.rust_member || parseSubject(f.subject).method || parseSubject(f.subject).member;
+// observed for a variant reads like "['KmsKeyArn']": the types the variant holds.
+const heldTypes = s => String(s || "").replace(/[[\]']/g, "");
+
+function modelCode(f) {
+  const { shape, member } = parseSubject(f.subject), target = modelTarget(f);
+  const at = member ? `${shape}.${member}` : shape;
+  // A member and the shape it targets, with the target marked; with no target, the member is what differs.
+  const typed = target ? [`${at}: `, ["hi", target]] : member ? [`${shape}.`, ["hi", member]] : [["hi", shape]];
+  switch (f.check) {
+    case "member_extra":
+    case "variant_extra": return [[shape, ["dim", `  // no ${rustMemberOf(f)}`]]];
+    case "doc_missing": return [...String(f.expected).split("\n").map(l => [["hi", `/// ${l.trim()}`]]), [at]];
+    case "type_missing":
+    case "client_missing":
+    case "config_missing": return [[["hi", shape]]];
+    case "default_with_required": {
+      const req = (String(f.message).match(/but (\w+) is required/) || [])[1] || member;
+      return [[`${shape}.`, ["hi", req], ["dim", "  // required"]]];
+    }
+  }
+  if (String(f.check).startsWith("lint.")) return [[["dim", "// not in the model: a rule for public Rust code"]]];
+  return [typed];
+}
+
+function rustCode(f) {
+  const t = rustTypeOf(f), m = rustMemberOf(f), obs = f.observed;
+  switch (f.check) {
+    case "setter_type": return [[`${t}::${m}(self, input: `, ["hi", obs], ") -> Self"]];
+    case "getter_type": return [[`${t}::${m}(&self) -> `, ["hi", obs]]];
+    case "member_type": return [[`${t}.${m}: `, ["hi", obs]]];
+    case "variant_type": return [[`${t}::${m}(`, ["hi", heldTypes(obs)], ")"]];
+    case "builder_method_missing":
+    case "operation_input_missing": return [[t, ["dim", `  // no ${m}()`]]];
+    case "member_missing": return [[t, ["dim", `  // no ${m}`]]];
+    case "variant_missing": return [[t, ["dim", `  // no ${m} variant`]]];
+    case "member_extra": return [[`${t}.`, ["hi", m]]];
+    case "variant_extra": return [[`${t}::`, ["hi", m]]];
+    case "doc_missing": return [[["dim", "// no doc comment"]], [f.rust_member ? `${t}::${m}` : t || f.path]];
+    case "type_missing":
+    case "client_missing":
+    case "config_missing": return [[["dim", `// no ${f.rust_type || parseSubject(f.subject).shape}`]]];
+    case "default_with_required": {
+      const req = (String(f.message).match(/but (\w+) is required/) || [])[1] || "";
+      return [[["hi", `${t}::default()`], ...(req ? [["dim", `  // leaves ${req} empty`]] : [])]];
+    }
+    case "lint.positional_constructor": return [[`${t}::${m}(`, ["hi", obs.replace(/\s*->.*$/, "")], ")"]];
+    case "lint.debug": return [[`pub struct ${t}`, ["dim", "  // no Debug"]]];
+    case "lint.const_fn": return [["pub ", ["hi", "const"], ` fn ${t}::${m}()`]];
+  }
+  return [[f.path || t, ...(obs ? [": ", ["hi", obs]] : [])]];
+}
+
+// A finding's two blocks. The config entry that documents a difference can hold a hand-written example
+// of each side, which says it better than lines made from the finding, so those win when both are there.
+function codeOf(f) {
+  const d = f.documented;
+  if (d && d.example_strict && d.example_ours) {
+    const lines = s => String(s).replace(/\n+$/, "").split("\n").map(l => [l]);
+    return { model: lines(d.example_strict), rust: lines(d.example_ours), example: true };
+  }
+  const model = f.model && f.model.shape ? String(f.model.shape).split("\n").map(l => [l]) : modelCode(f);
+  return { model, rust: rustCode(f), example: false };
+}
+
+// What a difference is, in a few plain words, for the top line of its card. A missing builder method
+// named get_ is a getter; any other is a setter.
+function whatWords(f) {
+  if (f.check === "builder_method_missing") return /^get_/.test(rustMemberOf(f)) ? "missing getter" : "missing setter";
+  return SHORT_WORDS[f.check] || checkWords(f.check);
+}
+const SHORT_WORDS = {
+  setter_type: "setter takes a different type", getter_type: "getter returns a different type",
+  member_type: "member has a different type", variant_type: "variant holds a different type",
+  doc_missing: "missing doc comment", member_missing: "missing member", variant_missing: "missing variant",
+  operation_input_missing: "missing input setter", type_missing: "missing type", client_missing: "missing client",
+  config_missing: "missing config", member_extra: "member the model doesn't have", variant_extra: "variant the model doesn't have",
+};
+
 // Items grouped by key, biggest group first, then by name.
 function groupBy(items, key) {
   const m = new Map();
@@ -101,9 +206,24 @@ const notAccepted = findings => findings.filter(f => f.status !== "accepted")
   .sort((a, b) => (STATUS_RANK[a.status] ?? 0) - (STATUS_RANK[b.status] ?? 0) || a.subject.localeCompare(b.subject));
 const byReason = findings => groupBy(findings.filter(f => f.status === "accepted"), f => f.accepted || "no reason given");
 const byCheck = findings => groupBy(findings, f => f.check);
+// The differences that fail the check (open and proposed ones), the deferred ones, which are tracked and
+// don't fail it, and the documented ones by reason.
+const sorted = list => list.sort((a, b) => (STATUS_RANK[a.status] ?? 0) - (STATUS_RANK[b.status] ?? 0) || a.subject.localeCompare(b.subject));
+const split = findings => ({
+  fails: sorted(findings.filter(f => f.status === "open" || f.status === "proposed")),
+  deferred: sorted(findings.filter(f => f.status === "deferred")),
+  documented: byReason(findings),
+});
 
-// The findings or questions whose shape or Rust name has the find box's text in it, ignoring case.
-const matches = (x, q) => !q || [x.subject, x.path, x.rust, x.rust_type, x.rust_member].some(s => s && s.toLowerCase().includes(q.toLowerCase()));
+// The differences a PR is about: those on a Rust item in a file it changes, and those main doesn't have.
+// files is the Set of paths the PR changes in the crate's repository, mainIds the Set of main's finding ids.
+const changedBy = (findings, files, mainIds) =>
+  findings.filter(f => (f.source && files.has(f.source.file)) || !mainIds.has(f.id));
+
+// The findings or questions whose shape, Rust name or kind of check has the find box's text in it,
+// ignoring case. "doc comment" finds every missing doc comment.
+const matches = (x, q) => !q || [x.subject, x.path, x.rust, x.rust_type, x.rust_member, x.check && whatWords(x), x.check && checkWords(x.check), x.kind]
+  .some(s => s && s.toLowerCase().includes(q.toLowerCase()));
 const find = (items, q) => items.filter(x => matches(x, q));
 
 // A finding's status as a cell: open fails, proposed and deferred warn, accepted is an exception.
@@ -194,7 +314,8 @@ function gridOf(scope, lib = "", lang = "") {
 }
 
 const summary = { load, cells, gridOf, runUrl, resultOf, crateTitle, crateCell, parseReport, parseArtifact, rustPath,
-  checkWords, notAccepted, byReason, byCheck, find, statusCell, groupCell, describe };
+  checkWords, whatWords, notAccepted, byReason, byCheck, split, changedBy, find, statusCell, groupCell, describe,
+  parseSubject, modelTarget, codeOf };
 if (typeof module !== "undefined") module.exports = summary;
 else Checks.summaries.conformance = summary;
 })();

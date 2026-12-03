@@ -334,3 +334,49 @@ aside.code-pane { cursor:auto; }
 /* All checks: a cell with no results while the PR's CI is still running. Like a loading cell, with no spinner. */
 .v-ci { color:var(--dim); background:var(--panel); }
 .legend i.v-ci { border:1px dashed var(--dim); }
+/* Conformance */
+/* The Smithy conformance page: each difference is a card, its top line what differs and its result, then the
+   model's code above the Rust code with the part that differs marked. */
+.conformance-page #find { width:340px; }
+.conformance-page #filters { margin:16px 0 8px; }
+.conformance-page .cf-list { max-width:1100px; margin-bottom:20px; }
+.conformance-page .cf-crate { display:flex; gap:10px; align-items:center; margin:14px 0 6px; font-size:13px; }
+.conformance-page .cf-crate .cell { min-width:80px; }
+.conformance-page .cf-h { font-size:14px; margin:16px 0 8px; display:flex; align-items:baseline; gap:8px; }
+.conformance-page .cf-h.fail { color:#ffa198; }
+.conformance-page .cf-h.warn { color:#e3b341; }
+.conformance-page .cf-h.doc { color:#79c0ff; }
+.conformance-page .cf-h small { font-weight:400; font-size:12px; }
+.conformance-page .tw { display:inline-block; width:14px; color:var(--dim); }
+.conformance-page .cf-ok { color:#56d364; margin:12px 0 4px; }
+.conformance-page .cf-group { padding:5px 8px; border-bottom:1px solid #1c2029; display:flex; gap:8px; align-items:baseline; }
+.conformance-page .cf-group small { margin-left:auto; }
+.conformance-page .cf-group:hover, .conformance-page .cf-h[data-toggle]:hover, .conformance-page .cf-fold:hover { background:rgba(56,139,253,.08); }
+.conformance-page .cf-in { padding:4px 0 6px 22px; }
+.conformance-page .cf-fold { color:var(--dim); padding:6px 8px; margin-top:8px; }
+.conformance-page .cf-card { background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:8px 10px; margin:0 0 8px; }
+.conformance-page .cf-top { display:flex; align-items:center; gap:10px; margin-bottom:6px; }
+.conformance-page .cf-what { font-weight:600; }
+.conformance-page .cf-chip { font-size:11px; padding:1px 8px; border-radius:9px; white-space:nowrap; color:#fff; }
+.conformance-page .cf-chip.fail { background:rgba(218,54,51,.62); }
+.conformance-page .cf-chip.warn { background:rgba(210,153,34,.42); }
+.conformance-page .cf-chip.doc { background:rgba(56,139,253,.35); }
+.conformance-page .cf-code { border:1px solid var(--line); border-radius:4px; background:var(--bg); }
+.conformance-page .cf-side { display:flex; align-items:flex-start; gap:10px; padding:4px 8px; }
+.conformance-page .cf-side + .cf-side { border-top:1px solid var(--line); }
+.conformance-page .cf-lab { flex:none; width:42px; color:var(--faint); font-size:11px; padding-top:2px; }
+.conformance-page .cf-side pre { flex:1; margin:0; white-space:pre-wrap; overflow-wrap:anywhere; font-size:12px; color:var(--text); }
+.conformance-page .cf-side pre .hi { background:rgba(210,153,34,.28); color:#ffdf8a; border-radius:2px; padding:0 2px; }
+.conformance-page .cf-side pre .dim { color:var(--dim); }
+.conformance-page .cf-at { flex:none; display:flex; gap:10px; font-size:12px; padding-top:1px; }
+.conformance-page .cf-why { margin-top:6px; padding:6px 10px; border-left:3px solid var(--blue); background:rgba(56,139,253,.08); border-radius:0 4px 4px 0; font-size:13px; }
+.conformance-page .cf-why div + div { margin-top:3px; }
+.conformance-page .cf-q { margin-top:6px; font-size:13px; }
+/* The code pane here has no line details to open, so its lines don't take clicks. */
+.conformance-page .code-pane table.code tr[data-line] td { cursor:auto; }
+.conformance-page .code-pane table.code tr[data-line] td.ln:hover { color:inherit; text-decoration:none; }
+.conformance-page .code-pane table.code tr[data-line]:not(.here):hover td.src { background:none; }
+.conformance-page .code-pane .code-head > .dim:last-child { display:none; }
+.conformance-page .cf-short { padding:6px 10px; }
+.conformance-page .cf-short .cf-top { margin-bottom:2px; }
+.conformance-page .cf-short .cf-q { margin-top:0; }
