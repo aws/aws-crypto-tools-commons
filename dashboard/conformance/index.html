@@ -166,6 +166,8 @@ const codeHtml = lines => lines.map(lineHtml).join("\n");
 // "GitHub ↗" opens it on GitHub.
 function linksHtml(repo, sha, file, line, end) {
   if (!repo || !file) return "";
+  // The tool names a model's repository by its URL; the code pane and the links take owner/repo.
+  repo = repo.replace(/^https:\/\/github\.com\//, "").replace(/(\.git)?\/?$/, "");
   const lines = line ? ` data-line="${line}" data-end="${end || line}"` : "";
   const name = `${file.split("/").pop()}${line ? `:${line}` : ""}`;
   return `<span class="cf-at"><a data-code="${esc(file)}" data-repo="${esc(repo)}" data-sha="${esc(sha || "HEAD")}"${lines} title="${esc(file)}">${esc(name)}</a>`
