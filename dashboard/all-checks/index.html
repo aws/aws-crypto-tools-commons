@@ -45,23 +45,29 @@ const $ = id => document.getElementById(id);
 // all: show every check of a PR's code, also those the PR doesn't touch.
 const ui = { lib: Checks.readLibrary(), lang: Checks.readLanguage(), source: readSource(), all: Checks.readAll() };
 // What each summary read, by library: datas[lib][summary id], and for a PR mains[lib][summary id], what it
-// read on main to compare with. scope is Checks.prScope's for a PR: undefined while it is read, null on main.
-let datas = {}, mains = {}, loadKey = null, scope = null, scopeError = null;
+// read on the PR's parent to compare with. parent is Checks.parentOf's answer: the branch the PR merges
+// into, main or the PR it is stacked on. scope is Checks.prScope's for a PR: undefined while it is read,
+// null on main. wait is Checks.ciWaitFor's answer for a PR, so cells with no results yet say "CI running"
+// until its CI is done.
+let datas = {}, mains = {}, parent = null, loadKey = null, scope = null, scopeError = null, wait = null;
 
 async function load() {
   const key = ui.lib + "|" + ui.lang + "|" + ui.source;
   if (key === loadKey) return draw();
   loadKey = key;
-  datas = {}; mains = {};
+  datas = {}; mains = {}; parent = null;
   scope = ui.source ? undefined : null;
   scopeError = null;
+  wait = null;
   draw();
   if (!token()) return;
   if (ui.source && !Checks.parsePR(ui.source)) return draw();
   if (ui.source) {
     // Without the PR's files, the grid shows all the code.
     try { scope = await Checks.prScope(ui.source); } catch (e) { scopeError = e.message || String(e); scope = null; }
+    if (scope) parent = await Checks.parentOf(ui.source).catch(() => ({ source: "", label: "main" }));
     if (loadKey !== key) return;
+    Checks.ciWaitFor(ui.source).then(w => { if (loadKey === key) { wait = w; later(); } }, () => {});
   }
   for (const lib of grid().libs) {
     datas[lib] = {};
@@ -69,10 +75,10 @@ async function load() {
     for (const id of Checks.SUMMARIES) {
       const update = data => { if (loadKey === key) { datas[lib][id] = data; later(); } };
       Checks.summaries[id].load(lib, ui.source, update).then(update, e => update({ error: e.message || String(e) }));
-      // Main's results of the same code, to say which of the PR's results are new.
+      // The parent's results of the same code, to say which of the PR's results are new.
       if (!scope) continue;
       const main = data => { if (loadKey === key) { mains[lib][id] = data; later(); } };
-      Checks.summaries[id].load(lib, "", main).then(main, () => {});
+      Checks.summaries[id].load(lib, parent.source, main).then(main, () => {});
     }
   }
   draw();
@@ -99,24 +105,24 @@ function draw() {
   const toggle = ui.source ? Checks.allToggleHtml(ui.all) : "";
   if (scope === undefined) return void ($("body").innerHTML = toggle + `<div class="note"><i class="spin"></i>Reading what the PR changes…</div>`);
   $("body").innerHTML = toggle + (scopeError ? `<div class="errors">Couldn't read what the PR changes: ${escHtml(scopeError)}</div>` : "") + gridHtml();
-  $("side").innerHTML = Side.html({ source: ui.source, lang: ui.lang, impls: grid().impls, datas, onRead: later });
+  $("side").innerHTML = Side.html({ source: ui.source, lang: ui.lang, impls: grid().impls, datas, mains, parent, onRead: later });
 }
 
 function gridHtml() {
   const { libs, langs } = grid();
   if (!libs.length) return `<div class="note">${ui.source ? "This PR changes none of the libraries' code." : "No code of this library in this language."}</div>`;
   // On a PR, a library's block shows the checks that matter for the code the PR changes or tests, each
-  // against main; a line stands for the rest, and a click on it shows them.
+  // against the PR's parent; a line stands for the rest, and a click on it shows them.
   const changes = lib => langs.some(l => scope.changed.has(lib + "|" + l));
   const blocks = libs.map(lib => {
     const { rows, hidden } = Checks.prRowsOf(lib, langs, ui.all ? null : scope);
     const out = rows.map(row => ({
       label: row.name, lines: scope ? 2 : row.lines, attrs: `data-open="${row.page}" data-lib="${escHtml(lib)}"`,
-      cells: langs.map(lang => ({ cell: Checks.prCellOf(Checks.summaries, datas[lib] || {}, mains[lib], lib, lang, row, scope), attrs: `data-open="${row.page}"` })),
+      cells: langs.map(lang => ({ cell: Checks.prCellOf(Checks.summaries, datas[lib] || {}, mains[lib], lib, lang, row, scope, wait, parent || "main"), attrs: `data-open="${row.page}"` })),
     }));
-    if (hidden) out.push({ fold: `▸ ${Checks.plural(hidden, "more check")}: ${changes(lib) ? "this PR doesn't touch what they check"
-      : `this PR changes no ${lib} code, so only its test servers and fuzz matter`}`,
-      attrs: `data-toggle="all"` });
+    // The fold says why its rows are hidden in its tooltip only.
+    const why = () => changes(lib) ? "This PR doesn't touch what they check." : `This PR changes no ${lib} code, so only its test servers and fuzz matter.`;
+    if (hidden) out.push({ fold: `▸ ${Checks.plural(hidden, "more check")}`, attrs: `data-toggle="all" title="${escHtml(why())}"` });
     return { lib, rows: out };
   });
   return Checks.gridHtml({ langs, lang: ui.lang, named: libs.length > 1 || !ui.lib, blocks });

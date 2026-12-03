@@ -199,6 +199,9 @@ const filesUnder = dir => [...dir.files, ...dir.dirs.flatMap(filesUnder)];
 // Whether a click on a cell can explain it: "—", "none", and a cell that says the same for every file
 // have nothing more to show.
 const explains = cell => !!cell && !WHOLE.has(cell.state) && cell.text !== "—" && cell.text !== "none";
+// Whether a cell finds something short of all good, or couldn't be read: the code pane names only these
+// under a file's name.
+const saysSomething = cell => !!cell && (cell.state === "err" || (explains(cell) && cell.state !== "pass"));
 // Worst line coverage first; what coverage counts nothing in goes last, then by name.
 const lineShare = x => x.counts.cov && x.counts.cov.total ? x.counts.cov.b / x.counts.cov.total : 2;
 const byWorstLines = (a, b) => lineShare(a) - lineShare(b) || (a.name || a.f).localeCompare(b.name || b.f);
@@ -285,7 +288,7 @@ function lineMarks(file) {
   return out;
 }
 
-const Tree = { COLUMNS, columnsOf, repoPath, collect, buildTree, findDir, filesUnder, explains, addCounts, emptyCounts, byWorstLines, cellsOf, lineMarks };
+const Tree = { COLUMNS, columnsOf, repoPath, collect, buildTree, findDir, filesUnder, explains, saysSomething, addCounts, emptyCounts, byWorstLines, cellsOf, lineMarks };
 if (node) module.exports = Tree;
 else window.CodeTree = Tree;
 })();

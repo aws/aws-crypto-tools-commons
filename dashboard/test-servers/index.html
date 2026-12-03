@@ -18,15 +18,10 @@
 
   .desc-toggle > summary { padding:0; }
   .desc-toggle .desc { color:var(--dim); font-weight:400; font-size:11px; padding:2px 0 2px 16px; }
-  .combos tbody th { white-space:normal; max-width:320px; }
-  .chip { display:inline-block; padding:0 6px; margin:1px 2px; border-radius:8px; background:var(--bg); border:1px solid var(--line); font-weight:400; }
-  .chip.me { border-color:var(--blue); color:var(--blue); }
-  .cbar { color:var(--dim); font-size:12px; white-space:nowrap; padding:0 6px; }
-  .cbar i { display:inline-block; height:9px; background:var(--blue); border-radius:2px; vertical-align:middle; }
   details.fold > summary { font-size:14px; font-weight:600; margin-top:22px; }
   details.fold > summary small { font-weight:400; }
 
-  /* The test tree in the side pane: class > method > case, a dot per server. */
+  /* The side pane's folds. */
   .pane h3 { font-size:15px; }
   details { margin:1px 0; }
   details > summary { cursor:pointer; padding:3px 6px; border-radius:4px; list-style:none; display:flex; align-items:center; gap:8px; }
@@ -34,29 +29,53 @@
   details > summary::before { content:"▸"; color:var(--dim); width:10px; flex:none; }
   details[open] > summary::before { content:"▾"; }
   details > summary:hover { background:var(--bg); }
+  details.pfold > summary { font-size:13px; font-weight:600; margin-top:14px; padding-left:0; }
+  details.pfold > summary small { font-weight:400; color:var(--dim); }
   .label { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .kids { margin-left:16px; border-left:1px dashed var(--line); padding-left:6px; }
-  .count { margin-left:auto; display:flex; gap:4px; flex-wrap:wrap; justify-content:flex-end; color:var(--dim); font-size:12px; font-variant-numeric:tabular-nums; }
-  .test { display:flex; gap:8px; align-items:center; padding:2px 6px 2px 24px; border-radius:4px; cursor:pointer; }
-  .test:hover { background:var(--bg); }
+
+  /* The side pane's tests: a heading per spec section, then a line per test with its name (cut with …,
+     its title has all of it), its result, and "lines ↗" at the right. The result is one chip, or with no
+     language picked a square per server, each in a slot as wide as the server's name over the list. */
+  .sect { display:flex; gap:8px; justify-content:space-between; font-size:13px; font-weight:600; margin:12px 0 2px; padding:0 6px; }
+  .sect small { font-weight:400; color:var(--dim); }
+  .sect > span:last-child { font-weight:400; font-size:12px; color:var(--dim); }
+  .sect > span.bad { color:#ffa198; }
+  .sect > span.warn { color:#e3b341; }
+  .test { display:flex; gap:8px; align-items:center; padding:2px 6px; border-radius:4px; cursor:pointer; }
+  .test:hover, .test.open { background:var(--bg); }
   .test.hit { outline:2px solid var(--blue); outline-offset:-2px; background:var(--bg); }
-  .testinfo li.hit { color:var(--blue); font-weight:600; }
-  .test .label, .mlabel { font-family:ui-monospace, monospace; font-size:12px; flex:1; }
-  .dots { display:flex; gap:3px; flex:none; }
+  .test .label { font-family:ui-monospace, monospace; font-size:12px; flex:1 1 auto; min-width:0; }
+  .test .ran { flex:none; width:52px; text-align:right; font-size:11px; }
+  .test .pill { flex:none; }
+  .test.langhead { cursor:auto; font-size:11px; color:var(--dim); padding-top:6px; }
+  .test.langhead:hover { background:none; }
+  .dots { display:flex; flex:none; }
+  .slot { width:56px; display:flex; justify-content:center; overflow:hidden; white-space:nowrap; }
   .dot { width:14px; height:14px; border-radius:3px; }
-  .dot.focus { outline:2px solid var(--blue); outline-offset:1px; }
-  .d-pass { background:var(--green); } .d-fail { background:var(--red); } .d-warn { background:var(--amber); }
-  .d-skip { background:var(--faint); } .d-notrun { background:var(--raised); }
-  .dotsHead { display:flex; gap:3px; justify-content:flex-end; font-size:10px; color:var(--dim); padding-right:6px; }
-  .dotsHead span { width:14px; writing-mode:vertical-rl; transform:rotate(180deg); height:64px; }
-  .dotsHead span.focus { color:var(--blue); }
-  .testinfo { margin:2px 0 8px 24px; padding:8px 10px; background:var(--bg); border:1px solid var(--line); border-radius:6px; font-size:12px; }
-  .testinfo pre { margin:6px 0 0; white-space:pre-wrap; color:#ffa198; }
-  .testinfo ul { margin:4px 0; padding-left:18px; }
+  .d-pass { background:var(--green); } .d-fail { background:var(--red); } .d-bug { background:var(--amber); }
+  .d-skip, .d-na { background:var(--faint); } .d-notrun { background:var(--raised); }
   .pill { font-size:11px; padding:1px 7px; border-radius:10px; border:1px solid var(--line); color:var(--dim); white-space:nowrap; }
-  .pill.bad { color:#ffa198; border-color:var(--red); }
-  .pill.warn { color:#e3b341; border-color:var(--amber); }
-  .more { padding:4px 24px; color:var(--blue); cursor:pointer; font-size:12px; }
+  .pill.bad, .pill.st-fail { color:#ffa198; border-color:var(--red); }
+  .pill.st-bug { color:#e3b341; border-color:var(--amber); }
+  .pill.st-pass { color:#7ee787; border-color:var(--green); }
+  .more { padding:4px 6px; color:var(--blue); cursor:pointer; font-size:12px; }
+
+  /* A test's box under its line. */
+  .testinfo { margin:2px 0 8px 12px; padding:6px 10px; background:var(--bg); border:1px solid var(--line); border-radius:6px; font-size:12px; }
+  .testinfo > div + div, .testinfo > pre { margin-top:4px; }
+  .testinfo pre { margin:0; white-space:pre-wrap; color:#ffa198; }
+  /* A rule's text shows two lines at most; its title has all of it. */
+  .testinfo .rule { display:flex; gap:8px; align-items:flex-start; color:var(--text); }
+  .testinfo .rule > span { flex:1; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .testinfo .rule > a { flex:none; }
+  .testinfo .bug { color:#e3b341; }
+  .testinfo .bug[title] { cursor:help; }
+  .testinfo .hit { color:var(--blue); font-weight:600; }
+
+  /* The "duvet" chip after the name of a test in a pair's runs, which aren't grouped by what they cite. */
+  .duvet-chip { flex:none; margin-right:auto; font-size:10px; line-height:14px; padding:0 5px; border-radius:7px;
+    border:1px solid var(--blue); color:var(--blue); }
+  .test .label:has(+ .duvet-chip) { flex:0 1 auto; }
 
   /* What each language was built from, under the grid. */
   .built { border-collapse:collapse; font-size:12px; margin:4px 0 12px; }
@@ -67,32 +86,21 @@
   .mark { color:var(--amber); cursor:help; }
   .mark.off { visibility:hidden; }
 
-  /* The side pane's cells that list their runs, the picked one, and the list. */
+  /* The side pane's cells that open something, and the runs of a pair's cell, under the pairs. */
   .pane td[data-runs], .pane td[data-pick-f] { cursor:pointer; }
   .pane td[data-runs] > .cell:hover, .pane td[data-pick-f] > .cell:hover { outline:2px solid var(--blue); outline-offset:-2px; }
-  .pairs th.me { color:var(--blue); font-weight:700; }
-  .runcls { font-size:12px; color:var(--dim); margin:8px 0 2px; font-family:ui-monospace, monospace; }
-  .run { display:flex; gap:6px; align-items:baseline; flex-wrap:wrap; padding:2px 6px 2px 12px; border-radius:4px; cursor:pointer; }
-  .run:hover { background:var(--bg); }
-  .run .label { font-family:ui-monospace, monospace; font-size:12px; flex:1 1 220px; }
-  .run .why { flex-basis:100%; color:var(--dim); font-size:11px; padding-left:8px; }
-  .run .why.bad { color:#ffa198; }
-  details.pfold > summary { font-size:13px; font-weight:600; margin-top:14px; padding-left:0; }
-  details.pfold > summary small { font-weight:400; color:var(--dim); }
-
-  /* The "duvet" chip after the name of a test that cites the spec. The name gives up its room to the
-     chip, so the chip sits right after it and the dots and pills stay where they are. */
-  .duvet-chip { flex:none; margin-right:auto; font-size:10px; line-height:14px; padding:0 5px; border-radius:7px;
-    border:1px solid var(--blue); color:var(--blue); }
-  .test .label:has(+ .duvet-chip), .run .label:has(+ .duvet-chip) { flex:0 1 auto; }
-  .run .ran { font-size:11px; }
+  .runs { margin:6px 0 4px; padding:4px 0; border:1px solid var(--line); border-radius:6px; }
+  .runs-head { display:flex; justify-content:space-between; align-items:center; font-size:12px; font-weight:600; padding:0 6px 2px; }
+  .runs-head .x { background:none; border:0; color:var(--dim); font-size:16px; cursor:pointer; padding:0 2px; }
 
   /* The code pane here shows the lines one test ran, so its legend of every check's marks and its hint
      about clicking a line say nothing, and a line's number does nothing on a click. */
-  .code-pane .code-head .legend, .code-pane .code-head > div.dim:last-child { display:none; }
+  .code-pane .pane-top { display:none; }
   .code-pane table.code tr[data-line] td.ln, .code-pane table.code tr[data-line] td.mk { cursor:auto; }
   .code-pane table.code tr[data-line] td.ln:hover { color:var(--dim); text-decoration:none; }
   .code-pane .ran-files { margin:4px 0 0; padding-left:18px; max-height:110px; overflow:auto; }
+  /* With windows stacked, each test's list of files takes less of its window. */
+  .code-pane .code-win:not(:only-child) .ran-files { max-height:44px; }
 </style>
 </head>
 <body class="fill">
@@ -148,20 +156,23 @@ const { fmt, plural } = Checks;
 
 // all: on a PR, show every feature, also those with the same result as on main.
 const ui = { lib: Checks.readLibrary(), lang: Checks.readLanguage(), source: readSource(), all: Checks.readAll(),
-  sel: null, reason: null, search: "", onlyProblems: false, onlyCited: false, open: new Set(), openCase: null, shown: {}, unsupOpen: false,
+  sel: null, reason: null, search: "", onlyProblems: false, onlyCited: false, openCase: null, shown: {}, unsupOpen: false,
   // runs: the side pane cell whose runs are listed; folds: the side pane's folds that are open.
   runs: null, folds: new Set() };
 // datas[lib] is what the test server summary read for a library, and for a PR mains[lib] is what it read on
-// main to compare with. scope is Checks.prScope's for a PR: undefined while it is read, null on main.
-// S is the picked library's run, once it is read, and M is main's run of it.
-let datas = {}, mains = {}, loadKey = null, scope = null, scopeError = null, S = null, M = null;
+// the PR's parent to compare with: parent is Checks.parentOf's answer, main or the PR it is stacked on.
+// scope is Checks.prScope's for a PR: undefined while it is read, null on main.
+// S is the picked library's run, once it is read, and M is the parent's run of it.
+let datas = {}, mains = {}, parent = null, loadKey = null, scope = null, scopeError = null, S = null, M = null;
+// The parent's name in the page's words, like "#179".
+const parentName = () => Checks.labelOf(parent);
 // branches maps a repository that S's servers were built from to its default branch, once it is read.
 let branches = {};
 // What S's tests ran and what they cite, read once S is (readTestExtras). Each is undefined while it is
 // read and {error} when that failed. ran maps a case's id to its per-test coverage records, one per
 // server or pair that wrote one; cites maps a case's id to the spec sections its duvet test annotations
-// name (the summary's citesOf).
-let ran, cites;
+// name (the summary's citesOf), and quotes to the requirement text each of those quotes (quotesOf).
+let ran, cites, quotes;
 
 // ---------- the deep link ----------
 // Another page can open this one at one test with ?test=, named the way per-test coverage names it:
@@ -191,16 +202,11 @@ function openLink() {
   reveal(c, labels);
 }
 
-// Opens one case in the side pane's tree, marks it and its servers' lines (labels: one server, or the
-// encryptor and decryptor of a pair), opens its results and scrolls to it.
+// Opens one case's box in the side pane's tests, marks its line and its servers' result (labels: one
+// server, or the encryptor and decryptor of a pair), and scrolls to it. listHtml shows the marked line
+// even past "Show N more".
 function reveal(c, labels) {
-  const { cases, key } = paneCases();
-  // The keys renderTree gives the case's class and method, so both are open, and the tree's fold too.
-  const ck = key + "|" + c.c, mk = ck + "|" + c.m;
-  ui.open.add(ck); ui.open.add(mk); ui.folds.add("tree");
-  const at = cases.filter(x => x.c === c.c && x.m === c.m).indexOf(c);
-  if (at >= 200) ui.shown[mk] = at + 1;
-  ui.openCase = c.id; ui.hit = { id: c.id, labels };
+  ui.openCase = "t" + c.id; ui.hit = { id: c.id, labels };
   requestAnimationFrame(() => {
     const row = $("pane").querySelector && $("pane").querySelector(`[data-case="${c.id}"]`);
     if (row) scrollPane(row, $("pane").clientHeight / 2);
@@ -228,7 +234,7 @@ async function load() {
   const key = ui.lib + "|" + ui.source;
   if (key === loadKey) return draw();
   loadKey = key;
-  datas = {}; mains = {}; S = null; M = null; branches = {}; ran = undefined; cites = undefined; records.length = 0;
+  datas = {}; mains = {}; parent = null; S = null; M = null; branches = {}; ran = undefined; cites = undefined; quotes = undefined; records.length = 0;
   scope = ui.source ? undefined : null;
   scopeError = null;
   // A click on the library's Test servers cell while it loads opens its pane once it is read.
@@ -240,6 +246,7 @@ async function load() {
   if (ui.source) {
     // Without the PR's files, the grid shows all the code.
     try { scope = await Checks.prScope(ui.source); } catch (e) { scopeError = e.message || String(e); scope = null; }
+    if (scope) parent = await Checks.parentOf(ui.source).catch(() => ({ source: "", label: "main" }));
     if (loadKey !== key) return;
   }
   for (const lib of Checks.gridOf(scope && scope.all, ui.lib).libs) {
@@ -250,7 +257,7 @@ async function load() {
       later();
     };
     T.load(lib, ui.source, update).then(update, e => update({ lib, state: "err", error: e.message || String(e) }));
-    // Main's run of the same library, to say which of the PR's results are new.
+    // The parent's run of the same library, to say which of the PR's results are new.
     if (!scope) continue;
     const main = data => {
       if (loadKey !== key) return;
@@ -258,7 +265,7 @@ async function load() {
       if (lib === ui.lib && data.state === "done" && !M) M = suiteOf(lib, data);
       later();
     };
-    T.load(lib, "", main).then(main, e => main({ lib, state: "err", error: e.message || String(e) }));
+    T.load(lib, parent.source, main).then(main, e => main({ lib, state: "err", error: e.message || String(e) }));
   }
   draw();
 }
@@ -316,9 +323,11 @@ function readTestExtras(key) {
     }
     return by;
   }).then(set(v => ran = v), set(e => ran = fail(e)));
-  T.readCitations(S.name, S.run, ui.source).then(set(v => cites = T.citesOf(S.cases, v.classes)), set(e => cites = fail(e)));
+  T.readCitations(S.name, S.run, ui.source).then(set(v => { cites = T.citesOf(S.cases, v.classes); quotes = T.quotesOf(S.cases, v.classes); }),
+    set(e => cites = fail(e)));
 }
 const citesOfCase = c => cites instanceof Map ? cites.get(c.id) : undefined;
+const quotesOfCase = c => quotes instanceof Map ? quotes.get(c.id) : undefined;
 // How many of some cases cite the spec, in words, or "" while the source is read.
 const citeCount = cases => cites instanceof Map ? `${fmt(cases.filter(citesOfCase).length)} cite the spec` : "";
 
@@ -333,14 +342,6 @@ function later() {
 // ---------- counting ----------
 const declState = (s, f, run = S) => f === NONE ? "n/a" : run.decl[s + "|" + f] || "missing";
 const counts = (c, s) => T.caseCounts(S.results, c, s);
-// [passed, failed, not supported, skipped by the other server, skipped] of some cases on one server, or
-// on every server when s is "".
-function sum(cases, s) {
-  const t = [0, 0, 0, 0, 0];
-  for (const srv of s ? [s] : S.servers) for (const c of cases) { const x = counts(c, srv); for (let i = 0; i < 5; i++) t[i] += x[i]; }
-  return t;
-}
-const bugRuns = (cases, s) => (s ? [s] : S.servers).reduce((n, srv) => n + T.bugSkips(cases, srv).runs, 0);
 
 // One feature's cell on one language: casesCell of the feature's totals on that server, like the check's
 // row. A feature the server doesn't support doesn't apply; so doesn't one its feature-config.json leaves
@@ -360,8 +361,8 @@ function featureCell(f, l, run = S) {
 const isProblem = c => c.state === "fail" || c.state === "warn";
 
 // One feature's cell on a PR. Where the PR doesn't change or test the code, the cell is faded. Else it is
-// next to main's cell with versusMain, which compares only cells with a result, so a cell with none, like
-// a feature neither run supports, is the same as main's when its state is.
+// next to the parent's cell with versusMain, which compares only cells with a result, so a cell with none,
+// like a feature neither run supports, is the same as the parent's when its state is.
 function prFeatureCell(f, l) {
   const cell = featureCell(f, l), row = Checks.ROW.tests;
   if (!scope || cell.state === "empty") return cell;
@@ -370,10 +371,10 @@ function prFeatureCell(f, l) {
   if (main && ["na", "none"].includes(cell.state) && cell.state === main.state) return { ...cell, same: true };
   // A feature that only one of the two runs tests, like one this PR adds, says so on the second line.
   if (main && cell.state !== main.state && ["na", "none"].includes(main.state))
-    return { ...cell, sub: "new on this PR", title: `${cell.title}\nmain: ${Checks.STATE_NAMES[main.state]}` };
+    return { ...cell, sub: "new on this PR", title: `${cell.title}\n${parentName()}: ${Checks.STATE_NAMES[main.state]}` };
   if (main && cell.state !== main.state && ["na", "none"].includes(cell.state) && main.text)
-    return { ...cell, sub: `main: ${main.text}`, title: `${cell.title}\nmain: ${main.text}` };
-  return Checks.versusMain(cell, main, row);
+    return { ...cell, sub: `${parentName()}: ${main.text}`, title: `${cell.title}\n${parentName()}: ${main.text}` };
+  return Checks.versusMain(cell, main, row, parent || "main");
 }
 // Whether a feature's row shows on a PR before the fold is opened.
 const differs = cells => cells.some(c => !c.same && c.state !== "empty");
@@ -405,7 +406,7 @@ function gridHtml() {
   const picked = lib => lib === ui.lib;
   const blocks = libs.map(lib => ({ lib, rows: [
     { label: row.name, lines: row.lines, attrs: picked(lib) ? `data-open="all"` : `data-pick-lib="${esc(lib)}"`,
-      cells: langs.map(lang => ({ cell: Checks.prCellOf(Checks.summaries, { tests: datas[lib] }, { tests: mains[lib] }, lib, lang, row, scope),
+      cells: langs.map(lang => ({ cell: Checks.prCellOf(Checks.summaries, { tests: datas[lib] }, { tests: mains[lib] }, lib, lang, row, scope, null, parent || "main"),
         attrs: `data-open="${picked(lib) ? "all" : "check"}"` })) },
     ...(S && S.name === lib ? featureRows(langs) : []),
   ] }));
@@ -415,8 +416,8 @@ function gridHtml() {
 }
 
 // A row per feature, under the name of its group. Only problems keeps the features with a failure or a
-// known bug in a language shown. On a PR, the features whose result is the same as on main fold into one
-// row, and a click on it shows them. Their rows wait for main's run, so they don't show and then fold.
+// known bug in a language shown. On a PR, the features whose result is the same as on its parent fold into
+// one row, and a click on it shows them. Their rows wait for the parent's run, so they don't show and then fold.
 function featureRows(langs) {
   const main = mains[S.name];
   if (scope && !M && (!main || main.state === "load")) return [];
@@ -435,7 +436,7 @@ function featureRows(langs) {
     }
     if (feats.length) rows.push({ heading: g, depth: 1 }, ...feats);
   }
-  if (same) rows.push({ fold: `▸ ${plural(same, "feature")} same as main`, depth: 1, attrs: `data-toggle="all"` });
+  if (same) rows.push({ fold: `▸ ${plural(same, "feature")} same as ${parentName()}`, depth: 1, attrs: `data-toggle="all"` });
   return rows;
 }
 
@@ -449,31 +450,29 @@ function showDetail(on) {
 function drawDetail() {
   if (!S || !ui.lib) return showDetail(false);
   showDetail(true);
-  const r = S.run, sources = [
-    Checks.commitHtml(r.repo, r.headSha),
-    Checks.runHtml({ url: r.url, at: r.createdAt, name: "test server run" }),
-  ];
+  // The run link and its age say which run this is; the loader's note says when CI is still going.
+  const r = S.run, sources = [Checks.runHtml({ url: r.url, at: r.createdAt, name: "test server run" })];
   if (r.note) sources.push(esc(r.note));
   if (!S.gateLog) sources.push("no feature-gate log, so most passing tests are under core");
-  $("dhead").innerHTML = Checks.detailHeadHtml(ui.lib, ui.lang || "all languages", sources) + builtHtml();
+  $("dhead").innerHTML = Checks.detailHeadHtml(ui.lib, ui.lang || "all languages", sources);
   $("upsetLink").href = upsetHref();
   drawSkips();
 }
 
-// What each of the grid's languages was built from, from the run's resolution-record.json: its library
-// and its server, each linked to its commit. A row that is not on main gets the grid's ⚠.
+// The grid's languages whose library or server was not built from main, from the run's
+// resolution-record.json, each part linked to its commit. Nothing shows when every language is on main.
+// It sits last under the grid, so the rows that come in once the default branches are read move nothing.
 function builtHtml() {
-  if (!S.built) return `<div class="note">This run has no resolution-record.json, so it doesn't say what each server was built from.</div>`;
-  const langs = grid().langs.filter(l => S.built[l]);
+  if (!S.built) return "";
+  const langs = grid().langs.filter(l => S.built[l] && T.offMainText(l, S.built[l], branches));
   if (!langs.length) return "";
   const part = p => p
-    ? `<a href="https://github.com/${esc(p.repo)}/commit/${esc(p.commit)}" target="_blank">${esc(p.repo.split("/")[1])} · ${esc(p.ref === "HEAD" ? "this run's checkout" : p.ref)} · ${esc(String(p.commit).slice(0, 7))}</a>`
+    ? `<a href="https://github.com/${esc(p.repo)}/commit/${esc(p.commit)}" target="_blank">${esc(p.repo.split("/")[1])} · ${esc(p.ref === "HEAD" ? "this run's checkout" : p.ref)}</a>`
     : "not in the record";
-  let h = `<table class="built"><thead><tr><th>Built from</th><th>library</th><th>server</th></tr></thead><tbody>`;
+  let h = `<h2>Not built from main</h2><table class="built"><thead><tr><th></th><th>library</th><th>server</th></tr></thead><tbody>`;
   for (const l of langs) {
     const b = S.built[l], off = T.offMainText(l, b, branches);
-    // The mark keeps its room while the default branches are read, so the table doesn't widen.
-    h += `<tr><th>${esc(l)} <span class="mark${off ? "" : " off"}"${off ? ` title="${esc(off)}"` : ""}>⚠\uFE0E</span></th><td>${part(b.library)}</td><td>${part(b.server)}</td></tr>`;
+    h += `<tr><th>${esc(l)} <span class="mark" title="${esc(off)}">⚠\uFE0E</span></th><td>${part(b.library)}</td><td>${part(b.server)}</td></tr>`;
   }
   return h + "</tbody></table>";
 }
@@ -559,9 +558,9 @@ function drawSkips() {
   const runs = (id, s) => (totals["KNOWN BUG " + id] || {})[s] || 0;
   const ids = new Set([...servers.flatMap(s => S.src[s].bugs), ...Object.keys(stale).filter(id => servers.some(s => stale[id].has(s))),
     ...Object.keys(totals).filter(r => r.startsWith("KNOWN BUG ") && servers.some(s => totals[r][s])).map(r => r.slice(10))]);
-  let h = `<h2>Known bugs</h2>`;
-  if (!ids.size) h += '<div class="note">No known bugs.</div>';
-  else {
+  let h = "";
+  if (ids.size) {
+    h += `<h2>Known bugs</h2>`;
     const sorted = [...ids].sort((a, b) => servers.reduce((n, s) => n + runs(b, s) - runs(a, s), 0) || a.localeCompare(b));
     h += `<div class="wide"><table class="grid small skiptab"><thead><tr><th></th>${servers.map(s =>
       `<th title="${esc(s)}'s bug-config.json"><a href="https://github.com/${esc(S.src[s].repo)}/blob/${esc(S.src[s].ref)}/${esc(S.src[s].bugPath)}" target="_blank">${esc(s)}</a></th>`).join("")}</tr></thead><tbody>`;
@@ -582,16 +581,22 @@ function drawSkips() {
   const rows = Object.entries(totals).filter(([r, by]) => reasonKind(r) !== "known bug" && servers.some(s => by[s]))
     .sort((a, b) => KIND_ORDER.indexOf(reasonKind(a[0])) - KIND_ORDER.indexOf(reasonKind(b[0])) || rowTotal(b[1]) - rowTotal(a[1]));
   const other = rows.filter(([r]) => reasonKind(r) === "other"), unsup = rows.filter(([r]) => reasonKind(r) === "not supported");
-  h += `<h2>Skipped for another reason</h2>` + (other.length ? skipTable(other, servers) : '<div class="note">None.</div>');
+  if (other.length) h += `<h2>Skipped for another reason</h2>` + skipTable(other, servers);
   const unsupRuns = unsup.reduce((n, [, by]) => n + servers.reduce((m, s) => m + (by[s] || 0), 0), 0);
-  h += `<details class="fold" id="unsupFold" ${ui.unsupOpen ? "open" : ""}><summary>Not supported <small>· ${plural(unsupRuns, "run")}</small></summary>`
-    + (unsup.length ? skipTable(unsup, servers) : '<div class="note">None.</div>') + `</details>`;
-  $("skips").innerHTML = h;
+  if (unsupRuns) h += `<details class="fold" id="unsupFold" ${ui.unsupOpen ? "open" : ""}><summary>Not supported <small>· ${plural(unsupRuns, "run")}</small></summary>`
+    + skipTable(unsup, servers) + `</details>`;
+  $("skips").innerHTML = h + builtHtml();
 }
 
 // ---------- the side pane ----------
+// The side pane of one feature (or, from the library's Test servers cell, of every feature): its title,
+// its result cell, the cells of its pairs, and its tests. A click on a pair's cell lists that pair's runs
+// right under the pairs (pairRunsHtml). The tests are grouped by the spec section each one cites
+// (renderTree), one line per test; a click on a test opens a box under it with the rule it cites and its
+// results (caseInfo).
+
 // The cell of some runs that one count array says: [passed, failed, not supported, skipped]. Used for the
-// tables of pairs and feature combinations, whose runs don't say why one was skipped.
+// table of pairs, whose runs don't say why one was skipped.
 function runsCell(p, f, g, k, what) {
   const title = `${what}\n${fmt(p)} passed, ${fmt(f)} failed\n${fmt(k)} skipped for a known bug or another reason\n${fmt(g)} not supported`;
   if (!p && !f && !k && g) return { state: "na", title: `${what}\nnot supported` };
@@ -600,7 +605,7 @@ function runsCell(p, f, g, k, what) {
   return { state: k ? "warn" : "pass", text: `${fmt(p)} passed`, title };
 }
 
-// Encryptor x decryptor grid for one feature's pair tests.
+// Encryptor x decryptor grid for one feature's pair tests, with the runs of the clicked cell under it.
 function pairGrid(cases) {
   const t = {};
   for (const c of cases) for (const [k, x] of Object.entries(c.p || {})) {
@@ -608,106 +613,69 @@ function pairGrid(cases) {
     for (let i = 0; i < 4; i++) a[i] += x[i];
   }
   if (!Object.keys(t).length) return "";
-  // The focused server's row and column have their names in blue.
-  const me = s => s === paneServer() ? ' class="me"' : "";
-  let h = `<h4>Who encrypts × who decrypts</h4><div class="wide"><table class="grid small pairs"><thead><tr><th title="encrypts ↓ · decrypts →">enc ↓ dec →</th>${S.servers.map(s => `<th${me(s)}>${esc(s)}</th>`).join("")}</tr></thead><tbody>`;
-  for (const e of S.servers) {
-    h += `<tr><th${me(e)}>${esc(e)}</th>`;
-    for (const d of S.servers) {
-      const x = t[e + ">" + d];
-      h += x ? runsCellHtml(runsCell(x[0], x[1], x[2], x[3], `${e} encrypts, ${d} decrypts`), x, { kind: "pair", enc: e, dec: d })
-        : Checks.cellHtml({ state: "none", title: `no test had ${e} encrypt and ${d} decrypt in this run` });
-    }
-    h += "</tr>";
+  const cell = (e, d, more = "") => {
+    const x = t[e + ">" + d];
+    return x ? runsCellHtml(runsCell(x[0], x[1], x[2], x[3], `${e} encrypts, ${d} decrypts`), x, { kind: "pair", enc: e, dec: d }, more)
+      : Checks.cellHtml({ state: "none", title: `no test had ${e} encrypt and ${d} decrypt in this run` }, more);
+  };
+  // With a server picked, only its pairs matter: one row of it encrypting and one of it decrypting, a
+  // column per server it ran with. Its pair with itself is one cell over both rows.
+  const s = paneServer();
+  if (s) {
+    const with_ = S.servers.filter(o => o !== s && (t[s + ">" + o] || t[o + ">" + s])), self = !!t[s + ">" + s];
+    if (!with_.length && !self) return "";
+    return `<h4>Pairs with ${esc(s)}</h4><div class="wide"><table class="grid small pairs"><thead><tr><th></th>${with_.map(o => `<th>${esc(o)}</th>`).join("")}${self ? "<th>itself</th>" : ""}</tr></thead><tbody>`
+      + `<tr><th>${esc(s)} encrypts</th>${with_.map(o => cell(s, o)).join("")}${self ? cell(s, s, 'rowspan="2"') : ""}</tr>`
+      + `<tr><th>${esc(s)} decrypts</th>${with_.map(o => cell(o, s)).join("")}</tr></tbody></table></div>` + pairRunsHtml(cases);
   }
-  return h + "</tbody></table></div>";
+  // Else every server that was in a pair, as a row of it encrypting and a column of it decrypting.
+  const used = S.servers.filter(x => Object.keys(t).some(k => k.split(">").includes(x)));
+  let h = `<h4>Who encrypts × who decrypts</h4><div class="wide"><table class="grid small pairs"><thead><tr><th title="encrypts ↓ · decrypts →">enc ↓ dec →</th>${used.map(x => `<th>${esc(x)}</th>`).join("")}</tr></thead><tbody>`;
+  for (const e of used) h += `<tr><th>${esc(e)}</th>${used.map(d => cell(e, d)).join("")}</tr>`;
+  return h + "</tbody></table></div>" + pairRunsHtml(cases);
 }
 
 const upsetHref = () => `upset.html?run=${encodeURIComponent(ui.source)}&lib=${encodeURIComponent(ui.lib)}&lang=${encodeURIComponent(ui.lang)}`;
 
-// UpSet-style rows: each exact feature set among this feature's tests. A combination is the exact feature
-// set the gate required of one server in one run (from the gate log); without the log it is the case's
-// feature set.
-function comboRows(f, cases, servers = S.servers) {
-  const m = new Map(); // combination -> { cases:Set, by: server -> counts }
-  const add = (k, c, s, x) => {
-    const row = m.get(k) || m.set(k, { cases: new Set(), by: {} }).get(k);
-    row.cases.add(c);
-    const t = row.by[s] ??= [0, 0, 0, 0, 0];
-    for (let i = 0; i < 5; i++) t[i] += x[i];
-  };
-  for (const c of cases) {
-    if (c.lf) {
-      for (const [s, entries] of Object.entries(c.lf))
-        for (const [k, x] of Object.entries(entries)) { const fs = k.split("|")[1]; if (fs.split("+").includes(f)) add(fs, c, s, x); }
-    } else {
-      for (const s of S.servers) add(c.f.join("+"), c, s, counts(c, s));
-    }
-  }
-  const rows = [...m].sort((a, b) => b[1].cases.size - a[1].cases.size);
-  if (!rows.length) return "";
-  const max = Math.max(...rows.map(r => r[1].cases.size));
-  let h = `<h4>Feature combinations · <a href="${upsetHref()}">UpSet view</a></h4><div class="wide"><table class="grid small combos"><thead><tr><th></th><th>cases</th>${servers.map(s => `<th>${esc(s)}</th>`).join("")}</tr></thead><tbody>`;
-  for (const [k, row] of rows) {
-    const feats = k.split("+"), n = row.cases.size;
-    h += `<tr><th>${feats.map(x => `<span class="chip ${x === f ? "me" : ""}">${esc(x)}</span>`).join("")}</th>
-      <td class="cbar"><i style="width:${Math.max(2, 60 * n / max)}px"></i> ${fmt(n)}</td>`;
-    for (const s of servers) {
-      const what = `${feats.join(" + ")} on ${s}`;
-      if (!feats.every(x => declState(s, x) === "supported")) { h += Checks.cellHtml({ state: "na", title: `${what}\nnot supported` }); continue; }
-      const x = row.by[s] || [0, 0, 0, 0, 0], [p, fl, g, , sk] = x;
-      h += runsCellHtml(runsCell(p, fl, g, sk, what), x, { kind: "combo", fs: k, s });
-    }
-    h += "</tr>";
-  }
-  return h + "</tbody></table></div>";
+// ---- one test's result ----
+// A test's result is one of these states, in the order a list shows them: problems first.
+const STATES = { fail: "failed", bug: "known bug", skip: "skipped", pass: "passed", na: "not supported" };
+const RANK = { fail: 0, bug: 1, skip: 2, pass: 3, na: 4 };
+const isProblemState = st => RANK[st] <= RANK.skip;
+// A case's state on one server, or null when it didn't run there at all.
+function caseState(c, s) {
+  const [p, f, g, o, k] = counts(c, s);
+  if (f) return "fail";
+  if (k) return T.bugSkips([c], s).runs ? "bug" : "skip";
+  if (p) return "pass";
+  return g + o ? "na" : null;
 }
+// A case's worst state over every server.
+const worstState = c => S.servers.map(s => caseState(c, s)).filter(Boolean).sort((a, b) => RANK[a] - RANK[b])[0] || null;
+// The state of one run in a list of runs: x is [passed, failed, not supported, skipped] and labels its servers.
+function runState(e) {
+  const [p, f, g, k] = e.x;
+  if (f) return "fail";
+  if (k) return bugsOf(e).length ? "bug" : "skip";
+  return p ? "pass" : g ? "na" : null;
+}
+const chipOf = st => st ? `<span class="pill st-${st}">${STATES[st]}</span>` : "";
+// A square per server, under the names langHeadHtml writes once over the list.
+const squares = c => `<span class="dots">${S.servers.map(s => {
+  const st = caseState(c, s);
+  return `<span class="slot"><span class="dot d-${st || "notrun"}" title="${esc(`${s}: ${st ? STATES[st] : "didn't run"}`)}"></span></span>`;
+}).join("")}</span>`;
+const langHeadHtml = () => `<div class="test langhead"><span class="label"></span><span class="dots">${S.servers.map(s => `<span class="slot">${esc(s)}</span>`).join("")}</span><span class="ran"></span></div>`;
 
-// ---- tree: class > method > case ----
-function group(cases) {
-  const t = new Map();
-  for (const c of cases) {
-    if (!t.has(c.c)) t.set(c.c, new Map());
-    const m = t.get(c.c);
-    if (!m.has(c.m)) m.set(c.m, []);
-    m.get(c.m).push(c);
-  }
-  return t;
-}
-// The words of some runs on one server (or every server), for a dot's tooltip.
-function runWords(cases, s) {
-  const [p, f, g, o, k] = sum(cases, s), bug = bugRuns(cases, s);
-  return [`${fmt(p)} passed`, `${fmt(f)} failed`, `${fmt(bug)} skipped for a known bug`,
-    `${fmt(Math.max(k - bug, 0))} skipped for another reason`, `${fmt(g + o)} not supported`].join(", ");
-}
-function dots(cases) {
-  return `<span class="dots">` + S.servers.map(s => {
-    const [p, f, g, o, k] = sum(cases, s), bug = bugRuns(cases, s);
-    const cls = p + f + k === 0 ? (g + o ? "skip" : "notrun") : f ? "fail" : bug ? "warn" : k ? "skip" : "pass";
-    return `<span class="dot d-${cls} ${s === focus() ? "focus" : ""}" title="${esc(s)}: ${runWords(cases, s)}"></span>`;
-  }).join("") + `</span>`;
-}
-// The pills of some cases on the focused server, or on every server.
-function countLabel(cases) {
-  const s = focus(), [p, f, g, o, k] = sum(cases, s), bug = bugRuns(cases, s), other = Math.max(k - bug, 0);
-  let h = `<span class="pill">${fmt(p)} passed</span>`;
-  if (f) h += `<span class="pill bad">${fmt(f)} failed</span>`;
-  if (bug) h += `<span class="pill warn">${fmt(bug)} skipped for a known bug</span>`;
-  if (other) h += `<span class="pill">${fmt(other)} skipped for another reason</span>`;
-  if (g + o) h += `<span class="pill" title="a feature this server or the other one in the pair doesn't support">${fmt(g + o)} not supported</span>`;
-  return h;
-}
-const problemCases = cases => { const s = focus(), [p, f, g, o, k] = sum(cases, s); return f || k || (p === 0 && !g && !o); };
-
-// Marks the line of a deep-linked test's server, or of its pair: key is a server, or "encryptor>decryptor".
-function hitClass(c, key) {
-  if (!ui.hit || ui.hit.id !== c.id) return "";
-  const langs = ui.hit.labels.map(langOf);
-  return (langs.length === 2 ? langs.join(">") : langs[0]) === key ? ' class="hit"' : "";
-}
+// The skip reasons of one run's case that are charged to its servers.
+const reasonsOf = e => Object.entries(e.c.why).filter(([, by]) => e.labels.some(l => by[l])).map(([r]) => r);
+const bugsOf = e => reasonsOf(e).filter(r => r.startsWith("KNOWN BUG "));
+// A skip reason in a few words: a known bug's id, or what a gate needed.
+const reasonText = r => r.startsWith("KNOWN BUG ") ? r.slice(10) : r.replace(/^feature-gated: /, "needs ").replace(/^padding-gated: /, "needs padding ");
 
 // ---- what a test cites, and the lines it ran ----
-// The chip after a test's name when its method has a duvet test annotation. Its title names the sections.
+// The chip after a test's name when its method has a duvet test annotation, in a list that isn't grouped
+// by what the tests cite. Its title names the sections.
 const citeChip = c => {
   const s = citesOfCase(c);
   return s ? `<span class="duvet-chip" title="${esc(`A duvet test annotation in this test cites:\n${s.join("\n")}`)}">duvet</span>` : "";
@@ -716,21 +684,34 @@ const citeChip = c => {
 // be; "" once it is read.
 const citedOnlyNote = () => cites === undefined ? `<div class="note"><i class="spin"></i>Reading the test source…</div>`
   : cites.error ? `<div class="errors">Couldn't read the test source: ${esc(cites.error)}</div>` : "";
+// A cited section in plain words: "spec/framework/aws-kms/aws-kms-keyring.md#ondecrypt" is "OnDecrypt",
+// "...#decrypt-data-key" is "Decrypt data key". specName is its spec's file name, "aws-kms-keyring".
+function sectionWords(cite) {
+  const w = (cite.split("#")[1] || cite).replace(/-/g, " ").replace(/^on(encrypt|decrypt)/, (m, x) => "On" + x[0].toUpperCase() + x.slice(1));
+  return w[0].toUpperCase() + w.slice(1);
+}
+const specName = cite => cite.split("#")[0].split("/").pop().replace(/\.md$/, "");
+// A requirement's quote as plain text: no list dash, links as their words.
+const plainQuote = q => (q || "").replace(/^[-*]\s+/, "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/`/g, "");
+// "↗ Duvet": opens the cited requirement on the Duvet page (?spec=&quote=). Inside the dashboard it opens
+// the Duvet section with Checks.openCheck; the href is for this page opened alone.
+function duvetLink(cite, quote) {
+  const q = { lib: ui.lib, lang: paneServer(), spec: cite, quote: plainQuote(quote) };
+  const href = "../duvet/?" + new URLSearchParams({ run: ui.source, ...q });
+  return `<a class="duvet-link" href="${esc(href)}" data-duvet="${esc(JSON.stringify(q))}">↗ Duvet</a>`;
+}
 
 // A record's files with the lines it ran, the most lines first.
 const ranFiles = r => Object.entries(r.files || {}).filter(([, l]) => l.length).sort((a, b) => b[1].length - a[1].length);
 // A link that opens the code pane (../code/pane.js) at one file of the library's code the record's test
 // ran, at the commit it ran, scrolled to the first line it ran. data-ran names the record, for the pane's
-// marks (ranCtx).
+// marks (ranCtx), and data-window keeps each test's window apart from another test's on the same file.
 const ranLink = (r, f, lines, text, title) => `<a data-ran="${r.k}" data-code="${esc(f)}" data-repo="${esc(r.repository)}" data-sha="${esc(r.commit)}"`
-  + ` data-line="${Math.min(...lines)}" title="${esc(title)}">${text}</a>`;
-// "Lines it runs ↗" for one record, on the file it ran the most lines of. words, when given, names the
-// servers, for a test with a record per server or pair.
-function linesLink(r, words = "") {
-  const files = ranFiles(r);
-  if (!files.length) return `<span class="dim">It ran no library lines.</span>`;
-  return ranLink(r, files[0][0], files[0][1], `Lines it runs${words ? ` on ${esc(words)}` : ""} ↗`,
-    `Open the code with the lines this test ran marked, starting at ${files[0][0]}`);
+  + ` data-line="${Math.min(...lines)}" data-window="${r.k}" title="${esc(title)}">${text}</a>`;
+// A link to the lines one record ran, on the file it ran the most lines of.
+function linesLink(r, text) {
+  const files = r ? ranFiles(r) : [];
+  return files.length ? ranLink(r, files[0][0], files[0][1], text, `Open the code with the lines this test ran marked, starting at ${files[0][0]}`) : "";
 }
 // The records of a case, all of them, or those of the servers in labels: one server ("rust"), whose own
 // per-test file has the record, or a pair ("java", "rust").
@@ -739,20 +720,16 @@ function ranOf(c, labels) {
   if (!labels) return all;
   return all.filter(r => labels.length === 2 ? r.labels.map(langOf).join(">") === labels.join(">") : r.language === labels[0]);
 }
-// The lines a case ran, in its results: a link per server or pair that wrote per-test coverage.
-function caseLinesHtml(c) {
+// "Lines it runs ↗" in a test's box: a link per server or pair that wrote per-test coverage, named when
+// there is more than one. A case with none gets nothing.
+function caseLinesHtml(c, labels) {
   if (ran === undefined) return `<span class="dim">Lines it runs: <i class="spin"></i>reading…</span>`;
   if (ran.error) return `<span class="dim">Couldn't read the line data: ${esc(ran.error)}</span>`;
-  const recs = ranOf(c);
-  if (!recs.length) return `<span class="dim">No line data for this test.</span>`;
-  return recs.map(r => linesLink(r, recs.length > 1 ? r.labels.join(" → ") : "")).join(" · ");
+  const recs = ranOf(c, labels);
+  return recs.map(r => linesLink(r, `Lines it runs${recs.length > 1 ? ` on ${esc(r.labels.join(" → "))}` : ""} ↗`)).filter(Boolean).join(" · ");
 }
-// The same for one run of a case in the side pane's lists, on its servers.
-function runLinesHtml(e) {
-  if (!(ran instanceof Map)) return "";
-  const r = ranOf(e.c, e.labels)[0];
-  return `<span class="ran">${r ? linesLink(r) : `<span class="dim">No line data for this test.</span>`}</span>`;
-}
+// The short "lines ↗" at the end of a test's line, on the servers the line is about.
+const rowLines = (c, labels) => ran instanceof Map ? linesLink(ranOf(c, labels)[0], "lines ↗") : "";
 
 // What the code pane shows for a "Lines it runs" link: the lines the test ran in the file marked S, and
 // over the code, every file it ran with its count of lines, each a link to that file. shownRan is the
@@ -772,69 +749,125 @@ function ranCtx(want) {
   return { marks, proofs: false, note };
 }
 
-function caseInfo(c) {
-  const srcText = { log: "from the feature-gate log", g: "named by a feature-gate skip", "": "never called the feature gate" }[c.src];
-  const perServer = c.lf ? `<div>Required per server: ${Object.entries(c.lf).map(([l, m]) => `<span class="pill">${esc(l)}: ${[...new Set(Object.keys(m).map(k => k.split("|")[1] || "nothing"))].map(esc).join(" / ")}</span>`).join(" ")}</div>` : "";
-  let h = `<div class="testinfo"><b>${esc(c.c)} · ${esc(c.n)}</b><br>
-    Features: ${c.f.length ? c.f.map(esc).join(", ") : "none"} ${srcText ? `<span class="pill">${srcText}</span>` : ""}<br>${perServer}
-    ${c.pair ? "Runs once per encryptor → decryptor pair." : "Runs once per server."}
-    ${citesOfCase(c) ? `<div>Cites the spec: ${citesOfCase(c).map(esc).join(", ")}</div>` : ""}
-    <div>${caseLinesHtml(c)}</div>
-    <ul>${S.servers.map(s => { const x = counts(c, s); return x.some(Boolean) ? `<li${hitClass(c, s)}>${esc(s)}: ${runWords([c], s)}</li>` : ""; }).join("")}</ul>`;
-  // A pair test's result for each encryptor and decryptor it ran with.
-  const pairs = Object.entries(c.p || {});
-  if (pairs.length) h += `<div>Per pair:</div><ul>${pairs.map(([k, x]) => {
-    const [e, d] = k.split(">"), cell = runsCell(x[0], x[1], x[2], x[3], "");
-    return `<li${hitClass(c, k)}>${esc(e)} encrypts, ${esc(d)} decrypts: ${cell.text || "not supported"}</li>`;
-  }).join("")}</ul>`;
-  for (const [why, langs] of Object.entries(c.why))
-    h += `<div>${KIND_WORDS[reasonKind(why)].replace(/^./, ch => ch.toUpperCase())}: ${esc(why.startsWith("KNOWN BUG ") ? why.slice(10) : why)} ${Object.entries(langs).map(([l, n]) => `<span class="pill">${esc(l)} ×${fmt(n)}</span>`).join(" ")}</div>`;
-  for (const [lang, msg] of Object.entries(c.err)) h += `<pre>[${esc(lang)}] ${esc(msg)}</pre>`;
-  return h + `</div>`;
+// Marks the result of a deep-linked test's server, or of its pair: key is a server, or "encryptor>decryptor".
+function hitClass(c, key) {
+  if (!ui.hit || ui.hit.id !== c.id) return "";
+  const langs = ui.hit.labels.map(langOf);
+  return (langs.length === 2 ? langs.join(">") : langs[0]) === key ? ' class="hit"' : "";
 }
 
-function renderCases(key, cases) {
-  const n = ui.shown[key] || 200;
-  let h = "";
-  for (const c of cases.slice(0, n)) {
-    const label = c.n === c.m ? c.n : c.n.startsWith(c.m) ? c.n.slice(c.m.length).trim() || c.n : c.n;
-    h += `<div class="test${ui.hit && ui.hit.id === c.id ? " hit" : ""}" data-case="${c.id}"><span class="label" title="${esc(c.n)}">${esc(label)}</span>${citeChip(c)}${dots([c])}</div>`;
-    if (ui.openCase === c.id) h += caseInfo(c);
+// A case's results, as [key, who, state]: a pair test's per encryptor → decryptor pair, any other test's
+// per server. labels keeps those of one server, or of one pair.
+function resultsOf(c, labels) {
+  if (c.pair && c.p) return Object.entries(c.p)
+    .filter(([k]) => !labels || (labels.length === 2 ? k === labels.join(">") : k.split(">").includes(labels[0])))
+    .map(([k, x]) => [k, k.replace(">", "→"), runState({ c, x, labels: k.split(">") })]).filter(r => r[2]);
+  return (labels || S.servers).map(s => [s, s, caseState(c, s)]).filter(r => r[2]);
+}
+
+// The box under a test: the rule text it cites, its result on each server or pair when there is more than
+// one, the failure's first line, why it was skipped, and the lines it runs. labels are the servers the
+// line it opens under is about, or null for every server.
+function caseInfo(c, labels) {
+  let h = `<div class="testinfo">`;
+  const qs = quotesOfCase(c) || {};
+  for (const cite of citesOfCase(c) || [])
+    h += `<div class="rule"><span title="${esc(plainQuote(qs[cite]))}">${esc(plainQuote(qs[cite]) || sectionWords(cite))}</span>${duvetLink(cite, qs[cite])}</div>`;
+  const results = resultsOf(c, labels);
+  let rest = "";
+  const msg = (labels || Object.keys(c.err)).map(l => c.err[l]).find(Boolean);
+  if (msg && results.some(r => r[2] === "fail")) rest += `<pre>${esc(msg.split("\n")[0].slice(0, 300))}</pre>`;
+  for (const r of Object.entries(c.why).filter(([, by]) => !labels || labels.some(l => by[l])).map(([r]) => r)) {
+    const kind = reasonKind(r);
+    if (kind === "not supported") continue;
+    const desc = kind === "known bug" ? (S.bugCatalog[r.slice(10)] || {}).description : "";
+    rest += `<div class="${kind === "known bug" ? "bug" : ""}"${desc ? ` title="${esc(desc)}"` : ""}>${kind === "known bug" ? "Known bug" : "Skipped"}: ${esc(reasonText(r))}</div>`;
   }
-  if (cases.length > n) h += `<div class="more" data-more="${esc(key)}">Show ${fmt(Math.min(500, cases.length - n))} more of ${fmt(cases.length - n)}</div>`;
+  const lines = caseLinesHtml(c, labels);
+  if (lines) rest += `<div>${lines}</div>`;
+  // One result is already the line's chip, so it shows only when the box would be empty without it.
+  if (results.length > 1 || !citesOfCase(c) && !rest)
+    h += `<div>${results.map(([k, who, st]) => `<span${hitClass(c, k)}>${esc(who)}: ${STATES[st]}</span>`).join(" · ")}</div>`;
+  return h + rest + `</div>`;
+}
+
+// Lines of tests, at most 100 until "Show N more", with the box of the one opened under it. A row is
+// {c, key, result, lines, labels, chip}: key is what ui.openCase holds when its box is open, result and
+// lines its HTML at the right, labels the servers its box is about, and chip whether it gets the duvet chip.
+function listHtml(key, rows) {
+  const at = rows.findIndex(r => ui.hit && ui.hit.id === r.c.id || ui.openCase === r.key);
+  const n = Math.max(ui.shown[key] || 100, at + 1);
+  let h = "";
+  for (const r of rows.slice(0, n)) {
+    const open = ui.openCase === r.key;
+    h += `<div class="test${ui.hit && ui.hit.id === r.c.id ? " hit" : ""}${open ? " open" : ""}" data-case="${r.c.id}" data-row="${r.key}">`
+      + `<span class="label" title="${esc(`${r.c.c} · ${r.c.n}`)}">${esc(r.c.n)}</span>${r.chip ? citeChip(r.c) : ""}${r.result}<span class="ran">${r.lines}</span></div>`;
+    if (open) h += caseInfo(r.c, r.labels);
+  }
+  if (rows.length > n) h += `<div class="more" data-more="${esc(key)}">Show ${fmt(Math.min(500, rows.length - n))} more</div>`;
   return h;
 }
 
+// Some tests, one line each, under a heading per spec section they cite, and "Not tied to a spec rule"
+// last. A test that cites more than one section sits under the first. With a server picked, a line has its
+// result there as one chip, and only the tests that ran there show; else a square per server, with the
+// servers' names once over the list. Groups with a problem come first, and inside a group failed, then
+// known bug, then skipped, then passed.
 function renderTree(cases, keyPrefix) {
-  if (ui.onlyProblems) cases = cases.filter(c => problemCases([c]));
+  if (cites === undefined) return `<div class="note"><i class="spin"></i>Reading the test source…</div>`;
   if (ui.onlyCited) {
     const wait = citedOnlyNote();
     if (wait) return wait;
     cases = cases.filter(citesOfCase);
   }
-  let h = "";
-  for (const [cls, methods] of group(cases)) {
-    const ck = keyPrefix + "|" + cls, all = [...methods.values()].flat();
-    const open = ui.open.has(ck);
-    h += `<details data-key="${esc(ck)}" ${open ? "open" : ""}><summary><span class="label">${esc(cls)}</span><span class="count">${countLabel(all)}</span>${dots(all)}</summary>`;
-    if (open) {
-      h += `<div class="kids">`;
-      for (const [m, cs] of methods) {
-        const mk = ck + "|" + m;
-        if (cs.length === 1 && cs[0].n === m) { h += renderCases(mk, cs); continue; }
-        const mo = ui.open.has(mk);
-        h += `<details data-key="${esc(mk)}" ${mo ? "open" : ""}><summary><span class="label mlabel">${esc(m)}</span><span class="count">${cs.length > 1 ? `<span>${fmt(cs.length)} cases</span>` : ""}${countLabel(cs)}</span>${dots(cs)}</summary>`;
-        if (mo) h += `<div class="kids">${renderCases(mk, cs)}</div>`;
-        h += `</details>`;
-      }
-      h += `</div>`;
-    }
-    h += `</details>`;
+  const s = paneServer();
+  let rows = cases.map(c => ({ c, st: s ? caseState(c, s) : worstState(c) })).filter(r => r.st);
+  if (ui.onlyProblems) rows = rows.filter(r => isProblemState(r.st));
+  if (!rows.length) return '<div class="note">No tests.</div>';
+  const groups = new Map();
+  for (const r of rows) {
+    const cite = (citesOfCase(r.c) || [])[0] || "";
+    (groups.get(cite) || groups.set(cite, []).get(cite)).push(r);
   }
-  return h || '<div class="note">No tests.</div>';
+  const worst = rs => Math.min(...rs.map(r => RANK[r.st]));
+  const order = [...groups].sort(([a, x], [b, y]) => (!a) - (!b) || worst(x) - worst(y) || y.length - x.length || a.localeCompare(b));
+  // A section's spec is named only when the sections come from more than one spec.
+  const specs = new Set([...groups.keys()].filter(Boolean).map(specName));
+  let h = cites.error ? `<div class="errors">Couldn't read the test source: ${esc(cites.error)}</div>` : "";
+  if (!s) h += langHeadHtml();
+  for (const [cite, rs] of order) {
+    rs.sort((a, b) => RANK[a.st] - RANK[b.st] || a.c.n.localeCompare(b.c.n));
+    const n = st => rs.filter(r => r.st === st).length;
+    const problems = [[n("fail"), "failed"], [n("bug"), "known bug"], [n("skip"), "skipped"]].filter(([k]) => k)
+      .map(([k, w]) => w === "known bug" ? `${plural(k, "test")} with a known bug` : `${fmt(k)} ${w}`).join(" · ");
+    const name = cite ? esc(sectionWords(cite)) + (specs.size > 1 ? ` <small>${esc(specName(cite))}</small>` : "")
+      : groups.size > 1 ? "Not tied to a spec rule" : cites.error ? "Tests" : "Not tied to a spec rule";
+    h += `<div class="sect"><span>${name}</span><span class="${n("fail") ? "bad" : problems ? "warn" : ""}">${problems || plural(rs.length, "test")}</span></div>`;
+    h += listHtml(keyPrefix + "|" + cite, rs.map(r => ({ c: r.c, key: "t" + r.c.id, result: s ? chipOf(r.st) : squares(r.c),
+      lines: rowLines(r.c, s ? [s] : undefined), labels: s ? [s] : null })));
+  }
+  return h;
 }
 
-// The server the side pane's dots and counts focus: the Language box's, when it is a server of the run.
+// The runs of the clicked pair cell, right under the pairs: what they are with their counts, a × that
+// closes them, and a line per run, problems first.
+function pairRunsHtml(cases) {
+  const q = ui.runs;
+  if (!q) return "";
+  const wait = ui.onlyCited && citedOnlyNote();
+  const list = wait ? [] : runsOf(q, cases).filter(e => !ui.onlyCited || citesOfCase(e.c)).map(e => ({ e, st: runState(e) })).filter(r => r.st)
+    .filter(r => !ui.onlyProblems || isProblemState(r.st));
+  const t = list.reduce((t, { e }) => t.map((n, i) => n + e.x[i]), [0, 0, 0, 0]);
+  const total = [[t[1], "failed"], [t[3], "skipped"], [t[0], "passed"], [t[2], "not supported"]].filter(([n]) => n).map(([n, w]) => `${fmt(n)} ${w}`).join(" · ");
+  let h = `<div class="runs" id="runsHead"><div class="runs-head"><span>${esc(runsWhat(q))}${total ? `: ${total}` : ""}</span>`
+    + `<button class="x" data-clear-runs="1" title="Close">×</button></div>`;
+  if (wait) return h + wait + "</div>";
+  if (!list.length) return h + '<div class="note">No runs.</div></div>';
+  list.sort((a, b) => RANK[a.st] - RANK[b.st] || a.e.c.n.localeCompare(b.e.c.n));
+  return h + listHtml("runs", list.map(({ e, st }) => ({ c: e.c, key: "r" + e.c.id, result: chipOf(st), lines: rowLines(e.c, e.labels), labels: e.labels, chip: true }))) + "</div>";
+}
+
+// The server the side pane's results are about: the Language box's, when it is a server of the run.
 const focus = () => S && S.servers.includes(ui.lang) ? ui.lang : "";
 
 function closePane() { $("main").classList.remove("open"); $("pane").innerHTML = ""; }
@@ -845,54 +878,49 @@ function drawPane() {
   $("pane").innerHTML = `<button class="close" data-close title="Close">×</button>` + paneHtml();
 }
 
+// One cell on its own, as the pane's result under its title.
+const oneCell = cell => `<table class="grid"><tbody><tr>${Checks.cellHtml(cell)}</tr></tbody></table>`;
+// One feature's cells on some servers, a column each. A click on one opens the feature on that server.
+const featureRow = (f, servers) => `<div class="wide"><table class="grid small"><thead><tr>${servers.map(s => `<th>${esc(s)}</th>`).join("")}</tr></thead>`
+  + `<tbody><tr>${servers.map(s => Checks.cellHtml(featureCell(f, s), `data-pick-f="${esc(f)}" data-pick-s="${esc(s)}"`)).join("")}</tr></tbody></table></div>`;
+
 function paneHtml() {
-  const head = `<div class="dotsHead">${S.servers.map(s => `<span class="${s === focus() ? "focus" : ""}">${esc(s)}</span>`).join("")}</div>`;
   if (ui.search) {
     const q = ui.search.toLowerCase();
     const hits = S.cases.filter(c => (c.c + " " + c.n).toLowerCase().includes(q));
-    return `<h3>Tests matching “${esc(ui.search)}”</h3><div class="sub">${plural(hits.length, "case")}</div>${head}${renderTree(hits, "q:" + q)}`;
+    return `<h3>Tests matching “${esc(ui.search)}”</h3>${renderTree(hits, "q:" + q)}`;
   }
   if (ui.reason) {
     const { r, s } = ui.reason;
     const hits = (ui.sel ? paneCases().cases : S.cases).filter(c => c.why[r] && c.why[r][s]);
     const id = r.startsWith("KNOWN BUG ") ? r.slice(10) : null;
-    const desc = id && S.bugCatalog[id] ? `<br>${esc(S.bugCatalog[id].description)}` : "";
-    return `<h3>${esc(id || r)} on ${esc(s)}</h3><div class="sub">${KIND_WORDS[reasonKind(r)]}${desc}<br>${plural(hits.length, "case")}${ui.sel && !ui.sel.all ? ` in ${esc(ui.sel.f)}` : ""} · <a href="#" data-clear-reason="1">back</a></div>${head}${renderTree(hits, "r:" + r + s)}`;
+    const desc = id && S.bugCatalog[id] ? `${esc(S.bugCatalog[id].description)}<br>` : "";
+    return `<h3>${esc(id || r)} on ${esc(s)}</h3><div class="sub">${desc}<a href="#" data-clear-reason="1">back</a></div>${renderTree(hits, "r:" + r + s)}`;
   }
-  const s = paneServer(), { cases, key } = paneCases();
-  const tree = renderTree(cases, key);
-  // With a server picked, the pane is about it: its result, the runs it was in, why some didn't run, and
-  // its column of the per-server table. The pairs table stays as it is. The other servers' columns and
-  // the tree of every server's tests fold away. table(servers) is that per-server table.
-  const others = S.servers.filter(x => x !== s);
-  const focused = (top, table, pairs = "") => !s ? runsHtml() + table(S.servers) + pairs + "<h4>Tests</h4>" + head + tree
-    : `<table class="grid"><tbody><tr>${top}</tr></tbody></table>` + runsHtml()
-      + `<h4>Why tests were kept from running on ${esc(s)}</h4>` + whyTable(reasonTotals(cases), s) + table([s]) + pairs
-      + (others.length && table(others) ? fold("others", "Other languages", esc(others.join(", ")), table(others)) : "")
-      + fold("tree", "Every server's tests", plural(cases.length, "case"), head + tree);
+  const s = paneServer(), { cases, key } = paneCases(), others = S.servers.filter(x => x !== s);
+  const tests = `<h4>Tests</h4>` + renderTree(cases, key);
   if (ui.sel.all) {
-    const top = s ? runsCellHtml(T.cells(S.data, s).tests, S.data.servers[s] ? S.data.servers[s].t : [0], { kind: "cell", f: "", s }) : "";
-    const cited = citeCount(cases);
-    return `<h3>${esc(S.name)}${s ? ` on ${esc(s)}` : ""}</h3><div class="sub">${plural(cases.length, "case")}${cited ? ` · ${cited}` : ""} · every feature</div>`
-      + focused(top, servers => `<h4>Features</h4>` + featureTable(servers));
+    // The picked server's own column of features is the grid's, so only other servers' columns show.
+    const feats = !s ? `<h4>Features</h4>` + featureTable(S.servers) : grid().langs.includes(s) ? "" : `<h4>Features</h4>` + featureTable([s]);
+    const other = s && others.length ? fold("others", "Other languages", esc(others.join(", ")), featureTable(others)) : "";
+    return `<h3>${esc(S.name)}${s ? ` on ${esc(s)}` : ""}</h3>${s ? oneCell(T.cells(S.data, s).tests) : ""}${feats}${tests}${other}`;
   }
   const { f } = ui.sel;
+  // The server's feature-config.json shows only when it is the thing to fix: it names the feature in
+  // neither list.
   let sub = "";
-  if (s && f !== NONE) {
-    const src = S.src[s], state = declState(s, f);
-    const cfg = `<a href="https://github.com/${esc(src.repo)}/blob/${esc(src.ref)}/${esc(src.path)}" target="_blank">feature-config.json</a>`;
-    sub = state === "missing" ? `<span class="pill bad">in neither list in ${cfg}</span>`
-      : state === "unsupported" ? `<span class="pill">unsupported in ${cfg}</span>` : `<span class="pill">supported in ${cfg}</span>`;
+  if (s && f !== NONE && declState(s, f) === "missing") {
+    const src = S.src[s];
+    sub = `<div class="sub"><span class="pill bad">in neither list in <a href="https://github.com/${esc(src.repo)}/blob/${esc(src.ref)}/${esc(src.path)}" target="_blank">feature-config.json</a></span></div>`;
   }
-  const top = s ? runsCellHtml(featureCell(f, s), T.featureTotals(S.results, cases, f, s).t, { kind: "cell", f, s }) : "";
-  const body = focused(top, servers => f !== NONE ? comboRows(f, cases, servers) : "", f !== NONE ? pairGrid(cases) : "");
-  const cited = citeCount(cases);
-  return `<h3>${esc(s ? `${f} on ${s}` : f)}</h3><div class="sub">${sub}${sub ? "<br>" : ""}${plural(cases.length, "case")}${cited ? ` · ${cited}` : ""}</div>${body}`;
+  const other = s && others.length ? fold("others", "Other languages", esc(others.join(", ")), featureRow(f, others)) : "";
+  return `<h3>${esc(s ? `${f} on ${s}` : f)}</h3>${sub}${s ? oneCell(featureCell(f, s)) : featureRow(f, S.servers)}`
+    + (f !== NONE ? pairGrid(cases) : "") + tests + other;
 }
 
 // The server the side pane is about: the one of the clicked cell, else the Language box's.
 const paneServer = () => ui.sel && S.servers.includes(ui.sel.s) ? ui.sel.s : focus();
-// The cases of the side pane's feature, or of every feature, and the key its tree's folds start with.
+// The cases of the side pane's feature, or of every feature, and the key its lists' "Show more" starts with.
 const paneCases = () => !ui.sel ? { cases: [], key: "" } : ui.sel.all ? { cases: S.cases, key: "all" }
   : { cases: S.byFeature[ui.sel.f] || [], key: "f:" + ui.sel.f };
 
@@ -912,107 +940,33 @@ function featureTable(servers) {
   return h + "</tbody></table></div>";
 }
 
-// ---- the runs behind a cell ----
+// ---- the runs behind a pair's cell ----
 // A cell of the side pane whose runs can be listed: q says which runs, as runsOf takes it, and x is the
 // cell's counts. A cell with no runs, or one that doesn't apply, is drawn without the click.
-function runsCellHtml(cell, x, q) {
-  if (["na", "none", "empty"].includes(cell.state) || !x.some(Boolean)) return Checks.cellHtml(cell);
+function runsCellHtml(cell, x, q, more = "") {
+  if (["na", "none", "empty"].includes(cell.state) || !x.some(Boolean)) return Checks.cellHtml(cell, more);
   const attrs = Object.entries(q).map(([k, v]) => `data-${k === "kind" ? "runs" : k}="${esc(v)}"`).join(" ");
-  return Checks.cellHtml({ ...cell, sel: sameRuns(ui.runs, q) }, attrs);
+  return Checks.cellHtml({ ...cell, sel: sameRuns(ui.runs, q) }, attrs + (more ? " " + more : ""));
 }
-const RUN_KEYS = ["kind", "enc", "dec", "fs", "s", "f"];
+const RUN_KEYS = ["kind", "enc", "dec"];
 const sameRuns = (a, b) => !!a && RUN_KEYS.every(k => (a[k] || "") === (b[k] || ""));
 
-// The runs of some cases that a query names, as [{c, who, labels, x}], where x is [passed, failed, not
-// supported, skipped] and labels are the servers to mark in the case's results. q is one of
-//   {kind: "pair", enc, dec}  the runs with enc encrypting and dec decrypting
-//   {kind: "combo", fs, s}    the runs where the gate required exactly the features fs of s
-//   {kind: "cell", f, s}      the runs of feature f on s, as its cell counts them; f "" is every feature
+// The runs of some cases with q.enc encrypting and q.dec decrypting, as [{c, labels, x}], where x is
+// [passed, failed, not supported, skipped] and labels are the two servers.
 function runsOf(q, cases) {
-  const out = [], four = x => [x[0], x[1], x[2] + x[3], x[4]];
-  const add = (c, who, labels, x) => { if (x.some(Boolean)) out.push({ c, who, labels, x }); };
+  const out = [];
   for (const c of cases) {
-    if (q.kind === "pair") { const x = c.p && c.p[q.enc + ">" + q.dec]; if (x) add(c, `${q.enc} → ${q.dec}`, [q.enc, q.dec], x); continue; }
-    if (q.kind === "combo") {
-      const t = [0, 0, 0, 0, 0];
-      if (c.lf) for (const [k, x] of Object.entries(c.lf[q.s] || {})) { if (k.split("|")[1] === q.fs) for (let i = 0; i < 5; i++) t[i] += x[i]; }
-      else if (c.f.join("+") === q.fs) counts(c, q.s).forEach((n, i) => t[i] += n);
-      // The combination's cell counts no runs skipped by the other server, so its list doesn't either.
-      add(c, q.s, [q.s], [t[0], t[1], t[2], t[4]]);
-      continue;
-    }
-    add(c, q.s, [q.s], four(q.f ? T.caseCounts(S.results, c, q.s, q.f) : counts(c, q.s)));
+    const x = c.p && c.p[q.enc + ">" + q.dec];
+    if (x && x.some(Boolean)) out.push({ c, labels: [q.enc, q.dec], x });
   }
   return out;
 }
-
-// What a query's runs are, in words.
-const runsWhat = q => q.kind === "pair" ? `${q.enc} encrypts, ${q.dec} decrypts`
-  : q.kind === "combo" ? `${q.fs.split("+").join(" + ")} on ${q.s}` : `${q.f || "every feature"} on ${q.s}`;
-
-// The runs of the clicked cell, or with a server picked and no cell clicked, that server's runs of the
-// pane's tests. Failed first, then skipped (known bugs before other reasons), then passed, then not
-// supported, under the name of their test class. A click on a run opens it in the tree. Duvet annotation
-// only keeps the runs of tests that cite the spec.
-function runsHtml() {
-  const s = paneServer(), q = ui.runs || (s ? { kind: "cell", f: ui.sel.all ? "" : ui.sel.f, s } : null);
-  if (!q) return "";
-  const wait = ui.onlyCited && citedOnlyNote();
-  const list = wait ? [] : runsOf(q, paneCases().cases).filter(e => !ui.onlyCited || citesOfCase(e.c));
-  const rank = e => e.x[1] ? 0 : e.x[3] ? (bugsOf(e).length ? 1 : 2) : e.x[0] ? 3 : 4;
-  list.sort((a, b) => rank(a) - rank(b) || a.c.c.localeCompare(b.c.c));
-  const t = list.reduce((t, e) => t.map((n, i) => n + e.x[i]), [0, 0, 0, 0]);
-  const close = ui.runs ? ` · <a href="#" data-clear-runs="1">close</a>` : "";
-  let h = `<h4 id="runsHead">Runs: ${esc(runsWhat(q))}${close}</h4><div class="sub">${[`${fmt(t[0])} passed`, `${fmt(t[1])} failed`, `${fmt(t[3])} skipped`, `${fmt(t[2])} not supported`].join(", ")}</div>`;
-  if (wait) return h + wait;
-  if (!list.length) return h + '<div class="note">No runs.</div>';
-  const n = ui.shown.runs || 200;
-  let cls = null;
-  for (const e of list.slice(0, n)) {
-    if (e.c.c !== cls) { cls = e.c.c; h += `<div class="runcls">${esc(cls)}</div>`; }
-    h += runHtml(e);
-  }
-  if (list.length > n) h += `<div class="more" data-more="runs">Show ${fmt(Math.min(500, list.length - n))} more of ${fmt(list.length - n)}</div>`;
-  return h;
-}
-
-// The skip reasons of one run's case that are charged to its servers.
-const reasonsOf = e => Object.entries(e.c.why).filter(([, by]) => e.labels.some(l => by[l])).map(([r]) => r);
-const bugsOf = e => reasonsOf(e).filter(r => r.startsWith("KNOWN BUG "));
-// A skip reason in a few words: a known bug's id, or what a gate needed.
-const reasonText = r => r.startsWith("KNOWN BUG ") ? r.slice(10) : r.replace(/^feature-gated: /, "needs ").replace(/^padding-gated: /, "needs padding ");
-
-function runHtml(e) {
-  const [p, f, g, k] = e.x, times = n => n > 1 ? ` ×${fmt(n)}` : "";
-  let pills = "";
-  if (f) pills += `<span class="pill bad">failed${times(f)}</span>`;
-  if (k) pills += `<span class="pill${bugsOf(e).length ? " warn" : ""}">skipped${times(k)}</span>`;
-  if (p) pills += `<span class="pill">passed${times(p)}</span>`;
-  if (g) pills += `<span class="pill">not supported${times(g)}</span>`;
-  let why = "";
-  if (f) {
-    const msg = e.labels.map(l => e.c.err[l]).find(Boolean);
-    if (msg) why += `<span class="why bad">${esc(msg.split("\n")[0].slice(0, 200))}</span>`;
-  }
-  if (k || g) {
-    const rs = reasonsOf(e);
-    if (rs.length) why += `<span class="why">${rs.map(r => `${KIND_WORDS[reasonKind(r)]}: ${esc(reasonText(r))}`).join("; ")}</span>`;
-  }
-  return `<div class="run" data-reveal="${e.c.id}" data-labels="${esc(e.labels.join(","))}" title="Show it in the tests below">`
-    + `<span class="label">${esc(e.c.n)}</span>${citeChip(e.c)}<span class="pill">${esc(e.who)}</span>${pills}${runLinesHtml(e)}${why}</div>`;
-}
-// Every skip reason one server hit, with the words for its kind.
-function whyTable(totals, s) {
-  const order = ["known bug", "other", "not supported"];
-  const rows = Object.entries(totals).filter(([, by]) => by[s])
-    .sort((a, b) => order.indexOf(reasonKind(a[0])) - order.indexOf(reasonKind(b[0])) || b[1][s] - a[1][s]);
-  return rows.length ? skipTable(rows, [s], true) : '<div class="note">None.</div>';
-}
+const runsWhat = q => `${q.enc} encrypts, ${q.dec} decrypts`;
 
 // ---------- events ----------
 function setLib(lib) { ui.lib = lib; $("lib").value = lib; Checks.writeLibrary(lib); }
 function setLang(lang) { ui.lang = lang; $("lang").value = lang; Checks.writeLanguage(lang); }
-const resetPane = () => { ui.reason = null; ui.openCase = null; ui.open.clear(); ui.shown = {}; ui.runs = null; ui.folds.clear(); };
+const resetPane = () => { ui.reason = null; ui.openCase = null; ui.shown = {}; ui.runs = null; ui.folds.clear(); };
 
 // Any click drops the deep link. These come before the other listeners, so the draw they cause has no mark.
 for (const id of ["grid", "skips", "pane"]) $(id).addEventListener("click", dropLink);
@@ -1049,12 +1003,12 @@ Checks.languageBox($("lang"), lang => { dropLink(); ui.lang = lang; draw(); });
 $("onlyProblems").onchange = e => { dropLink(); ui.onlyProblems = e.target.checked; draw(); };
 $("onlyCited").onchange = e => { dropLink(); ui.onlyCited = e.target.checked; draw(); };
 let searchTimer;
-$("search").oninput = e => { dropLink(); clearTimeout(searchTimer); searchTimer = setTimeout(() => { ui.search = e.target.value.trim(); ui.open.clear(); drawPane(); }, 250); };
+$("search").oninput = e => { dropLink(); clearTimeout(searchTimer); searchTimer = setTimeout(() => { ui.search = e.target.value.trim(); drawPane(); }, 250); };
 
 // A skip count opens the tests skipped for that reason on that server.
 const reasonClick = e => {
   const r = e.target.closest("[data-reason]");
-  if (r) { ui.reason = { r: r.dataset.reason, s: r.dataset.rs }; ui.open.clear(); ui.openCase = null; drawPane(); $("pane").scrollTop = 0; return true; }
+  if (r) { ui.reason = { r: r.dataset.reason, s: r.dataset.rs }; ui.openCase = null; drawPane(); $("pane").scrollTop = 0; return true; }
   if (e.target.closest("[data-clear-reason]")) { e.preventDefault(); ui.reason = null; drawPane(); return true; }
   return false;
 };
@@ -1070,34 +1024,27 @@ $("pane").addEventListener("click", e => {
   if (e.target.closest("[data-ran]")) return;
   if (reasonClick(e)) return;
   // A cell lists its runs; a run opens in the tree; a feature's cell opens that feature on its server.
+  // A pair's cell lists its runs under the pairs, and a second click on it closes them.
   const runs = e.target.closest("[data-runs]");
   if (runs) {
-    const d = runs.dataset;
-    ui.runs = { kind: d.runs, enc: d.enc, dec: d.dec, fs: d.fs, s: d.s, f: d.f };
+    const d = runs.dataset, q = { kind: d.runs, enc: d.enc, dec: d.dec };
+    ui.runs = sameRuns(ui.runs, q) ? null : q;
     delete ui.shown.runs; drawPane();
-    // The list is above the cell, so the pane scrolls to it.
-    const head = $("pane").querySelector && $("pane").querySelector("#runsHead");
-    if (head) scrollPane(head, 40);
     return;
   }
   if (e.target.closest("[data-clear-runs]")) { e.preventDefault(); ui.runs = null; drawPane(); return; }
-  const run = e.target.closest("[data-reveal]");
-  if (run) { reveal(S.cases[+run.dataset.reveal], run.dataset.labels.split(",")); drawPane(); return; }
+  // "↗ Duvet" opens the Duvet section of the dashboard at the requirement; opened alone, its href does.
+  const duvet = e.target.closest("[data-duvet]");
+  if (duvet) { if (window.parent !== window) { e.preventDefault(); Checks.openCheck("duvet", JSON.parse(duvet.dataset.duvet)); } return; }
   const pick = e.target.closest("[data-pick-f]");
   if (pick) { openPane({ f: pick.dataset.pickF, s: pick.dataset.pickS }); return; }
   const f = e.target.closest("[data-fold]");
   if (f) { e.preventDefault(); const k = f.dataset.fold; ui.folds.has(k) ? ui.folds.delete(k) : ui.folds.add(k); drawPane(); return; }
-  const sum = e.target.closest("summary");
-  if (sum && sum.parentElement.dataset.key) {
-    e.preventDefault();
-    const k = sum.parentElement.dataset.key;
-    ui.open.has(k) ? ui.open.delete(k) : ui.open.add(k);
-    drawPane(); return;
-  }
   const more = e.target.closest("[data-more]");
-  if (more) { const k = more.dataset.more; ui.shown[k] = (ui.shown[k] || 200) + 500; drawPane(); return; }
+  if (more) { const k = more.dataset.more; ui.shown[k] = (ui.shown[k] || 100) + 500; drawPane(); return; }
+  // A test's line opens its box under it, and a second click closes it.
   const t = e.target.closest("[data-case]");
-  if (t) { const id = +t.dataset.case; ui.openCase = ui.openCase === id ? null : id; drawPane(); }
+  if (t) { const k = t.dataset.row; ui.openCase = ui.openCase === k ? null : k; drawPane(); }
 });
 // Drag the divider to resize the two panes; the width is remembered. Double-click resets it.
 (() => {
@@ -1117,16 +1064,12 @@ $("pane").addEventListener("click", e => {
   div.addEventListener("dblclick", () => { localStorage.removeItem("leftPane"); set(0); });
 })();
 
-// A "Lines it runs" link opens the code pane with ranCtx's marks. The pane keeps a file's code when the
-// same file opens again, marks too, so a link of another test closes the pane first. This listener
-// comes before the pane's own, so the link's record is known when the pane asks ranCtx.
-$("pane").addEventListener("click", e => {
-  const a = e.target.closest("[data-ran]");
-  if (!a) return;
-  const r = records[+a.dataset.ran];
-  if (r !== shownRan) { const x = $("codePane").querySelector && $("codePane").querySelector("[data-code-close]"); if (x) x.click(); }
-  shownRan = r;
-});
+// A "Lines it runs" link opens a code pane window with ranCtx's marks for its test. These listeners come
+// before the pane's own, so the link's record is known when the pane asks ranCtx; the one on the code
+// pane is for the links to the test's other files inside a window.
+const pickRan = e => { const a = e.target.closest("[data-ran]"); if (a) shownRan = records[+a.dataset.ran]; };
+$("pane").addEventListener("click", pickRan);
+$("codePane").addEventListener("click", pickRan, true);
 if (window.CodePane) CodePane.attach($("pane"), $("codePane"), ranCtx);
 
 $("source").value = ui.source;

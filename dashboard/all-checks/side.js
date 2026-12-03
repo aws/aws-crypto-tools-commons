@@ -1,8 +1,9 @@
 // The column beside the All checks grid. It shows only what is wrong; what is fine takes one line.
 // With a PR in the PR box, the PR's card lists what fails and why: each finding that its CI wrote, with
 // the line of code it is about, each known bug that keeps tests from running, and each failed check that
-// no finding explains. A PR that adds, changes or removes public API gets a line under its title that says
-// so, with a link to the API types page.
+// no finding explains. Above those, two warnings ask a person to review what passing checks don't judge:
+// each public API the PR adds, changes or removes, and each difference from the Smithy model that the PR
+// documents and its parent doesn't.
 // With one language picked, or a PR, each repository of the code that the grid shows gets a card of its
 // problems: its main branch's failed checks, daily CI that failed or stopped, and for each library the
 // known bugs, missing test server features and spec requirements not done.
@@ -15,7 +16,6 @@ const node = typeof module !== "undefined";
 const C = node ? require("../checks.js") : window.Checks;
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const short = repo => repo.split("/")[1];
-const agoText = at => (typeof ago === "function" ? ago(at) : at);
 const DAY = 864e5;
 
 // ---------- reading ----------
@@ -127,37 +127,69 @@ const API_NAME = {
   "api-option-changed": / on the (.+) took /,
   "api-option-removed": / is gone from the (.+)\.$/,
 };
-const OPTION_WORDS = { "api-option-new": ["Adds", "to"], "api-option-changed": ["Changes", "on"], "api-option-removed": ["Removes", "from"] };
-// The line under a PR's title that says what the PR does to the public API, from its findings:
-// {text, title, params}, or null when it changes none. text is like "Adds 1 public API: Caching CMM; changes
-// 2 options on the Raw AES keyring". title lists each change in CI's words. params open the API types page
-// at the API, when the PR changes only one; with more, the page opens at its first.
-function apiLine(fs) {
-  const api = fs.filter(f => API_NAME[f.kind]);
-  if (!api.length) return null;
-  const nameOf = f => { const m = API_NAME[f.kind].exec(f.what || ""); return m ? m[1] : (f.evidence || {}).api || "API"; };
-  const parts = [];
-  for (const [kind, verb] of [["api-new", "Adds"], ["api-removed", "Removes"]]) {
-    const names = api.filter(f => f.kind === kind).map(nameOf);
-    if (names.length) parts.push(`${verb} ${C.plural(names.length, "public API")}: ${names.join(", ")}`);
-  }
-  // Option changes, by kind and then by the API they are on, in CI's order.
-  for (const [kind, [verb, to]] of Object.entries(OPTION_WORDS)) {
-    const byApi = new Map();
-    for (const f of api.filter(x => x.kind === kind)) byApi.set(nameOf(f), (byApi.get(nameOf(f)) || 0) + 1);
-    for (const [name, n] of byApi) parts.push(`${verb} ${C.plural(n, "option")} ${to} the ${name}`);
-  }
-  const text = parts.map((p, i) => i ? p[0].toLowerCase() + p.slice(1) : p).join("; ");
-  const ids = [...new Set(api.map(f => `${(f.evidence || {}).lib}|${(f.evidence || {}).api}`))];
-  const one = ids.length === 1 && !/undefined/.test(ids[0]);
-  return { text, title: api.map(f => (f.what || "").replace(/`/g, "")).join("\n"), params: one ? { api: ids[0] } : {} };
+// The API a finding names, from its words, else its evidence.api.
+const apiNameOf = f => { const m = API_NAME[f.kind].exec(f.what || ""); return m ? m[1] : (f.evidence || {}).api || "API"; };
+// The API findings among a PR's findings, in CI's order.
+const apiFindings = fs => fs.filter(f => API_NAME[f.kind]);
+// What one API finding does to the API. An option's finding says it best in CI's words; a whole API's
+// words only repeat its name.
+const API_WORDS = { "api-new": "New public API.", "api-removed": "Removed from the public API." };
+// The warning that asks a person to review the public API a PR changes, one box per change, or "" when it
+// changes none. Each box's link opens the API types page at that API, with this PR in its PR box
+// (Checks.openCheck); codePane's click listener follows it. href is where the link goes when the page is
+// opened alone.
+function apiReviewHtml(fs) {
+  const api = apiFindings(fs);
+  if (!api.length) return "";
+  const heading = api.length === 1 && api[0].kind === "api-new" ? "Review the new public API" : `Review ${C.plural(api.length, "public API change")}`;
+  return warn(heading, `<ul class="findings">${api.map(f => {
+    const e = f.evidence || {}, id = e.lib && e.api ? `${e.lib}|${e.api}` : "";
+    const href = `../index.html${id ? "?" + esc(new URLSearchParams({ api: id })) : ""}#api-types`;
+    return `<li class="finding"><div class="at"><code>${esc(apiNameOf(f))}</code></div>`
+      + `<div class="v">${API_WORDS[f.kind] || md(f.what || "")}</div>`
+      + `<div class="go"><a class="api-link" href="${href}" data-api="${esc(id)}">Review how callers pass it ↗</a></div></li>`;
+  }).join("")}</ul>`);
 }
-// The line's HTML. Its link opens the API types page with this PR in its PR box (Checks.openCheck);
-// codePane's click listener follows it. href is where the link goes when the page is opened alone.
-function apiLineHtml(line) {
-  const q = new URLSearchParams(line.params).toString();
-  return `<div class="pr-api" title="${esc(line.title)}">${esc(line.text)} · `
-    + `<a class="api-link" href="../index.html${q ? "?" + esc(q) : ""}#api-types" data-api="${esc(line.params.api || "")}">review types ↗</a></div>`;
+
+// ---------- Smithy conformance ----------
+// The differences from the Smithy model that a PR documents and its parent doesn't, in the code the card is
+// about: [{impl, crate, finding}]. A documented difference passes the check, so only a person reading its
+// reason can tell whether it should. datas and mains are All checks' data by library, on the PR and on its
+// parent.
+function newDocs(impls, datas, mains) {
+  const SC = conformance();
+  // A page that loads no Smithy conformance summary has nothing to compare.
+  if (!SC || !SC.newlyDocumentedIn) return [];
+  return impls.filter(i => i.conformance !== undefined).flatMap(i => (SC.newlyDocumentedIn(
+    (datas[i.lib] || {}).conformance, ((mains || {})[i.lib] || {}).conformance, i.lang) || []).map(x => ({ impl: i, ...x })));
+}
+const conformance = () => node ? require("../summaries/conformance.js") : C.summaries.conformance;
+// One line of a difference's code, as the Smithy conformance page draws it: plain parts, the part that
+// differs marked, comments dim.
+const codeLineHtml = parts => parts.map(p => typeof p === "string" ? esc(p) : `<span class="${p[0]}">${esc(p[1])}</span>`).join("");
+const SMITHY_CAP = 8;
+// The warning that asks a person to review the differences from the Smithy model this PR documents, one
+// box each: what differs, the model's code above the Rust code, the reason the PR gives, and links to the
+// Rust code and to the Smithy conformance page. "" when there are none.
+function smithyReviewHtml(docs, label) {
+  if (!docs.length) return "";
+  const SC = conformance();
+  const page = x => `<a class="check-link" data-check="smithy-conformance" data-lib="${esc(x.impl.lib)}" data-lang="${esc(x.impl.lang)}">Smithy conformance ↗</a>`;
+  const box = x => {
+    const f = x.finding, code = SC.codeOf(f), d = f.documented || {}, src = f.source;
+    const reason = [f.accepted || d.reason, d.justification].filter(Boolean).map(r => `<div>${md(r)}</div>`).join("");
+    return `<li class="finding"><div class="at"><b>${esc(SC.whatWords(f))}</b></div>`
+      + `<div class="smithy-code"><div><span class="lab">model</span><pre>${code.model.map(codeLineHtml).join("\n")}</pre></div>`
+      + `<div><span class="lab">rust</span><pre>${code.rust.map(codeLineHtml).join("\n")}</pre></div></div>`
+      + (reason ? `<div class="reason">${reason}</div>` : "")
+      + `<div class="go">${src && src.file ? `${codeLink(x.impl.repo, x.crate.sha || "HEAD", src.file, src.line, src.end_line, "open")} · ` : ""}${page(x)}</div></li>`;
+  };
+  const more = docs.length - SMITHY_CAP;
+  const heading = `Review ${C.plural(docs.length, "difference")} from the Smithy model this PR documents`;
+  return `<div class="fail-group warn" title="Compared with ${esc(label)}"><h3>⚠ ${esc(heading)}</h3><ul class="findings">`
+    + docs.slice(0, SMITHY_CAP).map(box).join("")
+    + (more > 0 ? `<li><a class="check-link" data-check="smithy-conformance" data-lib="${esc(docs[0].impl.lib)}" data-lang="${esc(docs[0].impl.lang)}">and ${C.fmt(more)} more ↗</a></li>` : "")
+    + `</ul></div>`;
 }
 
 // The failed checks that no finding explains, without the check that only sums up the required ones.
@@ -203,10 +235,12 @@ const reading = `<span class="dim"><i class="spin"></i>reading…</span>`;
 const prLink = (repo, n, here) => `<a href="https://github.com/${esc(repo)}/pull/${n}" target="_blank">${here === repo ? "" : esc(short(repo))}#${n}</a>`;
 // Markdown on one line: code spans and links.
 const md = s => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank">$1</a>');
-// A link that opens one file of a commit in the code pane, at a line.
-const codeLink = (repo, sha, file, line, end) =>
-  `<a class="code-link" data-code="${esc(file)}" data-repo="${esc(repo)}" data-sha="${esc(sha)}" data-line="${line || ""}" data-end="${end || ""}">`
-  + `<code>${esc(file.split("/").pop())}${line ? `:${line}${end && end !== line ? `–${end}` : ""}` : ""}</code></a>`;
+// A link that opens one file of a commit in the code pane, at a line. Its words are the file and line,
+// or text when given.
+const codeLink = (repo, sha, file, line, end, text = "") =>
+  `<a class="code-link" data-code="${esc(file)}" data-repo="${esc(repo)}" data-sha="${esc(sha)}" data-line="${line || ""}" data-end="${end || ""}"`
+  + (text ? ` title="${esc(file)}${line ? `:${line}` : ""}">${esc(text)}</a>`
+    : `><code>${esc(file.split("/").pop())}${line ? `:${line}${end && end !== line ? `–${end}` : ""}` : ""}</code></a>`);
 const ok = text => `<p class="ok">✓ ${text}</p>`;
 const bad = (heading, body = "") => `<div class="fail-group"><h3>✗ ${heading}</h3>${body}</div>`;
 const warn = (heading, body = "") => `<div class="fail-group warn"><h3>⚠ ${heading}</h3>${body}</div>`;
@@ -259,35 +293,44 @@ function findingHtml(f, repo, sha, onRead) {
     const lines = read(`file:${repo}@${sha}:${f.file}`, fileLines(repo, f.file, sha), onRead);
     if (Array.isArray(lines) && lines[f.line - 1] !== undefined) src = `<pre class="src">${esc(lines[f.line - 1].trim())}</pre>`;
   }
-  return `<li class="finding"><div class="at">${f.file ? codeLink(repo, sha, f.file, f.line, f.end_line) : "the whole PR"}</div>${src}${factsOf(f).join("")}</li>`;
+  const at = f.file ? `<div class="at">${codeLink(repo, sha, f.file, f.line, f.end_line)}</div>` : "";
+  return `<li class="finding">${at}${src}${factsOf(f).join("")}</li>`;
 }
 
-// The card of the PR in the PR box. impls is the code the grid shows, and datas All checks' data by library.
-function prCard(prs, source, impls, datas, onRead) {
+// The card of the PR in the PR box. impls is the code the grid shows, and datas and mains All checks' data
+// by library, on the PR and on its parent (parent, Checks.parentOf's answer).
+function prCard(prs, source, impls, datas, mains, parent, onRead) {
   const [p, ...named] = prs, pr = p.pr, repo = p.repo, sha = pr.head.sha;
   const state = pr.merged_at ? "merged" : pr.state === "closed" ? "closed" : pr.draft ? "draft" : "open";
   // A commons PR has no library code, so no public API of its own.
   const all = repo === C.COMMONS_REPO ? null : read(`findings:${repo}#${p.n}`, findingsOf(p, source), onRead);
   const fs = Array.isArray(all) ? all : [];
-  const api = apiLine(fs);
+  // The bar names the PR already; the card says only a state that changes what to do, merged or closed.
+  // Then what a person has to review even when every check passes: the public API the PR changes, and the
+  // differences from the Smithy model it documents.
   let h = `<section class="card"><h2><a href="${esc(pr.html_url)}" target="_blank">${esc(pr.title)}</a></h2>`
-    + (api ? apiLineHtml(api) : "")
-    + `<div class="meta">${prLink(repo, p.n)} · ${state} · by ${esc(pr.user.login)} · updated ${esc(agoText(pr.updated_at))}</div>`;
+    + (state === "merged" || state === "closed" ? `<div class="meta">${state}</div>` : "")
+    + apiReviewHtml(fs)
+    + (repo === C.COMMONS_REPO ? "" : smithyReviewHtml(newDocs(impls.filter(i => i.repo === repo), datas, mains), C.labelOf(parent)));
 
   // Context, one line each, only when it can explain a failure: a red PR under it, conflicts.
   const notes = [];
   const tested = impls.filter(i => i.repo === repo);
-  if (pr.mergeable_state === "dirty") notes.push("It has merge conflicts.");
-  if (pr.mergeable_state === "behind") notes.push(`It is behind its base branch <code>${esc(pr.base.ref)}</code>.`);
+  if (pr.mergeable_state === "dirty") notes.push("Merge conflicts.");
+  if (pr.mergeable_state === "behind") notes.push(`Behind <code>${esc(pr.base.ref)}</code>.`);
   if (repo !== C.COMMONS_REPO) {
     const below = read(`stack:${repo}#${p.n}`, stackOf(p), onRead);
     for (const q of Array.isArray(below) ? below : []) {
       const cis = read(`ci:${repo}#${q.number}`, () => C.ciFor(`${repo}#${q.number}`), onRead);
       const ci = Array.isArray(cis) && cis[0] && cis[0].ci;
-      if (ci && ci.failed.length) notes.push(`It is stacked on ${prLink(repo, q.number, repo)}, which has ${C.plural(ci.failed.length, "failed check")}.`);
+      if (ci && ci.failed.length) notes.push(`Stacked on ${prLink(repo, q.number, repo)}: ${C.plural(ci.failed.length, "failed check")}.`);
     }
   }
   if (notes.length) h += `<ul class="notes">${notes.map(n => `<li>${n}</li>`).join("")}</ul>`;
+
+  // Whether CI on each PR's head is done: until it is, green checks don't mean the PR passes.
+  const wait = read("wait:" + source, () => C.ciWaitFor(source), onRead);
+  const waitOf = q => wait instanceof Map ? wait.get(q.repo) : undefined;
 
   // A commons PR's changes are the tests that every language runs: what fails is in its language PRs.
   if (repo === C.COMMONS_REPO) {
@@ -295,9 +338,12 @@ function prCard(prs, source, impls, datas, onRead) {
     const lines = red.map(([q, cis]) => {
       const ci = Array.isArray(cis) && cis[0] && cis[0].ci;
       return !ci ? `<li>${prLink(q.repo, q.n)} ${reading}</li>` : ci.failed.length
-        ? `<li>${prLink(q.repo, q.n)} ${esc(q.pr.title)}: ${C.plural(ci.failed.length, "failed check")}</li>` : "";
+        ? `<li><span title="${esc(q.pr.title)}">${prLink(q.repo, q.n)}</span>: ${C.plural(ci.failed.length, "failed check")}</li>` : "";
     }).filter(Boolean);
-    h += lines.length ? bad("Language PRs with failed checks", `<ul class="findings">${lines.join("")}</ul>`) : ok("No language PR has a failed check.");
+    const running = named.filter(q => waitOf(q) && !waitOf(q).done);
+    if (lines.length) h += bad("Language PRs with failed checks", `<ul class="findings">${lines.join("")}</ul>`);
+    if (running.length) h += `<p class="dim">CI is still running on ${running.map(q => `<a href="${esc(waitOf(q).url)}" target="_blank">${esc(short(q.repo))}#${q.n}</a>`).join(", ")}.</p>`;
+    else if (!lines.length) h += wait === undefined ? `<p>${reading}</p>` : ok("No language PR has a failed check.");
     return h + `</section>`;
   }
 
@@ -308,29 +354,46 @@ function prCard(prs, source, impls, datas, onRead) {
     any = true;
     h += bad(g.heading, `<ul class="findings">${g.findings.map(f => findingHtml(f, repo, sha, onRead)).join("")}</ul>`);
   }
-  // A known bug skips tests; it doesn't fail a check, but it is what the PR hasn't fixed yet.
+  // A known bug skips tests; it doesn't fail a check, but it is what the PR hasn't fixed yet. Its
+  // library and language show only when the bugs are in more than one.
   const bugs = knownBugs(tested, datas);
   if (bugs.length) {
     any = true;
+    const several = new Set(bugs.map(b => b.lib + "|" + b.lang)).size > 1;
+    const where = b => several ? ` on ${esc(b.lib)} ${esc(b.lang)}` : "";
     h += warn(`${C.plural(bugs.length, "known bug")} ${bugs.length === 1 ? "skips" : "skip"} tests`, `<ul class="findings">${bugs.map(b =>
-      `<li class="finding"><div class="at"><code>${esc(b.id)}</code></div>${fact("skips", `${C.plural(b.tests.length, "test")} on ${esc(b.lib)} ${esc(b.lang)}`)}`
+      `<li class="finding"><div class="at"><code>${esc(b.id)}</code></div>${fact("skips", `${C.plural(b.tests.length, "test")}${where(b)}`)}`
       + `${b.description ? fact("bug", md(b.description)) : ""}</li>`).join("")}</ul>`);
   }
-  if (ci) for (const c of unexplained(ci.failed, fs)) {
+  // The failed checks that no finding explains, one link each to its log.
+  const other = ci ? unexplained(ci.failed, fs) : [];
+  if (other.length) {
     any = true;
-    h += bad(`<a href="${esc(c.html_url)}" target="_blank">${esc(c.name)}</a> failed`, `<p class="dim">No finding explains it. Open its log.</p>`);
+    h += bad(`${C.plural(other.length, "check")} failed`, `<ul class="findings">${other.map(c =>
+      `<li><a href="${esc(c.html_url)}" target="_blank">${esc(c.name)}</a></li>`).join("")}</ul>`);
   }
-  if (all === undefined || !ci) h += `<p>${reading}</p>`;
-  else if (all === null && ci.failed.length) h += `<p class="dim">Its CI wrote no findings for this commit.</p>`;
-  else if (ci.running) h += `<p class="dim">${C.plural(ci.running, "check")} still running, so more may fail.</p>`;
-  else if (!any) h += ok(`Nothing fails. All ${C.fmt(ci.total)} checks pass.`);
+  h += lastLine(all === undefined || !ci || wait === undefined ? undefined : { ci, w: waitOf(p), any });
   return h + `</section>`;
 }
 
-// What is missing for one library's code in one language, as list items: known bugs, test server
-// features it lacks, and spec requirements not done. d is All checks' data for the library.
-function codeProblems(i, d) {
-  const out = [], where = `${esc(i.lib)} · ${esc(i.lang)}`;
+// The line that ends a PR's card: whether more may fail. got is undefined while the PR's findings, checks
+// or workflow runs are read, else {ci, w, any}: ci is Checks.ciOf's, w the PR's entry of Checks.ciWaitFor,
+// and any whether the card lists something that fails. All checks green says nothing while the PR's CI
+// workflows haven't finished: they add the checks that test its code.
+function lastLine(got) {
+  if (!got) return `<p>${reading}</p>`;
+  const { ci, w, any } = got;
+  if (w && !w.done) return `<p class="dim"><a href="${esc(w.url)}" target="_blank">CI is still running on this commit</a>: `
+    + `${C.plural(w.waiting, "workflow")} not finished</p>`;
+  if (ci.running) return `<p class="dim">${C.plural(ci.running, "check")} still running, so more may fail.</p>`;
+  return any ? "" : ok(`Nothing fails. All ${C.fmt(ci.total)} checks pass.`);
+}
+
+// What is missing for one library's code in one language, as list items: test server features it lacks
+// and its known bugs, by name. The grid shows the rest, like the share of spec requirements done. d is All
+// checks' data for the library. withLang names the language too, for a card of more than one.
+function codeProblems(i, d, withLang = true) {
+  const out = [], where = withLang ? `${esc(i.lib)} · ${esc(i.lang)}` : esc(i.lib);
   const t = d.tests;
   if (!C.LIBRARY[i.lib].product) out.push(`${where} has no test server.`);
   else if (t && t.state === "done") {
@@ -338,17 +401,11 @@ function codeProblems(i, d) {
     if (!s) out.push(`${where} has no test server in this run.`);
     else {
       const all = new Set([...t.decl.catalog, ...s.supported, ...s.unsupported]);
-      if (s.unsupported.length) out.push(`${where}'s test server lacks ${C.fmt(s.unsupported.length)} of ${C.fmt(all.size)} features: `
+      if (s.unsupported.length) out.push(`${where}: test server lacks ${C.fmt(s.unsupported.length)} of ${C.fmt(all.size)} features: `
         + `${s.unsupported.slice(0, 6).map(f => `<code>${esc(f)}</code>`).join(" ")}${s.unsupported.length > 6 ? ` and ${s.unsupported.length - 6} more` : ""}.`);
       const bugs = (t.servers[i.lang] || {}).bugs || [];
-      if (bugs.length) out.push(`${where} has ${C.plural(bugs.length, "known bug")}: ${bugs.map(b => `<code>${esc(b)}</code>`).join(" ")}.`);
+      if (bugs.length) out.push(`${where}: ${C.plural(bugs.length, "known bug")}: ${bugs.map(b => `<code>${esc(b)}</code>`).join(" ")}.`);
     }
-  }
-  const duvet = d.duvet;
-  const col = duvet && (duvet.columns || []).find(c => c.langs.includes(i.lang));
-  if (C.applies(C.ROW.duvet, i) && col && col.state === "done") {
-    const n = C.summaries.duvet.count(col.specs);
-    if (n.done < n.n) out.push(`${where} has ${C.fmt(n.n - n.done)} of ${C.fmt(n.n)} spec requirements not done.`);
   }
   return out;
 }
@@ -362,35 +419,35 @@ function repoCard(repo, impls, datas, onRead) {
   let any = false;
   if (f.ci.failed.length) {
     any = true;
-    h += bad(`${C.plural(f.ci.failed.length, "check")} failed on ${esc(f.branch)}`, `<p class="dim">On its newest commit ${C.commitHtml(repo, f.head.sha)}, `
-      + `${esc(agoText(f.head.commit.committer.date))}.</p><ul class="findings">${f.ci.failed.slice(0, 5).map(c => `<li><a href="${esc(c.html_url)}" target="_blank">${esc(c.name)}</a></li>`).join("")}`
+    h += bad(`${C.plural(f.ci.failed.length, "check")} failed on ${esc(f.branch)}`, `<ul class="findings">${f.ci.failed.slice(0, 5).map(c => `<li><a href="${esc(c.html_url)}" target="_blank">${esc(c.name)}</a></li>`).join("")}`
       + `${f.ci.failed.length > 5 ? `<li><a href="https://github.com/${esc(repo)}/commit/${esc(f.head.sha)}" target="_blank">and ${C.fmt(f.ci.failed.length - 5)} more</a></li>` : ""}</ul>`);
   }
   const daily = f.daily.map(r => [r, runCell(r)]).filter(([, c]) => c.state === "fail");
   if (daily.length) {
     any = true;
     h += bad(`Daily CI ${daily.every(([, c]) => c.text === "stopped") ? "stopped" : "failed"}`, `<ul class="findings">${daily.map(([r, c]) =>
-      `<li>${C.runHtml({ url: r.html_url, at: r.created_at, name: r.name })} ${c.text}${c.title ? ` <span class="dim">(${esc(c.title)})</span>` : ""}</li>`).join("")}</ul>`);
+      `<li>${C.runHtml({ url: r.html_url, at: r.created_at, name: r.name })}${c.text === "stopped" ? ` <span class="dim">${esc(c.title)}</span>` : ""}</li>`).join("")}</ul>`);
   }
   const order = i => C.LIBRARIES.findIndex(l => l.name === i.lib);
-  const problems = [...impls].sort((a, b) => order(a) - order(b) || a.lang.localeCompare(b.lang)).flatMap(i => codeProblems(i, datas[i.lib] || {}));
+  const problems = [...impls].sort((a, b) => order(a) - order(b) || a.lang.localeCompare(b.lang)).flatMap(i => codeProblems(i, datas[i.lib] || {}, new Set(impls.map(x => x.lang)).size > 1));
   if (problems.length) {
     any = true;
     h += warn("What its code still lacks", `<ul class="findings">${problems.map(x => `<li>${x}</li>`).join("")}</ul>`);
   }
-  if (!any) h += ok(`${esc(f.branch)}, daily CI, test servers and specs are all fine.`);
+  if (!any) h += ok("Nothing wrong.");
   return h + `</section>`;
 }
 
 // The column's HTML. source is the PR box when it holds a PR, else "". lang is the Language box. impls is
 // the code the grid shows, and datas All checks' data for each library, by summary id.
-function html({ source, lang, impls, datas, onRead }) {
+// mains is All checks' data on the PR's parent, and parent Checks.parentOf's answer; both are empty on main.
+function html({ source, lang, impls, datas, mains = {}, parent = null, onRead }) {
   const out = [];
   if (source) {
     const prs = read("prs:" + source, () => C.prsFor(source), onRead);
     out.push(prs === undefined ? `<section class="card"><p>${reading}</p></section>`
       : prs.error ? `<section class="card"><p class="errors">Couldn't read the PR: ${esc(prs.error)}</p></section>`
-      : prCard(prs, source, impls, datas, onRead));
+      : prCard(prs, source, impls, datas, mains, parent, onRead));
   }
   const repos = [...new Set(impls.map(i => i.repo))];
   // Every language's code at once spans a dozen repositories, too many cards to read.
@@ -404,13 +461,17 @@ function html({ source, lang, impls, datas, onRead }) {
 // what the checks found on it (../code/tree.js) and the lines a finding is about. The marks come from the
 // data All checks already read for the code that holds the file. ctx() returns {impls, datas, findings, prs}
 // for the page as it is now drawn.
-// It also makes the PR card's "review types" link open the API types page inside the dashboard.
+// It also makes the PR card's API links open the API types page inside the dashboard, and its Smithy
+// conformance links open that page at their library and language.
 function codePane(root, pane, ctx) {
   root.addEventListener("click", e => {
     const a = e.target.closest("a.api-link");
-    if (!a) return;
-    e.preventDefault();
-    C.openCheck("api-types", a.dataset.api ? { api: a.dataset.api } : {});
+    if (a) {
+      e.preventDefault();
+      C.openCheck("api-types", a.dataset.api ? { api: a.dataset.api } : {});
+    }
+    const c = e.target.closest("a.check-link");
+    if (c) C.openCheck(c.dataset.check, { lib: c.dataset.lib, lang: c.dataset.lang });
   });
   window.CodePane.attach(root, pane, async want => {
     const c = ctx();
@@ -435,7 +496,7 @@ const findingsRead = source => {
   return { prs, findings: Array.isArray(fs) ? fs : [] };
 };
 
-const Side = { html, codePane, findingsRead, findingHtml, dailyCi, runCell, checksCell, groupFindings, unexplained, knownBugs, apiLine, apiLineHtml };
+const Side = { html, codePane, findingsRead, findingHtml, dailyCi, runCell, checksCell, lastLine, groupFindings, unexplained, knownBugs, apiReviewHtml, newDocs, smithyReviewHtml };
 if (node) module.exports = Side;
 else window.Side = Side;
 })();

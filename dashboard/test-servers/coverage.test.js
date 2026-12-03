@@ -64,7 +64,7 @@ const fileRows = html => [...html.matchAll(/data-file="([^"]+)"/g)].map(m => m[1
 
 test("on a PR, the toggle switches between the PR's changed lines and every line of its coverage", async () => {
   const { els, click, session } = await open("?lib=MPL&lang=rust&run=" + encodeURIComponent(PR));
-  assert.match(els.toggle.innerHTML, /<button data-toggle="all" data-want="" class="on">Only what this PR touches<\/button>/);
+  assert.match(els.toggle.innerHTML, /<button data-toggle="all" data-want="" class="on">Changed in this PR<\/button>/);
   assert.deepStrictEqual(fileRows(els.files.innerHTML), ["mpl/src/k.rs"]);
   assert.match(els.head.innerHTML, /0 of 1 changed lines/);
   assert.match(els.grid.innerHTML, /<span class="cell v-zero"[^>]*>0%/);
@@ -72,7 +72,7 @@ test("on a PR, the toggle switches between the PR's changed lines and every line
   // Everything counts all six lines of both files, and tags the file the PR changes.
   click("toggle", { '[data-toggle="all"]': { want: "1" } });
   await wait();
-  assert.match(els.toggle.innerHTML, /data-want="1" class="on">Everything on this PR/);
+  assert.match(els.toggle.innerHTML, /data-want="1" class="on">All code/);
   assert.equal(session.getItem("checksAll"), "1");
   assert.deepStrictEqual(fileRows(els.files.innerHTML).sort(), ["mpl/src/k.rs", "mpl/src/other.rs"]);
   assert.match(els.files.innerHTML, /k\.rs<span class="tag">changed in this PR<\/span>/);
@@ -102,14 +102,14 @@ test("on main there is no toggle", async () => {
 
 test("a commons PR's coverage counts every line already, so its second button is off", async () => {
   const { els } = await open("?lib=MPL&lang=rust&run=" + encodeURIComponent("#5"));
-  assert.match(els.toggle.innerHTML, /<button class="off" disabled[^>]*>Everything on this PR<\/button><small>This commons PR changes no library code/);
+  assert.match(els.toggle.innerHTML, /<button class="off" disabled[^>]*>All code<\/button><small>This commons PR changes no library code/);
 });
 
 test("a link to a file and line opens that file's code at the line, marked, until the reader clicks", async () => {
   // other.rs is not a file the PR changes, so the link shows everything on the PR without saving that pick.
   const { els, click, session, urls } = await open("?lib=MPL&lang=rust&run=" + encodeURIComponent(PR) + "&file=mpl/src/other.rs&line=2");
   await wait();
-  assert.match(els.toggle.innerHTML, /data-want="1" class="on">Everything on this PR/);
+  assert.match(els.toggle.innerHTML, /data-want="1" class="on">All code/);
   assert.equal(session.getItem("checksAll"), null);
   assert.match(els.files.innerHTML, /<tr data-open data-file="mpl\/src\/other\.rs" class="on">/);
   assert.match(els.detail.innerHTML, /<tr class="c-srv sel" id="L2">/);

@@ -33,13 +33,13 @@ test("a server with known bugs is amber with the bug count; a failure is red", (
   assert.strictEqual(java.text, "8 passed");
   assert.strictEqual(java.sub, "2 known bugs");
   const rust = T.cells(data, "rust").tests;
-  assert.deepStrictEqual([rust.state, rust.text, rust.sub], ["fail", "1 failed", "0 known bugs"]);
+  assert.deepStrictEqual([rust.state, rust.text, rust.sub], ["fail", "1 failed", undefined]);
 });
 
 test("all passed, and none ran", () => {
   const data = done({ go: { t: [4, 0, 0, 0, 0], bugRuns: 0, bugs: [] }, net: { t: [0, 0, 9, 0, 3], bugRuns: 0, bugs: [] } });
   assert.strictEqual(T.cells(data, "go").tests.state, "pass");
-  assert.strictEqual(T.cells(data, "go").tests.sub, "0 known bugs");
+  assert.ok(!("sub" in T.cells(data, "go").tests));
   assert.strictEqual(T.cells(data, "go").tests.text, "4 passed");
   assert.deepStrictEqual([T.cells(data, "net").tests.state, T.cells(data, "net").tests.text], ["zero", "none ran"]);
 });
@@ -91,7 +91,7 @@ test("a feature's cell counts only the known bugs whose skips fall in it, never 
   const kms = T.featureTotals(fresults, byFeature["aws-kms-keyring"], "aws-kms-keyring", "java");
   assert.deepStrictEqual(kms, { t: [0, 0, 0, 0, 3], bugRuns: 3, bugs: ["b1"] });
   const aes = T.casesCell(T.featureTotals(fresults, byFeature["raw-aes-keyring"], "raw-aes-keyring", "java"), "java", "ESDK");
-  assert.deepStrictEqual([aes.state, aes.text, aes.sub], ["pass", "2 passed", "0 known bugs"]);
+  assert.deepStrictEqual([aes.state, aes.text, aes.sub], ["pass", "2 passed", undefined]);
   const row = T.serversOf(fdecl, fresults).java;
   for (const f of Object.keys(byFeature))
     assert.ok(T.featureTotals(fresults, byFeature[f], f, "java").bugs.every(id => row.bugs.includes(id)));
@@ -161,10 +161,31 @@ const JAVA = `class AwsKmsKeyringTest {
 
 test("javaTests reads each test method's display name and the sections its duvet test annotations cite", () => {
   assert.deepStrictEqual(T.javaTests(JAVA), [
-    { method: "kmsClientMustBeProvided", name: "the KMS client must be provided {0}", cites: ["spec/framework/aws-kms/aws-kms-keyring.md#initialization"] },
-    { method: "twice", name: "the KMS client must be provided twice {0}", cites: [] },
-    { method: "plain", name: "", cites: [] },
+    { method: "kmsClientMustBeProvided", name: "the KMS client must be provided {0}", cites: ["spec/framework/aws-kms/aws-kms-keyring.md#initialization"],
+      quotes: { "spec/framework/aws-kms/aws-kms-keyring.md#initialization": "- MUST provide an AWS KMS SDK client" } },
+    { method: "twice", name: "the KMS client must be provided twice {0}", cites: [], quotes: {} },
+    { method: "plain", name: "", cites: [], quotes: {} },
   ]);
+});
+
+test("javaTests joins a quote's //# lines into one line", () => {
+  const java = `class K {
+    @Test
+    void t() {
+        //= spec/k.md#ondecrypt
+        //= type=test
+        //# The keyring MUST
+        //# fail.
+        x();
+    }
+}`;
+  assert.deepStrictEqual(T.javaTests(java)[0].quotes, { "spec/k.md#ondecrypt": "The keyring MUST fail." });
+});
+
+test("quotesOf gives a case the quotes of its method's annotations", () => {
+  const classes = { AwsKmsKeyringTest: T.javaTests(JAVA) };
+  const cases = [{ id: 0, c: "AwsKmsKeyringTest", n: "the KMS client must be provided" }, { id: 1, c: "AwsKmsKeyringTest", n: "plain()" }];
+  assert.deepStrictEqual([...T.quotesOf(cases, classes)], [[0, { "spec/framework/aws-kms/aws-kms-keyring.md#initialization": "- MUST provide an AWS KMS SDK client" }]]);
 });
 
 test("citesOf gives a case the method whose display name fits it with the most fixed words", () => {

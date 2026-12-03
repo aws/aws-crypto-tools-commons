@@ -59,17 +59,18 @@ const T = window.CodeTree;
 // files' counts. Else only what the PR touches.
 const ui = { lib: Checks.readLibrary(), lang: Checks.readLanguage(), source: readSource(), open: new Map(), serverOpen: false, file: null, all: Checks.readAll() };
 // What each summary read, by library: datas[lib][summary id], and for a PR mains[lib][summary id], what it
-// read on main to compare with. scope is Checks.prScope's for a PR: undefined while it is read, null on
-// main. changes is what the PR changes in the picked code's repository: Checks.prChanges' Map, null when
-// the tree shows every file, undefined while it is read. sha is the commit whose files the code pane shows.
-// allFiles is every file path of that commit, undefined while it is read, and null when it couldn't be.
-let datas = {}, mains = {}, loadKey = null, scope = null, scopeError = null, changes = null, sha = null, allFiles;
+// read on the PR's parent (parent, Checks.parentOf's answer) to compare with. scope is Checks.prScope's for
+// a PR: undefined while it is read, null on main. changes is what the PR changes in the picked code's
+// repository: Checks.prChanges' Map, null when the tree shows every file, undefined while it is read. sha
+// is the commit whose files the code pane shows. allFiles is every file path of that commit, undefined
+// while it is read, and null when it couldn't be.
+let datas = {}, mains = {}, parent = null, loadKey = null, scope = null, scopeError = null, changes = null, sha = null, allFiles;
 
 async function load() {
   const key = ui.lib + "|" + ui.lang + "|" + ui.source;
   if (key === loadKey) return draw();
   loadKey = key;
-  datas = {}; mains = {};
+  datas = {}; mains = {}; parent = null;
   scope = ui.source ? undefined : null;
   scopeError = null;
   changes = undefined; sha = null; allFiles = undefined;
@@ -79,6 +80,7 @@ async function load() {
   if (ui.source) {
     // Without the PR's files, the grid shows all the code.
     try { scope = await Checks.prScope(ui.source); } catch (e) { scopeError = e.message || String(e); scope = null; }
+    if (scope) parent = await Checks.parentOf(ui.source).catch(() => ({ source: "", label: "main" }));
     if (loadKey !== key) return;
   }
   for (const lib of grid().libs) {
@@ -87,10 +89,10 @@ async function load() {
     for (const id of Checks.SUMMARIES) {
       const update = data => { if (loadKey === key) { datas[lib][id] = data; later(); } };
       Checks.summaries[id].load(lib, ui.source, update).then(update, e => update({ error: e.message || String(e) }));
-      // Main's results of the same code, to say which of the PR's results are new.
+      // The parent's results of the same code, to say which of the PR's results are new.
       if (!scope) continue;
       const main = data => { if (loadKey === key) { mains[lib][id] = data; later(); } };
-      Checks.summaries[id].load(lib, "", main).then(main, () => {});
+      Checks.summaries[id].load(lib, parent.source, main).then(main, () => {});
     }
   }
   const impl = picked();
@@ -154,13 +156,13 @@ function gridHtml() {
   const { libs, langs } = grid();
   if (!libs.length) return `<div class="note">${ui.source ? "This PR changes none of the libraries' code." : "No code of this library in this language."}</div>`;
   // On a PR, a library's block shows the checks that matter for the code the PR changes or tests, each
-  // against main; a line stands for the rest, and a click on it shows them. This is All checks' grid.
+  // against the PR's parent; a line stands for the rest, and a click on it shows them. This is All checks' grid.
   const changesLib = lib => langs.some(l => scope.changed.has(lib + "|" + l));
   const blocks = libs.map(lib => {
     const { rows, hidden } = Checks.prRowsOf(lib, langs, ui.all ? null : scope);
     const out = rows.map(row => ({
       label: row.name, lines: scope ? 2 : row.lines, attrs: `data-open="${row.page}" data-lib="${escHtml(lib)}"`,
-      cells: langs.map(lang => ({ cell: Checks.prCellOf(Checks.summaries, datas[lib] || {}, mains[lib], lib, lang, row, scope), attrs: `data-open="${row.page}"` })),
+      cells: langs.map(lang => ({ cell: Checks.prCellOf(Checks.summaries, datas[lib] || {}, mains[lib], lib, lang, row, scope, null, parent || "main"), attrs: `data-open="${row.page}"` })),
     }));
     if (hidden) out.push({ fold: `▸ ${Checks.plural(hidden, "more check")}: ${changesLib(lib) ? "this PR doesn't touch what they check"
       : `this PR changes no ${lib} code, so only its test servers and fuzz matter`}`, attrs: `data-toggle="all"` });
@@ -185,6 +187,11 @@ function cellCtx(impl) {
   return { cov, pr: !!ui.source, changed: !!(cov && cov.changedFiles) && !ui.all, mutScope: m && m.scope, whole };
 }
 
+// The tree's columns: those that can apply to the code, less a check that is not set up or doesn't
+// apply to it, which would say so in every row. The grid above already says it once.
+const shownColumns = (impl, ctx) => T.columnsOf(impl, ctx.cov).filter(c => !SAYS_NOTHING.has((ctx.whole[c.row] || {}).state));
+const SAYS_NOTHING = new Set(["none", "na", "empty"]);
+
 // The tree of the library's files, without the test server's own code.
 function treeOf(impl, got, ctx) {
   const root = (impl.dirs || [""])[0].replace(/\/$/, "") || (ctx.cov && ctx.cov.libPath) || "";
@@ -193,9 +200,8 @@ function treeOf(impl, got, ctx) {
 
 function treeHtml(impl) {
   const got = filesOf(impl), only = scoped();
-  const ctx = cellCtx(impl), cols = T.columnsOf(impl, ctx.cov);
-  const note = only ? `<div class="note">Only the files and lines this PR changes.</div>`
-    : changes ? `<div class="note">Every file on this PR's branch. The files it doesn't change are faded.</div>` : "";
+  const ctx = cellCtx(impl), cols = shownColumns(impl, ctx);
+  const note = !only && changes ? `<div class="note">Faded: files this PR doesn't change.</div>` : "";
   if (!cols.length) return `<h2>Files</h2><div class="note">No check has results per file for this code.</div>`;
   if (!got) return `<h2>Files</h2><div class="note"><i class="spin"></i>Reading…</div>`;
   const all = [...got.files.values()];
@@ -298,11 +304,17 @@ CodePane.attach($("body"), $("codePane"), want => {
   const c = T.cellsOf(file.counts, ctx);
   base.files = [one(file)];
   base.cell = c[want.col];
-  const note = T.columnsOf(impl, ctx.cov).map(col => `${escHtml(col.name)} ${escHtml(c[col.id].text && c[col.id].text !== "—" ? c[col.id].text : Checks.STATE_NAMES[c[col.id].state])}`).join(" · ");
+  // Under the file's name, only the checks that find something short of all good in it.
+  const note = shownColumns(impl, ctx).filter(col => T.saysSomething(c[col.id]))
+    .map(col => `${escHtml(col.name)} ${escHtml(c[col.id].text || Checks.STATE_NAMES[c[col.id].state])}`).join(" · ");
   // The pane marks the PR's changed lines in both toggle modes.
   return { ...base, marks: T.lineMarks(file), changed: changes ? changes.get(want.file) : undefined, proofs: impl.proofs !== undefined, note, cov: file.cov };
 });
-$("codePane").addEventListener("click", e => { if (e.target.closest("[data-code-close]")) { ui.file = null; draw(); } });
+// The tree marks the file of the pane's bottom window.
+$("codePane").addEventListener("codepane", e => {
+  const last = e.detail.files[e.detail.files.length - 1] || null;
+  if (last !== ui.file) { ui.file = last; draw(); }
+});
 Checks.libraryBox($("lib"), lib => pick(lib, ui.lang));
 Checks.languageBox($("lang"), lang => pick(ui.lib, lang));
 $("source").value = ui.source;

@@ -145,13 +145,12 @@ async function resolveRun(product, text) {
   };
   const found = (sha && await newest("head_sha=" + sha)) || (branch && await newest("branch=" + encodeURIComponent(branch)));
   if (!found) throw new Error(`no finished run with ${product}-test-server-reports for "${text}" in ${repo}`);
-  // Say so when the commit asked about still has runs going, or when the
-  // shown run is from an older commit on the branch.
-  if (sha) {
+  // When the shown run is from an older commit on the branch, say why in plain words: CI is still running
+  // on the latest commit, or it has no test server run.
+  if (sha && found.headSha !== sha) {
     const going = (await ghJson(`repos/${repo}/actions/runs?head_sha=${sha}&per_page=50`)).workflow_runs
-      .filter(r => r.status !== "completed").length;
-    if (found.headSha !== sha) found.note = `older commit: ${sha.slice(0, 7)} has no finished run yet`;
-    else if (going) found.note = `${going} run${going > 1 ? "s" : ""} still going on this commit`;
+      .some(r => r.status !== "completed");
+    found.note = going ? "CI is still running on the latest commit" : "the latest commit has no test server run";
   }
   return found;
 }

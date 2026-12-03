@@ -82,7 +82,7 @@ test("a PR's side column lists its failed checks, and its grid only the code it 
   await new Promise(r => setTimeout(r, 50));
   // The column beside the grid starts with the PR, and lists the failed check that no finding explains.
   assert.match(els.side.innerHTML, /<h2><a href="https:\/\/github.com\/x\/pull\/7" target="_blank">feat: k<\/a><\/h2>/);
-  assert.match(els.side.innerHTML, />Build<\/a> failed<\/h3>/);
+  assert.match(els.side.innerHTML, /<h3>✗ 1 check failed<\/h3><ul class="findings"><li><a [^>]*>Build<\/a><\/li>/);
   // The PR changes only mpl/, so only the MPL's rust code shows.
   assert.deepStrictEqual([...els.body.innerHTML.matchAll(/data-pick-lang="[^"]*"[^>]*>([^<]+)<\/th>/g)].map(m => m[1]), ["rust"]);
   assert.match(els.from.innerHTML, /aws-crypto-tools-rust#7<\/a>/);
@@ -107,12 +107,31 @@ test("a PR's page has the toggle, and its second button shows the checks the PR 
   assert.match(els.body.innerHTML, /hidden-rows/);
   click({ "data-toggle": { want: "1" } });
   await new Promise(r => setTimeout(r, 50));
-  assert.match(els.body.innerHTML, /data-want="1" class="on">Everything on this PR/);
+  assert.match(els.body.innerHTML, /data-want="1" class="on">All code/);
   assert.ok(rows().length > 2);
   assert.doesNotMatch(els.body.innerHTML, /hidden-rows/);
   click({ "data-toggle": { want: "" } });
   await new Promise(r => setTimeout(r, 50));
   assert.deepStrictEqual(rows(), ["test-servers", "fuzz"]);
+});
+
+test("while a PR's CI workflow waits in its queue, the side column says so and empty cells say CI running", async () => {
+  const sha = "b".repeat(40);
+  const R = "repos/aws/aws-crypto-tools-rust";
+  const { els } = await open({ rust: { duvet: { state: "none", text: "", title: "not set up" } } }, "?lib=MPL&lang=rust&run=" + encodeURIComponent("aws/aws-crypto-tools-rust#210"), {
+    [`${R}/pulls/210`]: { html_url: "u", title: "t", head: { sha, ref: "k" }, base: { ref: "main" }, body: "", state: "open", user: { login: "l" } },
+    [`${R}/pulls/210/files?per_page=100&page=1`]: [{ filename: "mpl/src/k.rs" }],
+    [`${R}/commits/${sha}/check-runs?per_page=100&page=1`]: { check_runs: [{ id: 1, name: "Coverage report", status: "completed", conclusion: "success" }] },
+    [`${R}/actions/runs?head_sha=${sha}&per_page=100&page=1`]: { workflow_runs: [
+      { id: 1, name: "Library Rust Coverage Report", status: "completed" }, { id: 2, name: "CI", status: "queued" }] },
+    [`${R}/actions/runs/1/artifacts?per_page=100&page=1`]: { artifacts: [] },
+    [`${R}/actions/runs/2/artifacts?per_page=100&page=1`]: { artifacts: [] },
+  });
+  await new Promise(r => setTimeout(r, 100));
+  assert.doesNotMatch(els.side.innerHTML, /Nothing fails/);
+  assert.match(els.side.innerHTML, /href="https:\/\/github.com\/aws\/aws-crypto-tools-rust\/pull\/210\/checks"[^>]*>CI is still running on this commit<\/a>: 1 workflow not finished/);
+  assert.match(els.body.innerHTML, /<span class="cell v-ci"[^>]*>CI running</);
+  assert.doesNotMatch(els.body.innerHTML, /not set up/);
 });
 
 test("on main there is no toggle", async () => {

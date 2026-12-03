@@ -17,7 +17,8 @@ const C = typeof Checks !== "undefined" ? Checks : require("../checks.js");
 //     artifact the duvet report's artifact name, or null when the code has none yet
 //     state    load, none, done or err; why is the reason for none or the error for err
 //     specs    the report's requirements by spec (see parseReport); branch, ref, created and run say where
-//              the report is from. For a PR, n and url name the PR, and base is main's report to compare with.
+//              the report is from. For a PR, n and url name the PR, and base is its parent's report to compare
+//              with (Checks.parentOf: main, or the PR it is stacked on), and baseLabel the parent's name.
 //     reach    null when the code has no reach check, else {state, why, findings, mode, repository, commit,
 //              created, run}: created and run are when the first report's artifact was made and its CI run
 // A library with no spec folders (Primitives) has no entries.
@@ -122,7 +123,7 @@ function duvetCell(col, keep, only) {
   // A report that cites none of the library's spec, like the ESDK Dafny one, which reads only framework/.
   if (!t.n && keep === undefined && only === undefined) return cell.none("not set up: its duvet report has none of this spec");
   const title = [`${C.fmt(t.done)} of ${C.fmt(t.n)} requirements done`, t.exc ? `${C.fmt(t.exc)} by exception` : "",
-    t.conflicts ? `${C.plural(t.conflicts, "conflicting annotation")}` : "", was ? `main: ${C.fmt(was.done)} of ${C.fmt(was.n)}` : ""]
+    t.conflicts ? `${C.plural(t.conflicts, "conflicting annotation")}` : "", was ? `${col.baseLabel || "main"}: ${C.fmt(was.done)} of ${C.fmt(was.n)}` : ""]
     .filter(Boolean).join("\n");
   return C.shareCell(t.done, t.n, title);
 }
@@ -213,10 +214,13 @@ function load(lib, source = "", onUpdate = () => {}) {
             const pr = source && prs.find(p => p.repo === col.repo);
             if (pr) {
               Object.assign(col, { n: pr.n, url: pr.pr.html_url });
-              // Main's report shows what the PR changed. Without it the PR's report still counts.
+              // The parent's report (main, or the PR this one is stacked on) shows what the PR changed.
+              // Without it the PR's report still counts.
               try {
-                const main = await C.artifactFor(col.repo, col.artifact, "");
+                const parent = await C.parentOf(source);
+                const main = await C.artifactFor(col.repo, col.artifact, parent ? parent.source : "");
                 col.base = main ? await readDuvet(col, main) : null;
+                col.baseLabel = C.labelOf(parent);
               } catch (e) { col.base = null; }
             }
             col.state = "done";
