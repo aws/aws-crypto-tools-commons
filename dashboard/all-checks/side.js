@@ -106,11 +106,12 @@ const GROUPS = {
   "A duvet test never runs this code": n => `${C.plural(n, "duvet test")} ${n === 1 ? "doesn't" : "don't"} reach ${n === 1 ? "its" : "their"} code`,
 };
 // The findings that say what fails, grouped by title in the order CI wrote them: [{heading, findings}].
-// Failed-check findings are the checks themselves, and API findings are notes, so both are left out.
+// Failed-check findings are the checks themselves, and API findings are notes, so both are left out. So
+// are the Smithy differences a PR documents: they don't fail, and their review box shows each one.
 function groupFindings(fs) {
   const groups = new Map();
   for (const f of fs) {
-    if (f.kind === "check-failed" || f.check === "api") continue;
+    if (f.kind === "check-failed" || f.check === "api" || f.kind === "conformance-documented") continue;
     if (!groups.has(f.title)) groups.set(f.title, []);
     groups.get(f.title).push(f);
   }

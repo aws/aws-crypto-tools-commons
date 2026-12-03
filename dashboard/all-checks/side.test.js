@@ -36,10 +36,11 @@ test("a PR's checks cell uses the CI line's words", () => {
   assert.deepStrictEqual(S.checksCell({ failed: [], running: 0, total: 9 }), { state: "pass", text: "all 9 pass" });
 });
 
-test("findings group by title in CI's order, without failed-check and API findings", () => {
+test("findings group by title in CI's order, without failed-check, API and documented Smithy findings", () => {
   const f = (title, kind = "x", check = "c") => ({ title, kind, check });
   const got = S.groupFindings([f("Untested branch"), f("Mutant survived"), f("Untested branch"), f("Check failed", "check-failed"),
-    f("New API", "api-new", "api"), f("Smithy conformance")]);
+    f("New API", "api-new", "api"), f("Smithy conformance"),
+    f("New documented difference from the Smithy model", "conformance-documented", "conformance")]);
   assert.deepStrictEqual(got.map(g => [g.heading, g.findings.length]),
     [["2 untested branches", 2], ["1 mutant survives", 1], ["Smithy conformance", 1]]);
 });
