@@ -404,3 +404,27 @@ aside.code-pane { cursor:auto; }
 /* The Smithy conformance page: the differences this PR documents, and their "new" chip. */
 .conformance-page .cf-h.review { color:#e3b341; }
 .conformance-page .cf-chip.new { background:rgba(210,153,34,.42); }
+/* Rewriting a Smithy conformance reason as a GitHub suggestion (conformance/suggest.js) */
+.sg-edit { cursor:text; outline:none; border-bottom:1px dashed var(--faint); padding:0 1px; }
+.sg-edit:hover { border-bottom-color:var(--dim); }
+.sg-edit:focus { border-bottom:1px solid var(--blue); background:rgba(56,139,253,.1); }
+.sg-edit:empty { display:inline-block; min-width:16em; }
+.sg-edit:empty::before { content:attr(data-placeholder); color:var(--faint); font-weight:normal; }
+button.sg-doc { margin-left:auto; font:inherit; font-size:11px; padding:1px 8px; background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:9px; cursor:pointer; }
+button.sg-doc:hover { border-color:var(--blue); }
+.sg-preview { margin-top:6px; font-size:12px; cursor:auto; }
+.sg-preview:empty { display:none; }
+.sg-block { border:1px solid var(--line); border-radius:6px; overflow:hidden; background:var(--bg); }
+.sg-block + .sg-block { margin-top:6px; }
+.sg-file { display:flex; justify-content:space-between; gap:8px; padding:4px 8px; background:var(--raised); border-bottom:1px solid var(--line); color:var(--dim); }
+.sg-diff { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:12px; white-space:pre-wrap; overflow-wrap:anywhere; }
+.sg-diff div { padding:0 8px; }
+.sg-diff .del { background:rgba(218,54,51,.18); }
+.sg-diff .add { background:rgba(46,160,67,.2); }
+.sg-note, .sg-err, .sg-done { padding:4px 8px; border-top:1px solid var(--line); }
+.sg-note { color:var(--dim); }
+.sg-err { color:#ff7b72; }
+.sg-btns { display:flex; gap:6px; margin-top:6px; }
+.sg-btns button.btn { font-size:12px; padding:3px 10px; }
+.sg-btns button.btn[data-sg-post] { border-color:var(--green); }
+.sg-btns button[disabled] { cursor:default; opacity:.6; }

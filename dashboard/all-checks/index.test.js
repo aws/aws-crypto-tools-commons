@@ -29,6 +29,7 @@ async function open(cells, query = "", replies = {}) {
   // checks.js puts its names on window, which is a plain object here.
   const code = read("../test-servers/loader.js") + "\n" + read("../checks.js") + "\nconst Checks = window.Checks;\n" + SUMMARY_STUB(cells)
     + "\n" + read("../code/tree.js") + "\n" + read("../code/pane.js")
+    + "\n" + read("../conformance/suggest.js") + "\nconst Suggest = window.Suggest;\n"
     + "\n" + read("side.js") + "\nconst Side = window.Side;\n" + inline;
   new Function("window", "document", "fetch", "location", "localStorage", "sessionStorage", "history", "requestAnimationFrame", code)(
     win, { getElementById: el }, fetch, { search: query, origin: "http://x" }, storage(), storage(), { replaceState() {} }, f => setTimeout(f, 0));

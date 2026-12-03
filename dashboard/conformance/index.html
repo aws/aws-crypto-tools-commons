@@ -29,6 +29,7 @@
 <script src="../checks.js"></script>
 <script src="../summaries/conformance.js"></script>
 <script src="../code/pane.js"></script>
+<script src="suggest.js"></script>
 <script>
 // Each native implementation's CI uploads a smithy-conformance-<crate> artifact per crate: report.md with the
 // totals and review questions, and findings.json with one entry per difference between the Smithy model and
@@ -124,7 +125,10 @@ function later() {
 }
 
 // ---------- drawing ----------
-function draw() {
+// A redraw keeps the cursor in a reason being rewritten (suggest.js).
+const draw = () => Suggest.keep(drawPage);
+function drawPage() {
+  Suggest.setSource(ui.source, later);
   $("from").innerHTML = Checks.sourceHtml(ui.source);
   const bad = !token() || (ui.source && !Checks.parsePR(ui.source));
   $("toggle").innerHTML = !bad && ui.source ? Checks.allToggleHtml(ui.all) : "";
@@ -202,19 +206,25 @@ const CHIP = { open: ["fail", "open: no reason recorded"], proposed: ["fail", "p
   deferred: ["warn", "deferred"], accepted: ["doc", "documented"] };
 const chipHtml = status => { const [cls, text] = CHIP[status] || CHIP.open; return `<span class="cf-chip ${cls}">${esc(text)}</span>`; };
 // Why a difference is the way it is, from its config.toml entry. withReason is false under a group whose
-// heading is already the reason.
-function whyHtml(f, withReason) {
+// heading is already the reason. A justification that repeats the reason doesn't show. With a PR, the
+// reason is editable, and a difference with no entry can get one (suggest.js); key names the card.
+function whyHtml(f, withReason, at, key) {
   const d = f.documented || {};
   const reason = withReason ? f.accepted || d.reason : "";
+  const justification = Suggest.justificationOf(f.accepted || d.reason, d.justification);
   const later = d.later ? `Switching to Smithy later: ${d.later}${d.later_why ? ` ${d.later_why}` : ""}` : "";
-  const parts = [reason && `<b>${esc(reason)}</b>`, d.justification && esc(d.justification), later && esc(later)].filter(Boolean);
-  return parts.length ? `<div class="cf-why">${parts.map(p => `<div>${p}</div>`).join("")}</div>` : "";
+  const first = reason ? `<b>${Suggest.reasonHtml({ repo: at.repo, findings: [f], at: key, html: esc(reason) })}</b>` : Suggest.docEditHtml(at.repo, f, key);
+  const parts = [first, justification && esc(justification), later && esc(later)].filter(Boolean);
+  return (parts.length ? `<div class="cf-why">${parts.map(p => `<div>${p}</div>`).join("")}</div>` : "") + Suggest.previewHtml(key, at.repo);
 }
 // isNew: the PR documents it and its parent doesn't, so it gets a "new" chip.
-const cardHtml = (f, at, withReason = true, isNew = false) => `<div class="cf-card"><div class="cf-top">`
-  + `<span class="cf-what" title="${esc(f.check)}: ${esc(f.message)}">${esc(S.whatWords(f))}</span>${chipHtml(f.status)}`
-  + `${isNew ? `<span class="cf-chip new" title="Documented in this PR">new</span>` : ""}</div>`
-  + sidesHtml(f, at) + whyHtml(f, withReason) + `</div>`;
+const cardHtml = (f, at, withReason = true, isNew = false) => {
+  const key = `card|${at.crate}|${f.id}`;
+  return `<div class="cf-card"><div class="cf-top">`
+    + `<span class="cf-what" title="${esc(f.check)}: ${esc(f.message)}">${esc(S.whatWords(f))}</span>${chipHtml(f.status)}`
+    + `${isNew ? `<span class="cf-chip new" title="Documented in this PR">new</span>` : ""}${Suggest.docButtonHtml(at.repo, f, key)}</div>`
+    + sidesHtml(f, at) + whyHtml(f, withReason, at, key) + `</div>`;
+};
 
 // A review question as a card: what to check, the model's shape and the Rust type, and the question.
 function questionHtml(x) {
@@ -251,7 +261,7 @@ const newIds = c => new Set(S.newlyDocumented(c, parentCrate(c)).map(f => f.id))
 // named: the cell shows more than one crate, so each crate's cards get a line with its name and result.
 function crateHtml(c, named) {
   const impl = Checks.implementationOf(ui.lib, ui.lang);
-  const at = { repo: impl && impl.repo, sha: c.sha };
+  const at = { repo: impl && impl.repo, sha: c.sha, crate: c.crate };
   const k = s => `${c.crate}|${s}`, q = ui.find;
   const head = named ? `<div class="cf-crate" title="${esc(S.describe(c))}">${Checks.cellHtml(S.crateCell(c)).replace(/^<td >|<\/td>$/g, "")}<span>${esc(c.crate)}</span></div>` : "";
   const shown = shownFindings(c);
@@ -280,8 +290,10 @@ function crateHtml(c, named) {
     const n = documented.reduce((s, g) => s + g.findings.length, 0);
     h += `<h3 class="cf-h doc" data-toggle="${esc(k("doc"))}">${twisty(k("doc"))}Documented divergences: ${Checks.fmt(n)}</h3>`;
     if (isOpen(k("doc"))) for (const g of documented) {
-      const key = k("doc|" + g.key);
-      h += `<div class="cf-group" data-toggle="${esc(key)}">${twisty(key)}${esc(g.key)}<small>${Checks.fmt(g.findings.length)}</small></div>`;
+      const key = k("doc|" + g.key), edit = "group|" + key;
+      const reason = Suggest.reasonHtml({ repo: at.repo, findings: g.findings, at: edit, html: esc(g.key) });
+      h += `<div class="cf-group" data-toggle="${esc(key)}">${twisty(key)}${reason}<small>${Checks.fmt(g.findings.length)}</small></div>`
+        + Suggest.previewHtml(edit, at.repo);
       if (isOpen(key)) h += `<div class="cf-in">${g.findings.map(f => cardHtml(f, at, false)).join("")}</div>`;
     }
   }
@@ -330,6 +342,7 @@ $("source").addEventListener("change", () => {
 
 Checks.libraryBox($("lib"), lib => { ui.lib = lib; load(); });
 Checks.languageBox($("lang"), lang => { ui.lang = lang; load(); });
+Suggest.attach($("tree"), draw);
 // A file and line of a card open in the code pane. It has no check marks here: the lines are what it shows.
 window.CodePane.attach($("tree"), $("codePane"), () => ({ marks: new Map(), proofs: false, note: "" }));
 $("source").value = ui.source;

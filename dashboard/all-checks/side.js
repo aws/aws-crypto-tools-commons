@@ -164,6 +164,7 @@ function newDocs(impls, datas, mains) {
     (datas[i.lib] || {}).conformance, ((mains || {})[i.lib] || {}).conformance, i.lang) || []).map(x => ({ impl: i, ...x })));
 }
 const conformance = () => node ? require("../summaries/conformance.js") : C.summaries.conformance;
+const SG = node ? require("../conformance/suggest.js") : window.Suggest;
 // One line of a difference's code, as the Smithy conformance page draws it: plain parts, the part that
 // differs marked, comments dim.
 const codeLineHtml = parts => parts.map(p => typeof p === "string" ? esc(p) : `<span class="${p[0]}">${esc(p[1])}</span>`).join("");
@@ -177,11 +178,13 @@ function smithyReviewHtml(docs, label) {
   const page = x => `<a class="check-link" data-check="smithy-conformance" data-lib="${esc(x.impl.lib)}" data-lang="${esc(x.impl.lang)}">Smithy conformance ↗</a>`;
   const box = x => {
     const f = x.finding, code = SC.codeOf(f), d = f.documented || {}, src = f.source;
-    const reason = [f.accepted || d.reason, d.justification].filter(Boolean).map(r => `<div>${md(r)}</div>`).join("");
+    // With a PR, the reason is editable: suggest.js drafts a suggestion for its line of config.toml.
+    const at = `side|${x.crate.crate}|${f.id}`, r = f.accepted || d.reason, j = SG.justificationOf(r, d.justification);
+    const reason = [r && SG.reasonHtml({ repo: x.impl.repo, findings: [f], at, html: md(r) }), j && md(j)].filter(Boolean).map(h => `<div>${h}</div>`).join("");
     return `<li class="finding"><div class="at"><b>${esc(SC.whatWords(f))}</b></div>`
       + `<div class="smithy-code"><div><span class="lab">model</span><pre>${code.model.map(codeLineHtml).join("\n")}</pre></div>`
       + `<div><span class="lab">rust</span><pre>${code.rust.map(codeLineHtml).join("\n")}</pre></div></div>`
-      + (reason ? `<div class="reason">${reason}</div>` : "")
+      + (reason ? `<div class="reason">${reason}</div>` : "") + SG.previewHtml(at, x.impl.repo)
       + `<div class="go">${src && src.file ? `${codeLink(x.impl.repo, x.crate.sha || "HEAD", src.file, src.line, src.end_line, "open")} · ` : ""}${page(x)}</div></li>`;
   };
   const more = docs.length - SMITHY_CAP;

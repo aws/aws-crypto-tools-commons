@@ -48,6 +48,8 @@ jobs:
         run: node --test dashboard/summaries/duvet.test.js
       - name: Smithy conformance summary
         run: node --test dashboard/summaries/conformance.test.js
+      - name: Smithy conformance suggestions
+        run: node --test dashboard/conformance/suggest.test.js
       - name: Examples summary
         run: node --test dashboard/summaries/examples.test.js
       - name: Examples page
