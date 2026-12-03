@@ -104,10 +104,10 @@ test("a PR that adds a keyring with no example is a red ✗", async () => {
   assert.deepStrictEqual([cell.state, cell.text, cell.title], ["fail", "✗", "This PR adds the AWS KMS keyring with no example"]);
 });
 
-test("a PR that adds no keyring says no new keyring, and so does a language whose server it doesn't change", async () => {
+test("a PR that adds no keyring says –, and so does a language whose server it doesn't change", async () => {
   const data = await E.load("MPL", pr(3, { turnsOn: [], withExample: false }));
-  assert.deepStrictEqual([E.cells(data, "rust").examples.state, E.cells(data, "rust").examples.text], ["zero", "no new keyring"]);
-  assert.strictEqual(E.cells(data, "go").examples.text, "no new keyring");
+  assert.deepStrictEqual([E.cells(data, "rust").examples.state, E.cells(data, "rust").examples.text], ["zero", "–"]);
+  assert.strictEqual(E.cells(data, "go").examples.text, "–");
 });
 
 test("a library with no keyrings in the catalog doesn't apply", async () => {

@@ -39,7 +39,13 @@ test("loading, no report, a failed read, and code with no check", () => {
   assert.deepStrictEqual(S.cells({ crates: { rust: [] } }, "rust").conformance, { state: "none", text: "", title: "not set up" });
   assert.deepStrictEqual(S.cells({ error: "GitHub 500", crates: { rust: [] } }, "rust").conformance,
     { state: "err", text: "couldn't read", title: "GitHub 500" });
-  assert.deepStrictEqual(S.cells({ crates: { rust: [] } }, "go").conformance, { state: "na", text: "—", title: "doesn't apply" });
+  assert.strictEqual(S.cells({ lib: "ESDK", crates: { rust: [] } }, "java").conformance.state, "none");
+});
+
+test("code built from Dafny is generated from the model", () => {
+  const c = S.cells({ lib: "MPL", crates: { rust: [] } }, "java").conformance;
+  assert.deepStrictEqual([c.state, c.text, c.sub], ["gen", "generated", "from the model"]);
+  assert.match(c.title, /smithy-dafny generates this API from the Smithy model/);
 });
 
 test("the CI run comes from either kind of artifact", () => {
@@ -49,9 +55,9 @@ test("the CI run comes from either kind of artifact", () => {
 });
 
 test("the grid leaves out libraries with no conformance check", () => {
-  assert.deepStrictEqual(S.gridOf(null).libs, ["ESDK", "MPL", "Primitives"]);
-  assert.deepStrictEqual(S.gridOf(null, "DB-ESDK").libs, []);
-  const pr = S.gridOf(new Set(["MPL|rust", "DB-ESDK|java"]));
+  assert.deepStrictEqual(S.gridOf(null).libs, ["ESDK", "MPL", "DB-ESDK", "Primitives"]);
+  assert.deepStrictEqual(S.gridOf(null, "S3EC").libs, []);
+  const pr = S.gridOf(new Set(["MPL|rust", "S3EC|java"]));
   assert.deepStrictEqual(pr.libs, ["MPL"]);
   assert.deepStrictEqual(pr.langs, ["rust"]);
   assert.deepStrictEqual(S.gridOf(new Set(["MPL|java-native"])).langs, ["java-native"]);
@@ -156,7 +162,7 @@ test("the find box matches a shape or a Rust name, ignoring case", () => {
 test("a group's cell shows its worst status", () => {
   const { findings } = S.parseArtifact(REPORT, FINDINGS);
   assert.deepStrictEqual(S.groupCell(findings), { state: "fail", text: "1 open" });
-  assert.deepStrictEqual(S.groupCell(findings.slice(3)), { state: "warn", text: "1 proposed" });
+  assert.deepStrictEqual(S.groupCell(findings.slice(3)), { state: "review", text: "1 proposed" });
   assert.deepStrictEqual(S.groupCell(findings.slice(0, 2)), { state: "blue", text: "all accepted" });
   assert.deepStrictEqual(S.statusCell(findings[0]), { state: "blue", text: "accepted", title: "Counts are usize; they can't be negative." });
 });
@@ -252,7 +258,7 @@ test("a PR's cell asks for a review of the differences it documents, compared wi
   const pr = { crates: { rust: [withFindings("mpl", { a: "accepted", b: "accepted" })] } };
   const parent = { crates: { rust: [withFindings("mpl", { a: "accepted", b: "open" }, "FAIL")] } };
   const cell = S.vsParent(S.cells(pr, "rust").conformance, pr, parent, "rust", "#179");
-  assert.strictEqual(cell.state, "warn");
+  assert.strictEqual(cell.state, "review");
   assert.strictEqual(cell.text, "1 to review");
   assert.strictEqual(cell.sub, "not in #179");
   assert.match(cell.title, /^This PR documents 1 new difference from the Smithy model. Read each reason.\nCompared with #179./);

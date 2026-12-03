@@ -172,9 +172,35 @@ test("a commons PR is about the PRs its Test-Server-Override line names, or all 
 test("a library's block leaves out a row that applies to none of its code", () => {
   const rows = lib => C.rowsOf(lib).map(r => r.id);
   assert.ok(rows("ESDK").includes("proofs") && rows("ESDK").includes("conformance"));
-  assert.ok(!rows("DB-ESDK").includes("proofs") && !rows("DB-ESDK").includes("conformance"));
+  // DB-ESDK is built from Dafny: Dafny proves it and its API is generated from the Smithy model.
+  assert.ok(rows("DB-ESDK").includes("proofs") && rows("DB-ESDK").includes("conformance"));
   assert.ok(!rows("Primitives").includes("duvet") && !rows("Primitives").includes("reach"));
-  assert.ok(rows("S3EC").includes("tests"));
+  assert.ok(rows("S3EC").includes("tests") && !rows("S3EC").includes("proofs") && !rows("S3EC").includes("conformance"));
+});
+
+test("a cell with no results says not shown yet when a workflow the dashboard doesn't read runs its check", () => {
+  const summaries = { coverage: { cells: () => ({ lines: { state: "none", text: "", title: "not set up" }, branches: { state: "none", text: "" } }) } };
+  const lines = C.cellOf(summaries, { coverage: {} }, "S3EC", "python", C.ROW.lines);
+  assert.strictEqual(lines.state, "unread");
+  assert.strictEqual(lines.url, "https://github.com/aws/amazon-s3-encryption-client-python/blob/HEAD/.github/workflows/python-integ.yml");
+  assert.match(lines.title, /^python-integ\.yml in amazon-s3-encryption-client-python runs this check/);
+  // No workflow measures its branches, so nothing checks them.
+  assert.strictEqual(C.cellOf(summaries, { coverage: {} }, "S3EC", "python", C.ROW.branches).state, "none");
+  // A cell with results keeps them.
+  const pass = { coverage: { cells: () => ({ lines: { state: "pass", text: "100%" } }) } };
+  assert.strictEqual(C.cellOf(pass, { coverage: {} }, "S3EC", "python", C.ROW.lines).state, "pass");
+  // Dafny proofs are read, so their workflow never makes a cell "not shown yet".
+  assert.strictEqual(C.unreadOf(C.implementationOf("MPL", "java"), "proofs"), null);
+  assert.match(C.unreadNoteHtml("S3EC", "python", "lines"), /python-integ\.yml ↗<\/a> in amazon-s3-encryption-client-python runs this check/);
+  assert.strictEqual(C.unreadNoteHtml("S3EC", "go", "lines"), "");
+});
+
+test("the legend names the new states, and a PR's cell that matches its parent's is faded", () => {
+  assert.match(C.legendHtml(new Set(["unread", "none", "review", "deferred", "gen"])),
+    /generated<\/span><span>[^]*to review<\/span>[^]*deferred, passes<\/span>[^]*not shown yet<\/span>[^]*no check</);
+  const unread = { state: "unread", text: "" };
+  assert.deepStrictEqual(C.versusMain(unread, unread, C.ROW.duvet, "#179").sub, "same as #179");
+  assert.strictEqual(C.versusMain({ state: "review", text: "1 to review" }, { state: "pass", text: "pass" }, C.ROW.conformance, "#179").sub, "#179: all good");
 });
 
 test("a language the library has no code in is empty, and a summary that has not answered is loading", () => {
