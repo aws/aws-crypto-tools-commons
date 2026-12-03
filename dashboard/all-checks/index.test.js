@@ -49,8 +49,8 @@ test("the grid shows each summary's cell, and no row for a check that applies to
   assert.match(body, /<span class="cell v-pass">1,294 passed<\/span>/);
   assert.match(body, /<span class="cell v-fail">3 failed<\/span>/);
   assert.match(body, />Proofs</);
-  const db = await open({ rust: { tests: { state: "pass", text: "9 passed" }, proofs: na } }, "?lib=DB-ESDK");
-  assert.doesNotMatch(db.els.body.innerHTML, />Proofs</);
+  const s3 = await open({ go: { tests: { state: "pass", text: "9 passed" }, proofs: na } }, "?lib=S3EC");
+  assert.doesNotMatch(s3.els.body.innerHTML, />Proofs</);
 });
 
 test("a click on a cell opens that check's page for its library and language", async () => {

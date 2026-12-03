@@ -276,7 +276,7 @@ function detailHtml(l, g) {
   }
   return Checks.detailHeadHtml(l, g, sourcesOf(r)) + r.parts.map(p => partHtml(r.repo, p)).join("");
 }
-const STATE_WORD = { none: "not set up", na: "doesn't apply" };
+const STATE_WORD = { none: "no check", na: "doesn't apply" };
 
 // ---------- drawing ----------
 function draw() {

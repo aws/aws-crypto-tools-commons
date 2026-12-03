@@ -25,7 +25,7 @@ const COLUMNS = [
   { id: "proofs", name: "Proofs", row: "proofs" },
 ];
 // The states in which a whole-code cell says the same for every file.
-const WHOLE = new Set(["load", "none", "err", "na", "empty"]);
+const WHOLE = new Set(["load", "none", "unread", "err", "na", "empty"]);
 
 // The columns that can apply to one implementation: a check with no artifact named for it in
 // Checks.IMPLEMENTATIONS can never have a result, so its column is left out. cov, once it is read, says

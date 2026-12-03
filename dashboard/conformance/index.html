@@ -204,7 +204,7 @@ function sidesHtml(f, at) {
 }
 // A finding's result: open and proposed fail the check, deferred doesn't, and documented is recorded.
 const CHIP = { open: ["fail", "open: no reason recorded"], proposed: ["fail", "proposed: reason not yet accepted"],
-  deferred: ["warn", "deferred"], accepted: ["doc", "documented"] };
+  deferred: ["deferred", "deferred, passes"], accepted: ["doc", "documented"] };
 const chipHtml = status => { const [cls, text] = CHIP[status] || CHIP.open; return `<span class="cf-chip ${cls}">${esc(text)}</span>`; };
 // Why a difference is the way it is, from its config.toml entry. withReason is false under a group whose
 // heading is already the reason. A justification that repeats the reason doesn't show. With a PR, the
@@ -278,7 +278,7 @@ function crateHtml(c, named) {
 
   // 2. The deferred ones.
   if (deferred.length) {
-    h += `<h3 class="cf-h warn" data-toggle="${esc(k("deferred"))}">${twisty(k("deferred"))}Deferred, tracked: ${Checks.fmt(deferred.length)}<small>doesn't fail the check</small></h3>`;
+    h += `<h3 class="cf-h deferred" data-toggle="${esc(k("deferred"))}">${twisty(k("deferred"))}Deferred, tracked: ${Checks.fmt(deferred.length)}<small>doesn't fail the check</small></h3>`;
     if (isOpen(k("deferred"))) h += deferred.map(f => cardHtml(f, at)).join("");
   }
 

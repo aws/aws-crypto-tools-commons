@@ -186,7 +186,8 @@ function headHtml(cov) {
   if (cov.localMissing && cov.localMissing.length && cov.local) sources.push(`missing ${esc(cov.localMissing.join(", "))}`);
   const h = Checks.detailHeadHtml(lib, cov.language, sources);
   // With none of the library's lines in the coverage, the grid's cell says not set up, and why.
-  if (!totals(cov.files.filter(x => !x.code)).total) return h + `<div class="note">${esc(S.cells(a, cov.language)[ROW.id].title || "not set up")}.</div>`;
+  if (!totals(cov.files.filter(x => !x.code)).total) return h + (Checks.unreadNoteHtml(lib, cov.language, ROW.id)
+    || `<div class="note">${esc(S.cells(a, cov.language)[ROW.id].title || "no check")}.</div>`);
   if (pr && !t.total) return h + `<div class="note">This PR changes no lines that this coverage counts.</div>`;
   const ch = pr ? "changed " : "";
   // Each side's share is in the file table's first row, so the head gives only the counts. These are
@@ -290,7 +291,7 @@ function renderLeft() {
   $("toggle").innerHTML = hasToken() && Checks.parsePR(ui.source) ? Checks.allToggleHtml(ui.all, toggleNone()) : "";
   $("grid").innerHTML = gridHtml();
   const o = opened(), cov = hasToken() && scope !== undefined && o && covOf(o.lib, o.lang);
-  $("head").innerHTML = cov ? headHtml(cov) : "";
+  $("head").innerHTML = cov ? headHtml(cov) : o && hasToken() ? Checks.unreadNoteHtml(o.lib, o.lang, ROW.id) : "";
   const files = cov ? filesHtml(cov) : "";
   $("filters").hidden = !files;
   $("files").innerHTML = files;

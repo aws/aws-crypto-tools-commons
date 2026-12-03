@@ -3,6 +3,7 @@
 const test = require("node:test");
 const assert = require("node:assert");
 const P = require("./proofs.js");
+const Checks = require("../checks.js");
 
 const status = {
   crates: [{ name: "esdk", lines_checked: 120, lines_shipped: 480, fns_checked: 35, fns_shipped: 654 },
@@ -49,17 +50,48 @@ test("a crate whose runs couldn't be read is couldn't read", () => {
     { state: "err", text: "couldn't read", title: "verus not installed" });
 });
 
-test("no file, or no crate in it, is not set up", () => {
-  const none = { state: "none", text: "", title: "not set up" };
-  assert.deepStrictEqual(P.cells(data("ESDK", { status: null }), "rust").proofs, none);
-  assert.deepStrictEqual(P.cells(data("MPL"), "rust").proofs, none);
+test("no file, or no crate in it, has no check", () => {
+  assert.deepStrictEqual(P.cells(data("ESDK", { status: null }), "rust").proofs, { state: "none", text: "", title: "No Verus proofs of esdk yet." });
+  assert.deepStrictEqual(P.cells(data("MPL"), "rust").proofs, { state: "none", text: "", title: "No Verus proofs of mpl yet." });
 });
 
-test("every language but native Rust doesn't apply, and a missing one is empty", () => {
-  assert.deepStrictEqual(P.cells(data("ESDK"), "rust-cpp").proofs, { state: "na", text: "—", title: "doesn't apply" });
-  assert.deepStrictEqual(P.cells(data("MPL"), "java-native").proofs, { state: "na", text: "—", title: "doesn't apply" });
-  assert.deepStrictEqual(P.cells(data("DB-ESDK"), "rust").proofs, { state: "na", text: "—", title: "doesn't apply" });
+test("hand-written code with no Verus crate has no check, and a missing one is empty", () => {
+  const none = { state: "none", text: "", title: "Nothing proves this code." };
+  assert.deepStrictEqual(P.cells(data("ESDK"), "rust-cpp").proofs, none);
+  assert.deepStrictEqual(P.cells(data("MPL"), "java-native").proofs, none);
   assert.deepStrictEqual(P.cells(data("S3EC"), "rust").proofs, { state: "empty" });
+});
+
+test("code built from Dafny shows its Dafny verification run", () => {
+  const run = { url: "u", at: "2026-12-03T15:00:00Z", file: "daily_ci.yml" };
+  const cell = d => P.cells(data("MPL", { dafny: { java: d } }), "java").proofs;
+  assert.deepStrictEqual(cell(undefined), { state: "load", text: "" });
+  assert.strictEqual(cell(null).state, "none");
+  const ok = cell({ state: "pass", jobs: 1, failed: 0, run });
+  assert.deepStrictEqual([ok.state, ok.text, ok.sub], ["pass", "verified", "from Dafny"]);
+  assert.match(ok.title, /^1 Dafny verification job passed in daily_ci\.yml\.\nDafny's checks don't cover/);
+  const bad = cell({ state: "fail", jobs: 4, failed: 1, run });
+  assert.deepStrictEqual([bad.state, bad.text], ["fail", "failed"]);
+  assert.match(bad.title, /^1 of 4 Dafny verification jobs failed/);
+  assert.strictEqual(cell({ state: "ci", jobs: 1, failed: 0, run }).state, "ci");
+});
+
+test("the Dafny run is the newest run on the default branch with the code's verification jobs", async () => {
+  global.ghJson = async path => {
+    if (path === "repos/aws/aws-cryptographic-material-providers-library") return { default_branch: "main" };
+    if (path.startsWith("repos/aws/aws-cryptographic-material-providers-library/actions/workflows/daily_ci.yml/runs?branch=main&status=completed"))
+      return { workflow_runs: [{ id: 2, html_url: "r2", created_at: "b", path: ".github/workflows/daily_ci.yml" }, { id: 1, html_url: "r1", created_at: "a", path: ".github/workflows/daily_ci.yml" }] };
+    if (path.startsWith("repos/aws/aws-cryptographic-material-providers-library/actions/runs/2/jobs")) return { jobs: [{ name: "daily-ci-java / testJava (X)", status: "completed", conclusion: "failure" }] };
+    if (path.startsWith("repos/aws/aws-cryptographic-material-providers-library/actions/runs/1/jobs")) return { jobs: [
+      { name: "daily-ci-verification / verification (AwsCryptographicMaterialProviders, macos-latest-large)", status: "completed", conclusion: "success" },
+      { name: "daily-ci-verification / verification (AwsCryptographyPrimitives, macos-latest-large)", status: "completed", conclusion: "failure" }] };
+    throw new Error("unexpected " + path);
+  };
+  try {
+    const d = await P.readDafny(Checks.implementationOf("MPL", "java"), "");
+    assert.deepStrictEqual(d, { state: "pass", jobs: 1, failed: 0, run: { url: "r1", at: "a", file: "daily_ci.yml" } });
+    assert.strictEqual((await P.readDafny(Checks.implementationOf("Primitives", "java"), "")).state, "fail");
+  } finally { delete global.ghJson; }
 });
 
 test("loading and a failed load", () => {

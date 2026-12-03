@@ -260,7 +260,7 @@ const ui = { lib:"", lang:"", source:"", col:null, sel:null, req:null, open:null
 const state = D.state, isDone = D.isDone;
 // Spec quotes carry markdown links; show only the link text.
 const plain = q => q.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1");
-const STATE_LABEL = { done:"done", exception:"exception", part:"code or test only", todo:"todo", missing:"nothing", none:"not set up", na:"not in this report" };
+const STATE_LABEL = { done:"done", exception:"exception", part:"code or test only", todo:"todo", missing:"nothing", none:"no check", na:"not in this report" };
 const fromServer = f => /test-server|commons/.test(f);
 const keep = r => !ui.mustOnly || r.lvl === "MUST";
 // The same requirement in two reports: same spec, section and quote.
@@ -587,7 +587,7 @@ function snipHtml(c, k, r, i) {
 // named is false when the open row is the only language shown: then the row already names it and its state.
 function langHtml(c, s, k, named = true) {
   const name = esc(c.label === "dafny" ? `dafny (${c.langs.join(", ")})` : c.lang);
-  if (!c.r) return `<div class="msg">${name}: not set up</div>`;
+  if (!c.r) return `<div class="msg">${name}: no check</div>`;
   const x = index(c).get(k);
   if (!x) return `<div class="msg">${name}: not in this report</div>${changeLine(c, k)}`;
   if (!x.ann.length) return `<div class="msg">${named ? name + ": " : ""}not annotated</div>${changeLine(c, k)}${lintLines(s, x)}`;
@@ -683,7 +683,7 @@ function lintLines(s, r) {
 const letters = r => r ? [...new Set(r.ann.map(a => a[0]))].sort((x, y) => "CTIED".indexOf(x) - "CTIED".indexOf(y)).join(" ") || "·" : "";
 function rmCell(c, s, r) {
   const on = c.r && c.r === ui.col ? " on" : "";
-  if (!c.r) return `<td class="rm none${on}" title="${c.lang}: not set up"></td>`;
+  if (!c.r) return `<td class="rm none${on}" title="${c.lang}: no check"></td>`;
   const k = rkey(s, r), x = index(c).get(k), st = state(x), ch = change(c, k), L = D.lint(s, x), R = reachBad(c, s, x);
   const tip = [STATE_LABEL[st], ...L.conflicts.map(m => "⚠ " + m), R ? "⚠ a test annotation: not reached" : "", ...L.notes.map(m => "note: " + m), ch ? "PR: " + CHANGE[ch] : ""].filter(Boolean).join("\n");
   return `<td class="rm ${st}${on}${ch ? " chg chg-" + ch : ""}${L.conflicts.length ? " conflict" : ""}${R ? " noreach" : ""}" title="${esc(c.lang + ": " + tip)}">${letters(x)}${L.notes.length && !L.conflicts.length ? `<i class="notedot"></i>` : ""}</td>`;
@@ -942,7 +942,8 @@ function render() {
   // reach run checks only the annotations it changed, so test reach has nothing more to show.
   const toggle = token() && Checks.parsePR(ui.source) ? Checks.allToggleHtml(ui.all, VIEW === "reach" ? "This PR's CI checked only its changed annotations" : "") : "";
   const missing = deep.missing ? `<div class="note">${esc(ui.lib)} has no duvet report of ${esc(deep.spec)}.</div>` : "";
-  $("msg").innerHTML = missing + toggle + (scopeError ? `<div class="errors">Couldn't read what the PR changes: ${esc(scopeError)}</div>` : "");
+  const unread = token() && ui.lib && ui.lang ? Checks.unreadNoteHtml(ui.lib, ui.lang, VIEW === "duvet" ? "duvet" : "reach") : "";
+  $("msg").innerHTML = missing + toggle + unread + (scopeError ? `<div class="errors">Couldn't read what the PR changes: ${esc(scopeError)}</div>` : "");
   const only = html => { $("grid").innerHTML = html; $("head").innerHTML = $("lists").innerHTML = ""; renderDetail(); };
   if (!token()) return only(`<div class="note">Add a GitHub token on the dashboard's Settings page.</div>`);
   if (ui.source && !Checks.parsePR(ui.source)) return only(`<div class="note">That is not a pull request: use a URL, owner/repo#N, or #N for commons.</div>`);
