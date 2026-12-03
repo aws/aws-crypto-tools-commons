@@ -78,7 +78,10 @@
   .run { display:flex; gap:6px; align-items:baseline; flex-wrap:wrap; padding:2px 6px 2px 12px; border-radius:4px; cursor:pointer; }
   .run:hover { background:var(--bg); }
   /* A long name is cut with … (its title has all of it), so its chip, pills and link stay on its line. */
-  .run .label { font-family:ui-monospace, monospace; font-size:12px; flex:1 1 auto; max-width:calc(100% - 170px); }
+  .run .label { font-family:ui-monospace, monospace; font-size:12px; flex:1 1 auto; min-width:0; max-width:calc(100% - 120px);
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .run .duvet-chip, .run .pill, .run .ran { flex:none; }
+  .run .ran { margin-left:auto; }
   .run .why { flex-basis:100%; color:var(--dim); font-size:11px; padding-left:8px; }
   .run .why.bad { color:#ffa198; }
   details.pfold > summary { font-size:13px; font-weight:600; margin-top:14px; padding-left:0; }
@@ -761,8 +764,10 @@ function caseLinesHtml(c) {
 // The same for one run of a case in the side pane's lists, on its servers.
 function runLinesHtml(e) {
   if (!(ran instanceof Map)) return "";
-  const r = ranOf(e.c, e.labels)[0], l = r ? linesLink(r) : "";
-  return l ? `<span class="ran">${l}</span>` : "";
+  // In a list of runs, a short "lines ↗": every row has one, and its title says what it opens.
+  const r = ranOf(e.c, e.labels)[0], files = r ? ranFiles(r) : [];
+  return files.length ? `<span class="ran">${ranLink(r, files[0][0], files[0][1], "lines ↗",
+    `Open the code with the lines this test ran marked, starting at ${files[0][0]}`)}</span>` : "";
 }
 
 // What the code pane shows for a "Lines it runs" link: the lines the test ran in the file marked S, and

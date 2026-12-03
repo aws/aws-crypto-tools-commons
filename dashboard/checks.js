@@ -369,8 +369,12 @@ function gridClicks(el, { pickLang, pickLib, cell, row }) {
 
 // What a page shows under its grid for one library and language starts with this: their names, then
 // where the numbers come from, as links.
-const detailHeadHtml = (lib, lang, sources = []) =>
-  `<h2 class="detail-head">${escHtml(lib)} · ${escHtml(lang)}</h2>` + (sources.length ? `<div class="note">${sources.join(" · ")}</div>` : "");
+// The name is left out when the Library and Language boxes already pick that library and language.
+const detailHeadHtml = (lib, lang, sources = []) => {
+  const picked = typeof location !== "undefined" && typeof sessionStorage !== "undefined" && readLibrary() === lib && readLanguage() === lang;
+  return (picked ? "" : `<h2 class="detail-head">${escHtml(lib)} · ${escHtml(lang)}</h2>`)
+    + (sources.length ? `<div class="note">${sources.join(" · ")}</div>` : "");
+};
 // A link to one commit, as repository@sha7.
 const commitHtml = (repo, sha) =>
   `<a href="https://github.com/${escHtml(repo)}/commit/${escHtml(sha)}" target="_blank">${escHtml(repo.split("/")[1])}@${escHtml(String(sha).slice(0, 7))}</a>`;

@@ -62,7 +62,7 @@ async function load() {
 }
 
 // The libraries and languages the grid shows: the libraries with keyrings in the catalog, and on a PR the
-// code it is about, or all of it when "Everything on this PR" is picked.
+// code it is about, or all of it when "All code" is picked.
 function grid() {
   const g = Checks.gridOf(scope && !ui.all ? scope.all : null, ui.lib, ui.lang);
   const impls = g.impls.filter(i => LIBS.includes(i.lib));
