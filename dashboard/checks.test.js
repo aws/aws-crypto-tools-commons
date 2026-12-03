@@ -218,3 +218,25 @@ test("counts leave out their zeros, and the toggle's buttons are Changed in this
   assert.strictEqual(C.countsText([[83, "passed"], [0, "failed"], [5, "skipped"]]), "83 passed · 5 skipped");
   assert.match(C.allToggleHtml(false), />Changed in this PR<\/button><button data-toggle="all" data-want="1">All code</);
 });
+
+test("every summary's 'not set up' cell says 'CI running' while the PR's CI runs, on every page", async () => {
+  // PR 7's head has one workflow run with no status yet, and no run of the repository's CI workflow.
+  let calls = 0;
+  const inner = { lib: "MPL" }, once = Promise.resolve(inner);
+  C.summaries.fake = { load: () => { calls++; return once; }, cells: () => ({ duvet: { state: "none", text: "" } }), other: 1 };
+  const S = C.summaries.fake;
+  const first = S.load("MPL", `${RUST}#7`), second = S.load("MPL", `${RUST}#7`);
+  assert.strictEqual(first, second, "the same promise from the summary stays the same promise");
+  let updated = null;
+  const data = await S.load("MPL", `${RUST}#7`, d => { updated = d; });
+  await new Promise(r => setTimeout(r, 0));
+  assert.strictEqual(S.cells(data, "rust").duvet.state, "ci");
+  assert.strictEqual(updated, data, "a page that reads only onUpdate gets the same data");
+  // On main nothing changes, and the summary's other parts are still there.
+  const main = await S.load("MPL", "");
+  assert.strictEqual(main, inner);
+  assert.strictEqual(S.cells(main, "rust").duvet.state, "none");
+  assert.strictEqual(S.other, 1);
+  assert.strictEqual(calls, 4);
+  delete C.summaries.fake;
+});

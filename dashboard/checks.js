@@ -644,7 +644,37 @@ async function artifactFor(repo, name, source) {
 //     box: "" for main, or a pull request. onUpdate(data) is called as parts arrive.
 //   cells(data, lang) -> {row: cell}: the grid cells of one language, keyed by All checks row
 //     (tests, fuzz, lines, branches, mutants, duvet, reach, proofs, conformance, examples).
-const summaries = {};
+// Each summary is wrapped as it registers, so on every page a cell that would say "not set up" for a PR
+// whose CI is still running says "CI running" (whileCi). The wrapped load adds two fields to a PR's final
+// data: ciWait, ciWaitFor's Map, and ciLib, the library it read. It passes that data to onUpdate as well,
+// because some pages read a summary only through onUpdate.
+const summaries = new Proxy({}, {
+  set(into, id, s) {
+    // A summary that hands two callers the same promise still does: each of its promises gets one wrapped one.
+    const wrapped = new WeakMap();
+    into[id] = { ...s,
+      load(lib, source, onUpdate = () => {}) {
+        const inner = s.load(lib, source, onUpdate);
+        if (!parsePR(source) || !inner || typeof inner.then !== "function") return inner;
+        if (!wrapped.has(inner)) wrapped.set(inner, inner.then(async data => {
+          if (!data || typeof data !== "object") return data;
+          const wait = await ciWaitFor(source).catch(() => null);
+          return wait ? { ...data, ciWait: wait, ciLib: lib } : data;
+        }));
+        const out = wrapped.get(inner);
+        out.then(data => { if (data && data.ciWait) onUpdate(data); }, () => {});
+        return out;
+      },
+      cells(data, lang) {
+        const cells = s.cells(data, lang);
+        if (!data || !data.ciWait) return cells;
+        const impl = implementationOf(data.ciLib, lang);
+        return Object.fromEntries(Object.entries(cells).map(([row, cell]) => [row, whileCi(cell, impl, data.ciWait)]));
+      },
+    };
+    return true;
+  },
+});
 
 const Checks = { REPO_RUST, REPO_ESDK, REPO_MPL, REPO_DBESDK, SPEC_REPORT, LIBRARIES, LIBRARY, IMPLEMENTATIONS, implementationsOf,
   implementationOf, ownsFile, readLibrary, writeLibrary, libraryBox, readAll, writeAll, allToggleHtml, pickAll, LANGUAGES, readLanguage, writeLanguage, languageBox, gridOf,
