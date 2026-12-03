@@ -6,6 +6,7 @@ import aws.cryptography.mpl.testserver.client.model.DecryptMaterialsInput;
 import aws.cryptography.mpl.testserver.client.model.DecryptMaterialsOutput;
 import aws.cryptography.mpl.testserver.client.model.GetEncryptionMaterialsInput;
 import aws.cryptography.mpl.testserver.client.model.GetEncryptionMaterialsOutput;
+import aws.cryptography.testserver.tests.ExpectedError;
 import java.util.Map;
 
 /**
@@ -56,6 +57,31 @@ final class Cmm {
         GetEncryptionMaterialsInput request = getEncryptionMaterialsRequest(encryptionContext, policy, suite);
         return FailureCheck.run(mpl, () ->
             MplTestServerClients.withRetry(() -> mpl.testServer().getEncryptionMaterials(request)));
+    }
+
+    /**
+     * A GetEncryptionMaterials request for this CMM, with {@code encryptionContext} and {@code policy}.
+     * A test sets the other members before it sends it with {@link #getEncryptionMaterials(GetEncryptionMaterialsInput.Builder)}.
+     */
+    GetEncryptionMaterialsInput.Builder getEncryptionMaterialsRequest(Map<String, String> encryptionContext,
+            CommitmentPolicy policy) {
+        return GetEncryptionMaterialsInput.builder()
+            .cmmId(cmmId)
+            .encryptionContext(encryptionContext)
+            .commitmentPolicy(policy);
+    }
+
+    /** GetEncryptionMaterials, which must succeed. */
+    GetEncryptionMaterialsOutput getEncryptionMaterials(GetEncryptionMaterialsInput.Builder request) {
+        GetEncryptionMaterialsInput input = request.build();
+        return MplTestServerClients.withRetry(() -> mpl.testServer().getEncryptionMaterials(input));
+    }
+
+    /** DecryptMaterials, which must fail with {@code expected}. */
+    FailureCheck decryptMaterialsFailsWith(DecryptMaterialsInput.Builder request, ExpectedError expected) {
+        DecryptMaterialsInput input = request.build();
+        return FailureCheck.run(mpl, () ->
+            MplTestServerClients.withRetry(() -> mpl.testServer().decryptMaterials(input)), expected);
     }
 
     /** A DecryptMaterials request for this CMM, with nothing else set. */
