@@ -199,6 +199,12 @@ class Findings(unittest.TestCase):
     def test_an_open_conformance_finding_counts_and_an_accepted_one_does_not(self):
         self.assertEqual([f["evidence"]["id"] for f in self.kinds["conformance-open"]], ["m1"])
 
+    def test_a_conformance_finding_with_no_source_is_on_no_line(self):
+        (f,) = self.kinds["conformance-open"]
+        self.assertEqual((f["file"], f["line"], f["title"], f["what"]),
+                         (None, None, "Differs from the Smithy model", "`x` is missing."))
+        self.assertEqual(f["why"], ["```\n// the Rust type the model wants:\nb\n// the Rust code:\na\n```"])
+
     def test_a_failed_check_is_a_finding_but_the_check_that_sums_up_the_others_is_not(self):
         self.assertEqual([f["what"] for f in self.kinds["check-failed"]], ["`Mutation testing (mpl)` failed."])
 
@@ -226,6 +232,63 @@ class Findings(unittest.TestCase):
 
     def test_nothing_is_missing_when_every_check_uploaded_results(self):
         self.assertEqual(self.pr.missing, [])
+
+
+# Conformance findings as the tool writes them with `source` and `model`: one on a line the PR adds,
+# one on a file the PR doesn't change, one deferred and one accepted.
+SHAPE = "structure CreateKInput {\n  @required kmsClient: KmsClientReference\n}"
+MODEL = {"shape": SHAPE, "repo": "https://github.com/aws/mpl", "ref": "c0ffee", "file": "Model/k.smithy", "line": 9}
+CONFORMANCE = [
+    {"id": "setter_type:mp#CreateKInput$kmsClient#key_id", "check": "setter_type", "status": None,
+     "message": "`key_id` should take mp#KmsClientReference values", "observed": "impl Into<Client>",
+     "expected": "SharedTrentService", "rust_type": "KBuilder", "rust_member": "key_id",
+     "source": {"file": "mpl/src/k.rs", "line": 3, "end_line": 10}, "model": MODEL},
+    {"id": "builder_method_missing:mp#CreateKInput$kmsClient#get_kms_client", "check": "builder_method_missing",
+     "status": "proposed", "message": "KBuilder has no `get_kms_client`", "observed": "", "expected": "",
+     "rust_type": "KBuilder", "rust_member": "get_kms_client",
+     "source": {"file": "mpl/src/other.rs", "line": 4, "end_line": 6}, "model": MODEL},
+    {"id": "d", "status": "deferred", "message": "later"},
+    {"id": "a", "status": "accepted", "message": "fine"}]
+
+
+class ConformanceFindings(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        report = zipped({"report.md": "- result: **FAIL**\n", "findings.json": json.dumps(CONFORMANCE)})
+        cls.found = by_kind(build(github({"zip:7": report}))[1])["conformance-open"]
+
+    def test_one_blocking_finding_per_open_or_proposed_difference(self):
+        self.assertEqual([(f["evidence"]["id"][:5], f["level"]) for f in self.found],
+                         [("sette", "block"), ("build", "block")])
+
+    def test_a_difference_on_a_changed_line_is_on_that_line(self):
+        f = self.found[0]
+        self.assertEqual((f["file"], f["line"]), ("mpl/src/k.rs", 3))
+        self.assertEqual(f["what"], "`key_id` takes `impl Into<Client>`; the model says `KmsClientReference`.")
+        self.assertEqual(f["why"], [
+            "```\n// the model:\n@required kmsClient: KmsClientReference\n// the Rust code:\n"
+            "key_id(impl Into<Client>)\n```",
+            "[The model's definition](https://github.com/aws/mpl/blob/c0ffee/Model/k.smithy#L9)"])
+        self.assertEqual(f["fix"], "Change it to match the model, or record why it differs as a `[[deviation]]` "
+                                   "in `scripts/smithy-conformance/config.toml`.")
+
+    def test_a_difference_the_diff_cant_take_a_comment_on_is_on_no_line(self):
+        f = self.found[1]
+        self.assertEqual((f["file"], f["line"]), (None, None))
+        self.assertEqual(f["what"], "KBuilder has no `get_kms_client`.")
+        self.assertIn("// no get_kms_client on KBuilder", f["why"][0])
+
+    def test_a_missing_member_from_older_tool_output_has_no_code_block(self):
+        class NoDiff:
+            conformance = [{"crate": "mpl", "open": [{"id": "x", "message": "KBuilder has no `get_a`",
+                                                      "observed": "", "expected": "", "rust_member": "get_a"}]}]
+        (f,) = pf.conformance_findings(NoDiff())
+        self.assertEqual((f["file"], f["what"], f["why"]), (None, "KBuilder has no `get_a`.", []))
+
+    def test_the_comment_does_not_repeat_the_title(self):
+        body = pf.comment_body(dict(self.found[0], links={"dashboard": "https://d", "ci": "https://ci"}))
+        self.assertEqual(body.count("Differs from the Smithy model"), 1)
+        self.assertIn("```\n// the model:", body)
 
 
 class Missing(unittest.TestCase):

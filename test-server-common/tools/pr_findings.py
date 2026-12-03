@@ -1293,19 +1293,84 @@ def server_findings(pr):
     return out
 
 
+CONFORMANCE_FIX = ("Change it to match the model, or record why it differs as a `[[deviation]]` in "
+                   "`scripts/smithy-conformance/config.toml`.")
+
+
 def conformance_findings(pr):
+    """A blocking finding for each open or proposed difference from the Smithy model, at most 30 per crate.
+
+    The Smithy conformance tool (aws-crypto-tools-rust scripts/smithy-conformance) writes findings.json.
+    A finding's `source` names the Rust file and lines it is about, and the comment goes on the first of
+    those lines the PR's diff can take one on, else on no line. Its `model` holds the model shape's text
+    (`structure X {\\n  member: Target\\n}`) and the model file, which the comment shows beside the Rust code.
+    """
     out = []
     for c in pr.conformance:
         for item in c["open"][:30]:
-            out.append(finding("conformance", "conformance-open", "block", "Smithy conformance",
-                               f"{c['crate']}: {item.get('message', item.get('id'))}",
-                               why=[f"Observed `{item.get('observed')}`, expected `{item.get('expected')}`."
-                                    if item.get("observed") else None],
-                               fix="Make the code match the Smithy model.",
-                               evidence={k: item.get(k) for k in ("id", "check", "subject", "where", "status")},
+            src = item.get("source") or {}
+            file, line = None, None
+            if src.get("file") and src.get("line"):
+                line = next((n for n in range(src["line"], (src.get("end_line") or src["line"]) + 1)
+                             if pr.commentable(src["file"], n)), None)
+                file = src["file"] if line else None
+            model = item.get("model") or {}
+            model_line, rust_line = conformance_lines(item)
+            # Older tool output has no `model`; then the block shows the Rust type the model maps to.
+            label = "the model" if model.get("shape") else "the Rust type the model wants"
+            why = [f"```\n// {label}:\n{model_line}\n// the Rust code:\n{rust_line}\n```" if model_line else None]
+            url = model_url(model)
+            if url:
+                why.append(f"[The model's definition]({url})")
+            out.append(finding("conformance", "conformance-open", "block", "Differs from the Smithy model",
+                               conformance_what(item, model_line), file, line, why=why, fix=CONFORMANCE_FIX,
+                               evidence={k: item.get(k) for k in ("id", "check", "subject", "where", "status",
+                                                                  "source")},
                                rerun=[f'cd "$RUST" && python3 scripts/smithy-conformance/conform.py --crate {c["crate"]}'],
                                key_parts=[c["crate"], item.get("id")]))
     return out
+
+
+def conformance_lines(item):
+    """(model line, Rust line) for one conformance finding, shown one above the other.
+
+    The model line is the member line of the finding's model shape (or the whole shape when it names no
+    member), else the type the model expects. The Rust line is the Rust member with the type it has.
+    """
+    shape = (item.get("model") or {}).get("shape") or ""
+    inner = [x.strip() for x in shape.split("\n")[1:-1] if x.strip() and x.strip() != "..."]
+    model_line = inner[0] if len(inner) == 1 else shape or item.get("expected") or ""
+    member, observed = item.get("rust_member") or "", item.get("observed") or ""
+    if not observed:
+        rust_line = f"// no {member} on {item.get('rust_type')}" if member else f"// no {item.get('rust_type')}"
+    elif item.get("check") in ("getter_type", "member_type", "member_required", "list_getter_option",
+                               "operation_output"):
+        rust_line = f"{member}() -> {observed}"
+    elif member:
+        rust_line = f"{member}({observed})"
+    else:
+        rust_line = observed
+    return model_line, rust_line
+
+
+def conformance_what(item, model_line):
+    """One plain sentence: what the Rust code does and what the model says."""
+    member, observed = item.get("rust_member"), item.get("observed")
+    target = model_line.split(": ", 1)[1] if ": " in model_line and "\n" not in model_line else None
+    if member and observed and target:
+        verb = "returns" if item.get("check") in ("getter_type", "member_type", "operation_output") else "takes"
+        return f"`{member}` {verb} `{observed}`; the model says `{target}`."
+    # The tool's message names model shapes as `namespace#Shape`; the shape name alone reads plainer.
+    message = re.sub(r"\b\w+#(\w+)", r"\1", item.get("message") or item.get("id") or "")
+    return message.rstrip(".") + "."
+
+
+def model_url(model):
+    """A GitHub link to the model line, when the finding says which repo, ref and file declare it."""
+    if not all(model.get(k) for k in ("repo", "ref", "file")) or "github.com/" not in model["repo"]:
+        return None
+    base = model["repo"].removesuffix(".git").rstrip("/")
+    return f"{base}/blob/{model['ref']}/{model['file']}" + (f"#L{model['line']}" if model.get("line") else "")
 
 
 def api_findings(pr):
