@@ -104,8 +104,9 @@ test("on main, every feature shows and nothing is folded or compared", async () 
 test("?test= opens the test's feature, marks its row and its server's result, and a click drops it", async () => {
   const { els, click } = await open({ main: run([1, 1, 1]) }, "?lib=MPL&run=&test=" + encodeURIComponent("a.b.C#m1 rust-v1"));
   assert.match(els.pane.innerHTML, /<h3>raw-aes-keyring<\/h3>/);
-  assert.match(els.pane.innerHTML, /<div class="test hit" data-case="1">/);
-  assert.match(els.pane.innerHTML, /<li class="hit">rust: 1 passed/);
+  assert.match(els.pane.innerHTML, /<div class="test hit open" data-case="1" data-row="t1">/);
+  // Its box has nothing else to say, so it says its one result.
+  assert.match(els.pane.innerHTML, /<div class="testinfo"><div><span class="hit">rust: passed<\/span><\/div><\/div>/);
   click({ "data-open": { open: "feature", feature: "aws-kms-keyring" } });
   assert.match(els.pane.innerHTML, /<h3>aws-kms-keyring<\/h3>/);
   assert.doesNotMatch(els.pane.innerHTML, /hit/);
@@ -147,7 +148,7 @@ test("a language built from a branch that isn't main gets a ⚠ in the grid and 
   assert.doesNotMatch(els.skips.innerHTML, /Known bugs|Skipped for another reason|Not supported|None\./);
 });
 
-test("on one server, a known bug's skipped runs sit under the bug, named once, and the runs say nothing twice", async () => {
+test("on one server, the tests show problems first, a chip each, and a known bug's box names the bug", async () => {
   const r = run([1, 1, 1]), bug = "kms-bug";
   r.decl.servers[0].bugs = [bug];
   r.decl.bugCatalog = { [bug]: { description: "The keyring accepts it." } };
@@ -156,58 +157,68 @@ test("on one server, a known bug's skipped runs sit under the bug, named once, a
   const { els, click } = await open({ main: r }, "?lib=MPL&run=&lang=rust");
   click({ "td[data-lib]": { lib: "MPL", lang: "rust", open: "feature", f: "aws-kms-keyring" } }, "TD");
   const pane = els.pane.innerHTML;
-  assert.match(pane, /<h3>aws-kms-keyring on rust<\/h3>/);
-  assert.match(pane, /<h4 id="runsHead">Runs<\/h4><div class="sub">1 passed · 2 skipped<\/div>/);
-  assert.match(pane, /<div class="runwhy bug" title="The keyring accepts it.">known bug: kms-bug <small>· 2 tests<\/small><\/div>/);
-  // The bug's name shows once; the top cell's tooltip names it too.
-  assert.strictEqual(pane.replace(/title="[^"]*"/g, "").split(bug).length - 1, 1);
-  assert.doesNotMatch(pane, /supported in|<span class="pill">rust<\/span>|skipped for a known bug:|No line data|It ran no library lines|Why tests were kept|Feature combinations/);
-  assert.match(pane, /<div class="runcls">C · passed<\/div><div class="run" [^>]*><span class="label" title="m2">m2<\/span><\/div>/);
+  // The title, the feature's one cell, which a click does nothing on, and the tests.
+  assert.match(pane, /<h3>aws-kms-keyring on rust<\/h3><table class="grid"><tbody><tr><td ><span class="cell v-warn"[^>]*>1 passed<small>1 known bug<\/small>/);
+  assert.match(pane, /<div class="sect"><span>Not tied to a spec rule<\/span><span class="warn">2 tests with a known bug<\/span><\/div>/);
+  assert.deepStrictEqual([...pane.matchAll(/title="C · (\w+)">\w+<\/span><span class="pill st-(\w+)">/g)].map(m => m[1] + " " + m[2]), ["s1 bug", "s2 bug", "m2 pass"]);
+  // No language squares, no runs list, no folds of other servers' columns.
+  assert.doesNotMatch(pane, /langhead|runsHead|Every server|Feature combinations|Runs once|Required per server|feature-gate/);
+  click({ "data-case": { case: "3", row: "t3" } }, "DIV", "pane");
+  assert.match(els.pane.innerHTML, /<div class="testinfo"><div class="bug" title="The keyring accepts it.">Known bug: kms-bug<\/div><\/div>/);
+  // A second click closes it.
+  click({ "data-case": { case: "3", row: "t3" } }, "DIV", "pane");
+  assert.doesNotMatch(els.pane.innerHTML, /testinfo/);
 });
 
 test("the library's Test servers cell opens every feature on its language, about that language first", async () => {
   const { els, click } = await open({ main: pairRun() }, "?lib=MPL&run=");
   click({ "td[data-lib]": { lib: "MPL", lang: "rust", open: "all" } }, "TD");
   assert.match(els.pane.innerHTML, /<h3>MPL on rust<\/h3>/);
-  // rust's runs come first, failed before passed, and the other server's columns fold away.
-  assert.match(els.pane.innerHTML, /<h4 id="runsHead">Runs<\/h4><div class="sub">1 passed · 1 failed<\/div>/);
-  assert.match(els.pane.innerHTML, /data-reveal="0" data-labels="rust"[^>]*><span class="label" title="roundTrip">roundTrip<\/span><span class="pill bad">failed<\/span><span class="pill">passed<\/span><span class="why bad">boom<\/span>/);
+  // rust's tests with rust's result, and the other server's columns folded away.
+  assert.match(els.pane.innerHTML, /<span class="label" title="KmsTest · roundTrip">roundTrip<\/span><span class="pill st-fail">failed<\/span>/);
   assert.match(els.pane.innerHTML, /<details class="pfold" ><summary data-fold="others">Other languages <small>· java<\/small>/);
+  // Its box says each pair's result, and the failure.
+  click({ "data-case": { case: "0", row: "t0" } }, "DIV", "pane");
+  assert.match(els.pane.innerHTML, /<div class="testinfo"><div><span>java→rust: passed<\/span> · <span>rust→java: failed<\/span><\/div><pre>boom<\/pre><\/div>/);
   // A feature's cell opens that feature on rust.
   click({ "data-pick-f": { pickF: "aws-kms-keyring", pickS: "rust" } }, "TD", "pane");
   assert.match(els.pane.innerHTML, /<h3>aws-kms-keyring on rust<\/h3>/);
 });
 
-test("with no language picked, a pair's cell lists its runs, and a run opens in the tree", async () => {
+test("with no language picked, a pair's cell lists its runs under the pairs, and a second click closes them", async () => {
   const { els, click } = await open({ main: pairRun() }, "?lib=MPL&run=");
   click({ "data-open": { open: "feature", feature: "aws-kms-keyring" } });
   assert.match(els.pane.innerHTML, /<td data-runs="pair" data-enc="java" data-dec="rust"><span class="cell v-pass"[^>]*>1 passed/);
   assert.doesNotMatch(els.pane.innerHTML, /id="runsHead"/);
   click({ "data-runs": { runs: "pair", enc: "rust", dec: "java" } }, "TD", "pane");
-  assert.match(els.pane.innerHTML, /<h4 id="runsHead">Runs: rust encrypts, java decrypts · <a href="#" data-clear-runs="1">close<\/a><\/h4>/);
-  assert.match(els.pane.innerHTML, /<span class="label" title="roundTrip">roundTrip<\/span><span class="pill bad">failed<\/span>/);
+  assert.match(els.pane.innerHTML, /<\/table><\/div><div class="runs" id="runsHead"><div class="runs-head"><span>rust encrypts, java decrypts: 1 failed<\/span><button class="x" data-clear-runs="1" title="Close">×<\/button><\/div><div class="test" data-case="0" data-row="r0"><span class="label" title="KmsTest · roundTrip">roundTrip<\/span><span class="pill st-fail">failed<\/span>/);
   assert.match(els.pane.innerHTML, /<span class="cell v-fail sel"/);
-  click({ "data-reveal": { reveal: "0", labels: "rust,java" } }, "DIV", "pane");
-  assert.match(els.pane.innerHTML, /<div class="test hit" data-case="0">/);
-  assert.match(els.pane.innerHTML, /<li class="hit">rust encrypts, java decrypts: 1 failed<\/li>/);
+  // The tests below have the servers' names once, and a square per server on each line.
+  assert.match(els.pane.innerHTML, /<div class="test langhead"><span class="label"><\/span><span class="dots"><span class="slot">java<\/span><span class="slot">rust<\/span><\/span>/);
+  assert.match(els.pane.innerHTML, /<span class="dot d-fail" title="java: failed"><\/span>/);
+  click({ "data-runs": { runs: "pair", enc: "rust", dec: "java" } }, "TD", "pane");
+  assert.doesNotMatch(els.pane.innerHTML, /runsHead/);
 });
 
 test("a test that cites the spec gets a duvet chip and a link to the lines it ran, and Duvet annotation only keeps it", async () => {
   const ran = { test: "a.b.KmsTest#roundTrip java-v1->rust-v1", language: "rust", repository: "aws/aws-crypto-tools-rust", commit: "c".repeat(40),
     files: { "mpl/src/b.rs": [3], "mpl/src/a.rs": [7, 8, 9] } };
-  const runs = { main: pairRun(), perTest: [ran], classes: { KmsTest: [{ method: "roundTrip", name: "", cites: ["spec/a.md#b"] }] } };
+  const runs = { main: pairRun(), perTest: [ran], classes: { KmsTest: [{ method: "roundTrip", name: "", cites: ["spec/framework/k.md#ondecrypt"],
+    quotes: { "spec/framework/k.md#ondecrypt": "- The keyring MUST [fail](x.md)." } }] } };
   const { els, click } = await open(runs, "?lib=MPL&run=&test=" + encodeURIComponent("a.b.KmsTest#roundTrip java-v1->rust-v1"));
   await wait();
-  assert.match(els.pane.innerHTML, /<span class="label" title="roundTrip">roundTrip<\/span><span class="duvet-chip" title="A duvet test annotation in this test cites:\nspec\/a.md#b">duvet<\/span>/);
-  assert.match(els.pane.innerHTML, /<div>Cites the spec: spec\/a.md#b<\/div>/);
+  // The test sits under the section it cites, and its box quotes the rule with a link to it on the Duvet page.
+  assert.match(els.pane.innerHTML, /<div class="sect"><span>OnDecrypt<\/span>/);
+  assert.match(els.pane.innerHTML, /<div class="rule"><span title="The keyring MUST fail.">The keyring MUST fail.<\/span><a class="duvet-link" href="..\/duvet\/\?run=&amp;lib=MPL&amp;lang=&amp;spec=spec%2Fframework%2Fk.md%23ondecrypt&amp;quote=The\+keyring\+MUST\+fail." /);
   // The link opens the file it ran the most lines of, at its first line.
   assert.match(els.pane.innerHTML, /<a data-ran="0" data-code="mpl\/src\/a.rs" data-repo="aws\/aws-crypto-tools-rust" data-sha="c{40}" data-line="7" [^>]*>Lines it runs ↗<\/a>/);
-  assert.match(els.pane.innerHTML, /1 case · 1 cite the spec/);
-  // rust encrypting and java decrypting wrote no per-test coverage, so its run has no link.
+  // In a pair's runs, which aren't grouped by section, the test gets the duvet chip. rust encrypting and
+  // java decrypting wrote no per-test coverage, so its run has no link.
   click({ "data-runs": { runs: "pair", enc: "rust", dec: "java" } }, "TD", "pane");
-  assert.doesNotMatch(els.pane.innerHTML, /class="ran"|No line data/);
+  assert.match(els.pane.innerHTML, /data-row="r0"><span class="label" [^>]*>roundTrip<\/span><span class="duvet-chip" title="A duvet test annotation in this test cites:\nspec\/framework\/k.md#ondecrypt">duvet<\/span><span class="pill st-fail">failed<\/span><span class="ran"><\/span>/);
+  assert.doesNotMatch(els.pane.innerHTML, /No line data/);
   els.onlyCited.onchange({ target: { checked: true } });
-  assert.match(els.pane.innerHTML, /data-reveal="0"/);
+  assert.match(els.pane.innerHTML, /data-row="r0"/);
 });
 
 test("with Duvet annotation only, a test that cites nothing is left out, and one with no per-test data has no link", async () => {
@@ -217,4 +228,5 @@ test("with Duvet annotation only, a test that cites nothing is left out, and one
   assert.doesNotMatch(els.pane.innerHTML, /duvet-chip/);
   els.onlyCited.onchange({ target: { checked: true } });
   assert.doesNotMatch(els.pane.innerHTML, /data-case="0"/);
+  assert.match(els.pane.innerHTML, /<div class="note">No tests.<\/div>/);
 });

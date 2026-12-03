@@ -162,9 +162,11 @@ const TEST_ANNOTATION = /^@(\w*Test|TestFactory|TestTemplate|Property)\b/;
 const codeOf = line => line.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, "").replace(/\/\/.*$/, "");
 const braces = line => { const s = codeOf(line); return (s.match(/{/g) || []).length - (s.match(/}/g) || []).length; };
 
-// The test methods of one Java file: [{method, name, cites}]. name is the display name the annotations
-// give (name = "..." or @DisplayName), or "" when they give none. cites are the spec sections of the
-// duvet test annotations in the method's body, like "spec/framework/aws-kms/aws-kms-keyring.md#initialization".
+// The test methods of one Java file: [{method, name, cites, quotes}]. name is the display name the
+// annotations give (name = "..." or @DisplayName), or "" when they give none. cites are the spec sections
+// of the duvet test annotations in the method's body, like
+// "spec/framework/aws-kms/aws-kms-keyring.md#initialization". quotes maps each of those sections to the
+// requirement text its annotation quotes on its //# lines, joined into one line.
 function javaTests(text) {
   const lines = text.split("\n"), out = [];
   let annotations = [];
@@ -186,19 +188,24 @@ function javaTests(text) {
     const method = t.match(/\b(\w+)\s*\(/)[1];
     const named = all.match(/\bname\s*=\s*"((?:[^"\\]|\\.)*)"/) || all.match(/@DisplayName\(\s*"((?:[^"\\]|\\.)*)"/);
     // The body runs from the method's first { to the } that closes it.
-    const cites = [];
-    let depth = 0, opened = false, target = null;
+    // target is the section the annotation being read names; quoting is set once its type=test line
+    // makes it a test annotation, so the //# lines after it are its quote.
+    const cites = [], quotes = {};
+    let depth = 0, opened = false, target = null, quoting = false;
     for (let j = i; j < lines.length; j++) {
       const s = lines[j].trim(), duvet = s.match(/^\/\/=\s*(\S.*)$/);
       if (duvet) {
-        if (duvet[1] === "type=test") { if (target && !cites.includes(target)) cites.push(target); }
-        else if (!duvet[1].startsWith("type=") && !duvet[1].startsWith("reason=")) target = duvet[1];
-      } else if (!s.startsWith("//#")) target = null;
+        if (duvet[1] === "type=test") { if (target && !cites.includes(target)) cites.push(target); quoting = !!target; }
+        else if (!duvet[1].startsWith("type=") && !duvet[1].startsWith("reason=")) { target = duvet[1]; quoting = false; }
+      } else if (s.startsWith("//#")) {
+        const text = s.slice(3).trim();
+        if (quoting && text) quotes[target] = quotes[target] ? quotes[target] + " " + text : text;
+      } else { target = null; quoting = false; }
       depth += braces(lines[j]);
       if (codeOf(lines[j]).includes("{")) opened = true;
       if (opened && depth <= 0) { i = j; break; }
     }
-    out.push({ method, name: named ? named[1].replace(/\\(.)/g, "$1") : "", cites });
+    out.push({ method, name: named ? named[1].replace(/\\(.)/g, "$1") : "", cites, quotes });
   }
   return out;
 }
@@ -220,11 +227,26 @@ function nameFit(t, n) {
 function citesOf(cases, classes) {
   const out = new Map();
   for (const c of cases) {
-    let best = null, fit = -1;
-    for (const t of classes[c.c] || []) { const k = nameFit(t, c.n); if (k > fit) { fit = k; best = t; } }
+    const best = methodOf(c, classes);
     if (best && best.cites.length) out.set(c.id, best.cites);
   }
   return out;
+}
+// The requirement text each case's duvet test annotations quote: Map(case id -> {section: quote}), for
+// the cases citesOf gives sections to whose annotations quote something.
+function quotesOf(cases, classes) {
+  const out = new Map();
+  for (const c of cases) {
+    const best = methodOf(c, classes);
+    if (best && best.quotes && Object.keys(best.quotes).length) out.set(c.id, best.quotes);
+  }
+  return out;
+}
+// The test method of a case: of the methods of its class that fit its name, the one with the most fixed words.
+function methodOf(c, classes) {
+  let best = null, fit = -1;
+  for (const t of classes[c.c] || []) { const k = nameFit(t, c.n); if (k > fit) { fit = k; best = t; } }
+  return best;
 }
 
 // The commons commit a run's tests came from: the run's own commit when it ran in commons; for a run in a
@@ -244,7 +266,7 @@ async function readCitations(lib, run, source) {
   const product = PRODUCTS[lib], dir = `${product}/test-server/tests/src/test/java`;
   const ref = await commonsRef(run, source);
   const sha = /^[0-9a-f]{40}$/.test(ref) ? ref : (await ghJson(`repos/${C.COMMONS_REPO}/commits/${encodeURIComponent(ref)}`)).sha;
-  const key = `tests-cite1:${product}:${sha}`;
+  const key = `tests-cite2:${product}:${sha}`;
   const hit = await cacheGet(key);
   if (hit) return hit;
   const tree = await ghJson(`repos/${C.COMMONS_REPO}/git/trees/${sha}:${dir}?recursive=1`);
@@ -290,6 +312,6 @@ C.summaries.tests = {
     return { tests: { state: "none", text: "", title: "not in this run" } };
   },
   serversOf, casesCell, NONE, featuresOf, caseCounts, featureTotals, bugSkips, builtFrom, onMain, whereText, offMainText,
-  javaTests, nameFit, citesOf, commonsRef, readCitations,
+  javaTests, nameFit, citesOf, quotesOf, commonsRef, readCitations,
 };
 })();

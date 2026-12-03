@@ -161,10 +161,31 @@ const JAVA = `class AwsKmsKeyringTest {
 
 test("javaTests reads each test method's display name and the sections its duvet test annotations cite", () => {
   assert.deepStrictEqual(T.javaTests(JAVA), [
-    { method: "kmsClientMustBeProvided", name: "the KMS client must be provided {0}", cites: ["spec/framework/aws-kms/aws-kms-keyring.md#initialization"] },
-    { method: "twice", name: "the KMS client must be provided twice {0}", cites: [] },
-    { method: "plain", name: "", cites: [] },
+    { method: "kmsClientMustBeProvided", name: "the KMS client must be provided {0}", cites: ["spec/framework/aws-kms/aws-kms-keyring.md#initialization"],
+      quotes: { "spec/framework/aws-kms/aws-kms-keyring.md#initialization": "- MUST provide an AWS KMS SDK client" } },
+    { method: "twice", name: "the KMS client must be provided twice {0}", cites: [], quotes: {} },
+    { method: "plain", name: "", cites: [], quotes: {} },
   ]);
+});
+
+test("javaTests joins a quote's //# lines into one line", () => {
+  const java = `class K {
+    @Test
+    void t() {
+        //= spec/k.md#ondecrypt
+        //= type=test
+        //# The keyring MUST
+        //# fail.
+        x();
+    }
+}`;
+  assert.deepStrictEqual(T.javaTests(java)[0].quotes, { "spec/k.md#ondecrypt": "The keyring MUST fail." });
+});
+
+test("quotesOf gives a case the quotes of its method's annotations", () => {
+  const classes = { AwsKmsKeyringTest: T.javaTests(JAVA) };
+  const cases = [{ id: 0, c: "AwsKmsKeyringTest", n: "the KMS client must be provided" }, { id: 1, c: "AwsKmsKeyringTest", n: "plain()" }];
+  assert.deepStrictEqual([...T.quotesOf(cases, classes)], [[0, { "spec/framework/aws-kms/aws-kms-keyring.md#initialization": "- MUST provide an AWS KMS SDK client" }]]);
 });
 
 test("citesOf gives a case the method whose display name fits it with the most fixed words", () => {
