@@ -22,12 +22,17 @@ import java.util.concurrent.ConcurrentMap;
  */
 final class DafnyProject {
 
-    /** Submodules a smithy-dafny transpile reads, initialized when the repository has them. */
-    static final List<String> SUBMODULES = List.of("libraries", "smithy-dafny", "mpl");
+    /**
+     * Submodules a smithy-dafny transpile reads, initialized when the repository
+     * has them: aws-encryption-sdk keeps them at the root, and
+     * aws-database-encryption-sdk-dynamodb keeps them under {@code submodules/}.
+     */
+    static final List<String> SUBMODULES = List.of("libraries", "smithy-dafny", "mpl", "submodules");
 
     /** Repository paths, besides the Dafny project, whose content determines the transpile output. */
-    static final List<String> TRANSPILE_SHARED_INPUTS =
-        List.of("SharedMakefileV2.mk", "libraries", "smithy-dafny", "mpl");
+    static final List<String> TRANSPILE_SHARED_INPUTS = List.of(
+        "SharedMakefileV2.mk", "SharedMakefile.mk",
+        "libraries", "smithy-dafny", "mpl", "submodules");
 
     /**
      * Names the JDK the smithy-dafny Makefile's Gradle steps run on (its
