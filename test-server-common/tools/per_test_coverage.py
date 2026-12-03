@@ -4,8 +4,10 @@
 """Which library lines each test ran.
 
 Usage:
-  per_test_coverage.py build <coverage dir> <out dir>
+  per_test_coverage.py build <coverage dir> <out dir> [--files <list>]
       Turns the raw per-test files into <out dir>/<language>.jsonl.
+      --files names a file with one repository path per line; each test then
+      records only those files, and llvm-cov reads only those files.
   per_test_coverage.py run-test <binary> [args...]
       A cargo target runner for `cargo nextest run`, so a crate's own tests
       write the same raw files. Set PER_TEST_COVERAGE_DIR, PER_TEST_REPOSITORY
@@ -23,7 +25,8 @@ Each line of <language>.jsonl is one test run:
   {"test", "junit_id", "source", "language", "repository", "commit", "status",
    "files": {"<path relative to the library repository>": [<lines hit>]}}
 "source" is "test-server" or "local". junit_id is the JUnit unique id, and
-empty for local tests.
+empty for local tests. A fuzz run also has "fuzz": {"list", "seed", "index",
+"value"}, copied from its line in tests.jsonl.
 """
 
 import concurrent.futures
@@ -51,8 +54,8 @@ def lines_hit(lcov):
     return {path: sorted(hits) for path, hits in sorted(files.items()) if hits}
 
 
-def llvm_lines(meta, profiles, objects):
-    """Lines hit in one test's LLVM profiles."""
+def llvm_lines(meta, profiles, objects, only_files=None):
+    """Lines hit in one test's LLVM profiles, in only_files when it is set."""
     tools = coverage_report.llvm_tools()
     with tempfile.TemporaryDirectory() as scratch:
         profdata = os.path.join(scratch, "test.profdata")
@@ -65,8 +68,10 @@ def llvm_lines(meta, profiles, objects):
                 "-instr-profile=" + profdata, objects[0]]
         for extra in objects[1:]:
             args += ["-object", extra]
+        # Source paths after the objects limit the export to those files.
+        args += [os.path.join(meta["root"], path) for path in sorted(only_files or ())]
         lcov = subprocess.run(args, check=True, capture_output=True, text=True).stdout
-    return lines_hit(coverage_report.relative_to_root(lcov, meta))
+    return lines_hit(coverage_report.relative_to_root(coverage_report.fill_branch_lines(lcov), meta))
 
 
 def jacoco_lines(meta, directory, executions):
@@ -80,7 +85,7 @@ def jacoco_lines(meta, directory, executions):
     return lines_hit(coverage_report.relative_to_root(lcov, meta))
 
 
-def build(coverage_dir, out_dir):
+def build(coverage_dir, out_dir, only_files=None):
     index_path = os.path.join(coverage_dir, "tests.jsonl")
     if not os.path.exists(index_path):
         print("::notice::no per-test coverage in %s" % coverage_dir)
@@ -105,11 +110,13 @@ def build(coverage_dir, out_dir):
                 if meta["tool"] == "llvm":
                     raw = glob.glob(os.path.join(directory, "tests", test["file"] + ".*.profraw"))
                     objects = [test["object"]] if test.get("object") else meta["objects"]
-                    files = llvm_lines(meta, raw, objects) if raw else {}
+                    files = llvm_lines(meta, raw, objects, only_files) if raw else {}
                 else:
                     raw = glob.glob(os.path.join(directory, "tests", test["file"] + ".*.exec"))
                     files = jacoco_lines(meta, directory, raw) if raw else {}
-            return {
+                if only_files is not None:
+                    files = {path: hits for path, hits in files.items() if path in only_files}
+            record = {
                 "test": test["test"],
                 "junit_id": test.get("junit_id", ""),
                 "source": test.get("source", "test-server"),
@@ -119,6 +126,9 @@ def build(coverage_dir, out_dir):
                 "status": test["status"],
                 "files": files,
             }
+            if "fuzz" in test:
+                record["fuzz"] = test["fuzz"]
+            return record
 
         out_path = os.path.join(out_dir, meta["language"] + ".jsonl")
         with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool, open(out_path, "w") as out:
@@ -172,7 +182,12 @@ def read(jsonl):
 def main():
     command, args = sys.argv[1], sys.argv[2:]
     if command == "build":
-        build(*args)
+        only_files = None
+        if len(args) == 4 and args[2] == "--files":
+            with open(args[3]) as f:
+                only_files = {line.strip() for line in f if line.strip()}
+            args = args[:2]
+        build(*args, only_files)
     elif command == "run-test":
         run_test(args)
     elif command == "lines":

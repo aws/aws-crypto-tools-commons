@@ -62,7 +62,7 @@ async function load() {
 }
 
 // The libraries and languages the grid shows: the libraries with keyrings in the catalog, and on a PR the
-// code it is about, or all of it when "Everything on this PR" is picked.
+// code it is about, or all of it when "All code" is picked.
 function grid() {
   const g = Checks.gridOf(scope && !ui.all ? scope.all : null, ui.lib, ui.lang);
   const impls = g.impls.filter(i => LIBS.includes(i.lib));
@@ -139,12 +139,11 @@ $("source").addEventListener("change", () => {
   load();
 });
 // A ✓ cell opens its example in the code pane. An example has no check results, so its lines have no marks.
-// The pane's note names the keyring of the cell that was clicked; the pane's own data is the file's.
+// The pane's note names the keyring of the cell that was clicked; the file's name over it links to the
+// file at the commit it was read at.
 let clicked = "";
 $("body").addEventListener("click", e => { const td = e.target.closest("td[data-code]"); if (td) clicked = td.dataset.name; }, true);
-CodePane.attach($("body"), $("codePane"), want =>
-  ({ marks: new Map(), changed: null, note: `An example of the ${escHtml(clicked)}, in ${/^[0-9a-f]{40}$/.test(want.sha)
-    ? Checks.commitHtml(want.repo, want.sha) : `${escHtml(want.repo.split("/")[1])} ${escHtml(want.sha)}`}` }));
+CodePane.attach($("body"), $("codePane"), () => ({ marks: new Map(), changed: null, note: `${escHtml(clicked)} example` }));
 Checks.libraryBox($("lib"), lib => { ui.lib = lib; load(); }, LIBS);
 Checks.languageBox($("lang"), lang => { ui.lang = lang; load(); });
 $("source").value = ui.source;

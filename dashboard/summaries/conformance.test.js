@@ -169,3 +169,101 @@ test("the crate's line says what the check compares and its counts", () => {
   assert.match(S.describe(ok), /doc\. 2 differences, all accepted, 2 review questions\.$/);
   assert.match(S.describe({ crate: "x", findings: [], questions: [] }), /doc\. No differences, no review questions\.$/);
 });
+
+// The code a card shows, flattened to text: a line's parts joined, with the part that differs in [ ]
+// and a comment in ( ).
+const text = lines => lines.map(l => l.map(p => typeof p === "string" ? p : p[0] === "hi" ? `[${p[1]}]` : `(${p[1].trim()})`).join("")).join("\n");
+const code = f => { const c = S.codeOf(S.parseArtifact("", [f]).findings[0]); return { model: text(c.model), rust: text(c.rust) }; };
+const KMS = { where: "aws_crypto_mpl::keyring::AwsKmsKeyringBuilder", rust_type: "AwsKmsKeyringBuilder", status: null };
+
+test("a subject splits into its shape, member and Rust method", () => {
+  assert.deepStrictEqual(S.parseSubject("materialProviders#CreateAwsKmsKeyringInput$kmsClient#kms_client"),
+    { ns: "materialProviders", shape: "CreateAwsKmsKeyringInput", member: "kmsClient", method: "kms_client" });
+  assert.deepStrictEqual(S.parseSubject("keyStore#KeyStoreException"), { ns: "keyStore", shape: "KeyStoreException", member: "", method: "" });
+  assert.strictEqual(S.modelTarget({ message: "`get_branch_key` should return &Option<keyStore#Secret>" }), "Secret");
+  assert.strictEqual(S.modelTarget({ message: "`branch_key` is required and targets keyStore#Secret" }), "Secret");
+});
+
+test("a setter of another type reads as the model's member over the Rust method", () => {
+  assert.deepStrictEqual(code({ ...KMS, check: "setter_type", subject: "materialProviders#CreateAwsKmsKeyringInput$kmsClient#kms_client",
+    message: "`kms_client` should take materialProviders#KmsClientReference values", observed: "impl Into<Client>", rust_member: "kms_client" }),
+  { model: "CreateAwsKmsKeyringInput.kmsClient: [KmsClientReference]",
+    rust: "AwsKmsKeyringBuilder::kms_client(self, input: [impl Into<Client>]) -> Self" });
+  assert.deepStrictEqual(code({ ...KMS, check: "getter_type", subject: "keyStore#BranchKeyMaterials$branchKey#get_branch_key",
+    message: "`get_branch_key` should return &Option<keyStore#Secret>", observed: "&Option<[u8; 32]>", rust_type: "BranchKeyMaterialsBuilder", rust_member: "get_branch_key" }).rust,
+  "BranchKeyMaterialsBuilder::get_branch_key(&self) -> [&Option<[u8; 32]>]");
+});
+
+test("something Rust lacks reads as a comment saying so", () => {
+  const getter = { ...KMS, check: "builder_method_missing", subject: "materialProviders#CreateAwsKmsKeyringInput$kmsKeyId#get_kms_key_id",
+    message: "AwsKmsKeyringBuilder has no `get_kms_key_id`", rust_member: "get_kms_key_id" };
+  assert.deepStrictEqual(code(getter), { model: "CreateAwsKmsKeyringInput.[kmsKeyId]", rust: "AwsKmsKeyringBuilder(// no get_kms_key_id())" });
+  assert.strictEqual(S.whatWords(getter), "missing getter");
+  assert.strictEqual(S.whatWords({ ...getter, rust_member: "kms_key_id" }), "missing setter");
+  assert.deepStrictEqual(code({ check: "doc_missing", subject: "keyStore#CreateKeyInput$branchKeyIdentifier", expected: "The identifier.",
+    where: "aws_crypto_mpl::key_store::CreateKeyInput", message: "" }),
+  { model: "[/// The identifier.]\nCreateKeyInput.branchKeyIdentifier", rust: "(// no doc comment)\nCreateKeyInput" });
+  assert.deepStrictEqual(code({ check: "type_missing", subject: "keyStore#KeyStoreException", rust_type: "KeyStoreException", message: "" }),
+    { model: "[KeyStoreException]", rust: "(// no KeyStoreException)" });
+});
+
+test("the model's own text and the config's examples win over lines made from the finding", () => {
+  const f = { ...KMS, check: "setter_type", subject: "mp#A$b#b", message: "", observed: "u8" };
+  assert.strictEqual(code({ ...f, model: { shape: "structure A {\n  b: Integer\n}" } }).model, "structure A {\n  b: Integer\n}");
+  const c = S.codeOf(S.parseArtifact("", [{ ...f, documented: { example_strict: "a.b(1i32)\n", example_ours: "a.b(1u8)" } }]).findings[0]);
+  assert.deepStrictEqual([text(c.model), text(c.rust), c.example], ["a.b(1i32)", "a.b(1u8)", true]);
+});
+
+test("open and proposed fail, deferred are tracked, accepted group by reason", () => {
+  const { findings } = S.parseArtifact(REPORT, [...FINDINGS, { ...FINDINGS[2], status: "deferred", id: "e" }]);
+  const { fails, deferred, documented } = S.split(findings);
+  assert.deepStrictEqual(fails.map(f => f.status), ["open", "proposed"]);
+  assert.deepStrictEqual(deferred.map(f => f.id), ["e"]);
+  assert.strictEqual(documented.length, 2);
+});
+
+test("a PR's differences are the ones in files it changes or that main lacks", () => {
+  const { findings } = S.parseArtifact(REPORT, [{ ...FINDINGS[0], source: { file: "mpl/src/cmc.rs", line: 3 } }, ...FINDINGS.slice(1)]);
+  const main = new Set(FINDINGS.map(f => f.id).filter(id => id !== "doc_missing:c"));
+  assert.deepStrictEqual(S.changedBy(findings, new Set(["mpl/src/cmc.rs"]), main).map(f => f.id), ["setter_type:a", "doc_missing:c"]);
+  assert.deepStrictEqual(S.changedBy(findings, new Set(), main).map(f => f.id), ["doc_missing:c"]);
+});
+
+test("the find box also finds a kind of check by its words", () => {
+  const { findings } = S.parseArtifact(REPORT, FINDINGS);
+  assert.deepStrictEqual(S.find(findings, "doc comment").map(f => f.id), ["doc_missing:c"]);
+});
+
+// A crate as load makes it, with findings of the given ids and statuses.
+const withFindings = (name, statuses, result = "PASS") => ({ ...crate(name, result, Object.entries(statuses).filter(([, s]) => s === "open").map(([id]) => ({ id, message: "x" }))),
+  findings: Object.entries(statuses).map(([id, status]) => ({ id, status, check: "setter_type", subject: id, message: "", observed: "", path: "", accepted: "" })) });
+
+test("the differences a PR documents are those its parent has open or doesn't have", () => {
+  const pr = withFindings("mpl", { a: "accepted", b: "accepted", c: "deferred", d: "accepted", e: "open" });
+  const parent = withFindings("mpl", { a: "accepted", b: "open", d: "deferred" });
+  assert.deepStrictEqual(S.newlyDocumented(pr, parent).map(f => f.id), ["b", "c"]);
+  // With no parent crate there is nothing to compare.
+  assert.deepStrictEqual(S.newlyDocumented(pr, undefined), []);
+  // A difference the PR documents is in "Changed in this PR" even in a file it doesn't change.
+  assert.deepStrictEqual(S.changedBy(pr.findings, new Set(), new Set(["a", "b", "c", "d", "e"]), new Set(["b"])).map(f => f.id), ["b"]);
+});
+
+test("a PR's cell asks for a review of the differences it documents, compared with its parent by name", () => {
+  const pr = { crates: { rust: [withFindings("mpl", { a: "accepted", b: "accepted" })] } };
+  const parent = { crates: { rust: [withFindings("mpl", { a: "accepted", b: "open" }, "FAIL")] } };
+  const cell = S.vsParent(S.cells(pr, "rust").conformance, pr, parent, "rust", "#179");
+  assert.strictEqual(cell.state, "warn");
+  assert.strictEqual(cell.text, "1 to review");
+  assert.strictEqual(cell.sub, "not in #179");
+  assert.match(cell.title, /^This PR documents 1 new difference from the Smithy model. Read each reason.\nCompared with #179./);
+  assert.doesNotMatch(cell.title + cell.sub, /main/);
+  // A failing check still fails.
+  const failing = { crates: { rust: [withFindings("mpl", { a: "accepted", b: "accepted", c: "open" })] } };
+  assert.strictEqual(S.vsParent(S.cells(failing, "rust").conformance, failing, parent, "rust", "#179").state, "fail");
+  // Nothing new documented: the cell is compared as every check's is.
+  const same = S.vsParent(S.cells(pr, "rust").conformance, pr, pr, "rust", "#179");
+  assert.deepStrictEqual([same.state, same.sub], ["pass", "same as #179"]);
+  // With no parent data, the cell stays as it is.
+  const alone = S.cells(pr, "rust").conformance;
+  assert.deepStrictEqual(S.vsParent(alone, pr, undefined, "rust", "#179"), alone);
+});

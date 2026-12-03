@@ -7,6 +7,7 @@
 <style>
   main.split.open { --left:minmax(0, .8fr); }
   .pane .filters { font-size:12px; margin:4px 0 10px; }
+  #filters { margin-top:16px; }
   .filters[hidden] { display:none; }
   details.fold { margin-top:18px; }
   details.fold > summary { cursor:pointer; font-size:13px; font-weight:600; }
@@ -74,6 +75,7 @@
   .ldhead { display:flex; gap:3px; justify-content:flex-end; font-size:10px; color:var(--dim); }
   .ldhead span { width:12px; writing-mode:vertical-rl; transform:rotate(180deg); height:64px; }
   .pane h2 { margin-top:4px; }
+  #lists > h2:first-child { margin-top:16px; }
 
   /* One requirement's test reach in the side pane: a cell, then the test annotation. */
   table.rlist { border-collapse:separate; border-spacing:2px; font-size:12px; margin:2px 0; }
@@ -102,7 +104,7 @@
   .snip table.code td, .reqm .snip table.code td { padding:0 6px; border-radius:0; background:none; }
   .snip table.code tr.gap td, .reqm .snip table.code tr.gap td { background:var(--panel); }
   /* The code pane here marks only the lines a link is about, so its legend and line hint say nothing. */
-  .code-pane .code-head .legend, .code-pane .code-head > div.dim:last-child { display:none; }
+  .code-pane .pane-top { display:none; }
 </style>
 </head>
 <body class="fill">
@@ -169,28 +171,33 @@ const LANGS = [...new Set(Checks.IMPLEMENTATIONS.filter(hasDuvet).map(i => i.lan
 
 // ---------- loading ----------
 // ui.source is the PR box. scope is Checks.prScope's for a PR: undefined while it is read, null on main.
-// datas[lib] is the summary's data for the library, and for a PR mains[lib] is what it read on main.
-let scope = null, scopeError = null, loadKey = 0;
+// datas[lib] is the summary's data for the library, and for a PR mains[lib] is what it read on the PR's
+// parent (parent, Checks.parentOf's answer: main, or the PR it is stacked on).
+let scope = null, scopeError = null, loadKey = 0, parent = null;
 const datas = {}, mains = {};
+// The parent's name in the page's words, like "#179".
+const parentName = () => Checks.labelOf(parent);
 async function loadAll() {
   const key = ++loadKey;
   for (const k of Object.keys(datas)) delete datas[k];
   for (const k of Object.keys(mains)) delete mains[k];
   scope = ui.source ? undefined : null;
   scopeError = null;
+  parent = null;
   render();
   if (!token()) return;
   if (ui.source && !Checks.parsePR(ui.source)) return render();
   if (ui.source) {
     // Without the PR's files, the grid shows all the code.
     try { scope = await Checks.prScope(ui.source); } catch (e) { scopeError = e.message || String(e); scope = null; }
+    if (scope) parent = await Checks.parentOf(ui.source).catch(() => ({ source: "", label: "main" }));
     if (key !== loadKey) return;
   }
   for (const lib of Checks.gridOf(scope && scope.all).libs.filter(hasSpec)) {
     D.load(lib, ui.source, d => { if (key === loadKey) { datas[lib] = d; draw(); } });
-    // Main's Duvet cells, to compare the check's row with. Test reach on a PR counts only its changed
-    // annotations, so it has nothing on main to compare.
-    if (scope && VIEW === "duvet") D.load(lib, "", d => { if (key === loadKey) { mains[lib] = d; draw(); } });
+    // The parent's Duvet cells, to compare the check's row with. Test reach on a PR counts only its changed
+    // annotations, so it has nothing on the parent to compare.
+    if (scope && VIEW === "duvet") D.load(lib, parent.source, d => { if (key === loadKey) { mains[lib] = d; draw(); } });
     // Duvet test reach also names why a test didn't run, from the same run's test server results.
     if (VIEW === "reach") Checks.summaries.tests.load(lib, ui.source, d => { if (key === loadKey) { tests[lib] = d; draw(); } });
   }
@@ -323,16 +330,16 @@ function dropLink() {
   if (marked) render();
 }
 
-// ---------- a spec against main ----------
-// A PR's cell of one spec, next to main's count of the same spec.
-// now and was are D.count's {n, done}; was is null when main has no report.
-// A count that main has too is faded.
-// One that differs says how, in a second line short enough for one line of the cell.
-function specVersusMain(cell, now, was) {
-  if (!was) return { ...cell, sub:"not on main" };
-  if (now.n === was.n && now.done === was.done) return { ...cell, same:true, sub:"same as main" };
+// ---------- a spec against the PR's parent ----------
+// A PR's cell of one spec, next to the parent's count of the same spec.
+// now and was are D.count's {n, done}; was is null when the parent has no report.
+// A count that the parent has too is faded.
+// One that differs says how, in a second line short enough for one line of the cell. p is the parent's name.
+function specVersusMain(cell, now, was, p = "main") {
+  if (!was) return { ...cell, sub:`not on ${p}` };
+  if (now.n === was.n && now.done === was.done) return { ...cell, same:true, sub:`same as ${p}` };
   const d = now.done - was.done;
-  const sub = now.n === was.n ? `${d > 0 ? "+" : "−"}${Checks.fmt(Math.abs(d))} done` : `main: ${Checks.fmt(was.done)} of ${Checks.fmt(was.n)}`;
+  const sub = now.n === was.n ? `${d > 0 ? "+" : "−"}${Checks.fmt(Math.abs(d))} done` : `${p}: ${Checks.fmt(was.done)} of ${Checks.fmt(was.n)}`;
   return { ...cell, sub };
 }
 
@@ -356,7 +363,7 @@ function specCell(lib, lang, s) {
   // On a PR, changed is whether this cell's count differs from main's, in code that the PR changes.
   if (!Checks.matters(Checks.ROW.duvet, lib + "|" + lang, scope))
     return { ...out, cell:{ ...out.cell, same:true, title:`${out.cell.title ? out.cell.title + "\n" : ""}this PR doesn't change this code` } };
-  const cell = specVersusMain(out.cell, statsOf(c.specs, s), c.base ? statsOf(c.base.specs, s) : null);
+  const cell = specVersusMain(out.cell, statsOf(c.specs, s), c.base ? statsOf(c.base.specs, s) : null, parentName());
   return { ...out, cell, changed:!cell.same };
 }
 // The rows under the check's row once a library is picked: one per spec, under a heading per spec folder
@@ -373,14 +380,14 @@ function specRows(langs) {
     if (groups.length > 1 && shown.length) out.push({ heading:g, depth:1 });
     out.push(...shown);
   }
-  if (hidden) out.push({ fold:`▸ ${Checks.plural(hidden, "spec")} same as main`, depth:1, attrs:`data-toggle="all"` });
+  if (hidden) out.push({ fold:`▸ ${Checks.plural(hidden, "spec")} same as ${parentName()}`, depth:1, attrs:`data-toggle="all"` });
   return out;
 }
 function gridHtml(g) {
   const row = Checks.ROW[VIEW];
   const blocks = g.libs.map(lib => {
     const rows = [{ label:row.name, lines:scope ? 2 : row.lines, attrs:`data-pick-lib="${esc(lib)}"`, title:`Show only ${lib}`,
-      cells:g.langs.map(lang => ({ cell:Checks.prCellOf(Checks.summaries, { duvet:datas[lib] }, mains[lib] && { duvet:mains[lib] }, lib, lang, row, scope) })) }];
+      cells:g.langs.map(lang => ({ cell:Checks.prCellOf(Checks.summaries, { duvet:datas[lib] }, mains[lib] && { duvet:mains[lib] }, lib, lang, row, scope, null, parent || "main") })) }];
     // The spec rows show once every report of the library is read, so the grid grows once, at its end.
     if (VIEW === "duvet" && lib === ui.lib && loaded()) rows.push(...specRows(g.langs));
     return { lib, rows };
@@ -389,37 +396,22 @@ function gridHtml(g) {
 }
 
 // ---------- the detail head ----------
-// Where the open library's numbers come from: each report's commit and CI run. On Duvet, then how many
-// requirements the library has and how many of the tested ones the test server tests.
+// The boxes already name the library and language, and the grid the result, so the head says only what is
+// wrong: on Duvet, the tested requirements whose tests are all local, with no test in the test server.
 function headHtml() {
-  const C = cols(), sources = [], seen = new Set();
-  const add = (key, html) => { if (!seen.has(key)) { seen.add(key); sources.push(html); } };
-  const commit = (repo, sha) => add(repo + "@" + sha, Checks.commitHtml(repo, sha));
-  for (const c of C) {
-    if (VIEW === "duvet" && c.r) {
-      commit(c.repo, c.ref);
-      add(c.run, Checks.runHtml({ url:c.run, at:c.created, name:"duvet run" }));
-    }
-    if (VIEW === "reach" && c.reach?.state === "done") {
-      if (c.reach.commit) commit(c.reach.repository || c.repo, c.reach.commit);
-      if (c.reach.run) add(c.reach.run, Checks.runHtml({ url:c.reach.run, at:c.reach.created, name:"test reach run" }));
-    }
-  }
-  if (VIEW === "duvet") {
-    const keys = new Set(specsAll().flatMap(s => reqsOf(s).map(r => rkey(s, r))));
-    const tested = C.filter(hasSpecs).flatMap(c => [...index(c).values()].filter(r => keep(r) && r.ann.some(a => a[0] === "T")));
-    const shared = tested.filter(r => r.ann.some(a => a[0] === "T" && fromServer(a[1]))).length;
-    sources.push(Checks.plural(keys.size, "requirement"));
-    if (tested.length) sources.push(`<span title="Requirements with a test annotation in shared test server code">${Checks.fmt(shared)} of ${Checks.fmt(tested.length)} tested by the test server</span>`);
-  }
-  return Checks.detailHeadHtml(ui.lib, ui.lang || "all languages", sources);
+  if (VIEW !== "duvet") return "";
+  const tested = cols().filter(hasSpecs).flatMap(c => [...index(c).values()].filter(r => keep(r) && r.ann.some(a => a[0] === "T")));
+  const local = tested.filter(r => !r.ann.some(a => a[0] === "T" && fromServer(a[1]))).length;
+  return local ? `<div class="note">${Checks.fmt(local)} of ${Checks.fmt(tested.length)} tested requirements have no test server test</div>` : "";
 }
 
 const dotsFor = (s, r) => `<span class="ldots">${cols().map(c => {
   const st = !c.r ? "none" : state(index(c).get(rkey(s, r)));
   return `<i class="ld ${st}" title="${c.lang}: ${STATE_LABEL[st]}"></i>`; }).join("")}</span>`;
 const dotsHead = () => `<div class="ldhead">${cols().map(c => `<span>${c.lang}</span>`).join("")}</div>`;
-const reqRow = (s, r, where = "") => `<div class="rq" data-req="${esc(rkey(s, r))}"><span class="pill">${r.lvl || "—"}</span>${where}<span class="q" title="${esc(r.q)}">${esc(plain(r.q))}</span>${dotsFor(s, r)}</div>`;
+// Most requirements are MUST, so only the other levels (SHOULD, MAY) get a pill.
+const lvlPill = r => r.lvl && r.lvl !== "MUST" ? `<span class="pill">${esc(r.lvl)}</span>` : "";
+const reqRow = (s, r, where = "") => `<div class="rq" data-req="${esc(rkey(s, r))}">${lvlPill(r)}${where}<span class="q" title="${esc(r.q)}">${esc(plain(r.q))}</span>${dotsFor(s, r)}</div>`;
 
 // ---------- code snippets ----------
 // An open requirement shows each of its annotations as a few lines of the file it is in: the annotation,
@@ -554,8 +546,10 @@ function snippetOf(c, k, r, i) {
 }
 function snipHtml(c, k, r, i) {
   const [kind, src, line, why] = r.ann[i], sn = snippetOf(c, k, r, i);
-  const server = kind === "T" && fromServer(src) ? `<span class="pill">test server</span>` : "";
-  const where = sn.state === "done" ? `${sn.path}:${sn.start}` : `${src}:${line}`;
+  // One chip says the annotation's kind ("test server" for a test in commons); the file shows by its name,
+  // with its whole path in the tooltip.
+  const chip = kind === "T" && fromServer(src) ? "test server" : KIND[kind];
+  const path = sn.state === "done" ? sn.path : src, at = sn.state === "done" ? sn.start : line;
   let body;
   if (sn.state === "load") body = `<div class="snip-wait"><i class="spin"></i>reading…</div>`;
   else if (sn.state === "err") body = `<div class="msg bad">Couldn't read it: ${esc(sn.why)}</div>`;
@@ -575,19 +569,20 @@ function snipHtml(c, k, r, i) {
       + `<a data-code="${esc(sn.path)}" data-repo="${esc(sn.repo)}" data-sha="${esc(sn.sha)}" data-line="${sn.start}" data-end="${last}">open</a>`
       + `<a href="https://github.com/${esc(sn.repo)}/blob/${esc(sn.sha)}/${esc(sn.path)}#L${sn.start}-L${last}" target="_blank">GitHub ↗</a></div>`;
   }
-  return `<div class="snip"><div class="snip-head"><span class="kind k-${kind}">${KIND[kind]}</span>${server}<code class="dim">${esc(where)}</code>`
+  return `<div class="snip"><div class="snip-head"><span class="kind k-${kind}">${chip}</span><code class="dim" title="${esc(path)}">${esc(path.split("/").pop())}:${at}</code>`
     + `${why ? `<span class="why">${esc(why)}</span>` : ""}</div>${body}</div>`;
 }
 // One language's part of an open requirement: its state, what the PR changed, the checks' notes, and a
 // snippet of each annotation. A Dafny report names the languages built from it.
-function langHtml(c, s, k) {
+// named is false when the open row is the only language shown: then the row already names it and its state.
+function langHtml(c, s, k, named = true) {
   const name = esc(c.label === "dafny" ? `dafny (${c.langs.join(", ")})` : c.lang);
   if (!c.r) return `<div class="msg">${name}: not set up</div>`;
   const x = index(c).get(k);
   if (!x) return `<div class="msg">${name}: not in this report</div>${changeLine(c, k)}`;
-  if (!x.ann.length) return `<div class="msg">${name}: not annotated</div>${changeLine(c, k)}${lintLines(s, x)}`;
+  if (!x.ann.length) return `<div class="msg">${named ? name + ": " : ""}not annotated</div>${changeLine(c, k)}${lintLines(s, x)}`;
   const st = state(x);
-  return `<div class="lang"><h4>${name}${c.isPR ? ` <span class="pill">PR #${c.n}</span>` : ""} <span class="st ${st}">${STATE_LABEL[st]}</span></h4>`
+  return `<div class="lang">${named ? `<h4>${name} <span class="st ${st}">${STATE_LABEL[st]}</span></h4>` : ""}`
     + `${changeLine(c, k)}${lintLines(s, x)}${reachLines(c, s, x)}${x.ann.map((a, i) => snipHtml(c, k, x, i)).join("")}</div>`;
 }
 
@@ -596,14 +591,14 @@ function changeLine(c, k) {
   const ch = change(c, k);
   if (!ch) return "";
   const b = indexOf(c.base.specs).get(k);
-  return `<div class="msg ${ch === "lost" || ch === "removed" ? "bad" : "chg"}">PR: ${CHANGE[ch]}${b ? ` · main had ${letters(b) || "nothing"}` : ""}</div>`;
+  return `<div class="msg ${ch === "lost" || ch === "removed" ? "bad" : "chg"}">PR: ${CHANGE[ch]}${b ? ` · ${parentName()} had ${letters(b) || "nothing"}` : ""}</div>`;
 }
 
 // One requirement, side by side in every language.
 function compareView(s, r) {
   const k = rkey(s, r);
   let h = `<a data-back>← ${esc(titleOf(s))}</a>
-    <h2>${esc(r.sec)}</h2><div class="dim">${esc(s)} · <span class="pill">${r.lvl}</span></div>
+    <h2>${esc(r.sec)} ${lvlPill(r)}</h2>
     <div class="quote">${esc(plain(r.q))}</div>`;
   return h + allCols().map(c => langHtml(c, s, k)).join("");
 }
@@ -635,12 +630,11 @@ const blobLink = (repo, commit, path, a, b) =>
   `https://github.com/${repo}/blob/${commit || "HEAD"}/${path}#L${a}${b && b !== a ? "-L" + b : ""}`;
 // What the reach check found for one requirement in one column.
 function reachLines(c, s, r) {
-  if (!r || !r.ann.some(a => a[0] === "T")) return "";
-  if (!c.reach || c.reach.state === "none") return `<div class="msg">Test reach: not set up for ${esc(c.lang)}</div>`;
-  if (c.reach.state === "load") return `<div class="msg">Test reach: loading</div>`;
-  if (c.reach.state === "err") return `<div class="msg">Test reach: couldn't read</div>`;
-  const fs = reachOf(c, s, r);
-  if (!fs.length) return c.reach.mode === "changed" ? `<div class="msg">Test reach: not checked, the PR did not change these annotations</div>` : "";
+  // Only the tests that don't reach the code, or didn't run, show: the Duvet test reach row and page say
+  // the rest, and a reached test is what is expected.
+  if (!r || !r.ann.some(a => a[0] === "T") || c.reach?.state !== "done") return "";
+  const fs = reachOf(c, s, r).filter(f => f.state !== "ok");
+  if (!fs.length) return "";
   return `<table class="rlist">` + fs.map(f => {
     const t = f.test_annotation;
     const at = `<a href="${blobLink(t.repository, t.commit, t.path, t.line, t.end)}" target="_blank"><code>${esc(t.path.split("/").pop())}:${t.line}</code></a>`;
@@ -697,10 +691,11 @@ function secCell(c, s, list) {
 // a duvet report. With one picked, a link opens the requirement in every language.
 function rowDetail(s, r) {
   const k = rkey(s, r), C = cols().filter(c => c.r);
-  const body = C.length ? C.map(c => langHtml(c, s, k)).join("") : `<div class="msg">No duvet report for ${esc(ui.lang || ui.lib)} yet.</div>`;
+  // The row above already shows the quote and each language's state, so one language needs no heading.
+  const body = C.length ? C.map(c => langHtml(c, s, k, C.length > 1)).join("") : `<div class="msg">No duvet report for ${esc(ui.lang || ui.lib)} yet.</div>`;
   const every = ui.lang && allCols().some(c => c.r && !C.some(x => x.key === c.key))
     ? `<div class="ptabs"><span class="ptab cmp" data-req="${esc(k)}">Every language ⤢</span></div>` : "";
-  return `<tr class="open"><td colspan="${cols().length + 1}"><div class="quote">${esc(plain(r.q))}</div>${every}${body}</td></tr>`;
+  return `<tr class="open"><td colspan="${cols().length + 1}">${every}${body}</td></tr>`;
 }
 const LETTER_LEGEND = `<div class="legend"><span><i class="done"></i>done</span><span><i class="part"></i>code or test only</span><span><i class="exception"></i>exception</span><span><i class="missing"></i>nothing</span><span>C code · T test · I implied · E exception · D todo</span></div>`;
 function specView(s) {
@@ -710,14 +705,15 @@ function specView(s) {
   const conflicted = r => C.some(c => c.r && D.lint(s, index(c).get(rkey(s, r))).conflicts.length);
   const unreached = r => C.some(c => c.r && reachBad(c, s, index(c).get(rkey(s, r))));
   const shown = rs.filter(r => (!ui.gapsOnly || gap(r)) && (!ui.changedOnly || changed(r)) && (!ui.conflictsOnly || conflicted(r)) && (!ui.reachOnly || unreached(r)));
-  const nConf = rs.filter(conflicted).length, nReach = rs.filter(unreached).length;
-  const box = (id, on, label) => `<label><input type="checkbox" id="${id}" ${on ? "checked" : ""}> ${label}</label>`;
+  const nGap = rs.filter(gap).length, nConf = rs.filter(conflicted).length, nReach = rs.filter(unreached).length, nChg = rs.filter(changed).length;
+  // A filter shows only when it keeps some rows, or while it is on.
+  const box = (id, on, n, label) => n || on ? `<label><input type="checkbox" id="${id}" ${on ? "checked" : ""}> ${label} (${n})</label>` : "";
   let h = `<h2>${esc(titleOf(s))} <small>${Checks.plural(rs.length, "requirement")}</small></h2><div class="filters">`
-    + box("gapsOnly", ui.gapsOnly, "Only gaps")
-    + (nConf ? box("conflictsOnly", ui.conflictsOnly, `Only conflicts (${nConf})`) : "")
-    + (nReach ? box("reachOnly", ui.reachOnly, `Only not reached (${nReach})`) : "")
-    + (C.some(c => c.base) ? box("changedOnly", ui.changedOnly, `Only PR changes (${rs.filter(changed).length})`) : "")
-    + `</div>${LETTER_LEGEND}<table class="reqm"><thead><tr><th></th>${C.map(c => `<th class="${c.r && c.r === ui.col ? "on" : ""}" ${c.r ? `data-col="${esc(c.r)}"` : ""}>${c.lang}${c.isPR ? `<br><span class="pill">PR</span>` : ""}</th>`).join("")}</tr></thead><tbody>`;
+    + box("gapsOnly", ui.gapsOnly, nGap, "Only gaps")
+    + box("conflictsOnly", ui.conflictsOnly, nConf, "Only conflicts")
+    + box("reachOnly", ui.reachOnly, nReach, "Only not reached")
+    + box("changedOnly", ui.changedOnly, nChg, "Only PR changes")
+    + `</div>${LETTER_LEGEND}<table class="reqm"><thead><tr><th></th>${C.map(c => `<th class="${c.r && c.r === ui.col ? "on" : ""}" ${c.r ? `data-col="${esc(c.r)}"` : ""}>${c.lang}</th>`).join("")}</tr></thead><tbody>`;
   for (const sec of [...new Set(rs.map(r => r.sec))]) {
     const all = rs.filter(r => r.sec === sec), list = shown.filter(r => r.sec === sec);
     if (!list.length) continue;
@@ -725,7 +721,7 @@ function specView(s) {
     for (const r of list) {
       const k = rkey(s, r), chs = [...new Set(C.map(c => change(c, k)).filter(Boolean))];
       const badge = chs.map(ch => `<span class="chgbadge chg-${ch}">${CHANGE[ch]}</span>`).join("");
-      h += `<tr class="rrow${ui.open === k ? " opened" : ""}${ui.hit === k ? " hit" : ""}" data-row="${esc(k)}"><th><span class="pill">${r.lvl ? r.lvl[0] : "—"}</span> ${badge}<span class="q">${esc(plain(r.q))}</span></th>${C.map(c => rmCell(c, s, r)).join("")}</tr>`;
+      h += `<tr class="rrow${ui.open === k ? " opened" : ""}${ui.hit === k ? " hit" : ""}" data-row="${esc(k)}"><th>${lvlPill(r)}${badge}<span class="q">${esc(plain(r.q))}</span></th>${C.map(c => rmCell(c, s, r)).join("")}</tr>`;
       if (ui.open === k) h += rowDetail(s, r);
     }
   }
@@ -763,12 +759,12 @@ function renderLists() {
   if (prRows.length) h += `<details class="fold" open><summary>What the PR changed <small>${Checks.plural(prRows.length, "requirement")}</small></summary>${table(["Language", "Change", "Section", "Requirement"], prRows.map(x =>
     `<tr data-open data-req="${esc(x.k)}"><td>${x.c.lang}</td><td><span class="chgbadge chg-${x.ch}">${CHANGE[x.ch]}</span></td><td>${esc(x.r.sec)}</td><td>${esc(plain(x.r.q))}</td></tr>`))}</details>`;
   const exc = C.flatMap(c => [...index(c)].filter(([, r]) => state(r) === "exception" && keep(r)).map(([k, r]) => ({ c, k, r })));
-  h += `<details class="fold"><summary>Exceptions <small>${Checks.fmt(exc.length)}</small></summary>${table(["Language", "Section", "Requirement", "Why"], exc.map(x =>
+  if (exc.length) h += `<details class="fold"><summary>Exceptions <small>${Checks.fmt(exc.length)}</small></summary>${table(["Language", "Section", "Requirement", "Why"], exc.map(x =>
     `<tr data-open data-req="${esc(x.k)}"><td>${x.c.lang}</td><td>${esc(x.r.sec)}</td><td>${esc(plain(x.r.q))}</td><td class="why">${esc(x.r.ann.find(a => a[0] === "E")[3])}</td></tr>`))}</details>`;
   const files = {};
   for (const c of C) for (const r of index(c).values()) for (const [k, f] of r.ann) if (k === "T") { const t = files[c.r + "|" + f] ??= { c, f, n:0 }; t.n++; }
   const rows = Object.values(files).sort((a, b) => b.n - a.n);
-  h += `<details class="fold"><summary>Test files <small>${Checks.fmt(rows.length)}</small></summary>${table(["Language", "Test file", "Requirements", ""], rows.map(t =>
+  if (rows.length) h += `<details class="fold"><summary>Test files <small>${Checks.fmt(rows.length)}</small></summary>${table(["Language", "Test file", "Requirements", ""], rows.map(t =>
     `<tr><td>${t.c.lang}</td><td class="path">${esc(t.f)}</td><td class="n">${t.n}</td><td><span class="pill">${fromServer(t.f) ? "test server" : "local"}</span></td></tr>`))}</details>`;
   $("lists").innerHTML = h;
 }
@@ -834,12 +830,14 @@ function reachListHtml() {
   if (c.reach.state !== "done") return "";
   const reqs = reachReqs(c);
   if (!reqs.length) return `<div class="note">${c.reach.mode === "changed" ? "The PR changes no test annotation." : "No test annotation to check."}</div>`;
+  // Each row names its section, and its spec only when the list holds more than one.
+  const oneSpec = new Set(reqs.map(x => x.s)).size === 1;
   return `<h2>Requirements <small>${Checks.fmt(reqs.length)}</small></h2><table class="list reach"><tr><th>Result</th><th>Requirement</th></tr>`
     + reqs.map(x => {
       const open = reachOpen.has(x.key);
-      const where = `${x.s.split("/").pop().replace(/\.md$/, "")}${x.sec ? ` · ${x.sec}` : ""}`;
+      const where = [oneSpec ? "" : x.s.split("/").pop().replace(/\.md$/, ""), x.sec].filter(Boolean).join(" · ");
       return `<tr class="rreq${open ? " opened" : ""}" data-rreq="${esc(x.key)}">${Checks.cellHtml(reqResult(x))}`
-        + `<td class="rq-text"><span class="tw">${open ? "▾" : "▸"}</span><div>${esc(plain(x.q).replace(/^\s*[-*]\s+/, ""))}</div><div class="dim">${esc(where)}</div></td></tr>`
+        + `<td class="rq-text"><span class="tw">${open ? "▾" : "▸"}</span><div>${esc(plain(x.q).replace(/^\s*[-*]\s+/, ""))}</div>${where ? `<div class="dim">${esc(where)}</div>` : ""}</td></tr>`
         + (open ? `<tr class="rtests"><td colspan="2">${x.fs.map(f => reachTestHtml(c, f)).join("")}</td></tr>` : "");
     }).join("") + `</table>`;
 }

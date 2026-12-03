@@ -44,19 +44,22 @@ test("every row of a line's column has words", () => {
     mutants: [], allMutants: [{ line: 2, status: "killed", description: "replace + with -" }], reach: false, reachWhy: "r1 MUST", proof: "proven" }]]);
   const cov = { server: new Map([[2, 7]]), local: new Map([[2, 0]]) };
   const c = { file: "mpl/src/k.rs", impl, marks, cov, changed: new Set([2]), onPr: true, proofs: true };
-  const state = { server: L.indexJsonl(jsonl), local: { none: "no per-test data for local tests on this commit" }, findings: [], blame: [] };
+  const state = { server: L.indexJsonl(jsonl), local: { none: "no per-test data for local tests on this commit" },
+    fuzz: { none: "no per-case data for fuzz runs yet" }, findings: [], blame: [] };
   const rows = L.rows(c, 2, state);
-  assert.deepStrictEqual(rows.map(r => r[0]), ["This PR", "Test server tests", "Local tests", "Times run", "Branch sides", "Mutants", "Duvet", "Proofs", "PR finding", "Last change"]);
+  assert.deepStrictEqual(rows.map(r => r[0]), ["This PR", "Test server tests", "Local tests", "Fuzz cases", "Mutants", "Duvet", "Proofs", "Times run", "Branch sides", "PR finding", "Last change"]);
   for (const [label, v] of rows) assert.ok(v.replace(/<[^>]+>/g, "").trim(), `${label} has words`);
   const text = Object.fromEntries(rows.map(([k, v]) => [k, v.replace(/<[^>]+>/g, "")]));
   assert.match(text["Test server tests"], /^2 test server tests/);
-  assert.strictEqual(text["Times run"], "the test server ran it 7 times · local tests 0 times");
+  assert.strictEqual(text["Fuzz cases"], "no data");
+  assert.strictEqual(text["Times run"], "test server 7 times");
   assert.strictEqual(text["Branch sides"], "1 of 2 taken");
   assert.match(text.Mutants, /caught replace \+ with -/);
   assert.match(text.Duvet, /a duvet test never runs this code: r1 MUST/);
-  // A line nothing knows about still says so in each row, and the PR's rows go away off a PR.
+  // A line nothing knows about still says so in each row. The PR's rows go away off a PR, and the
+  // coverage rows go away for a file coverage has no data for.
   const empty = L.rows({ ...c, onPr: false, proofs: false, cov: null }, 9, { ...state, server: { none: "no test server run to read" } });
-  assert.deepStrictEqual(empty.map(r => r[0]), ["Test server tests", "Local tests", "Times run", "Branch sides", "Mutants", "Duvet", "Last change"]);
+  assert.deepStrictEqual(empty.map(r => r[0]), ["Test server tests", "Local tests", "Fuzz cases", "Mutants", "Duvet", "Last change"]);
   for (const [label, v] of empty) assert.ok(v.replace(/<[^>]+>/g, "").trim(), `${label} has words`);
 });
 
@@ -65,9 +68,9 @@ test("a line marked from its branch sides says the per-test data can't name its 
   const marks = new Map([[5, { server: true, local: false, run: true, br: [1, 2], fromSides: { server: 417, local: 0 }, notes: [], mutants: [], allMutants: [] }]]);
   const c = { file: "mpl/src/k.rs", impl, marks, cov: { server: new Map([[2, 7]]), local: new Map() }, onPr: false };
   const text = Object.fromEntries(L.rows(c, 5, { server: L.indexJsonl(jsonl), local: L.indexJsonl("") }).map(([k, v]) => [k, v.replace(/<[^>]+>/g, "")]));
-  assert.match(text["Test server tests"], /^it ran, but the per-test data has no record of this line/);
-  assert.match(text["Local tests"], /^the per-test data has no record of this line/);
-  assert.strictEqual(text["Times run"], "coverage keeps no count for this line, only for its branch sides: the test server took them 417 times · local tests 0 times");
+  assert.strictEqual(text["Test server tests"], "ran it; which tests is unknown");
+  assert.strictEqual(text["Local tests"], "unknown");
+  assert.strictEqual(text["Times run"], "its branch sides: test server 417 times");
 });
 
 // The ↗ links of a line's column, each as the section and params it gives Checks.openCheck.
@@ -93,10 +96,9 @@ test("each part of a line's column links to its check page at that line", () => 
   assert.deepStrictEqual(by.Duvet.value, [{ section: "duvet", lib: "MPL", lang: "rust", spec: "framework/k.md#ondecrypt", quote: "r1 MUST" }]);
   // A local test has no page, so it searches the code for its function.
   assert.match(by["Local tests"].html, /href="https:\/\/github\.com\/search\?type=code&amp;q=repo%3Aaws%2Faws-crypto-tools-rust%20%22fn%20encrypt%22"/);
-  // Without coverage, the rows about coverage have nothing to open.
-  const bare = Object.fromEntries(L.rows({ ...c, cov: null }, 2, {}).map(([label, , link]) => [label, link || ""]));
-  assert.strictEqual(bare["Times run"], "");
-  assert.strictEqual(bare["Branch sides"], "");
+  // Without coverage, the rows about coverage are left out.
+  const bare = L.rows({ ...c, cov: null }, 2, {}).map(([label]) => label);
+  assert.ok(!bare.includes("Times run") && !bare.includes("Branch sides"));
 });
 
 test("a link's data-go- attributes are the params of the page it opens", () => {
@@ -137,19 +139,19 @@ test("every row of a cell's column has words", () => {
     assert.ok(rows.length, col);
     for (const [label, v] of rows) assert.ok(text(v).trim(), `${col}: ${label} has words`);
   }
-  assert.match(of("tests")["Test server tests"], /^2 test server tests ran it/);
+  assert.match(of("tests")["Test server tests"], /^2 test server tests/);
   assert.match(of("tests")["Lines no test server test runs"], /^2 of 4 lines.*lines 3–4/);
-  assert.strictEqual(of("local")["Local tests"], "no per-test data for local tests on this commit");
+  assert.strictEqual(of("local")["Local tests"], "no data");
   assert.match(of("lines")["Lines no test runs"], /^1 of 4 lines.*line 4/);
   assert.match(of("branches")["Lines with a branch side not taken"], /1 of 2 branch sides not taken.*line 2 · 1 of 2 taken/);
-  assert.match(of("mutants").Mutants, /^1 caught · 1 survive · 0 not covered\s*survives b/);
+  assert.match(of("mutants").Mutants, /^1 caught · 1 survive\s*survives b/);
   assert.match(of("duvet")["Requirements cited here"], /0 of 1 requirement done\s*not done framework/);
   assert.match(of("reach")["Test annotations"], /not reached r1 MUST · not run by t1 · lines 3–4/);
   assert.strictEqual(of("proofs")["Fn lines Verus checks"], "2 of 5 shipped fn lines");
-  // A file no test server test runs says so plainly.
+  // A file no test server test runs says none.
   const dark = { ...c, col: "tests", files: [{ entry: entry("mpl/src/k.rs", [[1, 0]], [[1, 1]]), changed: null }] };
-  assert.strictEqual(text(L.cellRows(dark, state)[0][1]), "No test server test runs any line of this file.");
-  assert.strictEqual(text(L.cellRows(dark, { server: { none: "no per-test data" } })[0][1]), "No test server test runs any line of this file.");
+  assert.strictEqual(text(L.cellRows(dark, state)[0][1]), "none");
+  assert.strictEqual(text(L.cellRows(dark, { server: { none: "no per-test data" } })[0][1]), "none");
   // On a PR, only its changed lines count.
   const pr = Object.fromEntries(L.cellRows({ ...c, col: "lines", only: true, files: [{ ...x, changed: new Set([4]) }] }, state).map(([k, v]) => [k, text(v)]));
   assert.match(pr["Changed lines no test runs"], /^1 of 1 changed lines/);
@@ -161,4 +163,57 @@ test("a folder's cell links each range to its file", () => {
   const [[, v]] = L.cellRows({ repo: "r/x", sha: "s", impl, files, dir: "mpl/src", col: "lines" });
   assert.match(text(v), /^3 of 3 lines\s*a\.rs 1\s*b\.rs 5–6/);
   assert.match(v, /data-code="mpl\/src\/b\.rs"[^>]*data-line="5" data-end="6" data-cell-col="lines"/);
+});
+
+test("a line's column maps it to every fuzz case, mutant killer and duvet test that touches it", () => {
+  const impl = C.implementationOf("MPL", "rust");
+  const junit = "[engine:junit-jupiter]/[class:a.b.AwsKmsKeyringTest]/[test-template:clientMustBeProvided(a.b.Mpl)]/[test-template-invocation:#1]";
+  const server = L.indexJsonl([
+    { test: "a.b.AwsKmsKeyringTest#the KMS client must be provided rust-v1", junit_id: junit, source: "test-server", status: "passed", files: { "mpl/src/k.rs": [2] } },
+    { test: "fuzz#case 7", source: "fuzz", status: "passed", files: { "mpl/src/k.rs": [2] } },
+  ].map(x => JSON.stringify(x)).join("\n"));
+  const fuzz = L.indexJsonl([
+    { test: "a.b.FuzzTest#random keyring case 7 rust-v1", source: "fuzz", status: "passed", fuzz: { seed: 9, value: { frame: 84 } }, files: { "mpl/src/k.rs": [2] } },
+    { test: "a.b.KeyringTest#not a fuzz case rust-v1", source: "test-server", status: "passed", files: { "mpl/src/k.rs": [2] } },
+    // A regular test the fuzz run reran: source "fuzz", but it ran no random example.
+    { test: "a.b.FuzzTest#encrypts and decrypts rust-v1", source: "fuzz", status: "passed", files: { "mpl/src/k.rs": [2] } },
+  ].map(x => JSON.stringify(x)).join("\n"));
+  const marks = new Map([[2, { notes: [{ line: 2, kind: "C", text: "framework/k.md#s: r1 MUST", tests: [{ f: "mpl/tests/k_test.rs", line: 40 }, { f: "mpl/build/test-server-duvet/mpl.java", line: 82 }] },
+    { line: 2, kind: "C", text: "framework/k.md#s: r2 MUST", tests: [] }], mutants: [],
+  allMutants: [{ line: 2, status: "killed", description: "replace != with ==", killed_by: junit },
+    { line: 2, status: "killed", description: "delete !", killed_by: "aws-crypto-mpl::test_k::builder_works" },
+    { line: 2, status: "killed", description: "replace || with &&", killed_by: ["[engine:junit-jupiter]/[class:a.b.OtherTest]/[method:checks()]"] },
+    { line: 2, status: "survived", description: "replace > with >=" }] }]]);
+  const c = { repo: "aws/aws-crypto-tools-rust", sha: "abc", file: "mpl/src/k.rs", impl, marks, cov: null };
+  const rows = Object.fromEntries(L.rows(c, 2, { server, local: L.indexJsonl(""), fuzz, blame: [] }).map(([k, v]) => [k, v]));
+  // The test server row leaves out fuzz cases, and the fuzz row lists only them, with the value it ran.
+  assert.match(text(rows["Test server tests"]), /^1 test server test/);
+  assert.match(text(rows["Fuzz cases"]), /^1 fuzz case\s*FuzzTest\s*random keyring case 7 rust-v1 \{&quot;frame&quot;:84\}/);
+  // A caught mutant names the test that caught it, by its name on Test servers when the per-test data
+  // has its JUnit id, by its class and method when it doesn't, and a local test by its function.
+  const mut = text(rows.Mutants);
+  assert.match(mut, /caught replace != with == · caught by AwsKmsKeyringTest: the KMS client must be provided/);
+  assert.match(mut, /caught delete ! · caught by builder_works/);
+  assert.match(mut, /caught replace \|\| with &amp;&amp; · caught by OtherTest: checks/);
+  assert.match(mut, /survives replace &gt; with &gt;=$/);
+  assert.deepStrictEqual(linksOf(rows.Mutants).filter(x => x.test).map(x => x.test), ["a.b.AwsKmsKeyringTest#the KMS client must be provided rust-v1"]);
+  assert.match(rows.Mutants, /search\?type=code&amp;q=repo%3Aaws%2Faws-crypto-tools-rust%20%22fn%20builder_works%22/);
+  // A code annotation lists the tests that cite the same requirement: a test file opens there, and a test
+  // server test, whose annotation is in a generated file, opens the requirement on Duvet.
+  assert.match(text(rows.Duvet), /r1 MUST↗2 tests cite it:1 test server test↗k_test\.rs line 40/);
+  assert.match(rows.Duvet, /data-code="mpl\/tests\/k_test\.rs" data-repo="aws\/aws-crypto-tools-rust" data-sha="abc" data-line="40"/);
+  assert.match(text(rows.Duvet), /r2 MUST↗no test cites this requirement/);
+  // Without per-case data the fuzz row says so.
+  const bare = Object.fromEntries(L.rows(c, 2, { server, fuzz: { none: "no per-case data for fuzz runs yet" } }));
+  assert.strictEqual(text(bare["Fuzz cases"]), "no data");
+  assert.match(bare["Fuzz cases"], /title="no per-case data for fuzz runs yet"/);
+});
+
+test("the code pane's legend names only the marks in the file", () => {
+  const Pane = require("./pane.js");
+  const marks = new Map([[1, { server: true, local: false, run: true, mutants: [], notes: [] }], [2, { run: false, br: [0, 2], mutants: [], notes: [] }]]);
+  const used = Pane.marksUsed(marks, false);
+  assert.deepStrictEqual([...used].sort(), ["br", "none", "srv"]);
+  assert.strictEqual(text(Pane.legendHtml({ used, changed: false, findings: false })), "Sthe test server runs it●no test runs it◐branch side not taken");
+  assert.strictEqual(Pane.legendHtml({ used: new Set(), changed: false, findings: false }), "");
 });

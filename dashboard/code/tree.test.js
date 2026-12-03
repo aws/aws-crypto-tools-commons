@@ -59,6 +59,14 @@ test("each check's count for one file", () => {
   assert.ok(files.get("mpl/test-server/src/h.rs").server);
 });
 
+test("a code annotation carries the test annotations of the same requirement", () => {
+  const { files } = T.collect(impl, data());
+  const at = (f, line) => files.get(f).notes.find(x => x.line === line);
+  assert.deepStrictEqual(at("mpl/src/k/a.rs", 1).tests, [{ f: "commons/T.java", line: 5 }, { f: "mpl/tests/k.rs", line: 3 }]);
+  assert.deepStrictEqual(at("mpl/src/k/a.rs", 3).tests, []);
+  assert.deepStrictEqual(at("mpl/src/b.rs", 2).tests, []);
+});
+
 test("a folder sums its files, counting a requirement cited in two of them once", () => {
   const { files } = T.collect(impl, data());
   const tree = T.buildTree([...files.values()].filter(f => !f.server), "mpl");
@@ -166,4 +174,15 @@ test("a line with branch sides but no line count is marked from its sides", () =
   assert.deepStrictEqual(at(6), [false, false, false]);
   // A line with its own count keeps it.
   assert.deepStrictEqual([...at(1), marks.get(1).fromSides], [true, true, true, undefined]);
+});
+
+test("only a cell short of all good is named under a file's name", () => {
+  const T = require("./tree.js");
+  assert.ok(T.saysSomething({ state: "part", text: "85%" }));
+  assert.ok(T.saysSomething({ state: "fail", text: "2 survive" }));
+  assert.ok(T.saysSomething({ state: "err", text: "couldn't read" }));
+  assert.ok(!T.saysSomething({ state: "pass", text: "56 of 56" }));
+  assert.ok(!T.saysSomething({ state: "zero", text: "none" }));
+  assert.ok(!T.saysSomething({ state: "none", text: "not set up" }));
+  assert.ok(!T.saysSomething({ state: "na", text: "—" }));
 });

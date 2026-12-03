@@ -16,7 +16,7 @@ function page(saved = {}) {
   const storage = { getItem: k => saved[k] ?? null, setItem() {}, removeItem() {} };
   const win = {};
   const code = read("loader.js") + "\n" + read("../checks.js") + "\nconst Checks = window.Checks;\n" + read("../summaries/fuzz.js")
-    + "\n" + inline + "\nreturn { familyShown, foldText, ui };";
+    + "\n" + inline + "\nreturn { familyShown, foldText, ui, namedOf, whyText };";
   return new Function("window", "document", "location", "localStorage", "sessionStorage", "history", "requestAnimationFrame", code)(
     win, { getElementById: id => els[id] || (els[id] = el()) }, { search: "", origin: "http://x" }, storage, storage, { replaceState() {} }, f => f());
 }
@@ -48,4 +48,12 @@ test("the fold row says how many families it hides", () => {
 test("the page starts with the pick made on another page, and loading keeps it", () => {
   assert.strictEqual(page({ checksAll: "1" }).ui.all, true);
   assert.strictEqual(page().ui.all, false);
+});
+
+test("a known bug that a row above names is just \"known bug\" below it; other reasons stay as they are", () => {
+  const { namedOf, whyText } = page();
+  const named = namedOf(ran("pass", "skip").fuzz.cases, "rust");
+  assert.strictEqual(whyText("known bug some-bug", named), "known bug");
+  assert.strictEqual(whyText("known bug other-bug", named), "known bug other-bug");
+  assert.strictEqual(whyText("rust doesn't support multi", new Set(["rust doesn't support multi"])), "rust doesn't support multi");
 });

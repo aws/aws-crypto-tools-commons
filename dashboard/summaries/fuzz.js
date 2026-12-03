@@ -289,15 +289,14 @@ function skipsOf(cases, lang) {
 // (summaries/tests.js casesCell). where names the cell in its tooltip, like "rust in MPL".
 function casesCell(cases, lang, where) {
   const { t: [p, f, k], bugRuns, unsupported, bugs } = countsOf(cases, lang);
-  const title = `${where}\n${Checks.fmt(p)} passed, ${Checks.fmt(f)} failed\n${Checks.fmt(bugRuns)} skipped for a known bug`
-    + `\n${Checks.fmt(unsupported)} not supported\n${Checks.fmt(k - bugRuns - unsupported)} skipped for another reason`
-    + (bugs.length ? `\nKnown bugs: ${bugs.join(", ")}` : "");
-  // Every cell that ran says how many known bugs skipped its cases, 0 too.
-  const sub = Checks.plural(bugs.length, "known bug");
+  const title = `${where}\n${Checks.countsText([[p, "passed"], [f, "failed"], [bugRuns, "skipped for a known bug"],
+    [unsupported, "not supported"], [k - bugRuns - unsupported, "skipped for another reason"]])}` + (bugs.length ? `\nKnown bugs: ${bugs.join(", ")}` : "");
+  // A cell with known bugs says how many skipped its cases.
+  const sub = bugs.length ? { sub: Checks.plural(bugs.length, "known bug") } : {};
   if (!p && !f) return { state:"zero", text:"none ran", title };
-  if (f) return { state:"fail", text:`${Checks.fmt(f)} failed`, sub, title };
-  if (bugs.length) return { state:"warn", text:`${Checks.fmt(p)} passed`, sub, title };
-  return { state:"pass", text:`${Checks.fmt(p)} passed`, sub, title };
+  if (f) return { state:"fail", text:`${Checks.fmt(f)} failed`, ...sub, title };
+  if (bugs.length) return { state:"warn", text:`${Checks.fmt(p)} passed`, ...sub, title };
+  return { state:"pass", text:`${Checks.fmt(p)} passed`, ...sub, title };
 }
 
 // The fuzz cases one server took part in, as a grid cell.
@@ -308,7 +307,7 @@ function fuzzCell(data, lang) {
   if (!data || data.phase === "loading") return { state:"load", text:"" };
   // Fuzzing runs on the test servers, so a library without one has fuzz to set up too.
   if (data.reason === "no test server") return { state:"none", text:"", title:"not set up: no test server" };
-  if (data.phase === "running") return { state:"load", text:"CI running", title:"The CI run that uploads fuzz results is still going." };
+  if (data.phase === "running") return { state:"ci", text:"", title:"The CI run that uploads fuzz results is still going." };
   if (data.phase === "error") return { state:"err", text:"couldn't read", title:data.error };
   if (data.phase !== "done") return { state:"none", text:"", title:data.reason || "not set up" };
   if (!data.fuzz.logged && !data.fuzz.cases.length) return { state:"none", text:"", title:"fuzzing was off" };

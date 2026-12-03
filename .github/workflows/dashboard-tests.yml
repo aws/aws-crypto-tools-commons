@@ -32,6 +32,8 @@ jobs:
         run: node --test dashboard/code/lines.test.js
       - name: Draggable widths
         run: node --test dashboard/code/drag.test.js
+      - name: Stacked code windows
+        run: node --test dashboard/code/pane.test.js
       - name: Fuzz summary
         run: node --test dashboard/summaries/fuzz.test.js
       - name: Mutation testing summary
