@@ -89,7 +89,10 @@ const ago = iso => {
   const min = (Date.now() - Date.parse(iso)) / 6e4;
   return min < 60 ? `${Math.max(1, Math.round(min))} min ago` : min < 2880 ? `${Math.round(min / 60)} h ago` : `${Math.round(min / 1440)} days ago`;
 };
-const escHtml = s => String(s).replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" })[c]);
+const escHtml = s => String(s).replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" })[c]);
+
+// A run in plain words, for a tooltip: where, what commit, how it ended, and its note.
+const runTitle = r => `${r.repo.split("/")[1]}@${r.branch || ""} · ${r.headSha.slice(0, 7)} · ${r.conclusion}${r.note ? " · " + r.note : ""}`;
 
 // One line naming the run a page shows: where, what commit, how it ended, when.
 function runLine(r) {
@@ -142,13 +145,12 @@ async function resolveRun(product, text) {
   };
   const found = (sha && await newest("head_sha=" + sha)) || (branch && await newest("branch=" + encodeURIComponent(branch)));
   if (!found) throw new Error(`no finished run with ${product}-test-server-reports for "${text}" in ${repo}`);
-  // Say so when the commit asked about still has runs going, or when the
-  // shown run is from an older commit on the branch.
-  if (sha) {
+  // When the shown run is from an older commit on the branch, say why in plain words: CI is still running
+  // on the latest commit, or it has no test server run.
+  if (sha && found.headSha !== sha) {
     const going = (await ghJson(`repos/${repo}/actions/runs?head_sha=${sha}&per_page=50`)).workflow_runs
-      .filter(r => r.status !== "completed").length;
-    if (found.headSha !== sha) found.note = `older commit: ${sha.slice(0, 7)} has no finished run yet`;
-    else if (going) found.note = `${going} run${going > 1 ? "s" : ""} still going on this commit`;
+      .some(r => r.status !== "completed");
+    found.note = going ? "CI is still running on the latest commit" : "the latest commit has no test server run";
   }
   return found;
 }
@@ -339,14 +341,16 @@ const scanXml = (stream, cases, gateLog) => scanTestcases(stream, (attrs, body) 
 
 async function fetchResults(product, run, progress) {
   // Bump the prefix when the stored shape changes, so old caches are ignored.
-  const key = `v5:${run.repo}:${product}:${run.databaseId}`;
+  const key = `v6:${run.repo}:${product}:${run.databaseId}`;
   const hit = await cacheGet(key);
   // The cached run would carry the note from when it was cached.
   if (hit) return { ...hit, run };
   const arts = await reportArtifacts(run.repo, run.databaseId, product);
   if (!arts.length) throw new Error(`run ${run.databaseId} has no ${product}-test-server-reports artifact`);
   const cases = new Map();
-  let gateLog = null;
+  // built: component ("library:java", "server:java", ...) -> what resolution-record.json says it was
+  // built from. The newest artifact comes first, so it wins when two name one component.
+  let gateLog = null, built = null;
   progress(`Downloading ${product} reports (${(arts.reduce((n, a) => n + a.size_in_bytes, 0) / 1e6).toFixed(1)} MB)…`);
   const zips = await Promise.all(arts.map(async art => (await gh(`repos/${run.repo}/actions/artifacts/${art.id}/zip`)).arrayBuffer()));
   for (const [n, zip] of zips.entries()) {
@@ -354,6 +358,11 @@ async function fetchResults(product, run, progress) {
     const entries = zipEntries(zip);
     const xmls = entries.filter(e => /test-results\/.*TEST-[^/]*\.xml$/.test(e.name));
     const logEntry = entries.find(e => /test-results\/feature-gate-log\.jsonl$/.test(e.name));
+    const record = entries.find(e => /(^|\/)resolution-record\.json$/.test(e.name));
+    if (record) {
+      built ??= {};
+      for (const c of JSON.parse(await zipText(zip, record)).components || []) built[c.component] ??= c;
+    }
     // Each artifact's gate log names the runs in that artifact's XML.
     let log = null;
     if (logEntry) {
@@ -373,7 +382,7 @@ async function fetchResults(product, run, progress) {
     src: c.logged ? "log" : !gateLog && c.f.size ? "g" : "",
     r: langs.map(l => c.langs[l] || [0, 0, 0, 0, 0]), p:c.pairs, lf:c.lf,
     why:c.why, err:c.err, stale:c.stale }));
-  const result = { run, langs, cases:out, gateLog:!!gateLog };
+  const result = { run, langs, cases:out, gateLog:!!gateLog, built:built && Object.values(built) };
   await cachePut(key, result);
   return result;
 }
@@ -405,6 +414,16 @@ function parseLcov(text, into = new Map(), branches = new Map()) {
       const id = block + "," + branch, times = taken.trim() === "-" ? 0 : +taken;
       byLine.get(+n).set(id, Math.max(byLine.get(+n).get(id) || 0, times));
     } else if (row.startsWith("end_of_record")) { f = null; lines = null; }
+  }
+  return into;
+}
+
+// Adds every file and line of `from` into `into`, keeping the higher count.
+function mergeLines(into, from) {
+  for (const [f, lines] of from) {
+    const to = into.get(f) || new Map();
+    into.set(f, to);
+    for (const [n, h] of lines) to.set(n, Math.max(to.get(n) || 0, h));
   }
   return into;
 }
@@ -480,23 +499,28 @@ async function localCoverage(repo, commit, run, progress) {
   return { files, branches, from:from[0], runs:from, artifacts:[...newest.keys()].sort() };
 }
 
+// Each server's coverage in a report zip: [{ meta, server, serverBranches }],
+// where meta is coverage/<language>.json and server and serverBranches are
+// parsed from coverage/<language>.lcov.
+async function reportCoverage(zip, entries) {
+  const out = [];
+  for (const e of entries.filter(e => /(^|\/)coverage\/[^/]+\.json$/.test(e.name))) {
+    const lcov = entries.find(x => x.name === e.name.replace(/\.json$/, ".lcov"));
+    if (!lcov) continue;
+    const serverBranches = new Map();
+    const server = parseLcov(await zipText(zip, lcov), new Map(), serverBranches);
+    out.push({ meta:JSON.parse(await zipText(zip, e)), server, serverBranches });
+  }
+  return out;
+}
+
 // -> [{ language, repository, commit, server: Map, serverBranches: Map, local: {files, branches, from} | null }]
 // update(list), when given, sees the list as it fills in: first with every
 // server's report and local undefined (still loading), then after each local fetch.
 async function fetchCoverage(product, run, progress, update = () => {}) {
   const arts = await reportArtifacts(run.repo, run.databaseId, product);
   if (!arts.length) throw new Error(`run ${run.databaseId} has no ${product}-test-server-reports artifact`);
-  const parts = await Promise.all(arts.map(art => cachedArtifact(run.repo, art, progress, async (zip, entries) => {
-    const out = [];
-    for (const e of entries.filter(e => /(^|\/)coverage\/[^/]+\.json$/.test(e.name))) {
-      const lcov = entries.find(x => x.name === e.name.replace(/\.json$/, ".lcov"));
-      if (!lcov) continue;
-      const serverBranches = new Map();
-      const server = parseLcov(await zipText(zip, lcov), new Map(), serverBranches);
-      out.push({ meta:JSON.parse(await zipText(zip, e)), server, serverBranches });
-    }
-    return out;
-  }, "cov3")));
+  const parts = await Promise.all(arts.map(art => cachedArtifact(run.repo, art, progress, reportCoverage, "cov3")));
   // The newest artifact comes first, so it wins when two report one language.
   const reports = [];
   for (const part of parts) for (const r of part) if (!reports.some(x => x.meta.language === r.meta.language)) reports.push(r);
@@ -511,6 +535,22 @@ async function fetchCoverage(product, run, progress, update = () => {}) {
     update(out);
   }));
   return out;
+}
+
+// ---------- per-test coverage ----------
+// A test server run's report zip holds per-test-coverage/<language>.jsonl for each server built to write
+// it: one JSON per line, {test, junit_id, source, language, repository, commit, status, files}, where
+// files maps a path in repository to the lines that one test ran at commit. -> every line of every
+// such file in the run's report artifacts, as written. A run with none gives [].
+async function perTestCoverage(product, run) {
+  const arts = await reportArtifacts(run.repo, run.databaseId, product);
+  const parts = await Promise.all(arts.map(art => cachedArtifact(run.repo, art, () => {}, async (zip, entries) => {
+    const out = [];
+    for (const e of entries.filter(x => /(^|\/)per-test-coverage\/[^/]+\.jsonl$/.test(x.name)))
+      for (const row of (await zipText(zip, e)).split("\n")) if (row.trim()) out.push(JSON.parse(row));
+    return out;
+  }, "ptrec1")));
+  return parts.flat();
 }
 
 // source: "" for the newest green run on commons main, else anything resolveRun takes.

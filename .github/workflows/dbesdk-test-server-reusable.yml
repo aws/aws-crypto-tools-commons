@@ -741,6 +741,13 @@ jobs:
             exit 1
           fi
 
+      - name: Pick the fuzz seed
+        # The run below and the per-test pass make the same random examples from this seed.
+        if: inputs.fuzz != ''
+        env:
+          SEED: ${{ inputs.fuzz-seed }}
+        run: echo "FUZZ_SEED=${SEED:-$RANDOM$RANDOM}" >> "$GITHUB_ENV"
+
       - name: Run the test suite (make orchestrate)
         working-directory: dbesdk/test-server
         env:
@@ -750,7 +757,7 @@ jobs:
           TESTSERVER_READY_TIMEOUT_SECONDS: "900"
           FOCUS: ${{ inputs.focus }}
           TESTSERVER_FUZZ: ${{ inputs.fuzz }}
-          TESTSERVER_FUZZ_SEED: ${{ inputs.fuzz-seed }}
+          TESTSERVER_FUZZ_SEED: ${{ env.FUZZ_SEED }}
         # $OVERLAY already carries the dbe-ref working-tree overlay (and is empty
         # otherwise, in which case each server is cloned per server-config.json),
         # so it is the single source of the overlay — passing DBESDK_DBE_REPO too
@@ -773,7 +780,7 @@ jobs:
           components: llvm-tools-preview
 
       - name: Pick the Tests the per-test pass records
-        if: inputs.focus != ''
+        if: inputs.focus != '' && inputs.fuzz == ''
         env:
           EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -781,6 +788,25 @@ jobs:
           PRODUCT: dbesdk
           LANGUAGE_DIR: language-repo
         run: .github/scripts/select-per-test-tests.sh
+
+      - name: Pick the fuzz Tests the per-test pass records
+        # A fuzz run records the Test classes that ran random examples, which the
+        # fuzz log names. With none, the per-test pass is skipped.
+        if: inputs.focus != '' && inputs.fuzz != ''
+        env:
+          FUZZ_LOG: dbesdk/test-server/tests/build/test-results/fuzz-log.jsonl
+        run: |
+          tests=""
+          if [ -s "$FUZZ_LOG" ]; then
+            tests=$(python3 -c 'import json, sys; print(",".join(sorted({json.loads(l).get("test") or "" for l in open(sys.argv[1]) if l.strip()} - {""})))' "$FUZZ_LOG")
+          fi
+          if [ -z "$tests" ]; then
+            echo "PER_TEST_RUN=false" >> "$GITHUB_ENV"
+            echo "No Test ran a random example: skipping the per-test pass."
+          else
+            { echo "PER_TEST_RUN=true"; echo "PER_TEST_TESTS=$tests"; } >> "$GITHUB_ENV"
+            echo "Recording the Tests that ran random examples: $tests"
+          fi
 
       - name: Record the lines each test runs
         # A second pass over the focus language's own pairs, one test at a time,
@@ -792,6 +818,8 @@ jobs:
           TESTSERVER_COVERAGE_DIR: ${{ runner.temp }}/per-test-coverage-raw
           TESTSERVER_PER_TEST_COVERAGE: "1"
           FOCUS: ${{ inputs.focus }}
+          TESTSERVER_FUZZ: ${{ inputs.fuzz }}
+          TESTSERVER_FUZZ_SEED: ${{ env.FUZZ_SEED }}
         run: |
           # This pass rewrites the JUnit results and the resolution record, and the
           # uploaded reports must show the full run above, so they are put back after.

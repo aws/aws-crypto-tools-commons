@@ -2,449 +2,263 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Duvet Coverage</title>
+<title>Duvet · Crypto Tools Dashboard</title>
+<link rel="stylesheet" href="../checks.css">
 <style>
-  :root { --bg:#0f1115; --panel:#171a21; --line:#2a2f3a; --text:#e6e8ee; --dim:#8b93a7;
-    --pass:#2ea043; --part:#d29922; --fail:#da3633; --sel:#388bfd; --impl:#a371f7; --test:#39c5cf; }
-  * { box-sizing:border-box; }
-  body { margin:0; font:14px/1.4 system-ui, sans-serif; background:var(--bg); color:var(--text); }
-  a { color:var(--sel); }
-  header { display:flex; gap:16px; align-items:center; padding:10px 20px; border-bottom:1px solid var(--line); background:var(--panel); flex-wrap:wrap; }
-  header h1 { font-size:16px; margin:0 12px 0 0; }
-  input[type=text], select { background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:5px 8px; }
-  label { color:var(--dim); display:flex; gap:6px; align-items:center; }
-  .run { color:var(--dim); margin-left:auto; font-size:12px; }
-  .mock { color:#e3b341; font-size:11px; border:1px solid var(--part); border-radius:8px; padding:0 6px; }
-  main { display:grid; grid-template-columns:minmax(0,1fr); height:calc(100vh - 52px); }
-  main.open { grid-template-columns:minmax(0,1fr) 6px minmax(0,1fr); }
-  main:not(.open) #divider, main:not(.open) #detail { display:none; }
-  section { overflow:auto; padding:16px 20px; }
-  #detail { background:var(--panel); }
-  #divider { background:var(--line); }
-  .close { position:sticky; top:-16px; float:right; z-index:2; background:var(--bg); color:var(--dim); border:1px solid var(--line); border-radius:6px; padding:2px 9px; cursor:pointer; }
-  .verdict { font-size:15px; font-weight:600; margin:0 0 10px; color:#56d364; }
-  .verdict.bad { color:#ffa198; } .verdict small { color:var(--dim); font-weight:400; font-size:13px; }
-  .summary { display:flex; gap:10px; margin:0 0 12px; flex-wrap:wrap; }
-  .card { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:8px 12px; min-width:110px; }
-  .card b { display:block; font-size:18px; } .card small { color:var(--dim); }
-  .legend { display:flex; gap:14px; flex-wrap:wrap; font-size:12px; color:var(--dim); margin-bottom:10px; }
-  .legend span { display:flex; align-items:center; gap:5px; }
-  .sw { width:12px; height:12px; border-radius:3px; display:inline-block; }
-  table.matrix { border-collapse:collapse; }
-  .matrix th, .matrix td { border:1px solid var(--line); padding:0; text-align:center; }
-  .matrix thead th { padding:6px 10px; font-size:12px; position:sticky; top:-16px; background:var(--bg); z-index:1; }
-  .matrix thead th small { display:block; color:var(--dim); font-weight:400; font-size:10px; }
-  .matrix tbody th { text-align:left; padding:6px 10px; font-weight:500; white-space:nowrap; }
-  .matrix tbody th small { color:var(--dim); font-weight:400; margin-left:6px; }
-  .matrix tr.group th { padding:10px 10px 4px; font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--dim); border-left:0; border-right:0; }
-  .matrix td { min-width:110px; }
-  .cell { display:block; padding:5px 8px; cursor:pointer; font-size:14px; line-height:1.2; font-variant-numeric:tabular-nums; }
-  .cell small { display:block; font-size:10px; color:var(--dim); }
-  .cell:hover { outline:2px solid var(--sel); outline-offset:-2px; }
-  .sel .cell { outline:2px solid #fff; outline-offset:-2px; }
-  .s-done { background:color-mix(in srgb,var(--pass) 35%,transparent); }
-  .s-gap { background:color-mix(in srgb,var(--part) 35%,transparent); }
-  .s-miss { background:color-mix(in srgb,var(--fail) 40%,transparent); }
-  .s-na { color:var(--dim); cursor:default; } .s-na:hover { outline:none; }
-  .s-none { color:var(--dim); border:1px dashed var(--line); font-size:11px; cursor:default; }
-  h2 { font-size:16px; margin:0 0 4px; } h3 { font-size:13px; margin:18px 0 6px; }
-  .sub { color:var(--dim); font-size:12px; margin-bottom:6px; }
-  table.list { border-collapse:collapse; font-size:12px; width:100%; }
-  .list th, .list td { border-bottom:1px solid var(--line); padding:4px 6px; text-align:left; vertical-align:top; }
-  .list th { color:var(--dim); font-weight:600; }
+  main.split.open { --left:minmax(0, .8fr); }
+  .pane .filters { font-size:12px; margin:4px 0 10px; }
+  #filters { margin-top:16px; }
+  .filters[hidden] { display:none; }
+  details.fold { margin-top:18px; }
+  details.fold > summary { cursor:pointer; font-size:13px; font-weight:600; }
+  details.fold > summary small { font-weight:400; }
+  details.fold table.list { margin-top:6px; }
+
+  /* A requirement's state in one language: the same colors as the grid's cells. */
+  .done { background:rgba(46,160,67,.72); color:#fff; }
+  .progress, .part { background:rgba(46,160,67,.27); }
+  .exception { background:rgba(56,139,253,.35); color:#fff; }
+  .todo { background:rgba(210,153,34,.25); }
+  .missing { background:var(--raised); color:var(--dim); }
+  .none { background:repeating-linear-gradient(135deg, var(--panel) 0 4px, var(--raised) 4px 8px); color:var(--dim); }
+  .na { color:var(--faint); }
+
+  /* The requirement view: a row per requirement, a column per language. */
+  table.reqm { border-collapse:separate; border-spacing:2px; width:100%; font-size:12px; table-layout:fixed; }
+  .reqm th, .reqm td { padding:3px 6px; border-radius:4px; }
+  .reqm thead th { position:sticky; top:-10px; background:var(--panel); z-index:1; width:62px; font-size:11px; font-weight:600; color:var(--dim); cursor:pointer; text-align:center; }
+  .reqm thead th:first-child { width:auto; cursor:default; }
+  .reqm thead th.on { color:var(--blue); }
+  .reqm tbody th { text-align:left; font-weight:400; }
+  .reqm tr.secrow th { font-weight:600; padding-top:10px; }
+  .reqm tr.rrow { cursor:pointer; }
+  .reqm tr.rrow:hover th, .reqm tr.opened th { background:var(--raised); }
+  .reqm tr.hit th { background:var(--raised); box-shadow:inset 3px 0 var(--blue); }
+  .reqm tr.opened th { color:var(--blue); }
+  .reqm .q { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; line-height:1.35; }
+  .reqm td.rm { position:relative; text-align:center; font:10px ui-monospace, monospace; }
+  .reqm td.rm.sec { font:600 11px system-ui, sans-serif; }
+  .reqm td.rm.on { box-shadow:inset 1px 0 rgba(56,139,253,.6), inset -1px 0 rgba(56,139,253,.6); }
+  .reqm td.rm.chg { outline:2px solid var(--blue); outline-offset:-2px; }
+  .reqm td.rm.chg-lost, .reqm td.rm.chg-removed { outline-color:var(--amber); }
+  .reqm td.rm.conflict { box-shadow:inset 0 0 0 2px var(--amber); }
+  .reqm td.rm.noreach::after { content:""; position:absolute; left:3px; right:3px; bottom:2px; height:2px; background:var(--amber); }
+  .notedot { position:absolute; top:3px; right:3px; width:5px; height:5px; border-radius:50%; background:var(--dim); }
+  .reqm tr.open td { background:var(--bg); padding:8px 10px 10px; }
+  .reqm .pill { float:left; margin:1px 6px 0 0; }
+
   .pill { font-size:10px; padding:0 6px; border-radius:8px; border:1px solid var(--line); color:var(--dim); white-space:nowrap; }
-  .pill.MUST { color:#ffa198; border-color:var(--fail); } .pill.SHOULD { color:#e3b341; border-color:var(--part); }
-  .req { border-bottom:1px solid var(--line); padding:6px 0; }
-  .req > summary { list-style:none; cursor:pointer; display:flex; gap:8px; align-items:flex-start; }
-  .req > summary::-webkit-details-marker { display:none; }
-  .req .q { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .req[open] .q { white-space:normal; }
-  .dots { display:flex; gap:3px; flex:none; }
-  .dot { font-size:10px; padding:0 5px; border-radius:6px; }
-  .d-C { background:color-mix(in srgb,var(--impl) 40%,transparent); }
-  .d-T { background:color-mix(in srgb,var(--test) 35%,transparent); }
-  .d-I { background:color-mix(in srgb,var(--pass) 40%,transparent); }
-  .d-E { background:color-mix(in srgb,var(--part) 45%,transparent); }
-  .d-x { background:color-mix(in srgb,var(--fail) 45%,transparent); }
-  .ann { margin:6px 0 2px 16px; font-size:12px; }
-  .ann div { display:flex; gap:8px; padding:1px 0; }
-  .ann code { font-family:ui-monospace,monospace; }
+  .chgbadge { font-size:10px; padding:0 6px; border-radius:8px; margin-right:4px; border:1px solid var(--blue); color:var(--blue); white-space:nowrap; }
+  .reqm .chgbadge { float:left; margin-top:1px; }
+  .chgbadge.chg-lost, .chgbadge.chg-removed { border-color:var(--amber); color:var(--amber); }
+  .quote { background:var(--bg); border-left:3px solid var(--blue); padding:8px 12px; margin:8px 0 12px; font-size:13px; }
+  .ann { margin:6px 0 2px; font-size:12px; }
+  .ann div { display:flex; gap:8px; padding:1px 0; align-items:baseline; }
+  .kind { font-size:10px; padding:0 5px; border-radius:6px; min-width:58px; text-align:center; }
+  .k-C { background:rgba(163,113,247,.35); } .k-T { background:rgba(56,139,253,.3); } .k-I { background:rgba(46,160,67,.4); }
+  .k-E { background:rgba(56,139,253,.35); } .k-D { background:rgba(210,153,34,.3); }
   .why { color:var(--dim); }
-  details.sec > summary { cursor:pointer; font-weight:600; font-size:13px; padding:6px 0; }
-  details.sec > summary small { color:var(--dim); font-weight:400; }
-  details.fold > summary { cursor:pointer; font-size:13px; font-weight:600; margin-top:18px; }
-  details.fold > summary small { color:var(--dim); font-weight:400; }
-  .empty { color:var(--dim); padding:20px 0; }
-  .matrix tfoot th, .matrix tfoot td { border-top:2px solid var(--line); }
-  .matrix thead th a { color:var(--text); }
-  .warnb { color:#e3b341; }
-  .s-noext { color:var(--dim); border:1px dashed var(--part); font-size:11px; cursor:help; }
-  .s-norep { color:var(--dim); border:1px dashed var(--line); font-size:11px; cursor:help; }
-  .ldots { display:flex; gap:3px; flex:none; }
-  .ld { width:14px; height:14px; border-radius:3px; display:inline-block; }
-  .ld.done { background:var(--pass); } .ld.exception { background:var(--part); } .ld.part { background:linear-gradient(135deg,var(--pass) 50%,var(--fail) 50%); }
-  .ld.missing { background:var(--fail); } .ld.none { border:1px dashed var(--line); } .ld.na { background:transparent; }
-  .ldhead { display:flex; gap:3px; justify-content:flex-end; font-size:10px; color:var(--dim); }
-  .ldhead span { width:14px; writing-mode:vertical-rl; transform:rotate(180deg); height:56px; }
+  .msg { font-size:12px; margin:2px 0; color:var(--dim); }
+  .msg.bad { color:#e3b341; } .msg.ok { color:#56d364; } .msg.chg { color:var(--blue); }
+  .ptabs { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:6px; }
+  .ptab { display:inline-flex; gap:5px; align-items:center; border:1px solid var(--line); border-radius:6px; padding:2px 8px; cursor:pointer; font-size:12px; }
+  .ptab.on { border-color:var(--blue); color:var(--blue); } .ptab.off { color:var(--dim); cursor:default; }
+  .ptab.cmp { margin-left:auto; color:var(--blue); }
+  .ld { width:12px; height:12px; border-radius:3px; display:inline-block; flex:none; }
+  .lang { border:1px solid var(--line); border-radius:8px; padding:8px 12px; margin-bottom:8px; background:var(--bg); }
+  .lang h4 { margin:0 0 4px; font-size:13px; color:var(--text); display:flex; gap:8px; align-items:center; }
+  .st { font-size:11px; padding:0 7px; border-radius:8px; }
   .rq { display:flex; gap:8px; align-items:center; padding:4px 6px; border-radius:4px; cursor:pointer; }
   .rq:hover { background:var(--bg); }
   .rq .q { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; }
-  .quote { background:var(--bg); border-left:3px solid var(--sel); padding:8px 12px; margin:8px 0 14px; font-size:13px; }
-  .lang { border:1px solid var(--line); border-radius:8px; padding:8px 12px; margin-bottom:8px; background:var(--bg); }
-  .lang h4 { margin:0 0 4px; font-size:13px; display:flex; gap:8px; align-items:center; }
-  .lang .ann { margin-left:0; }
-  .st { font-size:11px; padding:0 7px; border-radius:8px; }
-  .st.done { background:color-mix(in srgb,var(--pass) 40%,transparent); } .st.exception { background:color-mix(in srgb,var(--part) 45%,transparent); }
-  .st.part { background:color-mix(in srgb,var(--part) 35%,transparent); } .st.missing { background:color-mix(in srgb,var(--fail) 45%,transparent); }
-  .st.none { border:1px dashed var(--line); color:var(--dim); }
-  .back { cursor:pointer; color:var(--sel); font-size:12px; }
-  table.reqm { border-collapse:collapse; width:100%; font-size:12px; table-layout:fixed; }
-  .reqm th, .reqm td { border:1px solid var(--line); padding:3px 6px; }
-  .reqm thead th { position:sticky; top:-16px; background:var(--panel); z-index:1; width:64px; font-size:11px; cursor:pointer; }
-  .reqm thead th:first-child { width:auto; cursor:default; }
-  .reqm thead th.on { color:var(--sel); }
-  .reqm tbody th { text-align:left; font-weight:400; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
-  .reqm tr.rrow { cursor:pointer; } .reqm tr.rrow:hover th { background:var(--bg); }
-  .reqm tr.opened th { background:var(--bg); color:var(--sel); }
-  .reqm tr.secrow th { font-weight:600; padding-top:8px; background:var(--panel); }
-  .reqm td.rm { text-align:center; font-family:ui-monospace,monospace; font-size:10px; width:64px; }
-  .reqm td.rm.sec { font-family:system-ui,sans-serif; font-size:11px; font-weight:600; }
-  .rm.done { background:color-mix(in srgb,var(--pass) 35%,transparent); }
-  .rm.exception { background:color-mix(in srgb,var(--part) 45%,transparent); }
-  .rm.part { background:color-mix(in srgb,var(--part) 30%,transparent); }
-  .rm.todo { background:color-mix(in srgb,var(--part) 18%,transparent); }
-  .rm.missing { background:color-mix(in srgb,var(--fail) 40%,transparent); }
-  .rm.none { background:repeating-linear-gradient(45deg,var(--line) 0 2px,transparent 2px 7px); }
-  .rm.na { color:var(--dim); }
-  .rm.on { box-shadow:inset 2px 0 0 var(--sel), inset -2px 0 0 var(--sel); }
-  .reqm tr.open td { background:var(--bg); padding:8px 10px 10px; }
-  .reqm tr.open .quote { margin:0 0 8px; }
-  .tabs { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:6px; }
-  .tab { display:inline-flex; gap:5px; align-items:center; border:1px solid var(--line); border-radius:6px; padding:2px 8px; cursor:pointer; font-size:12px; }
-  .tab.on { border-color:var(--sel); color:var(--sel); } .tab.off { color:var(--dim); cursor:help; }
-  .tab.cmp { margin-left:auto; color:var(--sel); }
-  .ld.todo { background:color-mix(in srgb,var(--part) 50%,transparent); }
-  .d-D { background:color-mix(in srgb,var(--part) 25%,transparent); }
-  .line { color:var(--dim); font-size:13px; margin:0 0 12px; } .line b { color:var(--text); }
-  .matrix td.nr, .nrsw { background:repeating-linear-gradient(45deg,var(--line) 0 2px,transparent 2px 8px); min-width:56px; }
-  .matrix thead th.nr { color:var(--dim); font-weight:400; cursor:help; }
-  main.open { grid-template-columns:minmax(0,4fr) 6px minmax(0,6fr); }
-  /* With the pane open, the grid fills its side so names wrap only when they must. */
-  main.open table.matrix { width:100%; }
-  main.open .matrix tbody th { white-space:normal; }
-  main.open .matrix tbody th small { display:none; }
-  main.open .matrix td { min-width:56px; }
-  .reqm tbody tr.rrow th { padding:5px 8px; }
-  .reqm tbody tr.rrow .q { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; white-space:normal; overflow:hidden; line-height:1.35; }
-  .reqm tbody th { white-space:normal; }
-  .reqm td.rm { width:58px; }
-  .rm.done { background:color-mix(in srgb,var(--pass) 45%,transparent); }
-  .rm.exception { background:color-mix(in srgb,var(--sel) 25%,transparent); }
-  .rm.part { background:color-mix(in srgb,var(--part) 30%,transparent); }
-  .rm.todo { background:color-mix(in srgb,var(--part) 15%,transparent); }
-  .rm.missing { background:transparent; color:var(--dim); }
-  .rm.progress { background:color-mix(in srgb,var(--pass) 15%,transparent); }
-  .ld.missing { background:var(--line); } .ld.part { background:var(--part); } .ld.exception { background:color-mix(in srgb,var(--sel) 60%,transparent); }
-  .st.missing { background:transparent; border:1px solid var(--line); color:var(--dim); }
-  .st.exception { background:color-mix(in srgb,var(--sel) 30%,transparent); }
-  .pill.MUST { color:var(--dim); border-color:var(--line); }
-  .reqm .rrow .pill { float:left; margin:1px 6px 0 0; }
-  /* The colored cell fills its whole box, even when a long spec name makes the row taller. */
-  .matrix tbody td { height:1px; }
-  .matrix tbody td > .cell { height:100%; display:flex; flex-direction:column; justify-content:center; }
-  @keyframes spin { to { transform:rotate(360deg); } }
-  .spin { display:inline-block; width:10px; height:10px; border:2px solid var(--sel); border-right-color:transparent; border-radius:50%; animation:spin .8s linear infinite; vertical-align:-1px; margin-right:4px; }
-  .s-load { color:var(--sel); border:1px dotted var(--line); cursor:default; }
-  .s-err { color:#ffa198; cursor:help; }
-  .matrix th.libname { cursor:pointer; font-weight:600; } .matrix th.libname:hover { color:var(--sel); }
-  .matrix th[data-spec] { cursor:pointer; } .matrix th[data-spec]:hover { color:var(--sel); }
-  .loadtxt { color:var(--sel); }
-  .empty { color:var(--dim); padding:20px; text-align:center; }
-  .prtag { display:inline-block; font-size:10px; padding:0 6px; border-radius:8px; border:1px solid var(--sel); color:var(--sel); }
-  .matrix small.prtag { display:inline-block; margin-top:2px; }
-  #prline { font-size:12px; color:var(--dim); margin:0 0 10px; } #prline:empty { display:none; }
-  .warnb { color:#e3b341; }
-  a.pick { cursor:pointer; text-decoration:underline dotted; }
-  b.up { color:#56d364; font-size:11px; } b.down { color:#e3b341; font-size:11px; }
-  .reqm td.rm.chg { outline:2px solid var(--sel); outline-offset:-2px; }
-  .reqm td.rm.chg-lost, .reqm td.rm.chg-removed { outline-color:#e3b341; }
-  .chgbadge { font-size:10px; padding:0 6px; border-radius:8px; margin-right:4px; border:1px solid var(--sel); color:var(--sel); white-space:nowrap; float:left; margin-top:1px; }
-  .list .chgbadge { float:none; }
-  .chgbadge.chg-lost, .chgbadge.chg-removed { border-color:#e3b341; color:#e3b341; }
-  .chgline { font-size:12px; color:var(--sel); margin:2px 0 4px 16px; }
-  .chgline.chg-lost, .chgline.chg-removed { color:#e3b341; }
-  .lintbadge { color:#ff7b72; font-size:11px; }
-  .reqm td.rm.conflict { box-shadow:inset 0 0 0 2px #da3633; }
-  .reqm td.rm { position:relative; }
-  .notedot { position:absolute; top:3px; right:3px; width:5px; height:5px; border-radius:50%; background:var(--dim); }
-  .lintline { font-size:12px; color:var(--dim); margin:2px 0 2px 16px; }
-  .lintline.bad { color:#ff7b72; }
-  .reachbadge { color:#ffa657; font-size:11px; }
-  .reqm td.rm.noreach { box-shadow:inset 0 0 0 2px #db6d28; }
-  .reqm td.rm.conflict.noreach { box-shadow:inset 0 0 0 2px #da3633, inset 0 0 0 4px #db6d28; }
-  .reachline { font-size:12px; margin:2px 0 2px 16px; color:var(--dim); }
-  .reachline.bad { color:#ffa657; }
-  .reachline.ok { color:#56d364; }
-  .reachline code { font-size:11px; }
+  .ldots { display:flex; gap:3px; flex:none; }
+  .ldhead { display:flex; gap:3px; justify-content:flex-end; font-size:10px; color:var(--dim); }
+  .ldhead span { width:12px; writing-mode:vertical-rl; transform:rotate(180deg); height:64px; }
+  .pane h2 { margin-top:4px; }
+  #lists > h2:first-child { margin-top:16px; }
+
+  /* One requirement's test reach in the side pane: a cell, then the test annotation. */
+  table.rlist { border-collapse:separate; border-spacing:2px; font-size:12px; margin:2px 0; }
+  .rlist td { height:1px; padding:0 6px 0 0; color:var(--dim); }
+  .rlist td:has(> .cell) { padding:0; }
+
+  /* Duvet test reach: a row per requirement, which opens to its tests. */
+  .list.reach tr.rreq { cursor:pointer; }
+  .list.reach tr.rreq:hover > td, .list.reach tr.rreq.opened > td { background:rgba(56,139,253,.08); }
+  .list.reach td.rq-text { position:relative; padding-left:24px; }
+  .list.reach td.rq-text .dim { font-size:11px; margin-top:1px; }
+  .list.reach .tw { position:absolute; left:8px; top:4px; color:var(--dim); font-size:11px; }
+  .list.reach tr.rtests > td { padding:4px 8px 8px 24px; background:var(--bg); }
+  .rtest { display:flex; gap:10px; align-items:baseline; flex-wrap:wrap; font-size:12px; padding:2px 0; }
+  .rtest code { word-break:break-all; }
+  .rres { font-size:11px; }
+  .r-pass { color:#56d364; } .r-fail { color:#ff7b72; } .r-warn { color:#e3b341; } .r-zero { color:var(--dim); }
+  /* An open requirement: each annotation's kind and where it is, then a few lines of its file. The
+     requirement table's own cell padding and background stay off the snippet's lines. */
+  .snip { margin:6px 0 10px; }
+  .snip-head { display:flex; gap:8px; align-items:baseline; flex-wrap:wrap; font-size:12px; margin-bottom:3px; }
+  .snip-head code { font-size:11px; word-break:break-all; }
+  .snip-code { overflow-x:auto; border:1px solid var(--line); border-radius:6px; }
+  .snip-wait { height:58px; box-sizing:border-box; padding:6px 8px; border:1px solid var(--line); border-radius:6px; font-size:12px; color:var(--dim); }
+  .snip-links { display:flex; gap:14px; font-size:11px; margin-top:3px; }
+  .snip table.code td, .reqm .snip table.code td { padding:0 6px; border-radius:0; background:none; }
+  .snip table.code tr.gap td, .reqm .snip table.code tr.gap td { background:var(--panel); }
+  /* The code pane here marks only the lines a link is about, so its legend and line hint say nothing. */
+  .code-pane .pane-top { display:none; }
 </style>
 </head>
-<body>
-<header>
-  <h1>Duvet Coverage</h1>
+<body class="fill">
+<header class="bar">
+  <h1 id="title">Duvet</h1>
   <label>Library <select id="lib"></select></label>
-  <label title="Paste a PR in a duvet repo to see its reports against main. A commons PR shows the reports of the PRs whose Test-Server-Override names it.">PR <input type="text" id="source" size="34" placeholder="main; or paste a PR to compare"></label>
-  <label>Find requirement <input type="text" id="search" placeholder="e.g. frame length"></label>
-  <label><input type="checkbox" id="mustOnly"> MUST only</label>
-  <span class="run">newest report each repo uploaded from its default branch</span>
+  <label>Language <select id="lang"></select></label>
+  <label>PR <input type="text" id="source" placeholder="main, or paste a PR"></label>
+  <span class="from" id="from"></span>
 </header>
-<main>
-  <section id="left">
-    <div class="verdict" id="verdict"></div>
-    <div id="prline"></div>
-    <div class="legend" id="legend">
-      <span>% = requirements with code and a test, implied, or an exception</span>
-      <span><i class="sw" style="background:color-mix(in srgb,var(--pass) 50%,transparent)"></i>✓ all</span>
-      <span><i class="sw" style="background:color-mix(in srgb,var(--pass) 25%,transparent)"></i>some</span>
-      <span><i class="sw" style="background:color-mix(in srgb,var(--pass) 6%,transparent);border:1px solid var(--line)"></i>none yet</span>
-      <span><i class="sw nrsw"></i>no report on main (hover for why)</span>
-      <span title="Ideal: code and a test, an implication, or an exception. A conflict is two kinds that say opposite things, like implied and also tested."><b class="lintbadge">⚠</b> conflicting annotations</span>
-      <span title="The duvet test reach check: a run of the test holding the test annotation hit no line of the code under the implementation annotation. It does not change the %."><b class="reachbadge">⚠</b> test doesn't run its code</span>
+<main class="split">
+  <div class="scroll" id="left"><div class="page">
+    <div id="msg"></div>
+    <div id="grid"></div>
+    <div id="head"></div>
+    <div class="filters" id="filters" hidden>
+      <label>Find requirement <input type="text" class="short" id="search" placeholder="frame length"></label>
+      <label><input type="checkbox" id="mustOnly"> MUST only</label>
     </div>
-    <table class="matrix" id="matrix"></table>
     <div id="lists"></div>
-  </section>
-  <div id="divider"></div>
-  <section id="detail"></section>
+  </div></div>
+  <div class="divider" id="divider"></div>
+  <aside class="pane" id="detail"></aside>
 </main>
+<aside class="code-pane" id="codePane"></aside>
 <script src="../test-servers/loader.js"></script>
+<script src="../checks.js"></script>
+<script src="../summaries/duvet.js"></script>
+<script src="../summaries/tests.js"></script>
+<script src="../code/tree.js"></script>
+<script src="../code/pane.js"></script>
+<script src="../code/lines.js"></script>
 <script>
 const $ = id => document.getElementById(id);
-const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" })[c]);
+const esc = escHtml;
+const D = Checks.summaries.duvet;
 const KIND = { C:"code", T:"test", I:"implied", E:"exception", D:"todo" };
-const TYPE = { CITATION:"C", TEST:"T", IMPLICATION:"I", EXCEPTION:"E", TODO:"D" };
 
-// A library is one spec, made of spec folders. Each source is one
-// language's duvet report for that library: the newest artifact its repo's
-// CI uploaded from the default branch. A source with no artifact name has
-// no duvet report, and why says so.
-// One report can cite more than one library (the Rust ESDK report also
-// cites framework/), so each source keeps only its library's folders.
-const LIBRARIES = {
-  "ESDK":      ["client-apis", "data-format"],
-  "MPL":       ["framework"],
-  "DB-ESDK":   ["dynamodb-encryption-client", "searchable-encryption", "structured-encryption"],
-  "ESDK shim": ["shim"],
-};
-const RUST = "aws/aws-crypto-tools-rust", DAFNY_REPORT = "specification_compliance_report";
-const SOURCES = [
-  { lib:"ESDK", lang:"rust", repo:RUST, artifact:"esdk-duvet-report", dir:"esdk", reach:"duvet-test-reach-esdk-rust" },
-  { lib:"ESDK", lang:"dafny", repo:"aws/aws-encryption-sdk", artifact:DAFNY_REPORT,
-    note:"Its duvet report also reads only framework/, so it never sees the ESDK's //= lines." },
-  { lib:"ESDK", lang:"java", repo:"aws/aws-encryption-sdk-java", why:"aws-encryption-sdk-java has no duvet workflow." },
-  { lib:"ESDK", lang:"python", repo:"aws/aws-encryption-sdk-python", why:"aws-encryption-sdk-python has some //= lines, but no duvet workflow." },
-  { lib:"ESDK", lang:"javascript", repo:"aws/aws-encryption-sdk-javascript", why:"aws-encryption-sdk-javascript has some //= lines, but no duvet workflow." },
-  { lib:"ESDK", lang:"c", repo:"aws/aws-encryption-sdk-c", why:"aws-encryption-sdk-c has some //= lines, but no duvet workflow." },
-  { lib:"MPL", lang:"rust", repo:RUST, artifact:"mpl-duvet-report", dir:"mpl", reach:"duvet-test-reach-mpl-rust" },
-  { lib:"MPL", lang:"dafny", repo:"aws/aws-cryptographic-material-providers-library", artifact:DAFNY_REPORT },
-  { lib:"MPL", lang:"java", repo:"aws/aws-crypto-tools-java", artifact:"mpl-duvet-report", dir:"mpl", reach:"duvet-test-reach-mpl-java" },
-  { lib:"DB-ESDK", lang:"rust", repo:RUST, artifact:"db-esdk-duvet-report", dir:"db-esdk" },
-  { lib:"DB-ESDK", lang:"dafny", repo:"aws/aws-database-encryption-sdk-dynamodb", artifact:DAFNY_REPORT },
-  { lib:"ESDK shim", lang:"c++", repo:RUST, artifact:"aws-esdk-cpp-duvet-report", dir:"esdk/shims/aws-esdk-cpp" },
-].map(s => ({ ...s, key:s.lib + "|" + s.lang, state:s.artifact ? "queued" : "none" }));
-const LANGS = [...new Set(SOURCES.map(s => s.lang))];
-const DUVET_REPOS = [...new Set(SOURCES.filter(s => s.artifact).map(s => s.repo))];
+// This file is two pages, which both read the Duvet summary (../summaries/duvet.js), the same code that
+// draws All checks' Duvet and Duvet test reach rows:
+//   Duvet (no ?view=)              the check's row is the summary's duvet cells. With a library picked, a
+//                                  row per spec follows it, and a spec's cell opens its requirements in
+//                                  the side pane. A requirement there opens to a snippet of the code
+//                                  each annotation sits on, in every language or the one picked.
+//   Duvet test reach (?view=reach) the check's row is the summary's reach cells. With a library and a
+//                                  language picked, a table under the grid lists the test annotations and
+//                                  whether each one's test reaches the code it cites.
+// The grid is the one All checks draws (Checks.gridHtml): a block per library, a column per language, picked
+// by the Library and Language boxes and, for a PR, cut to the code the PR is about (Checks.prScope). Each
+// block's first row is the check's row of All checks, made by the same Checks.cellOf call. A spec's row
+// draws its cells with the summary's duvetCell, as the check's row does, so a Dafny report's number shows
+// in every language built from it.
+const VIEW = new URLSearchParams(location.search).get("view") === "reach" ? "reach" : "duvet";
+const TITLE = VIEW === "reach" ? "Duvet test reach" : "Duvet";
+document.title = `${TITLE} · Crypto Tools Dashboard`;
+$("title").textContent = TITLE;
+document.body.classList.toggle("reach", VIEW === "reach");
+
+const LIBS = Checks.LIBRARIES.map(l => l.name);
+// Code with no spec folder (Primitives) is outside duvet, as on All checks.
+const hasDuvet = impl => (impl.duvetSpecs || Checks.LIBRARY[impl.lib].specs).length > 0;
+const hasSpec = lib => Checks.implementationsOf(lib).some(hasDuvet);
+const LANGS = [...new Set(Checks.IMPLEMENTATIONS.filter(hasDuvet).map(i => i.lang))];
 
 // ---------- loading ----------
-// duvet's HTML report carries its whole result as JSON in one script tag.
-function readReport(html, src) {
-  const m = html.match(/<script type="application\/json" id=result>([\s\S]*?)<\/script>/);
-  if (!m) throw new Error("no result JSON in the report");
-  const j = JSON.parse(m[1]), A = j.annotations, folders = LIBRARIES[src.lib], specs = {};
-  for (const [path, sp] of Object.entries(j.specifications)) {
-    // spec/, specification/ and aws-encryption-sdk-specification/ all name the same spec.
-    const k = path.replace(/^(spec|specification|aws-encryption-sdk-specification)\//, "");
-    if (!folders.includes(k.split("/")[0])) continue;
-    specs[k] = { title:sp.title, reqs:sp.requirements.map(r => {
-      const a = A[r], st = j.statuses[r] || {};
-      const ann = (st.related || []).map(i => A[i]).filter(x => (x.type || "CITATION") !== "SPEC").map(x => {
-        const t = TYPE[x.type || "CITATION"] || "C";
-        return [t, x.source, x.line || 0, "EID".includes(t) ? (x.comment || "").split(/\s+/).join(" ").slice(0, 240) : ""];
-      });
-      return { sec:a.target_section, lvl:a.level || "", q:(a.comment || "").split(/\s+/).join(" ").trim(), ann };
-    }) };
+// ui.source is the PR box. scope is Checks.prScope's for a PR: undefined while it is read, null on main.
+// datas[lib] is the summary's data for the library, and for a PR mains[lib] is what it read on the PR's
+// parent (parent, Checks.parentOf's answer: main, or the PR it is stacked on).
+let scope = null, scopeError = null, loadKey = 0, parent = null;
+const datas = {}, mains = {};
+// The parent's name in the page's words, like "#179".
+const parentName = () => Checks.labelOf(parent);
+async function loadAll() {
+  const key = ++loadKey;
+  for (const k of Object.keys(datas)) delete datas[k];
+  for (const k of Object.keys(mains)) delete mains[k];
+  scope = ui.source ? undefined : null;
+  scopeError = null;
+  parent = null;
+  render();
+  if (!token()) return;
+  if (ui.source && !Checks.parsePR(ui.source)) return render();
+  if (ui.source) {
+    // Without the PR's files, the grid shows all the code.
+    try { scope = await Checks.prScope(ui.source); } catch (e) { scopeError = e.message || String(e); scope = null; }
+    if (scope) parent = await Checks.parentOf(ui.source).catch(() => ({ source: "", label: "main" }));
+    if (key !== loadKey) return;
   }
-  return specs;
-}
-
-// entryStream (loader.js) yields text chunks.
-async function entryText(zip, e) {
-  let text = "";
-  const reader = entryStream(zip, e).getReader();
-  for (;;) { const { value, done } = await reader.read(); if (done) return text; text += value; }
-}
-
-// The newest unexpired artifact of one name that matches, reading up to
-// 500 of the newest artifacts of that name.
-async function findArtifact(repo, name, match) {
-  for (let page = 1; page <= 5; page++) {
-    const arts = (await ghJson(`repos/${repo}/actions/artifacts?name=${name}&per_page=100&page=${page}`)).artifacts;
-    const hit = arts.filter(a => !a.expired && a.workflow_run && match(a.workflow_run))
-      .sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
-    if (hit || arts.length < 100) return hit || null;
+  for (const lib of Checks.gridOf(scope && scope.all).libs.filter(hasSpec)) {
+    D.load(lib, ui.source, d => { if (key === loadKey) { datas[lib] = d; draw(); } });
+    // The parent's Duvet cells, to compare the check's row with. Test reach on a PR counts only its changed
+    // annotations, so it has nothing on the parent to compare.
+    if (scope && VIEW === "duvet") D.load(lib, parent.source, d => { if (key === loadKey) { mains[lib] = d; draw(); } });
+    // Duvet test reach also names why a test didn't run, from the same run's test server results.
+    if (VIEW === "reach") Checks.summaries.tests.load(lib, ui.source, d => { if (key === loadKey) { tests[lib] = d; draw(); } });
   }
-  return null;
+  render();
 }
-
-async function readArtifact(src, art) {
-  const key = `duvet1:${src.repo}:${src.lib}:${art.id}`;
-  let specs = await cacheGet(key);
-  if (!specs) {
-    const zip = await (await gh(`repos/${src.repo}/actions/artifacts/${art.id}/zip`)).arrayBuffer();
-    const e = zipEntries(zip).find(x => x.name.endsWith(".html"));
-    if (!e) throw new Error("the artifact has no HTML report");
-    specs = readReport(await entryText(zip, e), src);
-    await cachePut(key, specs);
-  }
-  return { specs, branch:art.workflow_run.head_branch, ref:art.workflow_run.head_sha, created:art.created_at,
-    run:`https://github.com/${src.repo}/actions/runs/${art.workflow_run.id}`,
-    reach:src.reach ? await readReach(src, art.workflow_run.id, art.workflow_run.head_sha) : null };
-}
-
-// The duvet test reach report (test-server-common/tools/duvet_test_reach.py)
-// that the same CI run uploaded, else another run on the same commit (in
-// aws-crypto-tools-java the report and the reach check are separate
-// workflows), or { missing:true } when none did.
-// A pull request's report checks only the annotations it changed.
-async function readReach(src, runId, sha) {
-  const named = async id => (await ghJson(`repos/${src.repo}/actions/runs/${id}/artifacts?per_page=100`)).artifacts
-    .find(a => a.name === src.reach && !a.expired);
-  let art = await named(runId);
-  if (!art && sha) {
-    const runs = (await ghJson(`repos/${src.repo}/actions/runs?head_sha=${sha}&per_page=100`)).workflow_runs;
-    for (const run of runs.filter(r => r.id !== runId)) if ((art = await named(run.id))) break;
-  }
-  if (!art) return { missing:true };
-  const key = `reach1:${src.repo}:${art.id}`;
-  let report = await cacheGet(key);
-  if (!report) {
-    const zip = await (await gh(`repos/${src.repo}/actions/artifacts/${art.id}/zip`)).arrayBuffer();
-    const e = zipEntries(zip).find(x => x.name.endsWith(".json"));
-    report = e ? JSON.parse(await entryText(zip, e)) : { missing:true };
-    await cachePut(key, report);
-  }
-  return report;
-}
-
-const defaultBranch = {};
-async function loadMain(src) {
-  try {
-    src.state = "loading"; draw();
-    const branch = defaultBranch[src.repo] ??= (await ghJson(`repos/${src.repo}`)).default_branch;
-    const art = await findArtifact(src.repo, src.artifact, r => r.head_branch === branch);
-    if (!art) {
-      src.state = "none";
-      src.why = `No ${src.artifact} from ${branch} in ${src.repo}.` + (src.note ? " " + src.note : "");
-      return;
-    }
-    src.main = await readArtifact(src, art);
-    src.state = "done";
-  } catch (err) {
-    src.state = "error"; src.why = "Could not load: " + (err.message || err);
-  } finally { draw(); }
-}
-
-// ---------- a PR ----------
-// A PR in a duvet repo replaces that repo's columns with the reports from
-// the PR's CI. A commons PR makes no duvet report itself: its tests reach a
-// report through a language repo PR whose Test-Server-Override names it, so
-// those PRs are used instead.
-const pr = { text:"", state:"", note:"", pairs:[] };
-function parsePR(text) {
-  const m = text.match(/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)/) || text.match(/^(?:([\w.-]+\/[\w.-]+))?#(\d+)$/);
-  return m && { repo:m[1] || COMMONS, n:+m[2] };
-}
-async function loadPR(text) {
-  for (const s of SOURCES) { delete s.pr; delete s.prState; }
-  Object.assign(pr, { text, state:"", note:"", pairs:[], pick:{} });
-  if (!text) return draw();
-  const want = parsePR(text);
-  if (!want) { pr.state = "error"; pr.note = "Paste a pull request: a URL, owner/repo#N, or #N for commons."; return draw(); }
-  pr.state = "loading"; draw();
-  try {
-    const head = await ghJson(`repos/${want.repo}/pulls/${want.n}`);
-    pr.title = head.title; pr.url = head.html_url; pr.repo = want.repo; pr.n = want.n;
-    if (DUVET_REPOS.includes(want.repo)) pr.pairs = [{ repo:want.repo, n:want.n, head }];
-    else if (want.repo === COMMONS) {
-      const q = `"${COMMONS}#${want.n}" in:body is:pr is:open ` + DUVET_REPOS.map(r => "repo:" + r).join(" ");
-      const found = (await ghJson(`search/issues?q=${encodeURIComponent(q)}&per_page=20`)).items;
-      for (const it of found) {
-        const repo = it.repository_url.replace(/^.*\/repos\//, "");
-        pr.pairs.push({ repo, n:it.number, head:await ghJson(`repos/${repo}/pulls/${it.number}`) });
+// The Test servers summary's data, by library. A reach report says only that a test was skipped; the
+// test server's results say why, for each test case and language.
+const tests = {};
+const WHY = new WeakMap();
+// run is a reach finding's run name, like "a.b.AwsKmsKeyringTest#the KMS key ID must be provided rust-v1":
+// the class, the test case and the server, as the test server's JUnit names it.
+function skipReasons(lib, run, lang) {
+  const d = tests[lib];
+  const at = String(run || "").indexOf("#");
+  if (!d || !d.results || at < 0) return [];
+  if (!WHY.has(d)) {
+    const idx = new Map();
+    for (const c of d.results.cases) for (const [why, by] of Object.entries(c.why))
+      for (const [l, n] of Object.entries(by)) if (n) {
+        const k = `${c.c}#${c.n}|${l}`;
+        (idx.get(k) || idx.set(k, new Set()).get(k)).add(why);
       }
-      if (!pr.pairs.length) pr.note = `No open PR in a duvet repo has Test-Server-Override: ${COMMONS}#${want.n} yet, so no report shows this PR's tests.`;
-    } else pr.note = `${want.repo} uploads no duvet report.`;
-    // One PR per repo feeds its columns. With several (a stack), the lowest
-    // number is used first; the PR line lets you switch.
-    pr.pairs.sort((a, b) => a.n - b.n);
-
-    for (const p of pr.pairs) pr.pick[p.repo] ??= p.n;
-    draw();
-    await loadPicked();
-    pr.state = "done";
-  } catch (err) {
-    pr.state = "error"; pr.note = "Could not load the PR: " + (err.message || err);
+    WHY.set(d, idx);
   }
-  draw();
+  const name = run.slice(at + 1), m = name.match(TARGETS);
+  const cls = run.slice(0, at).split(".").pop(), testCase = m ? name.slice(0, m.index) : name;
+  return [...(WHY.get(d).get(`${cls}#${testCase}|${m ? langOf(m[1]) : lang}`) || [])];
 }
-function loadPicked(repo) {
-  return Promise.all(pr.pairs.filter(p => pr.pick[p.repo] === p.n && (!repo || p.repo === repo))
-    .flatMap(p => SOURCES.filter(s => s.repo === p.repo && s.artifact).map(s => loadPRSource(s, p))));
+// The libraries and languages the grid shows: Checks.gridOf's, without the libraries the check's row
+// applies to none of, as All checks leaves the row out of their blocks (Primitives has no spec).
+function grid() {
+  const g = Checks.gridOf(scope ? scope.all : null, ui.lib, ui.lang);
+  const libs = g.libs.filter(lib => Checks.rowsOf(lib, g.langs).includes(Checks.ROW[VIEW]));
+  const impls = g.impls.filter(i => libs.includes(i.lib));
+  return { libs, langs: [...new Set(impls.map(i => i.lang))].sort(), impls, all: g.libs };
 }
-async function loadPRSource(src, p) {
-  delete src.pr;
-  src.prState = "loading"; draw();
-  try {
-    const sha = p.head.head.sha, branch = p.head.head.ref;
-    const art = await findArtifact(src.repo, src.artifact, r => r.head_sha === sha)
-      || await findArtifact(src.repo, src.artifact, r => r.head_branch === branch);
-    if (!art) { src.prState = "none"; return; }
-    src.pr = { ...await readArtifact(src, art), n:p.n, url:p.head.html_url,
-      older:art.workflow_run.head_sha !== sha };
-    src.prState = "done";
-  } catch (err) {
-    src.prState = "error"; src.prWhy = err.message || String(err);
-  } finally { draw(); }
+// Whether the open library's reports have all been read, so its spec rows and detail can be drawn whole.
+const loaded = () => !!datas[ui.lib] && !datas[ui.lib].loading;
+// A column of the open library. r is its key once its report has loaded.
+const view = col => ({ ...col, lang:col.label, r:col.state === "done" ? col.key : undefined, isPR:!!col.n });
+// Every column of the open library, and the ones for the languages the grid shows.
+const allCols = () => (datas[ui.lib]?.columns || []).map(view);
+function cols() {
+  const langs = grid().impls.filter(i => i.lib === ui.lib).map(i => i.lang);
+  return allCols().filter(c => c.langs.some(l => langs.includes(l)));
 }
+// The column a language name opens: a Dafny-built language opens its library's dafny column.
+const columnOf = (lib, lang) => (datas[lib]?.columns || D.columnsOf(lib)).find(c => c.key === lang || c.label === lang || c.langs.includes(lang)) || null;
 
 // ---------- shared helpers ----------
-const ui = { lib:"", sel:null, req:null, open:null, lang:null, search:"", mustOnly:false, gapsOnly:false, changedOnly:false, conflictsOnly:false, reachOnly:false };
-// Columns of the open library. A shown report has r (its key), specs, and
-// base: the main report when a PR report replaces it.
-function view(s) {
-  const d = s.pr || s.main;
-  if (!d) return s;
-  return { ...s, ...d, r:s.key, base:s.pr && s.main ? s.main : null, isPR:!!s.pr };
-}
-const cols = () => SOURCES.filter(s => s.lib === ui.lib).map(view);
-const prMode = () => SOURCES.some(s => s.pr);
-
-// What one requirement still needs. An implication or exception counts as done.
-function state(r) {
-  if (!r) return "na";
-  const k = new Set(r.ann.map(a => a[0]));
-  if (k.has("E")) return "exception";
-  if (k.has("I") || (k.has("C") && k.has("T"))) return "done";
-  return k.has("C") || k.has("T") ? "part" : k.has("D") ? "todo" : "missing";
-}
+// lib, lang and source are the boxes. col is the report the reader looked at last: the key of a column
+// of the summary's data. sel is the spec open in the side pane. all shows a PR's specs that are the same as on main.
+const ui = { lib:"", lang:"", source:"", col:null, sel:null, req:null, open:null, search:"", mustOnly:false, gapsOnly:false, changedOnly:false, conflictsOnly:false, reachOnly:false, all:Checks.readAll() };
+const state = D.state, isDone = D.isDone;
 // Spec quotes carry markdown links; show only the link text.
 const plain = q => q.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1");
-const isDone = st => st === "done" || st === "exception";
-const STATE_LABEL = { done:"done", exception:"exception", part:"code or test only", todo:"todo", missing:"nothing", none:"no report", na:"not in this report" };
+const STATE_LABEL = { done:"done", exception:"exception", part:"code or test only", todo:"todo", missing:"nothing", none:"not set up", na:"not in this report" };
 const fromServer = f => /test-server|commons/.test(f);
 const keep = r => !ui.mustOnly || r.lvl === "MUST";
 // The same requirement in two reports: same spec, section and quote.
 const rkey = (s, r) => s + "|" + r.sec + "|" + r.q;
-const link = (c, f, n) => `https://github.com/${c.repo}/blob/${c.ref}/${c.dir ? c.dir + "/" : ""}${f}#L${n}`;
 const specKeys = c => [...Object.keys(c.specs || {}), ...Object.keys(c.base?.specs || {})];
 const specsAll = () => [...new Set(cols().flatMap(specKeys))].sort();
 const hasSpecs = c => c.r && specKeys(c).length > 0;
@@ -463,15 +277,8 @@ function reqsOf(s) {
     if (keep(r) && !seen.has(rkey(s, r))) seen.set(rkey(s, r), r);
   return [...seen.values()];
 }
-const titleOf = s => cols().map(c => c.specs?.[s]?.title || c.base?.specs?.[s]?.title).find(Boolean);
-function statsOf(specs, s) {
-  const rs = (specs?.[s]?.reqs || []).filter(keep), sts = rs.map(state);
-  return { n:rs.length, done:sts.filter(isDone).length, exc:sts.filter(x => x === "exception").length };
-}
-const stats = (c, s) => statsOf(c.specs, s);
-function totalsOf(specs) {
-  return Object.keys(specs || {}).reduce((a, s) => { const x = statsOf(specs, s); return { n:a.n + x.n, done:a.done + x.done }; }, { n:0, done:0 });
-}
+const titleOf = s => cols().map(c => c.specs?.[s]?.title || c.base?.specs?.[s]?.title).find(Boolean) || s;
+const statsOf = (specs, s) => D.count(specs, keep, s);
 // How one requirement changed from main to the PR, in one column.
 function change(c, k) {
   if (!c.base) return null;
@@ -485,183 +292,320 @@ function change(c, k) {
   return letters(b) !== letters(x) ? "changed" : null;
 }
 const CHANGE = { new:"new requirement", removed:"removed requirement", gained:"done in this PR", lost:"no longer done", changed:"annotations changed" };
-// "+3 vs main" for a cell whose done count moved.
-const delta = (now, was) => !was || now.done === was.done ? "" : ` <b class="${now.done > was.done ? "up" : "down"}">${now.done > was.done ? "▲" : "▼"}${Math.abs(now.done - was.done)}</b>`;
-// One green, brighter for more done. Not done yet is a heads-up, not a failure.
-const shade = p => `background:color-mix(in srgb,var(--pass) ${Math.round(6 + p * 44)}%,transparent)`;
-const spinner = `<i class="spin"></i>`;
 
-// A column that has no loaded report: still loading, none on the default branch, or failed.
-function emptyCell(c) {
-  if (c.state === "queued" || c.state === "loading") return `<td><span class="cell s-load">${c.state === "loading" ? spinner : ""}</span></td>`;
-  if (c.state === "error") return `<td class="nr" title="${esc(c.why)}"><span class="cell s-err">!</span></td>`;
-  return `<td class="nr" title="${esc(c.why || "")}"></td>`;
+// ---------- the deep link ----------
+// Another page can open this one at one requirement with ?spec=<duvet target> and an optional ?quote=.
+// The target is "<spec>#<section>", like "framework/aws-kms/aws-kms-keyring.md#ondecrypt". Once the
+// library's reports are read, openLink opens the spec in the side pane. With a quote, it opens and marks
+// the section's requirement whose quote holds it, or is held by it; else it marks the section's row.
+// ui.hit is the marked row's key: a requirement's rkey, or "<spec>|<section>" for a section. A spec with
+// no report in this library gets one line (deep.missing). Any click or a change of a box calls dropLink,
+// which removes ?spec= and ?quote= from the address.
+const QUERY = new URLSearchParams(location.search);
+const deep = { spec:QUERY.get("spec") || "", quote:QUERY.get("quote") || "", opened:false, missing:false };
+ui.hit = null;
+function openLink() {
+  deep.opened = true;
+  const target = deep.spec.replace(/^(spec|specification|aws-encryption-sdk-specification)\//, "");
+  const at = target.lastIndexOf("#"), s = at < 0 ? target : target.slice(0, at), sec = at < 0 ? "" : target.slice(at + 1).toLowerCase();
+  if (!specsAll().includes(s)) { deep.missing = true; return; }
+  ui.sel = { s, c:null }; ui.req = null; ui.search = "";
+  // Quotes are compared by their letters, without markdown links, as reachOf does.
+  const rs = reqsOf(s).filter(r => !sec || r.sec.toLowerCase() === sec), q = letterOnly(plain(deep.quote));
+  const r = q && rs.find(r => { const l = letterOnly(plain(r.q)); return l && (l.includes(q) || q.includes(l)); });
+  if (r) ui.open = ui.hit = rkey(s, r);
+  else if (sec && rs.length) ui.hit = s + "|" + rs[0].sec;
+  requestAnimationFrame(() => {
+    const row = $("detail").querySelector && $("detail").querySelector("tr.hit");
+    if (row) row.scrollIntoView({ block:"center" });
+  });
 }
-function emptyHead(c) {
-  const sub = c.state === "error" ? "failed to load" : c.state === "none" ? "no report on main" : "loading…";
-  return `<th class="nr" title="${esc(c.why || "")}">${c.lang}<small>${sub}</small></th>`;
-}
-// Which report a column shows: the PR's, or main's (and why not the PR's).
-function srcTag(s) {
-  if (s.pr) return `<small class="prtag" title="${s.pr.older ? "From an older commit on the PR: the newest commit has no report yet" : ""}">PR #${s.pr.n}${s.pr.older ? " (older commit)" : ""}</small>`;
-  if (s.prState === "loading") return `<small class="loadtxt">${spinner}PR…</small>`;
-  if (s.prState === "none") return `<small title="This PR's CI uploaded no ${esc(s.artifact)}">main (no PR report)</small>`;
-  return "";
-}
-
-// ---------- overview: library × language ----------
-function renderOverview() {
-  let h = `<thead><tr><th></th>${LANGS.map(l => `<th>${l}</th>`).join("")}</tr></thead><tbody>`;
-  for (const lib of Object.keys(LIBRARIES)) {
-    h += `<tr><th data-lib="${esc(lib)}" class="libname">${lib}</th>`;
-    for (const l of LANGS) {
-      const s = SOURCES.find(x => x.lib === lib && x.lang === l);
-      if (!s) { h += `<td><span class="cell s-na">—</span></td>`; continue; }
-      const c = view(s);
-      if (!c.r) { h += emptyCell(c); continue; }
-      const t = totalsOf(c.specs), p = t.n ? t.done / t.n : 0, was = c.base && totalsOf(c.base.specs);
-      h += `<td><span class="cell${c.isPR ? " pr" : ""}" style="${shade(p)}" data-lib="${esc(lib)}" data-c="${esc(c.key)}" title="${t.done}/${t.n} requirements done${was ? ` (main: ${was.done}/${was.n})` : ""}">`
-        + `${t.n ? (t.done === t.n ? "✓" : Math.floor(100 * p) + "%") : "0 reqs"}${delta(t, was)}${warnBadge(conflictCount(c.specs))}${reachBadge(reachCount(c))}<small>${t.done.toLocaleString()}/${t.n.toLocaleString()}</small>${srcTag(s)}</span></td>`;
-    }
-    h += `</tr>`;
-  }
-  $("matrix").innerHTML = h + `</tbody>`;
-  const loaded = SOURCES.filter(s => s.main).length, going = SOURCES.filter(s => s.state === "loading" || s.state === "queued").length;
-  $("verdict").className = "line";
-  $("verdict").innerHTML = `<b>${loaded}</b> duvet reports on main, over ${Object.keys(LIBRARIES).length} libraries`
-    + (going ? ` · <span class="loadtxt">${spinner}loading ${going}…</span>` : "") + ` · click a cell to open its library`;
-  $("lists").innerHTML = "";
+function dropLink() {
+  if (!deep.spec && !ui.hit) return;
+  const marked = !!ui.hit || deep.missing;
+  deep.spec = deep.quote = ""; deep.missing = false; ui.hit = null;
+  const q = new URLSearchParams(location.search);
+  q.delete("spec"); q.delete("quote");
+  history.replaceState(null, "", "?" + q + location.hash);
+  if (marked) render();
 }
 
-// What the PR box is showing, in one line.
-function renderPRLine() {
-  if (!pr.text) { $("prline").innerHTML = ""; return; }
-  const shown = SOURCES.filter(s => s.pr);
-  let h = pr.url ? `<a href="${pr.url}" target="_blank">${esc(pr.repo)}#${pr.n}</a> ${esc(pr.title || "")}` : esc(pr.text);
-  if (pr.state === "loading") h += ` · <span class="loadtxt">${spinner}loading…</span>`;
-  if (pr.repo === COMMONS && pr.pairs.length)
-    h += ` · PRs that override to it: ${pr.pairs.map(p => pr.pick[p.repo] === p.n
-      ? `<b>${esc(p.repo.split("/")[1])}#${p.n}</b> <a href="${p.head.html_url}" target="_blank">↗</a>`
-      : `<a class="pick" data-pick="${esc(p.repo)}|${p.n}" title="Use this PR for ${esc(p.repo)}">${esc(p.repo.split("/")[1])}#${p.n}</a>`).join(", ")}`;
-  if (shown.length) h += ` · <span class="prtag">PR</span> columns show the PR's report, with ▲▼ against main; the rest show main`;
-  else if (pr.state === "done" && !pr.note) h += ` · this PR's CI uploaded no duvet report yet`;
-  if (pr.note) h += ` · <span class="warnb">${esc(pr.note)}</span>`;
-  $("prline").innerHTML = h;
+// ---------- a spec against the PR's parent ----------
+// A PR's cell of one spec, next to the parent's count of the same spec.
+// now and was are D.count's {n, done}; was is null when the parent has no report.
+// A count that the parent has too is faded.
+// One that differs says how, in a second line short enough for one line of the cell. p is the parent's name.
+function specVersusMain(cell, now, was, p = "main") {
+  if (!was) return { ...cell, sub:`not on ${p}` };
+  if (now.n === was.n && now.done === was.done) return { ...cell, same:true, sub:`same as ${p}` };
+  const d = now.done - was.done;
+  const sub = now.n === was.n ? `${d > 0 ? "+" : "−"}${Checks.fmt(Math.abs(d))} done` : `${p}: ${Checks.fmt(was.done)} of ${Checks.fmt(was.n)}`;
+  return { ...cell, sub };
 }
 
-// ---------- one library: spec × language ----------
-function cellHtml(c, s) {
-  if (!c.r) return emptyCell(c);
-  if (!c.specs[s] && !c.base?.specs?.[s]) return `<td><span class="cell s-na">—</span></td>`;
-  const t = stats(c, s), p = t.n ? t.done / t.n : 0, all = t.n && t.done === t.n, was = c.base && statsOf(c.base.specs, s);
-  const on = ui.sel && ui.sel.s === s && ui.sel.c === c.r ? "sel" : "";
-  return `<td class="${on}"><span class="cell" style="${shade(p)}" data-s="${esc(s)}" data-c="${esc(c.r)}" title="${t.done}/${t.n} done${t.exc ? `, ${t.exc} by exception` : ""}${was ? ` (main: ${was.done}/${was.n})` : ""}">${all ? "✓" : t.n ? Math.floor(100 * p) + "%" : "removed"}${delta(t, was)}${warnBadge(conflictCount(c.specs, s))}${reachBadge(reachCount(c, s))}<small>${all ? t.n : `${t.done}/${t.n}`}</small></span></td>`;
-}
+// ---------- the grid ----------
+const NA = { state:"na", text:"—", title:"doesn't apply" };
+// The open library's report that holds one language: a Dafny-built language reads its repository's report.
+const colOf = lang => allCols().find(c => c.langs.includes(lang)) || null;
 
-function renderMatrix() {
-  const C = cols(), specs = specsAll(), group = s => s.split("/")[0];
-  const groups = [...new Set(specs.map(group))];
-  const head = c => c.r
-    ? `<th><a href="${c.run}" target="_blank" title="CI run, ${c.created.slice(0, 10)}">${c.lang}</a><small>${c.repo.split("/")[1]}${c.dir ? "/" + c.dir : ""}</small><small>${esc(c.branch)} · ${c.ref.slice(0, 7)}</small>${srcTag(SOURCES.find(s => s.key === c.key))}</th>`
-    : emptyHead(c);
-  let h = `<thead><tr><th></th>${C.map(head).join("")}</tr></thead><tbody>`;
-  if (!specs.length) h += `<tr><td colspan="${C.length + 1}" class="empty">${C.some(c => c.state === "loading" || c.state === "queued") ? "Loading reports…" : "No language has a report for this library on main."}</td></tr>`;
+// One spec's cell in one language: the share of the spec's requirements done, from the same duvetCell as
+// the check's row. A spec the language's report doesn't cover doesn't apply to it.
+function specCell(lib, lang, s) {
+  if (!Checks.implementationOf(lib, lang)) return { cell:{ state:"empty" } };
+  const c = colOf(lang);
+  if (!c) return { cell:NA, attrs:"data-part" };
+  if (!c.r) return { cell:D.duvetCell(c), attrs:"data-part" };
+  if (!c.specs[s] && !c.base?.specs?.[s]) return { cell:NA, attrs:"data-part" };
+  // A spec with no requirement to show: none kept by MUST only, or none in this report.
+  if (!statsOf(c.specs, s).n && !(c.base && statsOf(c.base.specs, s).n)) return { cell:NA, attrs:"data-part" };
+  const out = { cell:D.duvetCell(c, keep, s), attrs:`data-part data-s="${esc(s)}" data-c="${esc(c.key)}"` };
+  if (!scope) return out;
+  // On a PR, changed is whether this cell's count differs from main's, in code that the PR changes.
+  if (!Checks.matters(Checks.ROW.duvet, lib + "|" + lang, scope))
+    return { ...out, cell:{ ...out.cell, same:true, title:`${out.cell.title ? out.cell.title + "\n" : ""}this PR doesn't change this code` } };
+  const cell = specVersusMain(out.cell, statsOf(c.specs, s), c.base ? statsOf(c.base.specs, s) : null, parentName());
+  return { ...out, cell, changed:!cell.same };
+}
+// The rows under the check's row once a library is picked: one per spec, under a heading per spec folder
+// when there is more than one.
+// On a PR, only the specs whose counts changed show, and a fold row stands for the rest.
+function specRows(langs) {
+  const specs = specsAll(), group = s => s.split("/")[0], groups = [...new Set(specs.map(group))], out = [];
+  let hidden = 0;
   for (const g of groups) {
-    if (groups.length > 1) h += `<tr class="group"><th colspan="${C.length + 1}">${g.replace(/-/g, " ")}</th></tr>`;
-    for (const s of specs.filter(x => group(x) === g))
-      h += `<tr><th data-spec="${esc(s)}">${esc(titleOf(s))}<small>${esc(s.split("/").pop())}</small></th>${C.map(c => cellHtml(c, s)).join("")}</tr>`;
+    const rows = specs.filter(x => group(x) === g).map(s => ({ label:titleOf(s), title:s, depth:1, lines:scope ? 2 : 1,
+      attrs:`data-open="" data-spec="${esc(s)}"`, cells:langs.map(lang => specCell(ui.lib, lang, s)) }));
+    const shown = scope && !ui.all ? rows.filter(r => r.cells.some(c => c.changed)) : rows;
+    hidden += rows.length - shown.length;
+    if (groups.length > 1 && shown.length) out.push({ heading:g, depth:1 });
+    out.push(...shown);
   }
-  const total = c => {
-    if (!hasSpecs(c)) return `<td class="nr"></td>`;
-    const t = totalsOf(c.specs);
-    return `<td><span class="cell s-na">${t.n ? Math.floor(100 * t.done / t.n) + "%" : ""}${delta(t, c.base && totalsOf(c.base.specs))}<small>${t.done}/${t.n}</small></span></td>`;
-  };
-  if (specs.length) h += `</tbody><tfoot><tr><th>All specs</th>${C.map(total).join("")}</tr></tfoot>`;
-  $("matrix").innerHTML = h;
+  if (hidden) out.push({ fold:`▸ ${Checks.plural(hidden, "spec")} same as ${parentName()}`, depth:1, attrs:`data-toggle="all"` });
+  return out;
+}
+function gridHtml(g) {
+  const row = Checks.ROW[VIEW];
+  const blocks = g.libs.map(lib => {
+    const rows = [{ label:row.name, lines:scope ? 2 : row.lines, attrs:`data-pick-lib="${esc(lib)}"`, title:`Show only ${lib}`,
+      cells:g.langs.map(lang => ({ cell:Checks.prCellOf(Checks.summaries, { duvet:datas[lib] }, mains[lib] && { duvet:mains[lib] }, lib, lang, row, scope, null, parent || "main") })) }];
+    // The spec rows show once every report of the library is read, so the grid grows once, at its end.
+    if (VIEW === "duvet" && lib === ui.lib && loaded()) rows.push(...specRows(g.langs));
+    return { lib, rows };
+  });
+  return Checks.gridHtml({ langs:g.langs, lang:ui.lang, named:g.libs.length > 1 || !ui.lib, blocks });
 }
 
-function renderTop() {
-  const C = cols(), withRep = C.filter(hasSpecs);
-  const keys = new Set(specsAll().flatMap(s => reqsOf(s).map(r => rkey(s, r))));
-  const tested = withRep.flatMap(c => [...index(c).values()].filter(r => keep(r) && r.ann.some(a => a[0] === "T")));
-  const shared = tested.filter(r => r.ann.some(a => a[0] === "T" && fromServer(a[1]))).length;
-  $("verdict").className = "line";
-  $("verdict").innerHTML = `<span class="back" data-home>← all libraries</span> · <b>${keys.size.toLocaleString()}</b> requirements`
-    + ` · <span title="Requirements with a test annotation in shared test-server code">tested by the shared test server: <b>${shared}</b> of ${tested.length} tested</span>`;
+// ---------- the detail head ----------
+// The boxes already name the library and language, and the grid the result, so the head says only what is
+// wrong: on Duvet, the tested requirements whose tests are all local, with no test in the test server.
+function headHtml() {
+  if (VIEW !== "duvet") return "";
+  const tested = cols().filter(hasSpecs).flatMap(c => [...index(c).values()].filter(r => keep(r) && r.ann.some(a => a[0] === "T")));
+  const local = tested.filter(r => !r.ann.some(a => a[0] === "T" && fromServer(a[1]))).length;
+  return local ? `<div class="note">${Checks.fmt(local)} of ${Checks.fmt(tested.length)} tested requirements have no test server test</div>` : "";
 }
 
 const dotsFor = (s, r) => `<span class="ldots">${cols().map(c => {
   const st = !c.r ? "none" : state(index(c).get(rkey(s, r)));
   return `<i class="ld ${st}" title="${c.lang}: ${STATE_LABEL[st]}"></i>`; }).join("")}</span>`;
 const dotsHead = () => `<div class="ldhead">${cols().map(c => `<span>${c.lang}</span>`).join("")}</div>`;
-const reqRow = (s, r, where = "") => `<div class="rq" data-req="${esc(rkey(s, r))}"><span class="pill ${r.lvl}">${r.lvl || "—"}</span>${where}<span class="q" title="${esc(r.q)}">${esc(plain(r.q))}</span>${dotsFor(s, r)}</div>`;
+// Most requirements are MUST, so only the other levels (SHOULD, MAY) get a pill.
+const lvlPill = r => r.lvl && r.lvl !== "MUST" ? `<span class="pill">${esc(r.lvl)}</span>` : "";
+const reqRow = (s, r, where = "") => `<div class="rq" data-req="${esc(rkey(s, r))}">${lvlPill(r)}${where}<span class="q" title="${esc(r.q)}">${esc(plain(r.q))}</span>${dotsFor(s, r)}</div>`;
 
-function annLines(c, r) {
-  if (!r.ann.length) return `<div class="ann why">No annotation cites this.</div>`;
-  return `<div class="ann">` + r.ann.map(([k, f, n, why]) =>
-    `<div><span class="dot d-${k}">${KIND[k]}</span><a href="${link(c, f, n)}" target="_blank"><code>${esc(f)}:${n}</code></a>`
-    + (k === "T" && fromServer(f) ? ` <span class="pill">test server</span>` : "")
-    + (why ? ` <span class="why">${esc(why)}</span>` : "") + `</div>`).join("") + `</div>`;
+// ---------- code snippets ----------
+// An open requirement shows each of its annotations as a few lines of the file it is in: the annotation,
+// then the code right under it, up to the end of that statement or block. An annotation is a "//=" line
+// naming the spec section, "//= key=value" lines like "//= type=test", and "//#" lines quoting the spec
+// ("# //=" in Python). Annotations of other requirements stacked between it and the code fold into one line.
+const ANN = /^\s*(?:#\s*)?\/\/[=#]/, META = /^\s*(?:#\s*)?\/\/=\s*[\w-]+=/, QUOTE = /^\s*(?:#\s*)?\/\/#/;
+const isTarget = t => ANN.test(t) && !META.test(t) && !QUOTE.test(t);
+const SNIPPET_LINES = 12;
+// lines is the file and n the 1-based line duvet names. Returns {start, blockEnd, code, end, more}, all
+// 1-based: start to blockEnd is the annotation, code to end the code under it (end < code when there is
+// none), and more says the code goes on past the snippet. The code stops at a blank line or another
+// annotation when no bracket is open, at a ";", "}" or "," that closes every bracket it opened, before a
+// "}" that closes the block around the annotation, or after the lines that fit in SNIPPET_LINES (at least
+// 4 lines of code). null when the file has no line n.
+function snippetRange(lines, n, max = SNIPPET_LINES) {
+  let start = n - 1;
+  if (start < 0 || start >= lines.length) return null;
+  while (start > 0 && ANN.test(lines[start]) && !isTarget(lines[start]) && ANN.test(lines[start - 1])) start--;
+  let blockEnd = start;
+  while (blockEnd + 1 < lines.length && ANN.test(lines[blockEnd + 1]) && !isTarget(lines[blockEnd + 1])) blockEnd++;
+  let code = blockEnd + 1;
+  // The code starts past other annotations, blank lines and empty "//" lines.
+  while (code < lines.length && (ANN.test(lines[code]) || /^\s*(?:\/\/)?\s*$/.test(lines[code]))) code++;
+  // depth counts the brackets the code opened and has not closed, leaving out strings and // comments.
+  const room = Math.max(4, max - (blockEnd - start + 1));
+  let depth = 0, end = code - 1, more = false;
+  for (let k = code; k < lines.length; k++) {
+    const t = lines[k];
+    if (depth <= 0 && (ANN.test(t) || !t.trim())) break;
+    if (k - code >= room) { more = true; break; }
+    const bare = t.replace(/"(?:\\.|[^"\\])*"/g, '""').replace(/\/\/.*$/, "");
+    let d = depth;
+    for (const ch of bare) d += "{([".includes(ch) ? 1 : ")}]".includes(ch) ? -1 : 0;
+    if (d < 0) break;
+    depth = d; end = k;
+    if (depth === 0 && /[;},]\s*$/.test(bare)) break;
+  }
+  return { start:start + 1, blockEnd:blockEnd + 1, code:code + 1, end:end + 1, more };
 }
+// The annotations in a file: [{line, target, quote, cls}]. line is the "//=" line naming the section,
+// and cls is the class of the "// Class#test" line above it, which only the test server's generated
+// file has.
+function blocksOf(lines) {
+  const out = [];
+  let cls = "", cur = null;
+  lines.forEach((t, k) => {
+    const named = !ANN.test(t) && t.match(/^\s*\/\/ ([\w$]+)#\S/);
+    if (named) cls = named[1];
+    if (isTarget(t)) out.push(cur = { line:k + 1, target:t.replace(/^\s*(?:#\s*)?\/\/=\s*/, "").trim(), quote:"", cls });
+    else if (cur && QUOTE.test(t)) cur.quote += " " + t.replace(/^\s*(?:#\s*)?\/\/#/, "");
+    else if (!META.test(t)) cur = null;
+  });
+  return out;
+}
+// Whether an annotation cites requirement r: the same section, and one quote holds the other, compared by
+// their letters without markdown links, as the test reach list does.
+function cites(block, r) {
+  const at = block.target.lastIndexOf("#");
+  if (at < 0 || block.target.slice(at + 1).toLowerCase() !== String(r.sec).toLowerCase()) return false;
+  const a = letterOnly(plain(block.quote)), b = letterOnly(plain(r.q));
+  return !!a && !!b && (a.includes(b) || b.includes(a));
+}
+
+// ---------- code snippets: reading ----------
+// A file is read once per repository, commit and path, and only when a requirement that cites it opens.
+const FILES = new Map(), TREES = new Map(), GENERATED = new Map(), SNIPS = new Map();
+const once = (m, key, read) => m.get(key) || m.set(key, read()).get(key);
+const fileLines = (repo, sha, path) => once(FILES, `${repo}@${sha}:${path}`, () => ghRaw(repo, path, sha).then(t => t.split("\n")));
+// The test server's tests live in commons, under <product>/test-server/. A language's CI writes the
+// annotations of the ones that run for it into one generated file, build/test-server-duvet/<product>.java,
+// and its duvet report cites that file. The same CI run uploads the file as an artifact whose name ends
+// in test-server-duvet.
+const GENERATED_SRC = /(^|\/)build\/test-server-duvet\/[^/]+$/;
+// The generated files of report c's CI run, by file name.
+const generatedOf = c => once(GENERATED, c.run, async () => {
+  const id = c.run.split("/").pop(), arts = [];
+  for (let page = 1; ; page++) {
+    const got = (await ghJson(`repos/${c.repo}/actions/runs/${id}/artifacts?per_page=100&page=${page}`)).artifacts;
+    arts.push(...got);
+    if (got.length < 100) break;
+  }
+  const files = {};
+  for (const a of arts.filter(a => a.name.endsWith("test-server-duvet") && !a.expired))
+    Object.assign(files, await cachedArtifact(c.repo, a, () => {}, async (zip, entries) => {
+      const m = {};
+      for (const e of entries) if (e.name.endsWith(".java")) m[e.name.split("/").pop()] = await zipText(zip, e);
+      return m;
+    }, "tsduvet1"));
+  return files;
+});
+const treeOf = (repo, sha) => once(TREES, `${repo}@${sha}`, async () =>
+  (await ghJson(`repos/${repo}/git/trees/${encodeURIComponent(sha)}?recursive=1`)).tree.map(x => x.path));
+// The commons commit report c's test reach check read the tests at, else commons main.
+const commonsSha = c => (c.reach?.findings || []).map(f => f.test_annotation).find(t => t && t.repository === COMMONS)?.commit || "main";
+
+// Where annotation i of requirement r in report c is: {repo, sha, path, line, lines}, lines being the file.
+async function placeOf(c, r, i) {
+  const [, src, line] = r.ann[i];
+  if (!GENERATED_SRC.test(src)) {
+    const path = window.CodeTree.repoPath(c.dir, src);
+    return { repo:c.repo, sha:c.ref, path, line, lines:await fileLines(c.repo, c.ref, path) };
+  }
+  const name = src.split("/").pop(), text = (await generatedOf(c))[name];
+  if (!text) throw new Error(`the CI run has no ${name}`);
+  // The generated file names the test's class over each annotation. One class may cite r more than once,
+  // so the nth such annotation in the generated file is the nth in the class's own file.
+  const gen = blocksOf(text.split("\n")), mine = gen.find(b => b.line === line);
+  if (!mine || !mine.cls) throw new Error(`${name}:${line} names no test`);
+  const nth = gen.filter(b => b.cls === mine.cls && cites(b, r)).indexOf(mine);
+  const product = name.replace(/\.java$/, ""), sha = commonsSha(c);
+  const path = (await treeOf(COMMONS, sha)).find(p => p.startsWith(product + "/test-server/") && p.endsWith("/" + mine.cls + ".java"));
+  if (!path) throw new Error(`commons has no ${mine.cls}.java`);
+  const lines = await fileLines(COMMONS, sha, path), hits = blocksOf(lines).filter(b => cites(b, r));
+  const hit = hits[Math.max(0, nth)] || hits[0];
+  if (!hit) throw new Error(`${mine.cls}.java no longer cites this`);
+  return { repo:COMMONS, sha, path, line:hit.line, lines };
+}
+// Annotation i of requirement k (r in report c) as a snippet: {state:"load"}, {state:"err", why}, or
+// {state:"done", repo, sha, path, lines, start, blockEnd, code, end, more}. The first call starts reading
+// it and draws the side pane again once it is read.
+function snippetOf(c, k, r, i) {
+  const key = `${c.repo}@${c.ref}|${c.key}|${k}|${i}`;
+  if (!SNIPS.has(key)) {
+    SNIPS.set(key, { state:"load" });
+    placeOf(c, r, i).then(p => {
+      const at = snippetRange(p.lines, p.line);
+      SNIPS.set(key, at ? { state:"done", ...p, ...at } : { state:"err", why:`${p.path} has no line ${p.line}` });
+    }, e => SNIPS.set(key, { state:"err", why:e.message || String(e) })).then(drawDetail);
+  }
+  return SNIPS.get(key);
+}
+function snipHtml(c, k, r, i) {
+  const [kind, src, line, why] = r.ann[i], sn = snippetOf(c, k, r, i);
+  // One chip says the annotation's kind ("test server" for a test in commons); the file shows by its name,
+  // with its whole path in the tooltip.
+  const chip = kind === "T" && fromServer(src) ? "test server" : KIND[kind];
+  const path = sn.state === "done" ? sn.path : src, at = sn.state === "done" ? sn.start : line;
+  let body;
+  if (sn.state === "load") body = `<div class="snip-wait"><i class="spin"></i>reading…</div>`;
+  else if (sn.state === "err") body = `<div class="msg bad">Couldn't read it: ${esc(sn.why)}</div>`;
+  else {
+    const row = n => `<tr><td class="ln">${n}</td><td class="src">${esc(sn.lines[n - 1]) || " "}</td></tr>`;
+    const gap = text => `<tr class="gap"><td></td><td class="src">${text}</td></tr>`;
+    let rows = "";
+    for (let n = sn.start; n <= sn.blockEnd; n++) rows += row(n);
+    // Other requirements' annotations between this one and its code fold into one line; blank lines show.
+    const between = sn.lines.slice(sn.blockEnd, sn.code - 1);
+    if (between.some(t => ANN.test(t))) rows += gap(`⋯ ${Checks.plural(between.length, "line")} of other annotations`);
+    else for (let n = sn.blockEnd + 1; n < sn.code; n++) rows += row(n);
+    for (let n = sn.code; n <= sn.end; n++) rows += row(n);
+    if (sn.more) rows += gap("⋯");
+    const last = Math.max(sn.end, sn.blockEnd);
+    body = `<div class="snip-code"><table class="code"><tbody>${rows}</tbody></table></div><div class="snip-links">`
+      + `<a data-code="${esc(sn.path)}" data-repo="${esc(sn.repo)}" data-sha="${esc(sn.sha)}" data-line="${sn.start}" data-end="${last}">open</a>`
+      + `<a href="https://github.com/${esc(sn.repo)}/blob/${esc(sn.sha)}/${esc(sn.path)}#L${sn.start}-L${last}" target="_blank">GitHub ↗</a></div>`;
+  }
+  return `<div class="snip"><div class="snip-head"><span class="kind k-${kind}">${chip}</span><code class="dim" title="${esc(path)}">${esc(path.split("/").pop())}:${at}</code>`
+    + `${why ? `<span class="why">${esc(why)}</span>` : ""}</div>${body}</div>`;
+}
+// One language's part of an open requirement: its state, what the PR changed, the checks' notes, and a
+// snippet of each annotation. A Dafny report names the languages built from it.
+// named is false when the open row is the only language shown: then the row already names it and its state.
+function langHtml(c, s, k, named = true) {
+  const name = esc(c.label === "dafny" ? `dafny (${c.langs.join(", ")})` : c.lang);
+  if (!c.r) return `<div class="msg">${name}: not set up</div>`;
+  const x = index(c).get(k);
+  if (!x) return `<div class="msg">${name}: not in this report</div>${changeLine(c, k)}`;
+  if (!x.ann.length) return `<div class="msg">${named ? name + ": " : ""}not annotated</div>${changeLine(c, k)}${lintLines(s, x)}`;
+  const st = state(x);
+  return `<div class="lang">${named ? `<h4>${name} <span class="st ${st}">${STATE_LABEL[st]}</span></h4>` : ""}`
+    + `${changeLine(c, k)}${lintLines(s, x)}${reachLines(c, s, x)}${x.ann.map((a, i) => snipHtml(c, k, x, i)).join("")}</div>`;
+}
+
 // What a PR changed for one requirement in one column, as a short line.
 function changeLine(c, k) {
   const ch = change(c, k);
   if (!ch) return "";
   const b = indexOf(c.base.specs).get(k);
-  return `<div class="chgline chg-${ch}">PR: ${CHANGE[ch]}${b ? ` · main had ${letters(b) || "nothing"}` : ""}</div>`;
+  return `<div class="msg ${ch === "lost" || ch === "removed" ? "bad" : "chg"}">PR: ${CHANGE[ch]}${b ? ` · ${parentName()} had ${letters(b) || "nothing"}` : ""}</div>`;
 }
 
 // One requirement, side by side in every language.
 function compareView(s, r) {
   const k = rkey(s, r);
-  let h = `<span class="back" data-back>← ${esc(titleOf(s))}</span>
-    <h2 style="margin-top:6px">${esc(r.sec)}</h2><div class="sub">${esc(s)} · <span class="pill ${r.lvl}">${r.lvl}</span></div>
+  let h = `<a data-back>← ${esc(titleOf(s))}</a>
+    <h2>${esc(r.sec)} ${lvlPill(r)}</h2>
     <div class="quote">${esc(plain(r.q))}</div>`;
-  for (const c of cols()) {
-    if (!c.r) { h += `<div class="lang"><h4>${c.lang} <span class="st none">no report</span></h4><div class="why">${esc(c.why || "")}</div></div>`; continue; }
-    const x = index(c).get(k), st = state(x);
-    h += `<div class="lang"><h4>${c.lang}${c.isPR ? ` <span class="prtag">PR #${c.n}</span>` : ""} <span class="st ${st === "na" ? "none" : st}">${STATE_LABEL[st]}</span></h4>${changeLine(c, k)}${lintLines(s, x)}${reachLines(c, s, x)}`
-      + (x ? annLines(c, x) : `<div class="why">${hasSpecs(c) ? "This report does not list this requirement." : esc(c.why || "")}</div>`) + `</div>`;
-  }
-  return h;
+  return h + allCols().map(c => langHtml(c, s, k)).join("");
 }
-
-// How well one requirement's annotations fit together. The ideal is code
-// and a test, an implication, or an exception. More than one code or test
-// annotation is fine but worth a note. Two kinds that say opposite things
-// (implied and also tested, skipped and also built) are conflicts.
-// A data-format requirement may have two code annotations: one that reads
-// the bytes and one that writes them.
-function lint(s, r) {
-  if (!r) return { conflicts:[], notes:[] };
-  const n = k => r.ann.filter(a => a[0] === k).length;
-  const C = n("C"), T = n("T"), I = n("I"), E = n("E"), D = n("D");
-  const conflicts = [], notes = [];
-  if (I && T) conflicts.push("implied and tested: a test means it is not implied, so cite it as code");
-  if (I && C) conflicts.push("implied and also cited as code: pick one");
-  if (I && E) conflicts.push("implied and an exception: it cannot be done and skipped");
-  if (E && (C || T)) conflicts.push("an exception, but also cited as code or a test");
-  if (D && (C || T || I || E)) conflicts.push("a todo next to other annotations: the todo is stale");
-  const codeLimit = s.startsWith("data-format/") ? 2 : 1;
-  if (C > codeLimit) notes.push(`${C} code annotations`);
-  if (I > 1) notes.push(`${I} implications`);
-  if (E > 1) notes.push(`${E} exceptions`);
-  if (T >= 10) notes.push(`${T} tests`);
-  return { conflicts, notes };
-}
-// Conflicts in one report, over one spec or over all of them.
-function conflictCount(specs, only) {
-  let n = 0;
-  for (const [s, sp] of Object.entries(specs || {})) if (!only || s === only)
-    for (const r of sp.reqs) if (keep(r) && lint(s, r).conflicts.length) n++;
-  return n;
-}
-const warnBadge = n => n ? ` <b class="lintbadge" title="${n} requirement${n > 1 ? "s" : ""} with conflicting annotations">⚠ ${n}</b>` : "";
 
 // ---------- duvet test reach ----------
 // A finding is about one test annotation. It belongs to a requirement when
 // they name the same spec and section and one quote holds the other.
-const REACH_BAD = new Set(["never-reaches", "no-region"]);
 const letterOnly = q => q.replace(/[^A-Za-z0-9]/g, "");
 const RIDX = new WeakMap();
 function reachIndex(report) { // "<spec>#<section>" -> findings
@@ -681,103 +625,112 @@ function reachOf(c, s, r) {
   const q = letterOnly(r.q);
   return (reachIndex(c.reach).get(s + "#" + r.sec) || []).filter(f => f.letters && (q.includes(f.letters) || f.letters.includes(q)));
 }
-const reachBad = (c, s, r) => reachOf(c, s, r).some(f => REACH_BAD.has(f.state));
-function reachCount(c, only) {
-  let n = 0;
-  for (const [s, sp] of Object.entries(c.specs || {})) if (!only || s === only)
-    for (const r of sp.reqs) if (keep(r) && reachBad(c, s, r)) n++;
-  return n;
-}
-const reachBadge = n => n ? ` <b class="reachbadge" title="${n} requirement${n > 1 ? "s" : ""} whose test doesn't run its code">⚠ ${n}</b>` : "";
+const reachBad = (c, s, r) => reachOf(c, s, r).some(f => D.REACH_BAD.has(f.state));
 const blobLink = (repo, commit, path, a, b) =>
   `https://github.com/${repo}/blob/${commit || "HEAD"}/${path}#L${a}${b && b !== a ? "-L" + b : ""}`;
 // What the reach check found for one requirement in one column.
 function reachLines(c, s, r) {
-  if (!r || !r.ann.some(a => a[0] === "T")) return "";
-  if (!c.reach) return `<div class="reachline">reach: no per-test coverage for ${esc(c.lang)} yet</div>`;
-  if (c.reach.missing) return `<div class="reachline">reach: this run has no reach check</div>`;
-  const fs = reachOf(c, s, r);
-  if (!fs.length) return c.reach.mode === "changed"
-    ? `<div class="reachline">reach: not checked, the PR did not change these annotations</div>` : "";
-  return fs.map(f => {
+  // Only the tests that don't reach the code, or didn't run, show: the Duvet test reach row and page say
+  // the rest, and a reached test is what is expected.
+  if (!r || !r.ann.some(a => a[0] === "T") || c.reach?.state !== "done") return "";
+  const fs = reachOf(c, s, r).filter(f => f.state !== "ok");
+  if (!fs.length) return "";
+  return `<table class="rlist">` + fs.map(f => {
     const t = f.test_annotation;
     const at = `<a href="${blobLink(t.repository, t.commit, t.path, t.line, t.end)}" target="_blank"><code>${esc(t.path.split("/").pop())}:${t.line}</code></a>`;
-    const code = f.implementations.filter(i => i.region).map(i =>
-      `<a href="${blobLink(c.reach.repository, c.reach.commit, i.path, i.region[0], i.region[1])}" target="_blank"><code>${esc(i.path.split("/").pop())}:${i.region[0]}–${i.region[1]}</code></a>`).join(", ");
-    if (f.state === "ok") return `<div class="reachline ok">✓ ${at} runs the code</div>`;
-    if (f.state === "never-reaches") return `<div class="reachline bad">⚠ test at ${at} never runs the code at ${code}</div>`;
-    if (f.state === "no-region") return `<div class="reachline bad">⚠ ${at}: ${esc(f.detail || "no code under the implementation annotation")}</div>`;
-    if (f.state === "not-run") return `<div class="reachline">${at} not run: ${esc(f.detail || "skipped")}</div>`;
-    return `<div class="reachline">${at}: no per-test coverage yet</div>`;
-  }).join("");
+    return `<tr>${Checks.cellHtml(reachResult(f, c.lang))}<td>Test reach of ${at}${f.state === "never-reaches" ? ` to ${codeLinks(c, f)}` : ""}</td></tr>`;
+  }).join("") + `</table>`;
 }
+// The code a finding's implementation annotations sit over, as links.
+const codeLinks = (c, f) => f.implementations.filter(i => i.region).map(i =>
+  `<a href="${blobLink(c.reach.repository, c.reach.commit, i.path, i.region[0], i.region[1])}" target="_blank"><code>${esc(i.path.split("/").pop())}:${i.region[0]}–${i.region[1]}</code></a>`).join(", ");
+// One finding's result as a cell, in the words of the check's row (all reached / N not reached): reached,
+// not reached, or not run, whose tooltip says why the test didn't run, in lang's results.
+function reachResult(f, lang) {
+  if (f.state === "ok") return { state:"pass", text:"reached", title:f.hit ? `${f.hit.test} reaches it` : "" };
+  if (f.state === "never-reaches") return { state:"fail", text:"not reached", title:"the test never runs the code under the implementation annotation" };
+  if (f.state === "no-region") return { state:"fail", text:"not reached", title:f.detail || "no code under the implementation annotation" };
+  if (f.state === "no-coverage") return { state:"zero", text:"not run", title:"not checked: no per-test coverage yet" };
+  const reasons = skipsOf(f, lang);
+  if (!reasons.length) return { state:"zero", text:"not run", title:"not run: the reach report doesn't say why" };
+  const bugs = bugsOf(reasons);
+  // A known bug is amber here as in every grid.
+  return bugs.length ? { state:"warn", text:"not run", title:`skipped for a known bug: ${bugs.join(", ")}` }
+    : { state:"zero", text:"not run", title:`skipped for another reason: ${reasons.join("; ")}` };
+}
+// Why a finding's test didn't run: the reach report's words, or the test server's for each of its runs.
+const skipsOf = (f, lang) => f.detail && f.detail !== "skipped" ? [f.detail]
+  : [...new Set((f.runs || []).flatMap(r => skipReasons(ui.lib, r.test, lang)))];
+// The names of the known bugs among those reasons.
+const bugsOf = reasons => reasons.filter(r => r.startsWith("KNOWN BUG ")).map(r => r.slice("KNOWN BUG ".length));
 function lintLines(s, r) {
-  const { conflicts, notes } = lint(s, r);
-  return conflicts.map(x => `<div class="lintline bad">⚠ ${esc(x)}</div>`).join("")
-    + notes.map(x => `<div class="lintline">note: ${esc(x)}</div>`).join("");
+  const { conflicts, notes } = D.lint(s, r);
+  return conflicts.map(x => `<div class="msg bad">⚠ ${esc(x)}</div>`).join("")
+    + notes.map(x => `<div class="msg">note: ${esc(x)}</div>`).join("");
 }
 
 // Letters for what one language has: C code, T test, I implied, E exception, D todo.
 const letters = r => r ? [...new Set(r.ann.map(a => a[0]))].sort((x, y) => "CTIED".indexOf(x) - "CTIED".indexOf(y)).join(" ") || "·" : "";
 function rmCell(c, s, r) {
-  const on = c.r && c.r === ui.lang ? " on" : "";
-  if (!c.r) return `<td class="rm none${on}" title="${c.lang}: no report on main"></td>`;
-  const k = rkey(s, r), x = index(c).get(k), st = state(x), ch = change(c, k), L = lint(s, x), R = reachBad(c, s, x);
-  const tip = [STATE_LABEL[st], ...L.conflicts.map(m => "⚠ " + m), R ? "⚠ a test doesn't run its code" : "", ...L.notes.map(m => "note: " + m), ch ? "PR: " + CHANGE[ch] : ""].filter(Boolean).join("\n");
+  const on = c.r && c.r === ui.col ? " on" : "";
+  if (!c.r) return `<td class="rm none${on}" title="${c.lang}: not set up"></td>`;
+  const k = rkey(s, r), x = index(c).get(k), st = state(x), ch = change(c, k), L = D.lint(s, x), R = reachBad(c, s, x);
+  const tip = [STATE_LABEL[st], ...L.conflicts.map(m => "⚠ " + m), R ? "⚠ a test annotation: not reached" : "", ...L.notes.map(m => "note: " + m), ch ? "PR: " + CHANGE[ch] : ""].filter(Boolean).join("\n");
   return `<td class="rm ${st}${on}${ch ? " chg chg-" + ch : ""}${L.conflicts.length ? " conflict" : ""}${R ? " noreach" : ""}" title="${esc(c.lang + ": " + tip)}">${letters(x)}${L.notes.length && !L.conflicts.length ? `<i class="notedot"></i>` : ""}</td>`;
 }
 // Section header: how much of the section each language has done.
 function secCell(c, s, list) {
-  const on = c.r && c.r === ui.lang ? " on" : "";
+  const on = c.r && c.r === ui.col ? " on" : "";
   if (!hasSpecs(c) || (!c.specs[s] && !c.base?.specs?.[s])) return `<td class="rm none${on}"></td>`;
   const xs = list.map(r => state(index(c).get(rkey(s, r)))).filter(x => x !== "na");
   if (!xs.length) return `<td class="rm na${on}"></td>`;
   const d = xs.filter(isDone).length;
-  return `<td class="rm ${d === xs.length ? "done" : "progress"} sec${on}">${d}/${xs.length}</td>`;
+  return `<td class="rm ${d === xs.length ? "done" : d ? "progress" : "missing"} sec${on}">${d}/${xs.length}</td>`;
 }
-// The open row: what the chosen language has, with tabs for the others.
+// The open row: the code of each language the Language box picks (all of them when it is empty) that has
+// a duvet report. With one picked, a link opens the requirement in every language.
 function rowDetail(s, r) {
-  const C = cols(), withR = C.filter(c => c.r), k = rkey(s, r);
-  const c = withR.find(x => x.r === ui.lang) || withR[0];
-  const tabs = C.map(o => o.r
-    ? `<span class="tab${o === c ? " on" : ""}" data-lang="${esc(o.r)}"><i class="ld ${state(index(o).get(k))}"></i>${o.lang}</span>`
-    : `<span class="tab off" title="${esc(o.why || "")}"><i class="ld none"></i>${o.lang}</span>`).join("");
-  const x = c && index(c).get(k);
-  const body = !c ? "" : changeLine(c, k) + lintLines(s, x) + reachLines(c, s, x) + (x ? annLines(c, x) : `<div class="ann why">${c.lang}: this report does not list this requirement.</div>`);
-  return `<tr class="open"><td colspan="${C.length + 1}"><div class="quote">${esc(plain(r.q))}</div>
-    <div class="tabs">${tabs}<span class="tab cmp" data-req="${esc(k)}">Compare all languages ⤢</span></div>${body}</td></tr>`;
+  const k = rkey(s, r), C = cols().filter(c => c.r);
+  // The row above already shows the quote and each language's state, so one language needs no heading.
+  const body = C.length ? C.map(c => langHtml(c, s, k, C.length > 1)).join("") : `<div class="msg">No duvet report for ${esc(ui.lang || ui.lib)} yet.</div>`;
+  const every = ui.lang && allCols().some(c => c.r && !C.some(x => x.key === c.key))
+    ? `<div class="ptabs"><span class="ptab cmp" data-req="${esc(k)}">Every language ⤢</span></div>` : "";
+  return `<tr class="open"><td colspan="${cols().length + 1}">${every}${body}</td></tr>`;
 }
+const LETTER_LEGEND = `<div class="legend"><span><i class="done"></i>done</span><span><i class="part"></i>code or test only</span><span><i class="exception"></i>exception</span><span><i class="missing"></i>nothing</span><span>C code · T test · I implied · E exception · D todo</span></div>`;
 function specView(s) {
   const C = cols(), rs = reqsOf(s);
   const gap = r => C.some(c => { const st = hasSpecs(c) && c.specs[s] ? state(index(c).get(rkey(s, r))) : "na"; return st !== "na" && !isDone(st); });
   const changed = r => C.some(c => change(c, rkey(s, r)));
-  const conflicted = r => C.some(c => c.r && lint(s, index(c).get(rkey(s, r))).conflicts.length);
+  const conflicted = r => C.some(c => c.r && D.lint(s, index(c).get(rkey(s, r))).conflicts.length);
   const unreached = r => C.some(c => c.r && reachBad(c, s, index(c).get(rkey(s, r))));
   const shown = rs.filter(r => (!ui.gapsOnly || gap(r)) && (!ui.changedOnly || changed(r)) && (!ui.conflictsOnly || conflicted(r)) && (!ui.reachOnly || unreached(r)));
-  const nConf = rs.filter(conflicted).length, nReach = rs.filter(unreached).length;
-  const anyPR = C.some(c => c.base);
-  let h = `<h2>${esc(titleOf(s))}</h2><div class="sub">${esc(s)} · ${rs.length} requirements · click a row for details
-    <label style="display:inline-flex;margin-left:12px"><input type="checkbox" id="gapsOnly" ${ui.gapsOnly ? "checked" : ""}> Only gaps</label>
-    ${nConf ? `<label style="display:inline-flex;margin-left:12px"><input type="checkbox" id="conflictsOnly" ${ui.conflictsOnly ? "checked" : ""}> Only conflicts (${nConf})</label>` : ""}
-    ${nReach ? `<label style="display:inline-flex;margin-left:12px"><input type="checkbox" id="reachOnly" ${ui.reachOnly ? "checked" : ""}> Only tests that don't run their code (${nReach})</label>` : ""}
-    ${anyPR ? `<label style="display:inline-flex;margin-left:12px"><input type="checkbox" id="changedOnly" ${ui.changedOnly ? "checked" : ""}> Only what the PR changed (${rs.filter(changed).length})</label>` : ""}</div>
-    <table class="reqm"><thead><tr><th></th>${C.map(c => `<th class="${c.r && c.r === ui.lang ? "on" : ""}" ${c.r ? `data-lang="${esc(c.r)}"` : ""}>${c.lang}${c.isPR ? `<br><span class="prtag">PR</span>` : ""}</th>`).join("")}</tr></thead><tbody>`;
+  const nGap = rs.filter(gap).length, nConf = rs.filter(conflicted).length, nReach = rs.filter(unreached).length, nChg = rs.filter(changed).length;
+  // A filter shows only when it keeps some rows, or while it is on.
+  const box = (id, on, n, label) => n || on ? `<label><input type="checkbox" id="${id}" ${on ? "checked" : ""}> ${label} (${n})</label>` : "";
+  let h = `<h2>${esc(titleOf(s))} <small>${Checks.plural(rs.length, "requirement")}</small></h2><div class="filters">`
+    + box("gapsOnly", ui.gapsOnly, nGap, "Only gaps")
+    + box("conflictsOnly", ui.conflictsOnly, nConf, "Only conflicts")
+    + box("reachOnly", ui.reachOnly, nReach, "Only not reached")
+    + box("changedOnly", ui.changedOnly, nChg, "Only PR changes")
+    + `</div>${LETTER_LEGEND}<table class="reqm"><thead><tr><th></th>${C.map(c => `<th class="${c.r && c.r === ui.col ? "on" : ""}" ${c.r ? `data-col="${esc(c.r)}"` : ""}>${c.lang}</th>`).join("")}</tr></thead><tbody>`;
   for (const sec of [...new Set(rs.map(r => r.sec))]) {
     const all = rs.filter(r => r.sec === sec), list = shown.filter(r => r.sec === sec);
     if (!list.length) continue;
-    h += `<tr class="secrow"><th>${esc(sec)}</th>${C.map(c => secCell(c, s, all)).join("")}</tr>`;
+    h += `<tr class="secrow${ui.hit === s + "|" + sec ? " hit" : ""}"><th>${esc(sec)}</th>${C.map(c => secCell(c, s, all)).join("")}</tr>`;
     for (const r of list) {
       const k = rkey(s, r), chs = [...new Set(C.map(c => change(c, k)).filter(Boolean))];
       const badge = chs.map(ch => `<span class="chgbadge chg-${ch}">${CHANGE[ch]}</span>`).join("");
-      h += `<tr class="rrow${ui.open === k ? " opened" : ""}" data-row="${esc(k)}"><th><span class="pill ${r.lvl}">${r.lvl ? r.lvl[0] : "—"}</span> ${badge}<span class="q">${esc(plain(r.q))}</span></th>${C.map(c => rmCell(c, s, r)).join("")}</tr>`;
+      h += `<tr class="rrow${ui.open === k ? " opened" : ""}${ui.hit === k ? " hit" : ""}" data-row="${esc(k)}"><th>${lvlPill(r)}${badge}<span class="q">${esc(plain(r.q))}</span></th>${C.map(c => rmCell(c, s, r)).join("")}</tr>`;
       if (ui.open === k) h += rowDetail(s, r);
     }
   }
+  if (!shown.length) h += `<tr><td colspan="${C.length + 1}" class="note">No requirement matches.</td></tr>`;
   return h + `</tbody></table>`;
 }
 
 function renderDetail() {
-  const open = !!ui.lib && !!(ui.sel || ui.search || ui.req);
+  const open = VIEW === "duvet" && !!ui.lib && !!(ui.sel || ui.search || ui.req);
   document.querySelector("main").classList.toggle("open", open);
   if (!open) { $("detail").innerHTML = ""; return; }
   let h = `<button class="close" data-close>×</button>`;
@@ -787,7 +740,7 @@ function renderDetail() {
   } else if (ui.search) {
     const q = ui.search.toLowerCase();
     const hits = specsAll().flatMap(s => reqsOf(s).filter(r => (r.q + " " + r.sec).toLowerCase().includes(q)).map(r => [s, r]));
-    h += `<h2>Requirements matching “${esc(ui.search)}”</h2><div class="sub">${hits.length} found</div>${dotsHead()}`
+    h += `<h2>“${esc(ui.search)}” <small>${Checks.plural(hits.length, "requirement")}</small></h2>${hits.length ? dotsHead() : `<div class="note">No requirement matches.</div>`}`
       + hits.slice(0, 200).map(([s, r]) => reqRow(s, r, `<span class="pill">${esc(s.split("/").pop())} · ${esc(r.sec)}</span>`)).join("");
   } else h += specView(ui.sel.s);
   $("detail").innerHTML = h;
@@ -795,29 +748,98 @@ function renderDetail() {
 
 function renderLists() {
   const C = cols().filter(hasSpecs);
+  if (!C.length) { $("lists").innerHTML = ""; return; }
   // Every requirement a PR changed, over the whole library.
   const prRows = C.filter(c => c.base).flatMap(c => {
     const keys = new Set([...index(c).keys(), ...indexOf(c.base.specs).keys()]);
     return [...keys].map(k => ({ c, k, ch:change(c, k), r:index(c).get(k) || indexOf(c.base.specs).get(k) })).filter(x => x.ch && keep(x.r));
   });
+  const table = (head, rows) => `<table class="list"><tr>${head.map(x => `<th>${x}</th>`).join("")}</tr>${rows.join("")}</table>`;
   let h = "";
-  if (prRows.length) h += `<details class="fold" open><summary>What the PR changed <small>· ${prRows.length} requirements</small></summary><table class="list"><tr><th>Language</th><th>Change</th><th>Section</th><th>Requirement</th></tr>${prRows.map(x =>
-    `<tr data-req="${esc(x.k)}" style="cursor:pointer"><td>${x.c.lang}</td><td><span class="chgbadge chg-${x.ch}">${CHANGE[x.ch]}</span></td><td>${esc(x.r.sec)}</td><td>${esc(plain(x.r.q))}</td></tr>`).join("")}</table></details>`;
-  const unreached = C.flatMap(c => [...index(c)].flatMap(([k, r]) => {
-    const s = k.split("|")[0];
-    return keep(r) ? reachOf(c, s, r).filter(f => REACH_BAD.has(f.state)).map(f => ({ c, k, r, f })) : [];
-  }));
-  if (unreached.length) h += `<details class="fold" open><summary>Tests that don't run their code <small>· ${unreached.length} test annotations</small></summary><table class="list"><tr><th>Language</th><th>Section</th><th>Requirement</th><th>Test</th></tr>${unreached.map(x =>
-    `<tr data-req="${esc(x.k)}" style="cursor:pointer"><td>${x.c.lang}</td><td>${esc(x.r.sec)}</td><td>${esc(plain(x.r.q))}</td><td><code>${esc(x.f.tests.join(", "))}</code></td></tr>`).join("")}</table></details>`;
+  if (prRows.length) h += `<details class="fold" open><summary>What the PR changed <small>${Checks.plural(prRows.length, "requirement")}</small></summary>${table(["Language", "Change", "Section", "Requirement"], prRows.map(x =>
+    `<tr data-open data-req="${esc(x.k)}"><td>${x.c.lang}</td><td><span class="chgbadge chg-${x.ch}">${CHANGE[x.ch]}</span></td><td>${esc(x.r.sec)}</td><td>${esc(plain(x.r.q))}</td></tr>`))}</details>`;
   const exc = C.flatMap(c => [...index(c)].filter(([, r]) => state(r) === "exception" && keep(r)).map(([k, r]) => ({ c, k, r })));
-  h += `<details class="fold"><summary>Exceptions <small>· ${exc.length} across languages</small></summary><table class="list"><tr><th>Language</th><th>Section</th><th>Requirement</th><th>Why</th></tr>${exc.map(x =>
-    `<tr data-req="${esc(x.k)}" style="cursor:pointer"><td>${x.c.lang}</td><td>${esc(x.r.sec)}</td><td>${esc(plain(x.r.q))}</td><td class="why">${esc(x.r.ann.find(a => a[0] === "E")[3])}</td></tr>`).join("")}</table></details>`;
+  if (exc.length) h += `<details class="fold"><summary>Exceptions <small>${Checks.fmt(exc.length)}</small></summary>${table(["Language", "Section", "Requirement", "Why"], exc.map(x =>
+    `<tr data-open data-req="${esc(x.k)}"><td>${x.c.lang}</td><td>${esc(x.r.sec)}</td><td>${esc(plain(x.r.q))}</td><td class="why">${esc(x.r.ann.find(a => a[0] === "E")[3])}</td></tr>`))}</details>`;
   const files = {};
   for (const c of C) for (const r of index(c).values()) for (const [k, f] of r.ann) if (k === "T") { const t = files[c.r + "|" + f] ??= { c, f, n:0 }; t.n++; }
   const rows = Object.values(files).sort((a, b) => b.n - a.n);
-  h += `<details class="fold"><summary>Which test files cite requirements <small>· ${rows.length} test files</small></summary><table class="list"><tr><th>Language</th><th>Test file</th><th>Requirements</th><th></th></tr>${rows.map(t =>
-    `<tr><td>${t.c.lang}</td><td><code>${esc(t.f)}</code></td><td>${t.n}</td><td><span class="pill">${fromServer(t.f) ? "test server" : "local"}</span></td></tr>`).join("")}</table></details>`;
+  if (rows.length) h += `<details class="fold"><summary>Test files <small>${Checks.fmt(rows.length)}</small></summary>${table(["Language", "Test file", "Requirements", ""], rows.map(t =>
+    `<tr><td>${t.c.lang}</td><td class="path">${esc(t.f)}</td><td class="n">${t.n}</td><td><span class="pill">${fromServer(t.f) ? "test server" : "local"}</span></td></tr>`))}</details>`;
   $("lists").innerHTML = h;
+}
+
+// ---------- Duvet test reach: one library's requirements in one language ----------
+// Each finding of a reach report is one test annotation: whether its test runs the code under the
+// implementation annotation of the requirement it cites. The list has a row per requirement, made of
+// the findings that name the same spec, section and quote. A row opens in place to its tests, and each
+// test's "test" and "code" links open the test annotation and the requirement's code in the code pane.
+// A finding's rank, worst first: not reached, not run, reached.
+const RANK = { "never-reaches":0, "no-region":0, "not-run":1, "no-coverage":1, ok:2 };
+// The keys of the open rows.
+const reachOpen = new Set();
+// The findings of report c as requirements, worst first, then in spec order:
+// [{key, s, sec, q, fs, rank, at}]. at is [spec, requirement] place in the duvet report.
+function reachReqs(c) {
+  const specs = specsAll(), m = new Map();
+  for (const f of c.reach.findings) {
+    const t = f.requirement.target.replace(/^(spec|specification|aws-encryption-sdk-specification)\//, "");
+    const i = t.lastIndexOf("#"), s = i < 0 ? t : t.slice(0, i), sec = i < 0 ? "" : t.slice(i + 1);
+    const key = s + "#" + sec + "|" + letterOnly(f.requirement.quote);
+    if (!m.has(key)) {
+      const reqs = c.specs?.[s]?.reqs || [], l = letterOnly(f.requirement.quote);
+      const n = reqs.findIndex(r => r.sec === sec && letterOnly(r.q) === l);
+      const si = specs.indexOf(s);
+      m.set(key, { key, s, sec, q:f.requirement.quote, fs:[], at:[si < 0 ? specs.length : si, n < 0 ? reqs.length : n] });
+    }
+    m.get(key).fs.push(f);
+  }
+  const out = [...m.values()];
+  for (const x of out) x.rank = Math.min(...x.fs.map(f => RANK[f.state] ?? 0));
+  return out.sort((a, b) => a.rank - b.rank || a.at[0] - b.at[0] || a.at[1] - b.at[1]);
+}
+// A requirement's cell: its worst finding's, with a known bug's amber over a plain "not run". With more
+// than one test, the text counts the ones that reach the code.
+function reqResult(x) {
+  const rs = x.fs.map(f => ({ f, res:reachResult(f, ui.lang) }));
+  const worst = rs.filter(y => (RANK[y.f.state] ?? 0) === x.rank);
+  const cell = (worst.find(y => y.res.state === "warn") || worst[0]).res;
+  if (rs.length === 1) return cell;
+  const ok = x.fs.filter(f => f.state === "ok").length;
+  return { ...cell, text:`${ok} of ${rs.length} reached`, title:rs.map(y => `${(y.f.tests || []).join(", ")}: ${y.res.title || y.res.text}`).join("\n") };
+}
+// A link that opens lines a to b of a file at a commit in the code pane.
+const paneLink = (word, repo, sha, file, a, b) =>
+  `<a data-code="${esc(file)}" data-repo="${esc(repo)}" data-sha="${esc(sha)}" data-line="${a}" data-end="${b || a}">${word}</a>`;
+// One test under an open requirement: its name and result, the known bug that keeps it from running,
+// and its two links.
+function reachTestHtml(c, f) {
+  const res = reachResult(f, ui.lang), t = f.test_annotation, code = f.implementations.find(i => i.region);
+  const bugs = f.state === "not-run" ? bugsOf(skipsOf(f, ui.lang)) : [];
+  const why = bugs.length ? `known bug: ${bugs.join(", ")}` : res.state === "fail" && !code ? res.title : "";
+  return `<div class="rtest"><code>${esc((f.tests || []).join(", ") || t.path.split("/").pop())}</code>`
+    + `<span class="rres r-${res.state}" title="${esc(res.title || "")}">${res.text}</span>`
+    + (why ? `<span class="why">${esc(why)}</span>` : "")
+    + paneLink("test", t.repository, t.commit, t.path, t.line, t.end)
+    + (code ? paneLink("code", c.reach.repository, c.reach.commit, code.path, code.region[0], code.region[1]) : "") + `</div>`;
+}
+function reachListHtml() {
+  const c = colOf(ui.lang);
+  if (!c || !c.reach) return `<div class="note">No test reach check for this code.</div>`;
+  // The grid's cell already says why a report is missing.
+  if (c.reach.state !== "done") return "";
+  const reqs = reachReqs(c);
+  if (!reqs.length) return `<div class="note">${c.reach.mode === "changed" ? "The PR changes no test annotation." : "No test annotation to check."}</div>`;
+  // Each row names its section, and its spec only when the list holds more than one.
+  const oneSpec = new Set(reqs.map(x => x.s)).size === 1;
+  return `<h2>Requirements <small>${Checks.fmt(reqs.length)}</small></h2><table class="list reach"><tr><th>Result</th><th>Requirement</th></tr>`
+    + reqs.map(x => {
+      const open = reachOpen.has(x.key);
+      const where = [oneSpec ? "" : x.s.split("/").pop().replace(/\.md$/, ""), x.sec].filter(Boolean).join(" · ");
+      return `<tr class="rreq${open ? " opened" : ""}" data-rreq="${esc(x.key)}">${Checks.cellHtml(reqResult(x))}`
+        + `<td class="rq-text"><span class="tw">${open ? "▾" : "▸"}</span><div>${esc(plain(x.q).replace(/^\s*[-*]\s+/, ""))}</div>${where ? `<div class="dim">${esc(where)}</div>` : ""}</td></tr>`
+        + (open ? `<tr class="rtests"><td colspan="2">${x.fs.map(f => reachTestHtml(c, f)).join("")}</td></tr>` : "");
+    }).join("") + `</table>`;
 }
 
 // Loads finish one by one; draw at most once a frame.
@@ -827,44 +849,92 @@ function draw() {
   queued = true;
   requestAnimationFrame(() => { queued = false; render(); });
 }
-function render() {
-  $("search").disabled = !ui.lib;
-  renderPRLine();
-  if (!ui.lib) { renderOverview(); renderDetail(); return; }
-  renderTop(); renderMatrix(); renderLists(); renderDetail();
+// A snippet read draws only the side pane, at most once a frame.
+let detailQueued = false;
+function drawDetail() {
+  if (detailQueued) return;
+  detailQueued = true;
+  requestAnimationFrame(() => { detailQueued = false; renderDetail(); });
 }
-function openLib(lib, lang) {
-  ui.lib = lib; ui.lang = lang || null; ui.sel = ui.req = ui.open = null; ui.search = ""; $("search").value = "";
-  $("lib").value = lib;
-  const q = new URLSearchParams(location.search); lib ? q.set("lib", lib) : q.delete("lib"); history.replaceState(null, "", "?" + q);
-  render();
+// What shows under the grid: on Duvet, once a library is picked; on Duvet test reach, once both boxes are.
+// Either waits until the library's reports are read, and Duvet test reach for its test server results too,
+// so it is drawn once, whole.
+function showsDetail() {
+  if (!ui.lib || !loaded() || !grid().libs.includes(ui.lib)) return false;
+  return VIEW === "duvet" ? cols().length > 0 : !!ui.lang && !!tests[ui.lib] && tests[ui.lib].state !== "load";
+}
+function render() {
+  $("from").innerHTML = Checks.sourceHtml(ui.source);
+  const detail = showsDetail();
+  if (deep.spec && !deep.opened && detail && VIEW === "duvet") openLink();
+  $("filters").hidden = !(detail && VIEW === "duvet");
+  // The toggle shows as soon as the PR is known, so the page doesn't jump when its files arrive. A PR's
+  // reach run checks only the annotations it changed, so test reach has nothing more to show.
+  const toggle = token() && Checks.parsePR(ui.source) ? Checks.allToggleHtml(ui.all, VIEW === "reach" ? "This PR's CI checked only its changed annotations" : "") : "";
+  const missing = deep.missing ? `<div class="note">${esc(ui.lib)} has no duvet report of ${esc(deep.spec)}.</div>` : "";
+  $("msg").innerHTML = missing + toggle + (scopeError ? `<div class="errors">Couldn't read what the PR changes: ${esc(scopeError)}</div>` : "");
+  const only = html => { $("grid").innerHTML = html; $("head").innerHTML = $("lists").innerHTML = ""; renderDetail(); };
+  if (!token()) return only(`<div class="note">Add a GitHub token on the dashboard's Settings page.</div>`);
+  if (ui.source && !Checks.parsePR(ui.source)) return only(`<div class="note">That is not a pull request: use a URL, owner/repo#N, or #N for commons.</div>`);
+  if (scope === undefined) return only(`<div class="note"><i class="spin"></i>Reading what the PR changes…</div>`);
+  const g = grid();
+  // A PR that changes only code with no spec, like Primitives, gets its own sentence.
+  if (!g.libs.length) return only(`<div class="note">${ui.source ? g.all.length ? "This PR changes none of the code that has a spec." : "This PR changes none of the libraries' code." : "No code of this library in this language."}</div>`);
+  $("grid").innerHTML = gridHtml(g);
+  $("head").innerHTML = detail ? headHtml() : "";
+  if (!detail) $("lists").innerHTML = "";
+  else if (VIEW === "reach") $("lists").innerHTML = reachListHtml();
+  else renderLists();
+  renderDetail();
 }
 
-$("lib").innerHTML = `<option value="">All libraries</option>` + Object.keys(LIBRARIES).map(n => `<option>${n}</option>`).join("");
-$("lib").onchange = e => openLib(e.target.value);
-$("matrix").onclick = e => {
-  if (!ui.lib) {
-    const t = e.target.closest("[data-lib]");
-    if (t) openLib(t.dataset.lib, t.dataset.c);
-    return;
-  }
-  const c = e.target.closest(".cell[data-s]"), th = e.target.closest("th[data-spec]");
-  const s = c ? c.dataset.s : th && th.dataset.spec;
-  if (!s) return;
-  ui.sel = { s, c:c && c.dataset.c }; ui.lang = c ? c.dataset.c : ui.lang; ui.open = null; ui.req = null; ui.search = ""; $("search").value = ""; render();
-};
+// Sets the Library and Language boxes, as a click on a cell of the check's row does, and shows what they pick.
+function setBoxes(lib, lang) {
+  dropLink();
+  ui.lib = lib; ui.lang = lang;
+  $("lib").value = lib; $("lang").value = lang;
+  Checks.writeLibrary(lib); Checks.writeLanguage(lang);
+  ui.col = lib && lang ? columnOf(lib, lang)?.key || null : null;
+  ui.sel = ui.req = ui.open = null; ui.search = ""; $("search").value = "";
+  render();
+}
+// Opens one spec's requirements in the side pane; col is the report whose cell the reader clicked.
+function openSpec(s, col) {
+  dropLink();
+  ui.sel = { s, c:col }; ui.col = col || ui.col; ui.open = ui.req = null; ui.search = ""; $("search").value = "";
+  renderDetail();
+}
+
+ui.lib = Checks.libraryBox($("lib"), lib => setBoxes(lib, ui.lang), LIBS.filter(hasSpec));
+ui.lang = Checks.languageBox($("lang"), lang => setBoxes(ui.lib, lang), LANGS);
+ui.col = ui.lib && ui.lang ? columnOf(ui.lib, ui.lang)?.key || null : null;
+Checks.gridClicks($("grid"), {
+  pickLang: lang => setBoxes(ui.lib, lang),
+  pickLib: lib => setBoxes(lib, ui.lang),
+  // A cell of the check's row sets both boxes; a spec's cell opens that spec in that report.
+  cell: td => "part" in td.dataset ? td.dataset.s && openSpec(td.dataset.s, td.dataset.c) : setBoxes(td.dataset.lib, td.dataset.lang),
+  row: th => th.dataset.spec && openSpec(th.dataset.spec, null),
+});
+// Any click or change drops the deep link; these come before the other listeners on body.
+document.body.addEventListener("click", dropLink);
+document.body.addEventListener("change", dropLink);
 document.body.addEventListener("click", e => {
-  const pk = e.target.closest("[data-pick]");
-  if (pk) { const [repo, n] = pk.dataset.pick.split("|"); pr.pick[repo] = +n; draw(); loadPicked(repo); return; }
-  if (e.target.closest("[data-home]")) { openLib(""); return; }
+  const t = e.target.closest('[data-toggle="all"]');
+  if (t) { ui.all = Checks.pickAll(t); render(); return; }
   if (e.target.closest("[data-close]")) { ui.sel = ui.req = null; ui.search = ""; $("search").value = ""; render(); return; }
   if (e.target.closest("[data-back]")) {
     // Back from a requirement opened from the lists goes to its spec.
     if (!ui.sel && !ui.search) ui.sel = { s:ui.req.split("|")[0] };
     ui.req = null; renderDetail(); return;
   }
-  const lt = e.target.closest("[data-lang]");
-  if (lt && $("detail").contains(lt)) { ui.lang = lt.dataset.lang; renderDetail(); return; }
+  const lt = e.target.closest("[data-col]");
+  if (lt && $("detail").contains(lt)) { ui.col = lt.dataset.col; renderDetail(); return; }
+  const rr = e.target.closest("[data-rreq]");
+  if (rr) {
+    const k = rr.dataset.rreq;
+    if (!reachOpen.delete(k)) reachOpen.add(k);
+    $("lists").innerHTML = reachListHtml(); return;
+  }
   const row = e.target.closest("[data-row]");
   if (row) { ui.open = ui.open === row.dataset.row ? null : row.dataset.row; renderDetail(); return; }
   const rq = e.target.closest("[data-req]");
@@ -876,23 +946,34 @@ document.body.addEventListener("change", e => {
   if (e.target.id === "reachOnly") { ui.reachOnly = e.target.checked; renderDetail(); }
   if (e.target.id === "changedOnly") { ui.changedOnly = e.target.checked; renderDetail(); }
 });
-let t; $("search").oninput = e => { clearTimeout(t); t = setTimeout(() => { ui.search = e.target.value.trim(); ui.req = null; renderDetail(); }, 200); };
+let t; $("search").oninput = e => { dropLink(); clearTimeout(t); t = setTimeout(() => { ui.search = e.target.value.trim(); ui.req = null; renderDetail(); }, 200); };
 $("mustOnly").onchange = e => { ui.mustOnly = e.target.checked; render(); };
-// The PR box is shared with the test server pages. Anything that is not a
-// pull request (a commit or a run) is for those pages and is ignored here.
-$("source").onchange = e => { const v = e.target.value.trim(); writeSource(v); loadPR(parsePR(v) ? v : ""); };
+$("source").addEventListener("change", () => {
+  ui.source = $("source").value.trim();
+  writeSource(ui.source);
+  ui.sel = ui.req = ui.open = null;
+  loadAll();
+});
 
-if (!localStorage.getItem("github-dashboard-token")) {
-  $("verdict").innerHTML = "Add a GitHub token on the dashboard's Settings page (classic, repo scope, SSO-authorized for aws).";
-} else {
-  const lib = new URLSearchParams(location.search).get("lib") || "";
-  openLib(LIBRARIES[lib] ? lib : "");
-  // Reports are a few hundred KB each, so load them all at once.
-  SOURCES.filter(s => s.artifact).forEach(loadMain);
-  const start = readSource();
-  $("source").value = start;
-  if (parsePR(start)) loadPR(start);
-}
+// A "test" or "code" link of Duvet test reach, and a snippet's "open" link in the side pane, open the
+// file in the code pane at its lines. The pane has no check marks here: the lines the link is about are
+// what it shows.
+if (window.CodePane) CodePane.attach(document.querySelector("main"), $("codePane"), () => ({ marks:new Map(), proofs:false, note:"" }));
+
+// The divider between the grid and the pane drags to resize them.
+$("divider").addEventListener("mousedown", e => {
+  e.preventDefault();
+  const main = document.querySelector("main"), left = main.getBoundingClientRect().left;
+  document.body.classList.add("resizing"); $("divider").classList.add("drag");
+  const move = ev => main.style.setProperty("--left", Math.max(240, ev.clientX - left) + "px");
+  const up = () => { document.body.classList.remove("resizing"); $("divider").classList.remove("drag");
+    removeEventListener("mousemove", move); removeEventListener("mouseup", up); };
+  addEventListener("mousemove", move); addEventListener("mouseup", up);
+});
+
+ui.source = readSource();
+$("source").value = ui.source;
+loadAll();
 </script>
 </body>
 </html>

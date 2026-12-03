@@ -1,0 +1,140 @@
+// Run with: node --test dashboard/all-checks/index.test.js
+// Runs index.html with stand-in summaries, a stand-in GitHub and stand-ins for the page's elements.
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert");
+const fs = require("node:fs");
+const path = require("node:path");
+const C = require("../checks.js");
+
+const na = { state: "na", text: "—" };
+const read = f => fs.readFileSync(path.join(__dirname, f), "utf8");
+const html = read("index.html");
+const inline = html.split("<script>")[1].split("</script>")[0];
+// The stand-in summaries replace ../summaries/*.js: every language gets the cells given here.
+const SUMMARY_STUB = cells => `for (const id of ${JSON.stringify(C.SUMMARIES)}) Checks.summaries[id] = {
+  load: async () => ({ ready: true }), cells: (data, lang) => (${JSON.stringify(cells)}[lang] || {}) };`;
+
+async function open(cells, query = "", replies = {}) {
+  const posted = [];
+  const fetch = async url => {
+    const reply = replies[url.replace("https://api.github.com/", "")];
+    return { ok: reply !== undefined, status: reply === undefined ? 404 : 200, json: async () => structuredClone(reply), text: async () => JSON.stringify(reply) || "" };
+  };
+  const els = {};
+  const el = id => els[id] || (els[id] = { innerHTML: "", value: "", dataset: {}, on: {}, addEventListener(type, f) { (this.on[type] ??= []).push(f); } });
+  const storage = () => { const m = new Map([["github-dashboard-token", "t"]]); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: k => m.delete(k) }; };
+  const win = { parent: null, postMessage: () => {} };
+  win.parent = { postMessage: msg => posted.push(msg) };
+  // checks.js puts its names on window, which is a plain object here.
+  const code = read("../test-servers/loader.js") + "\n" + read("../checks.js") + "\nconst Checks = window.Checks;\n" + SUMMARY_STUB(cells)
+    + "\n" + read("../code/tree.js") + "\n" + read("../code/pane.js")
+    + "\n" + read("side.js") + "\nconst Side = window.Side;\n" + inline;
+  new Function("window", "document", "fetch", "location", "localStorage", "sessionStorage", "history", "requestAnimationFrame", code)(
+    win, { getElementById: el }, fetch, { search: query, origin: "http://x" }, storage(), storage(), { replaceState() {} }, f => setTimeout(f, 0));
+  await new Promise(r => setTimeout(r, 50));
+  // A click on an element that has the attributes given for the selector it is asked about.
+  const click = (matches) => els.body.on.click.forEach(f => f({ target: { closest: s => {
+    const hit = Object.entries(matches).find(([k]) => s.includes(k));
+    return hit ? { tagName: hit[1].tagName || "TD", dataset: hit[1] } : null;
+  } } }));
+  return { els, posted, click };
+}
+
+test("the grid shows each summary's cell, and no row for a check that applies to none of a library's languages", async () => {
+  const { els } = await open({ rust: { tests: { state: "pass", text: "1,294 passed" }, proofs: { state: "part", f: 0.07, text: "7%" } },
+    java: { tests: { state: "fail", text: "3 failed" }, proofs: na } }, "?lib=MPL");
+  const body = els.body.innerHTML;
+  assert.match(body, /<span class="cell v-pass">1,294 passed<\/span>/);
+  assert.match(body, /<span class="cell v-fail">3 failed<\/span>/);
+  assert.match(body, />Proofs</);
+  const db = await open({ rust: { tests: { state: "pass", text: "9 passed" }, proofs: na } }, "?lib=DB-ESDK");
+  assert.doesNotMatch(db.els.body.innerHTML, />Proofs</);
+});
+
+test("a click on a cell opens that check's page for its library and language", async () => {
+  const { posted, click } = await open({ rust: { lines: { state: "part", f: 0.5, text: "50%" } } }, "?lib=MPL");
+  click({ "td[data-lib]": { open: "line-coverage", lib: "MPL", lang: "rust" } });
+  assert.deepStrictEqual(posted, [{ type: "open-check", section: "line-coverage", params: { lib: "MPL", lang: "rust" } }]);
+});
+
+test("a click on a language's column head shows only that language, and a second click shows them all", async () => {
+  const { els, click } = await open({ rust: { tests: { state: "pass", text: "9 passed" } }, java: { tests: { state: "pass", text: "8 passed" } } }, "?lib=MPL");
+  assert.match(els.body.innerHTML, />java<\/th>/);
+  click({ "data-pick-lang": { pickLang: "rust", tagName: "TH" } });
+  await new Promise(r => setTimeout(r, 50));
+  assert.doesNotMatch(els.body.innerHTML, />java<\/th>/);
+  assert.match(els.body.innerHTML, /<th data-pick-lang="" class="on" title="Show every language">rust<\/th>/);
+  click({ "data-pick-lang": { pickLang: "", tagName: "TH" } });
+  await new Promise(r => setTimeout(r, 50));
+  assert.match(els.body.innerHTML, />java<\/th>/);
+});
+
+test("a PR's side column lists its failed checks, and its grid only the code it changes", async () => {
+  const sha = "a".repeat(40);
+  const { els } = await open({}, "?lib=MPL&run=" + encodeURIComponent("aws/aws-crypto-tools-rust#7"), {
+    "repos/aws/aws-crypto-tools-rust/pulls/7": { html_url: "https://github.com/x/pull/7", title: "feat: k", head: { sha, ref: "k" }, base: { ref: "main" },
+      body: "", state: "open", draft: true, user: { login: "lucmcdon" }, updated_at: "2026-12-01T00:00:00Z", changed_files: 1, additions: 2, deletions: 0 },
+    "repos/aws/aws-crypto-tools-rust/pulls/7/files?per_page=100&page=1": [{ filename: "mpl/src/k.rs" }],
+    [`repos/aws/aws-crypto-tools-rust/commits/${sha}/check-runs?per_page=100&page=1`]: { check_runs: [
+      { id: 1, name: "Build", status: "completed", conclusion: "failure" }, { id: 2, name: "Lint", status: "completed", conclusion: "success" }] },
+  });
+  await new Promise(r => setTimeout(r, 50));
+  // The column beside the grid starts with the PR, and lists the failed check that no finding explains.
+  assert.match(els.side.innerHTML, /<h2><a href="https:\/\/github.com\/x\/pull\/7" target="_blank">feat: k<\/a><\/h2>/);
+  assert.match(els.side.innerHTML, /<h3>✗ 1 check failed<\/h3><ul class="findings"><li><a [^>]*>Build<\/a><\/li>/);
+  // The PR changes only mpl/, so only the MPL's rust code shows.
+  assert.deepStrictEqual([...els.body.innerHTML.matchAll(/data-pick-lang="[^"]*"[^>]*>([^<]+)<\/th>/g)].map(m => m[1]), ["rust"]);
+  assert.match(els.from.innerHTML, /aws-crypto-tools-rust#7<\/a>/);
+});
+
+test("a PR's page has the toggle, and its second button shows the checks the PR doesn't touch", async () => {
+  const sha = "a".repeat(40);
+  const R = "repos/aws/aws-crypto-tools-rust";
+  // The PR changes the MPL, and its CI ran the ESDK's tests too: the ESDK's block shows only the checks
+  // that run every library together.
+  const { els, click } = await open({}, "?lib=&lang=rust&run=" + encodeURIComponent("aws/aws-crypto-tools-rust#7"), {
+    [`${R}/pulls/7`]: { html_url: "u", title: "t", head: { sha, ref: "k" }, base: { ref: "main" },
+      body: "", state: "open", user: { login: "l" }, changed_files: 1, additions: 1, deletions: 0 },
+    [`${R}/pulls/7/files?per_page=100&page=1`]: [{ filename: "mpl/src/k.rs" }],
+    [`${R}/actions/runs?head_sha=${sha}&per_page=100&page=1`]: { workflow_runs: [{ id: 1 }] },
+    [`${R}/actions/runs/1/artifacts?per_page=100&page=1`]: { artifacts: [{ name: "local-coverage-esdk", created_at: "2026-12-01T00:00:00Z" }] },
+  });
+  await new Promise(r => setTimeout(r, 50));
+  const rows = () => [...els.body.innerHTML.matchAll(/<th[^>]*data-open="([^"]+)" data-lib="ESDK"/g)].map(m => m[1]);
+  assert.match(els.body.innerHTML, /^<div class="all-toggle"><button data-toggle="all" data-want="" class="on">/);
+  assert.deepStrictEqual(rows(), ["test-servers", "fuzz"]);
+  assert.match(els.body.innerHTML, /hidden-rows/);
+  click({ "data-toggle": { want: "1" } });
+  await new Promise(r => setTimeout(r, 50));
+  assert.match(els.body.innerHTML, /data-want="1" class="on">All code/);
+  assert.ok(rows().length > 2);
+  assert.doesNotMatch(els.body.innerHTML, /hidden-rows/);
+  click({ "data-toggle": { want: "" } });
+  await new Promise(r => setTimeout(r, 50));
+  assert.deepStrictEqual(rows(), ["test-servers", "fuzz"]);
+});
+
+test("while a PR's CI workflow waits in its queue, the side column says so and empty cells say CI running", async () => {
+  const sha = "b".repeat(40);
+  const R = "repos/aws/aws-crypto-tools-rust";
+  const { els } = await open({ rust: { duvet: { state: "none", text: "", title: "not set up" } } }, "?lib=MPL&lang=rust&run=" + encodeURIComponent("aws/aws-crypto-tools-rust#210"), {
+    [`${R}/pulls/210`]: { html_url: "u", title: "t", head: { sha, ref: "k" }, base: { ref: "main" }, body: "", state: "open", user: { login: "l" } },
+    [`${R}/pulls/210/files?per_page=100&page=1`]: [{ filename: "mpl/src/k.rs" }],
+    [`${R}/commits/${sha}/check-runs?per_page=100&page=1`]: { check_runs: [{ id: 1, name: "Coverage report", status: "completed", conclusion: "success" }] },
+    [`${R}/actions/runs?head_sha=${sha}&per_page=100&page=1`]: { workflow_runs: [
+      { id: 1, name: "Library Rust Coverage Report", status: "completed" }, { id: 2, name: "CI", status: "queued" }] },
+    [`${R}/actions/runs/1/artifacts?per_page=100&page=1`]: { artifacts: [] },
+    [`${R}/actions/runs/2/artifacts?per_page=100&page=1`]: { artifacts: [] },
+  });
+  await new Promise(r => setTimeout(r, 100));
+  assert.doesNotMatch(els.side.innerHTML, /Nothing fails/);
+  assert.match(els.side.innerHTML, /href="https:\/\/github.com\/aws\/aws-crypto-tools-rust\/pull\/210\/checks"[^>]*>CI is still running on this commit<\/a>: 1 workflow not finished/);
+  assert.match(els.body.innerHTML, /<span class="cell v-ci"[^>]*>CI running</);
+  assert.doesNotMatch(els.body.innerHTML, /not set up/);
+});
+
+test("on main there is no toggle", async () => {
+  const { els } = await open({}, "?lib=MPL&run=");
+  assert.doesNotMatch(els.body.innerHTML, /all-toggle/);
+});

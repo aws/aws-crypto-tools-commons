@@ -3,7 +3,10 @@
 # SPDX-License-Identifier: Apache-2.0
 """Turn each Language_Server's raw coverage data into lcov for the dashboard.
 
-Usage: coverage_report.py <coverage dir> <out dir>
+Usage:
+  coverage_report.py <coverage dir> <out dir>
+  coverage_report.py --fill-branch-lines <lcov file>
+      Rewrites an LLVM lcov file in place with fill_branch_lines() below.
 
 The orchestrator writes <coverage dir>/<language>/meta.json for each server it
 launched with coverage on (see Coverage.java), and the server writes its raw
@@ -58,7 +61,35 @@ def llvm(meta, directory):
             "-instr-profile=" + profdata, objects[0]]
     for extra in objects[1:]:
         args += ["-object", extra]
-    return run(args, capture_output=True, text=True).stdout
+    return fill_branch_lines(run(args, capture_output=True, text=True).stdout)
+
+
+def fill_branch_lines(lcov):
+    """Adds a DA line for each line that has BRDA lines but no DA line.
+
+    rustc writes no line counts inside an `#[async_trait]` method body, only
+    its branch counts (https://github.com/rust-lang/rust/issues/123567). A
+    line with a branch ran as many times as its branch was taken either way,
+    so its DA count is the largest such sum: llvm-cov writes each branch as a
+    pair of BRDA lines, true count then false count. A branch that never ran
+    ("-") counts 0. Lines with no branch in those bodies still have no count.
+    """
+    out, lines, branches = [], set(), {}
+    for line in lcov.splitlines(keepends=True):
+        if line.startswith("SF:"):
+            lines, branches = set(), {}
+        elif line.startswith("DA:"):
+            lines.add(int(line[3:].split(",", 1)[0]))
+        elif line.startswith("BRDA:"):
+            number, _, branch, taken = line[5:].strip().split(",")
+            pairs = branches.setdefault(int(number), {})
+            pair = int(branch) // 2
+            pairs[pair] = pairs.get(pair, 0) + (0 if taken == "-" else int(taken))
+        elif line.startswith("end_of_record"):
+            out.extend("DA:%d,%d\n" % (number, max(pairs.values()))
+                       for number, pairs in sorted(branches.items()) if number not in lines)
+        out.append(line)
+    return "".join(out)
 
 
 def jacoco(meta, directory):
@@ -361,6 +392,12 @@ def relative_to_root(lcov, meta):
 
 
 def main():
+    if sys.argv[1] == "--fill-branch-lines":
+        with open(sys.argv[2]) as f:
+            lcov = fill_branch_lines(f.read())
+        with open(sys.argv[2], "w") as f:
+            f.write(lcov)
+        return
     coverage_dir, out_dir = sys.argv[1], sys.argv[2]
     os.makedirs(out_dir, exist_ok=True)
     for meta_path in sorted(glob.glob(os.path.join(coverage_dir, "*", "meta.json"))):

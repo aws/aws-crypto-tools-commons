@@ -12,7 +12,7 @@ Nobody needs to run these by hand. Three workflows run every day, and the page l
 
 So a new keyring or setter on Rust main, or in a new release of another language, shows on the page the next day. The copies of `types-rust.json`, `types-others.json` and `usage.json` in `dashboard/api-examples/` are what the page shows without a token.
 
-A pull request in aws-crypto-tools-rust reads its own API in its own CI with `rust_api.py` and `compile_rust_types.py`, and uploads it as `api-types-rust`, and the merge base's as `api-types-rust-base`. The PR Review tab compares the two. Each option in `rust-api.json` has the lines of its setter (`span`), so that tab can tell which option a changed line belongs to. The types page shows a Rust pull request's API when `?pr=` or the dashboard's shared PR box names one. `?api=mpl|aws-kms-keyring` opens one API.
+A pull request in aws-crypto-tools-rust reads its own API in its own CI with `rust_api.py` and `compile_rust_types.py`, and uploads it as `api-types-rust`, and the merge base's as `api-types-rust-base`. The PR's findings comment, from `test-server-common/tools/pr_findings.py`, compares the two. Each option in `rust-api.json` has the lines of its setter (`span`), so that comment can sit on the setter of the option that changed. The types page shows a Rust pull request's API when `?pr=` or the dashboard's shared PR box names one. `?api=mpl|aws-kms-keyring` opens one API.
 
 ## What people write
 

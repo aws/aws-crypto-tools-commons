@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -96,15 +97,43 @@ public record Fuzz(int count, long seed, Path log) {
         return examples;
     }
 
+    /**
+     * The random example a test ran, found by the example's name in the test's display name, or empty for a test
+     * that ran no random example. {@link PerTestCoverage} writes it beside the lines the test ran.
+     */
+    public static Optional<Map<String, Object>> exampleIn(String displayName) {
+        if (!displayName.contains("fuzz ")) {
+            return Optional.empty();
+        }
+        synchronized (Fuzz.class) {
+            // The longest name that fits, so "fuzz 1 seed=7: x" does not match a test of "fuzz 1 seed=7: xy".
+            return MADE.entrySet().stream()
+                .filter(entry -> displayName.contains(entry.getKey()))
+                .max(Comparator.comparingInt(entry -> entry.getKey().length()))
+                .map(Map.Entry::getValue);
+        }
+    }
+
+    // Every random example made in this JVM, by name: its list, seed, number and logged value.
+    private static final Map<String, Map<String, Object>> MADE = new LinkedHashMap<>();
+
     // The dashboard reads this log to show each random value and which tests used it.
     // A test class can ask for the same list more than once, so the log can repeat a line.
     private void writeToLog(String list, int index, String what, Example<?> example) {
-        if (log == null) {
-            return;
-        }
         String value = example.value() instanceof byte[] bytes
             ? HexFormat.of().formatHex(bytes)
             : String.valueOf(example.value());
+        Map<String, Object> made = new LinkedHashMap<>();
+        made.put("list", list);
+        made.put("seed", seed);
+        made.put("index", index);
+        made.put("value", shorten(value));
+        synchronized (Fuzz.class) {
+            MADE.put(example.name(), made);
+        }
+        if (log == null) {
+            return;
+        }
         Map<String, Object> entry = new LinkedHashMap<>();
         entry.put("family", callerOutside(Fuzz.class).map(Class::getSimpleName).orElse(null));
         entry.put("list", list);

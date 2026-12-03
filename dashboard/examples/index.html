@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Examples · Crypto Tools Dashboard</title>
+<link rel="stylesheet" href="../checks.css">
+</head>
+<body class="examples-page">
+<header class="bar">
+  <h1 id="title">Examples</h1>
+  <label>Library <select id="lib"></select></label>
+  <label>Language <select id="lang"></select></label>
+  <label>PR <input type="text" id="source" placeholder="main, or paste a PR"></label>
+  <span class="from" id="from"></span>
+</header>
+<div class="page">
+  <div id="body"></div>
+</div>
+<aside class="code-pane" id="codePane"></aside>
+
+<script src="../test-servers/loader.js"></script>
+<script src="../checks.js"></script>
+<script src="../summaries/examples.js"></script>
+<script src="../code/pane.js"></script>
+<script>
+// Whether each keyring has an example, in each language: a block per library, a row per keyring and a
+// column per language. ../summaries/examples.js reads the keyrings and their example folders from
+// catalog.json, lists the folders on GitHub and matches the file names. A cell is ✓ when there is an
+// example, and a click on it opens the example in the code pane; it is ✗ when there is none. On a PR,
+// the folders in the PR's repository are read at its head, the keyrings the PR adds come first, and one
+// of those with no example is red.
+
+const $ = id => document.getElementById(id);
+const S = Checks.summaries.examples;
+
+const ui = { lib: Checks.readLibrary(), lang: Checks.readLanguage(), source: readSource(), all: Checks.readAll() };
+// datas[lib] is what the summary read for one library. scope is Checks.prScope's for a PR: undefined while
+// it is read, null on main.
+let datas = {}, loadKey = null, scope = null, scopeError = null;
+const LIBS = [...Checks.EXAMPLE_LIBRARIES];
+
+async function load() {
+  const key = ui.lib + "|" + ui.lang + "|" + ui.source;
+  if (key === loadKey) return draw();
+  loadKey = key;
+  datas = {};
+  scope = ui.source ? undefined : null;
+  scopeError = null;
+  draw();
+  if (!token()) return;
+  if (ui.source && !Checks.parsePR(ui.source)) return draw();
+  if (ui.source) {
+    // Without the PR's files, the grid shows all the code.
+    try { scope = await Checks.prScope(ui.source); } catch (e) { scopeError = e.message || String(e); scope = null; }
+    if (loadKey !== key) return;
+  }
+  for (const lib of grid().libs) {
+    const update = data => { if (loadKey === key) { datas[lib] = data; later(); } };
+    S.load(lib, ui.source, update).then(update, e => update({ lib, state: "err", error: e.message || String(e), keyrings: [], cols: {} }));
+  }
+  draw();
+}
+
+// The libraries and languages the grid shows: the libraries with keyrings in the catalog, and on a PR the
+// code it is about, or all of it when "All code" is picked.
+function grid() {
+  const g = Checks.gridOf(scope && !ui.all ? scope.all : null, ui.lib, ui.lang);
+  const impls = g.impls.filter(i => LIBS.includes(i.lib));
+  return { libs: g.libs.filter(l => LIBS.includes(l)), langs: [...new Set(impls.map(i => i.lang))].sort(), impls };
+}
+
+// The summary reports often while it loads; draw at most once a frame.
+let pending = false;
+function later() {
+  if (pending) return;
+  pending = true;
+  requestAnimationFrame(() => { pending = false; draw(); });
+}
+
+// ---------- drawing ----------
+function draw() {
+  $("from").innerHTML = Checks.sourceHtml(ui.source);
+  if (!token()) return void ($("body").innerHTML = `<div class="note">Add a GitHub token on the dashboard's Settings page.</div>`);
+  if (ui.source && !Checks.parsePR(ui.source)) return void ($("body").innerHTML = `<div class="note">That is not a pull request: use a URL, owner/repo#N, or #N for commons.</div>`);
+  const toggle = ui.source ? Checks.allToggleHtml(ui.all) : "";
+  if (scope === undefined) return void ($("body").innerHTML = toggle + `<div class="note"><i class="spin"></i>Reading what the PR changes…</div>`);
+  $("body").innerHTML = toggle + (scopeError ? `<div class="errors">Couldn't read what the PR changes: ${escHtml(scopeError)}</div>` : "") + gridHtml();
+}
+
+// One keyring's cell in one language: ✓ with the example to open, or ✗. A keyring the PR adds with no
+// example is red.
+function exampleCell(data, lib, lang, k) {
+  if (!Checks.implementationOf(lib, lang)) return { cell: { state: "empty" } };
+  const col = data && data.cols && data.cols[lang];
+  if (data && data.error) return { cell: { state: "err", text: "couldn't read", title: data.error } };
+  if (col && col.error) return { cell: { state: "err", text: "couldn't read", title: col.error } };
+  if (!col || !col.found) return { cell: { state: "load", text: "" } };
+  const files = col.found[k.feature];
+  if (!files.length) {
+    const added = (col.added || []).includes(k.feature);
+    const where = col.place.folders.length ? col.place.folders.map(d => `${d}/`).join(", ") : `${col.repo}, which has no examples folder`;
+    return { cell: { state: added ? "fail" : "zero", text: "✗", title: `No example of the ${k.name} in ${where}` + (added ? "\nThis PR adds it" : "") } };
+  }
+  return { cell: { state: "pass", text: "✓", title: files.join("\n") },
+    attrs: `data-code="${escHtml(files[0])}" data-repo="${escHtml(col.repo)}" data-sha="${escHtml(col.ref)}" data-name="${escHtml(k.name)}"` };
+}
+
+function gridHtml() {
+  const { libs, langs } = grid();
+  if (!libs.length) return `<div class="note">${ui.source ? "This PR changes none of the code that has examples." : "No examples of this library in this language."}</div>`;
+  const blocks = libs.map(lib => {
+    const data = datas[lib];
+    const keyrings = data && data.keyrings && data.keyrings.length ? data.keyrings : [];
+    if (!keyrings.length) return { lib, rows: [{ label: "Keyrings", cells: langs.map(lang => ({ cell: Checks.implementationOf(lib, lang) ? { state: data && data.error ? "err" : "load", text: data && data.error ? "couldn't read" : "", title: data && data.error } : { state: "empty" } })) }] };
+    const row = k => ({ label: k.name, title: k.feature, cells: langs.map(lang => exampleCell(data, lib, lang, k)) });
+    // On a PR, the keyrings it adds in any language shown come first.
+    const added = new Set(langs.flatMap(lang => (data.cols[lang] && data.cols[lang].added) || []));
+    if (!ui.source || !added.size) return { lib, rows: keyrings.map(row) };
+    return { lib, rows: [{ heading: "This PR adds" }, ...keyrings.filter(k => added.has(k.feature)).map(row),
+      { heading: "Other keyrings" }, ...keyrings.filter(k => !added.has(k.feature)).map(row)] };
+  });
+  return Checks.gridHtml({ langs, lang: ui.lang, named: libs.length > 1 || !ui.lib, blocks });
+}
+
+// ---------- events ----------
+function pick(lib, lang) {
+  ui.lib = lib; $("lib").value = lib; Checks.writeLibrary(lib);
+  ui.lang = lang; $("lang").value = lang; Checks.writeLanguage(lang);
+  load();
+}
+$("body").addEventListener("click", e => {
+  const t = e.target.closest('[data-toggle="all"]');
+  if (t) { ui.all = Checks.pickAll(t); draw(); }
+});
+Checks.gridClicks($("body"), { pickLang: lang => pick(ui.lib, lang), pickLib: lib => pick(lib, ui.lang) });
+$("source").addEventListener("change", () => {
+  ui.source = $("source").value.trim();
+  writeSource(ui.source);
+  load();
+});
+// A ✓ cell opens its example in the code pane. An example has no check results, so its lines have no marks.
+// The pane's note names the keyring of the cell that was clicked; the file's name over it links to the
+// file at the commit it was read at.
+let clicked = "";
+$("body").addEventListener("click", e => { const td = e.target.closest("td[data-code]"); if (td) clicked = td.dataset.name; }, true);
+CodePane.attach($("body"), $("codePane"), () => ({ marks: new Map(), changed: null, note: `${escHtml(clicked)} example` }));
+Checks.libraryBox($("lib"), lib => { ui.lib = lib; load(); }, LIBS);
+Checks.languageBox($("lang"), lang => { ui.lang = lang; load(); });
+$("source").value = ui.source;
+load();
+</script>
+</body>
+</html>

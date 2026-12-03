@@ -32,11 +32,11 @@ findings.json:
   A finding:
   {"key", "check", "kind", "level", "file", "line", "end_line", "side", "title", "what", "why": [<sentence>],
    "fix", "evidence": {...}, "patch": [<old line>, <new line>] or null, "rerun": [<shell command>],
-   "suggestion": <replacement for the line> or null, "links": {"dashboard", "ci", "ci_name"}}
+   "suggestion": <replacement for the line> or null, "links": {"dashboard", "ci", "ci_name", "code"?}}
   level is "block" for a gap in testing, which a required check fails on too, and "warn" for a note
   for the reviewer, on a change to the public API. file and line are null for a finding about no one
   line, such as a failed test server case. end_line is the last line of a finding on several lines,
-  such as the code a duvet test never reaches, or else null. side is "RIGHT" for a line of the head
+  such as the code a duvet test never reaches or a run of lines no test runs, or else null. side is "RIGHT" for a line of the head
   commit and "LEFT" for a removed line. key stays the same for the same finding after a push, so its
   comment is found again. links.ci is the check run the finding comes from, named ci_name, or else
   the workflow run.
@@ -55,6 +55,7 @@ import re
 import subprocess
 import sys
 import time
+import tomllib
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -66,7 +67,6 @@ DASHBOARD = "https://aws.github.io/aws-crypto-tools-commons/"
 MARKER = "<!-- pr-findings "
 CACHE = Path(os.environ.get("PR_FINDINGS_CACHE", Path.home() / ".cache" / "pr-findings"))
 FAILED_CHECK = {"failure", "timed_out", "cancelled", "action_required", "startup_failure", "stale"}
-BAD_MUTANT = {"survived", "not_covered"}
 CODE_FILE = re.compile(r"\.(rs|java|kt|go|cs|py|ts|js|mjs|c|h|cc|cpp|hpp|dfy)$")
 # A line in a test or an example that no test runs is not a gap in testing.
 TEST_FILE = re.compile(r"(^|/)(tests?|benches|examples)/|_tests?\.rs$|Tests?\.java$|\.test\.js$")
@@ -74,7 +74,7 @@ TEST_FILE = re.compile(r"(^|/)(tests?|benches|examples)/|_tests?\.rs$|Tests?\.ja
 SUMMARY_CHECKS = re.compile(r"^pr-ci-all-required$|^PR findings\b", re.I)
 # The checks that findings come from. A findings comment of another check is from an older version of
 # this script, and is hidden.
-CHECKS = {"checks", "lines", "branches", "mutation", "reach", "servers", "fuzz", "conformance", "api"}
+CHECKS = {"checks", "lines", "branches", "mutation", "reach", "servers", "fuzz", "conformance", "api", "examples"}
 # The names of the check runs that some checks read their results from; {folder} is the project's folder.
 CHECK_RUNS = {
     "lines": r"^Patch coverage \({folder}\)( /|$)",
@@ -125,8 +125,12 @@ class GitHub:
                 break
             except urllib.error.HTTPError as e:
                 if e.code == 302 and raw:
-                    with urllib.request.urlopen(e.headers["Location"], timeout=600) as res:
-                        return res.read()
+                    # The artifact's storage can refuse too, such as a 503 when the account's egress runs out.
+                    try:
+                        with urllib.request.urlopen(e.headers["Location"], timeout=600) as res:
+                            return res.read()
+                    except urllib.error.HTTPError as stored:
+                        raise RuntimeError(f"artifact storage {stored.code} for {path}: {stored.reason}") from None
                 if e.code >= 500 and attempt < 3:
                     time.sleep(2 ** attempt)
                     continue
@@ -469,9 +473,12 @@ def mutant_words(m, text, n_tests):
 def leaf_conditions(text):
     """The conditions of an if or while on this line, left to right, split at && and || at any depth."""
     got = re.search(r"\b(?:if|while)\s+(.*?)\s*\{?\s*$", text)
-    if not got:
-        return None
-    expr, out, depth, start, i = got[1], [], 0, 0, 0
+    return split_leaves(got[1]) if got else None
+
+
+def split_leaves(expr):
+    """The conditions of a boolean expression, left to right, split at && and || at any depth."""
+    out, depth, start, i = [], 0, 0, 0
     while i < len(expr):
         c = expr[i]
         if c in "([":
@@ -497,23 +504,71 @@ def leaf_conditions(text):
     return leaves
 
 
-def branch_words(text, ids):
-    """Which side of which condition no test takes, from the line's BRDA counts.
+LET_ELSE = re.compile(r"^let\s+(.+?)\s*=(?!=)\s*(.+?)\s+else\s*\{$")
+IF_LET = re.compile(r"^(?:\}\s*else\s+)?(?:if|while)\s+let\s+(.+?)\s*=(?!=)\s*(.+?)\s*\{$")
+GUARD = re.compile(r"^(?!if\b|while\b|\})(.+?)\s+if\s+(.+?)\s*=>")
+COMPARE = re.compile(r"\s(==|!=|<=|>=|<|>)\s|&&|\|\|")
 
-    llvm-cov writes two counts per condition, the true side first, with branch numbers 2k and 2k+1.
+
+def bare_condition(text):
+    """The boolean expression a line is, like a tail expression or `return a > b;`, or None.
+
+    A line with a closure, like `.all(|k| a && b)`, is left out: its parts are not the line's branches.
     """
-    missed = [k for k, taken in sorted(ids.items(), key=lambda kv: [int(x) for x in kv[0].split(",")]) if not taken]
-    leaves = leaf_conditions(text or "")
+    expr = re.sub(r"^(?:return\s+|&&\s*|\|\|\s*)", "", text).rstrip(";,").strip()
+    if re.match(r"(?:let|if|while|match|for|fn|pub)\b", expr) or expr.endswith("{"):
+        return None
+    if re.search(r"(?<!\|)\|(?!\|)", expr) or not COMPARE.search(expr):
+        return None
+    return expr
+
+
+def branch_parts(text, ids):
+    """[(what no test does, the test to add)] for each side no test takes, from the line's BRDA counts.
+
+    llvm-cov writes two counts per condition, with branch numbers 2k and 2k+1. The first is the true
+    side, and for `let ... else` and `if let` it is the side where the value matches the pattern.
+    """
+    order = sorted(ids.items(), key=lambda kv: [int(x) for x in kv[0].split(",")])
+    missed = [[int(x) for x in k.split(",")] for k, taken in order if not taken]
     blocks = sorted({int(k.split(",")[0]) for k in ids})
-    out = []
-    for k in missed:
-        block, branch = (int(x) for x in k.split(","))
-        side = "true" if branch % 2 == 0 else "false"
-        if leaves and len(leaves) == len(blocks):
-            out.append(f"No test makes `{leaves[blocks.index(block)]}` {side}.")
-        else:
-            out.append(f"No test takes branch {branch + 1} of {len(ids)} on this line.")
-    return out
+    line = (text or "").strip()
+    let = LET_ELSE.match(line) or IF_LET.match(line)
+    if let and len(blocks) == 1:
+        pat, expr = let[1], let[2]
+        out = []
+        for _, branch in missed:
+            if branch % 2 == 0:
+                out.append((f"No test gets `{expr}` to match `{pat}`.", f"Add a test where `{expr}` matches `{pat}`."))
+            elif LET_ELSE.match(line):
+                out.append((f"No test reaches the `else`: `{expr}` always matches `{pat}`.",
+                            f"Add a test where `{expr}` doesn't match `{pat}`."))
+            else:
+                out.append((f"No test gets `{expr}` to not match `{pat}`.",
+                            f"Add a test where `{expr}` doesn't match `{pat}`."))
+        return out
+    guard = GUARD.match(line)
+    if guard:
+        leaves = split_leaves(guard[2])
+    elif re.search(r"\b(?:if|while)\s", line):
+        leaves = leaf_conditions(line)
+    else:
+        expr = bare_condition(line)
+        leaves = split_leaves(expr) if expr else None
+    if leaves and len(leaves) == len(blocks):
+        out = []
+        for block, branch in missed:
+            leaf, side = leaves[blocks.index(block)], "true" if branch % 2 == 0 else "false"
+            out.append((f"No test makes `{leaf}` {side}.", f"Add a test where `{leaf}` is {side}."))
+        return out
+    some = "one" if len(missed) == 1 else str(len(missed))
+    return [(f"No test takes {some} of the {len(ids)} ways through this line.",
+             "Add a test for each way through this line.")]
+
+
+def branch_words(text, ids):
+    """What no test does on this line, one sentence for each side no test takes."""
+    return [what for what, _ in branch_parts(text, ids)]
 
 
 # ---------- the public API ----------
@@ -550,24 +605,13 @@ def type_rows(types, api, option):
 
 
 def option_words(types, rules, api, option):
-    """Sentences about how callers pass an option: the call counts, the types that need more than one call,
-    and the rules it breaks."""
+    """The rule an option breaks, as one sentence in a list, or an empty list."""
     key, rows = type_rows(types, api, option)
-    if not rows:
-        return []
-    n = collections.Counter("none" if r.get("calls") is None else min(r["calls"], 2) for r in rows)
-    out = [f"Of {plural(len(rows), 'type')} a caller may hold, {n[0]} pass as is, {n[1]} need one call, "
-           f"{n[2]} need more, and {n['none']} have no fix."]
-    many = [r for r in rows if r.get("calls") is not None and r["calls"] >= 2]
-    if many:
-        shown = "; ".join(f"`{r['type']}`: `{r['code']}`" for r in many[:3])
-        out.append(f"More than one call: {shown}.")
     rule = (rules or {}).get("rules", {}).get(key)
-    if rule:
-        bad = sorted({r["kind"] for r in rows if r.get("calls") == 0 and r.get("kind") in rule.get("refuse", [])})
-        if bad:
-            out.append(f"It takes {', '.join(bad)} as is, but the rule says: {rule.get('why', '')}")
-    return out
+    if not rows or not rule:
+        return []
+    bad = sorted({r["kind"] for r in rows if r.get("calls") == 0 and r.get("kind") in rule.get("refuse", [])})
+    return [f"It takes {', '.join(bad)} as is, but the rule says: {rule.get('why', '')}"] if bad else []
 
 
 # ---------- the pull request ----------
@@ -784,7 +828,8 @@ class PR:
             crate = art["name"][len("smithy-conformance-"):]
             self.read["smithy conformance"].append(f"{crate} {result[1] if result else '?'}")
             self.conformance.append({"crate": crate, "result": result[1] if result else None,
-                                     "open": [f for f in findings if f.get("status") not in ("accepted", "deferred")]})
+                                     "open": [f for f in findings if f.get("status") not in ("accepted", "deferred")],
+                                     "documented": [f for f in findings if f.get("status") in ("accepted", "deferred")]})
 
     def _read_api(self):
         """rust-api.json and types-rust.json at the head commit, and rust-api.json at the merge base."""
@@ -841,14 +886,14 @@ class PR:
     def excluded(self, file):
         return TEST_FILE.search(file) or any(fnmatch.fnmatch(file, g) for g in self.excludes)
 
-    def dashboard(self, base, file=None, line=None):
-        """The PR Review tab on this PR, at file:line; base may carry a query of its own, such as ?ref=."""
+    def dashboard(self, base, kind=None):
+        """The dashboard page of a finding's check, or All checks, with this PR in its PR box; base may carry
+        a query of its own, such as ?ref=."""
         url = urllib.parse.urlsplit(base)
         query = dict(urllib.parse.parse_qsl(url.query))
         query["pr"] = f"{self.repo}#{self.n}"
-        if file:
-            query["line"] = f"{file}:{line}"
-        return urllib.parse.urlunsplit(url._replace(query=urllib.parse.urlencode(query, safe="/:"), fragment="pr-review"))
+        page = next((p for k, p in DASHBOARD_PAGES if kind and re.match(k, kind)), "all-checks")
+        return urllib.parse.urlunsplit(url._replace(query=urllib.parse.urlencode(query, safe="/:"), fragment=page))
 
     def ci_url(self, check=None):
         if check:
@@ -913,16 +958,116 @@ class PR:
 
 # ---------- finding ----------
 
+# Each kind of finding's page on the dashboard, by the start of its kind.
+DASHBOARD_PAGES = [("line-", "line-coverage"), ("branch-", "branch-coverage"), ("mutant-", "mutation"),
+                   ("duvet-test-", "duvet-test-reach"), ("test-server-", "test-servers"), ("fuzz-", "fuzz"),
+                   ("conformance-", "smithy-conformance"), ("api-", "api-types"), ("example-", "examples")]
+
+
 def finding(check, kind, level, title, what, file=None, line=None, side="RIGHT", why=(), fix=None, evidence=None,
             rerun=(), patch=None, suggestion=None, key_parts=(), end_line=None):
     # The comments of a check missing from CHECKS are hidden as outdated.
     assert check in CHECKS, check
-    parts = [check, kind, file or ""] + [str(p) for p in key_parts]
-    return {"key": hashlib.sha256("\u0000".join(parts).encode()).hexdigest()[:16], "check": check, "kind": kind,
+    return {"key": key_of(check, kind, file, key_parts), "check": check, "kind": kind,
             "level": level, "file": file, "line": line, "end_line": end_line if end_line and end_line > line else None,
             "side": side, "title": title, "what": what,
             "why": [w for w in why if w], "fix": fix, "evidence": evidence or {}, "patch": patch,
             "rerun": list(rerun), "suggestion": suggestion, "links": {}}
+
+
+def key_of(check, kind, file, key_parts):
+    parts = [check, kind, file or ""] + [str(p) for p in key_parts]
+    return hashlib.sha256("\u0000".join(parts).encode()).hexdigest()[:16]
+
+
+# A line that holds no code of its own: blank, a comment, or only closing brackets like `)` or `};`.
+FILLER = re.compile(r"^\s*[()\[\]{};,]*\s*(//.*)?$")
+UNTESTED = ("line-not-run", "mutant-not-covered")
+
+
+def merge_untested(pr, found):
+    """The findings, with each run of untested lines in one file made one finding.
+
+    A mutant on a line no test runs is counted in that line's finding. Two untested lines of one kind
+    are next to each other when only filler lines sit between them, and one comment can span them.
+    """
+    lines = {(f["file"], f["line"]): f for f in found if f["kind"] == "line-not-run"}
+    rest, untested = [], []
+    for f in found:
+        into = lines.get((f["file"], f["line"])) if f["kind"] == "mutant-not-covered" else None
+        if into:
+            into["evidence"].setdefault("mutants", []).extend(f["evidence"]["mutants"])
+        else:
+            (untested if f["kind"] in UNTESTED else rest).append(f)
+    merged = []
+    for f in sorted(untested, key=lambda f: (f["kind"], f["file"], f["line"])):
+        prev = merged[-1] if merged else None
+        if prev and (prev["kind"], prev["file"]) == (f["kind"], f["file"]) \
+                and next_to(pr, f["file"], prev["end_line"] or prev["line"], f["line"]):
+            prev["end_line"] = f["line"]
+            if f["evidence"].get("mutants"):
+                prev["evidence"].setdefault("mutants", []).extend(f["evidence"]["mutants"])
+        else:
+            merged.append(f)
+    for f in merged:
+        first, last = f["line"], f["end_line"] or f["line"]
+        ran = any(pr.run_state(f["file"], n) == "run" for n in range(first, last + 1))
+        f["title"], f["what"], f["fix"] = untested_words(f["kind"], first, last, len(f["evidence"].get("mutants", [])), ran)
+        if last > first:
+            text = [(pr.line_text(f["file"], n) or "").strip() for n in (first, last)]
+            f["key"] = key_of(f["check"], f["kind"], f["file"], text)
+    # When no test reaches the `else` of a `let ... else`, that is why the lines of the `else` never run:
+    # one comment over both says it once.
+    starts = {(f["file"], f["line"]): f for f in merged if f["kind"] == "line-not-run"}
+    for b in rest:
+        if b["kind"] != "branch-not-taken" or not LET_ELSE.match((pr.line_text(b["file"], b["line"]) or "").strip()):
+            continue
+        body = next((f for (file, n), f in starts.items() if file == b["file"] and n > b["line"]
+                     and next_to(pr, file, b["line"], n)), None)
+        if not body:
+            continue
+        last = body["end_line"] or body["line"]
+        b["end_line"] = last
+        b["why"].append(f"So line {body['line']} never runs." if last == body["line"]
+                        else f"So lines {body['line']}–{last} never run.")
+        mutants = body["evidence"].get("mutants", [])
+        if mutants:
+            b["evidence"]["mutants"] = mutants
+            b["why"].append(f"{plural(len(mutants), 'mutant')} there can't be caught.")
+        merged.remove(body)
+        del starts[(body["file"], body["line"])]
+    return rest + merged
+
+
+def next_to(pr, file, a, b):
+    """Whether lines a and b of file have only filler between them, and one comment can span a to b."""
+    return (all(pr.commentable(file, n) for n in range(a, b + 1))
+            and all(FILLER.match(pr.line_text(file, n) or "") for n in range(a + 1, b)))
+
+
+def untested_words(kind, first, last, mutants, ran=False):
+    """(title, what, fix) of a finding on lines first to last that no test runs, with mutants on them.
+
+    ran says line coverage saw some test run one of the lines, which the mutation run's tests did not."""
+    many = last > first
+    title = "No test runs these lines" if many else "No test runs this line"
+    if not mutants:
+        what = title + "."
+    elif kind == "line-not-run":
+        where = f"lines {first}–{last}" if many else "this line"
+        what = f"No test runs {where}, so {plural(mutants, 'mutant')} there can't be caught."
+    elif not ran:
+        whose = "these lines, so their" if many else "this line, so its"
+        what = f"No test runs {whose} {plural(mutants, 'mutant')} can't be caught."
+    else:
+        title = "Mutants no test checks"
+        where = "these lines, so their" if many else "this line, so its"
+        what = f"The tests that mutation testing ran never reach {where} {plural(mutants, 'mutant')} can't be caught."
+        fix = ("Add a test to this crate that runs these lines." if many else "Add a test to this crate that runs this line.")
+        return title, what, fix
+    fix = ("Add a test that runs these lines, or delete them if nothing can." if many
+           else "Add a test that runs this line, or delete it if nothing can.")
+    return title, what, fix
 
 
 def project_of(file):
@@ -978,9 +1123,10 @@ def build_findings(pr, dashboard=DASHBOARD):
     out += reach_findings(pr)
     out += server_findings(pr)
     out += conformance_findings(pr)
+    out += documented_findings(pr)
     out += api_findings(pr)
-    unrun = {(f["file"], f["line"]) for f in out if f["kind"] == "line-not-run"}
-    out = [f for f in out if not (f["kind"] == "mutant-not-covered" and (f["file"], f["line"]) in unrun)]
+    out += example_findings(pr)
+    out = merge_untested(pr, out)
     # Two findings can have the same key, such as two `//= type=implication` lines in one file.
     # Numbering them in line order keeps each key the same after a push that moves both.
     seen = collections.Counter()
@@ -998,7 +1144,7 @@ def build_findings(pr, dashboard=DASHBOARD):
             and not pr.api and pr.repo.endswith("/aws-crypto-tools-rust"):
         pr.missing.append("API types")
     for f in out:
-        f["links"]["dashboard"] = pr.dashboard(dashboard, f["file"], f["line"])
+        f["links"]["dashboard"] = pr.dashboard(dashboard, f["kind"])
         if not f["links"].get("ci"):
             check = pr.check_of(f)
             f["links"]["ci"] = check["html_url"] if check else pr.ci_url()
@@ -1011,6 +1157,7 @@ def check_findings(pr):
     for c in pr.checks:
         if c.get("conclusion") in FAILED_CHECK and not SUMMARY_CHECKS.search(c["name"]):
             f = finding("checks", "check-failed", "block", "Check failed", f"`{c['name']}` failed.",
+                        fix="Open the check's log to see why it failed.",
                         key_parts=[c["name"]], evidence={"conclusion": c["conclusion"]})
             f["links"]["ci"], f["links"]["ci_name"] = c.get("html_url"), c["name"].split(" / ")[0]
             out.append(f)
@@ -1033,16 +1180,17 @@ def line_findings(pr):
                 above = next((n for n in range(line - 1, max(0, line - 12), -1) if pr.run_state(file, n) == "run"), None)
                 tests = pr.tests_at(file, above) if above else []
                 out.append(finding("lines", "line-not-run", "block", "No test runs this line", "No test runs this line.",
-                                   file, line, fix="Add a test that runs this line, or remove it if nothing can.",
+                                   file, line,
                                    evidence={"above": above, "tests_above": [t["name"] for t in tests[:10]]},
                                    rerun=coverage_rerun(pr, file), key_parts=[text.strip()]))
             elif state == "run":
                 ids = pr.branches.get(file, {}).get(line, {})
                 missed = [k for k, t in ids.items() if not t]
                 if missed:
+                    parts = branch_parts(text, ids)
                     out.append(finding("branches", "branch-not-taken", "block", "Untested branch",
-                                       " ".join(branch_words(text, ids)), file, line,
-                                       fix="Add a test that takes the missing branch.",
+                                       " ".join(w for w, _ in parts), file, line,
+                                       fix=" ".join(f for _, f in parts),
                                        evidence={"branches": ids, "tests_count": len(pr.tests_at(file, line))},
                                        rerun=coverage_rerun(pr, file), key_parts=[text.strip()]))
     return out
@@ -1055,18 +1203,19 @@ def mutant_findings(pr):
             text = pr.line_text(file, line)
             caught = sorted({m["killed_by"] for m in mutants if m.get("killed_by")})
             tests = pr.tests_at(file, line)
-            for m in (m for m in mutants if m["status"] in BAD_MUTANT):
+            # The mutants on a line no test runs get one finding for the line. untested_words writes its
+            # text once the findings on lines next to it are merged.
+            unrun = [m["description"] for m in mutants if m["status"] == "not_covered"]
+            if unrun:
+                out.append(finding("mutation", "mutant-not-covered", "block", "No test runs this line", "", file,
+                                   line, evidence={"mutants": unrun}, key_parts=[(text or "").strip()]))
+            for m in (m for m in mutants if m["status"] == "survived"):
                 n = m.get("tests_run") or len(tests)
-                if m["status"] == "not_covered":
-                    what, why, fix = (f"No test runs this line, so none can catch `{m['description']}`.", None,
-                                      "Add a test that runs this line.")
-                else:
-                    what, why, fix = mutant_words(m, text, n)
+                what, why, fix = mutant_words(m, text, n)
                 new = mutated_line(text, m) if text else None
                 p = project_of(file)
                 rerun = [f'cd "$RUST/{p}" && cargo test{feature_flags(p)}']
-                out.append(finding("mutation", "mutant-" + m["status"].replace("_", "-"), "block",
-                                   "Mutant survived" if m["status"] == "survived" else "Mutant on an untested line",
+                out.append(finding("mutation", "mutant-survived", "block", "Mutant survived",
                                    what, file, line, why=[why] if why else [], fix=fix,
                                    evidence={"mutant": {k: m.get(k) for k in ("description", "kind", "function",
                                                                               "column", "status", "tests_run")},
@@ -1151,18 +1300,170 @@ def server_findings(pr):
     return out
 
 
+CONFORMANCE_FIX = ("Change it to match the model, or record why it differs as a `[[deviation]]` in "
+                   "`scripts/smithy-conformance/config.toml`.")
+
+
 def conformance_findings(pr):
+    """A blocking finding for each open or proposed difference from the Smithy model, at most 30 per crate.
+
+    The Smithy conformance tool (aws-crypto-tools-rust scripts/smithy-conformance) writes findings.json.
+    A finding's `source` names the Rust file and lines it is about, and the comment goes on the first of
+    those lines the PR's diff can take one on, else on no line. Its `model` holds the model shape's text
+    (`structure X {\\n  member: Target\\n}`) and the model file, which the comment shows beside the Rust code.
+    """
     out = []
     for c in pr.conformance:
         for item in c["open"][:30]:
-            out.append(finding("conformance", "conformance-open", "block", "Smithy conformance",
-                               f"{c['crate']}: {item.get('message', item.get('id'))}",
-                               why=[f"Observed `{item.get('observed')}`, expected `{item.get('expected')}`."
-                                    if item.get("observed") else None],
-                               fix="Make the code match the Smithy model.",
-                               evidence={k: item.get(k) for k in ("id", "check", "subject", "where", "status")},
+            src = item.get("source") or {}
+            file, line = None, None
+            if src.get("file") and src.get("line"):
+                line = next((n for n in range(src["line"], (src.get("end_line") or src["line"]) + 1)
+                             if pr.commentable(src["file"], n)), None)
+                file = src["file"] if line else None
+            model = item.get("model") or {}
+            model_line, rust_line = conformance_lines(item)
+            # Older tool output has no `model`; then the block shows the Rust type the model maps to.
+            label = "the model" if model.get("shape") else "the Rust type the model wants"
+            why = [f"```\n// {label}:\n{model_line}\n// the Rust code:\n{rust_line}\n```" if model_line else None]
+            url = model_url(model)
+            if url:
+                why.append(f"[The model's definition]({url})")
+            out.append(finding("conformance", "conformance-open", "block", "Differs from the Smithy model",
+                               conformance_what(item, model_line), file, line, why=why, fix=CONFORMANCE_FIX,
+                               evidence={k: item.get(k) for k in ("id", "check", "subject", "where", "status",
+                                                                  "source")},
                                rerun=[f'cd "$RUST" && python3 scripts/smithy-conformance/conform.py --crate {c["crate"]}'],
                                key_parts=[c["crate"], item.get("id")]))
+    return out
+
+
+def conformance_lines(item):
+    """(model line, Rust line) for one conformance finding, shown one above the other.
+
+    The model line is the member line of the finding's model shape (or the whole shape when it names no
+    member), else the type the model expects. The Rust line is the Rust member with the type it has.
+    """
+    shape = (item.get("model") or {}).get("shape") or ""
+    inner = [x.strip() for x in shape.split("\n")[1:-1] if x.strip() and x.strip() != "..."]
+    model_line = inner[0] if len(inner) == 1 else shape or item.get("expected") or ""
+    member, observed = item.get("rust_member") or "", item.get("observed") or ""
+    if not observed:
+        rust_line = f"// no {member} on {item.get('rust_type')}" if member else f"// no {item.get('rust_type')}"
+    elif item.get("check") in ("getter_type", "member_type", "member_required", "list_getter_option",
+                               "operation_output"):
+        rust_line = f"{member}() -> {observed}"
+    elif member:
+        rust_line = f"{member}({observed})"
+    else:
+        rust_line = observed
+    return model_line, rust_line
+
+
+def conformance_what(item, model_line):
+    """One plain sentence: what the Rust code does and what the model says."""
+    member, observed = item.get("rust_member"), item.get("observed")
+    target = model_line.split(": ", 1)[1] if ": " in model_line and "\n" not in model_line else None
+    if member and observed and target:
+        verb = "returns" if item.get("check") in ("getter_type", "member_type", "operation_output") else "takes"
+        return f"`{member}` {verb} `{observed}`; the model says `{target}`."
+    # The tool's message names model shapes as `namespace#Shape`; the shape name alone reads plainer.
+    message = re.sub(r"\b\w+#(\w+)", r"\1", item.get("message") or item.get("id") or "")
+    return message.rstrip(".") + "."
+
+
+def model_url(model):
+    """A GitHub link to the model line, when the finding says which repo, ref and file declare it."""
+    if not all(model.get(k) for k in ("repo", "ref", "file")) or "github.com/" not in model["repo"]:
+        return None
+    base = model["repo"].removesuffix(".git").rstrip("/")
+    return f"{base}/blob/{model['ref']}/{model['file']}" + (f"#L{model['line']}" if model.get("line") else "")
+
+
+CONFORMANCE_CONFIG = "scripts/smithy-conformance/config.toml"
+# The config.toml entries that each record one place where the Rust API differs from the model on purpose.
+DOCUMENTED = ("deviation", "rename", "out_of_scope")
+TOML_HEADER = re.compile(r"^\s*\[\[?\s*([\w.]+)\s*\]\]?\s*(#.*)?$")
+TOML_KEY = re.compile(r"^\s*(id|shape)\s*=")
+DOCUMENTED_FIX = "Check that this reason holds before merging: the Rust API will differ from the model here."
+
+
+def config_entries(text):
+    """The [[deviation]], [[rename]] and [[out_of_scope]] entries of a config.toml, in file order.
+
+    Each is {"kind", "key", "start", "end", "key_line", "fields"}: start is the entry's header line, end
+    its last line before the next header (leaving out blank and comment lines), key its `id` or `shape`,
+    and key_line the line that sets it. tomllib reads the fields; the n-th header of a kind is the n-th
+    table of that kind. A header-like line inside a multi-line string is not a header.
+    """
+    try:
+        data = tomllib.loads(text or "")
+    except tomllib.TOMLDecodeError:
+        return []
+    lines, heads, quote = (text or "").split("\n"), [], None
+    for n, line in enumerate(lines, 1):
+        head = TOML_HEADER.match(line) if quote is None else None
+        if head:
+            heads.append((n, head[1] if line.lstrip().startswith("[[") else None))
+        for q in re.findall(r"'''|\"\"\"", line):
+            quote = q if quote is None else None if q == quote else quote
+    out, seen = [], collections.Counter()
+    for i, (start, kind) in enumerate(heads):
+        if kind not in DOCUMENTED:
+            continue
+        tables = data.get(kind) if isinstance(data.get(kind), list) else []
+        fields = tables[seen[kind]] if seen[kind] < len(tables) else {}
+        seen[kind] += 1
+        end = heads[i + 1][0] - 1 if i + 1 < len(heads) else len(lines)
+        while end > start and re.match(r"^\s*(#.*)?$", lines[end - 1]):
+            end -= 1
+        key_line = next((n for n in range(start, end + 1) if TOML_KEY.match(lines[n - 1])), start)
+        out.append({"kind": kind, "key": fields.get("id") or fields.get("shape"), "start": start, "end": end,
+                    "key_line": key_line, "fields": fields})
+    return out
+
+
+def documented_findings(pr):
+    """A note for each documented difference from the Smithy model that the PR adds or changes.
+
+    An entry of scripts/smithy-conformance/config.toml counts when a line the PR adds falls inside it.
+    It is new when the merge base has no entry of its kind with its `id` or `shape`, and changed when
+    that entry's fields differ; an entry whose fields stay the same, such as one whose header line the
+    diff shows as added, gets nothing. The note goes on the entry's `id` or `shape` line. When the
+    conformance tool's results name a Rust line that the entry covers, the note links to that line.
+    """
+    added = set(pr.changed(CONFORMANCE_CONFIG))
+    if not added:
+        return []
+    before = {(e["kind"], e["key"]): e["fields"] for e in config_entries(pr.base_text(CONFORMANCE_CONFIG))}
+    code = {}
+    for c in pr.conformance:
+        for item in c.get("documented", []):
+            # `deviation` holds the entry's id; `documented` holds the entry's fields, or its id in older output.
+            src, doc = item.get("source") or {}, item.get("documented")
+            doc = (doc.get("id") or doc.get("shape")) if isinstance(doc, dict) else doc
+            for key in (item.get("deviation"), doc):
+                if isinstance(key, str) and src.get("file") and src.get("line"):
+                    code.setdefault(key, f"https://github.com/{pr.repo}/blob/{pr.head}/{src['file']}#L{src['line']}")
+    out = []
+    for e in config_entries(pr.text(CONFORMANCE_CONFIG)):
+        if not e["key"] or not added & set(range(e["start"], e["end"] + 1)):
+            continue
+        was = before.get((e["kind"], e["key"]))
+        if was == e["fields"]:
+            continue
+        line = next((n for n in [e["key_line"], *range(e["start"], e["end"] + 1)]
+                     if pr.commentable(CONFORMANCE_CONFIG, n)), None)
+        reason = (e["fields"].get("reason") or "").strip()
+        what = (e["fields"].get("what_differs") or reason or e["key"]).strip()
+        title = ("New" if was is None else "Changed") + " documented difference from the Smithy model"
+        f = finding("conformance", "conformance-documented", "warn", title, what.rstrip(".") + ".",
+                    CONFORMANCE_CONFIG if line else None, line, why=[f"Reason: {reason}" if reason else None],
+                    fix=DOCUMENTED_FIX, evidence={"entry": e["kind"], "id": e["key"], "new": was is None},
+                    key_parts=[e["kind"], e["key"]])
+        if code.get(e["key"]):
+            f["links"]["code"] = code[e["key"]]
+        out.append(f)
     return out
 
 
@@ -1179,12 +1480,13 @@ def api_findings(pr):
         return (span["file"], span["line"]) if span and pr.commentable(span["file"], span["line"], side) else (None, None)
 
     for a in d["added"]:
-        why = [f"`{o['name']}` takes `{o.get('takes')}`. " + " ".join(option_words(types, rules, a, o))
-               for o in a.get("options", [])]
         file, line = at(a.get("span"))
         if not file and a.get("options"):
             file, line = at(a["options"][0].get("span"))
-        out.append(finding("api", "api-new", "warn", "New API", f"New API: {a['name']}.", file, line, why=why,
+        n = len(a.get("options", []))
+        how = "pass its option" if n == 1 else f"pass its {n} options" if n else "use it"
+        out.append(finding("api", "api-new", "warn", "New API", f"New API: {a['name']}.", file, line,
+                           fix=f"Check how callers {how} on the dashboard's API types page.",
                            evidence={"lib": a["lib"], "api": a["id"]}, rerun=rerun, key_parts=[a["lib"], a["id"]]))
     for row in d["options_added"] + d["options_changed"]:
         a, o, was = row["api"], row["option"], row["was"]
@@ -1193,18 +1495,106 @@ def api_findings(pr):
         file, line = at(o.get("span"))
         out.append(finding("api", "api-option-changed" if was else "api-option-new", "warn",
                            "API option changed" if was else "New API option", what, file, line,
-                           why=option_words(types, rules, a, o), evidence={"lib": a["lib"], "api": a["id"]},
+                           why=option_words(types, rules, a, o),
+                           fix="Check how callers pass it on the dashboard's API types page.",
+                           evidence={"lib": a["lib"], "api": a["id"]},
                            rerun=rerun, key_parts=[a["lib"], a["id"], o["name"], o.get("takes")]))
     for row in d["options_removed"]:
         a, o = row["api"], row["option"]
         file, line = at(o.get("span"), "LEFT")
         out.append(finding("api", "api-option-removed", "warn", "API option removed",
                            f"`{o['name']}` is gone from the {a['name']}.", file, line, side="LEFT",
+                           fix="Check that no caller needs it.",
                            evidence={"lib": a["lib"], "api": a["id"]}, key_parts=[a["lib"], a["id"], o["name"]]))
     for a in d["removed"]:
         file, line = at(a.get("span"), "LEFT")
         out.append(finding("api", "api-removed", "warn", "API removed", f"The {a['name']} is gone.", file, line,
-                           side="LEFT", evidence={"lib": a["lib"], "api": a["id"]}, key_parts=[a["lib"], a["id"]]))
+                           side="LEFT", fix="Check that no caller needs it.",
+                           evidence={"lib": a["lib"], "api": a["id"]}, key_parts=[a["lib"], a["id"]]))
+    return out
+
+
+# The dashboard's list of keyrings and where each language's examples are. The Examples page reads the same file.
+EXAMPLES_CATALOG = Path(__file__).resolve().parents[2] / "dashboard" / "examples" / "catalog.json"
+
+
+def example_findings(pr, catalog=None, servers=None):
+    """A blocking finding for each keyring the PR turns on in a test server with no example of it.
+
+    The PR turns a keyring on when its test server feature is in the server's feature-config.json
+    supportedFeatures at the head and not at the merge base. The test servers are in commons
+    <product>/test-server/config/server-config.json, and the keyrings and their example folders in
+    EXAMPLES_CATALOG, which also says how a file name matches a keyring (summaries/examples.js does the
+    same). A folder in the PR's repository is read at the head, and one in another repository on its
+    default branch. servers maps a product to its server-config.json entries; tests pass it and catalog.
+    """
+    catalog = catalog or json.loads(EXAMPLES_CATALOG.read_text())
+    commons = Path(__file__).resolve().parents[2]
+
+    def norm(name):
+        base = re.sub(r"\.[^.]*$", "", name.split("/")[-1]).lower()
+        return re.sub(r"examples?", "", re.sub(r"[^a-z0-9]", "", base))
+
+    listed = {}
+
+    def files_in(repo, folder):
+        """Every file under folder, by its path in the repository; none when the folder isn't there."""
+        if (repo, folder) not in listed:
+            ref = pr.head if repo == pr.repo else pr.gh.get(f"repos/{repo}")["default_branch"]
+            try:
+                got = pr.gh.get(f"repos/{repo}/git/trees/{urllib.parse.quote(f'{ref}:{folder}', safe='')}?recursive=1")
+                listed[repo, folder] = [f"{folder}/{t['path']}" for t in got["tree"] if t["type"] == "blob"]
+            except RuntimeError:
+                listed[repo, folder] = []
+        return listed[repo, folder]
+
+    def has_example(place, keyring):
+        names = keyring["files"] + place.get("files", {}).get(keyring["feature"], [])
+        for folder in place["folders"]:
+            for path in files_in(place["repo"], folder):
+                rel = path[len(folder) + 1:]
+                skipped = any(rel.startswith(n) for n in place.get("not", []))
+                for n in names:
+                    # A name with a / is the end of the path, and can name a file in a folder under not.
+                    if ("/" in n and rel.lower().endswith(n.lower())) or ("/" not in n and not skipped and norm(n) == norm(rel)):
+                        return True
+        return False
+
+    def supported(text):
+        return (json.loads(text).get("supportedFeatures") or []) if text else []
+
+    out = []
+    for lib, spec in catalog["libraries"].items():
+        product = spec["product"]
+        entries = (servers or {}).get(product)
+        if entries is None:
+            entries = json.loads((commons / product / "test-server" / "config" / "server-config.json").read_text())["entries"]
+        for e in entries:
+            got = re.search(r"github\.com[:/](.+?)(?:\.git)?$", e["serverLocation"]["url"])
+            if not got or got[1] != pr.repo or e["language"] not in spec["languages"]:
+                continue
+            path, lang = f"{e['configPath']}/feature-config.json", e["language"]
+            head = pr.text(path)
+            if head is None:
+                continue
+            was = set(supported(pr.base_text(path)))
+            place = catalog["places"][spec["languages"][lang]]
+            for feature in [f for f in supported(head) if f not in was and f in spec["keyrings"]]:
+                keyring = next(k for k in catalog["keyrings"] if k["feature"] == feature)
+                if has_example(place, keyring):
+                    continue
+                name = keyring["name"]
+                lines = head.split("\n")
+                line = next((n for n in range(1, len(lines) + 1)
+                             if f'"{feature}"' in lines[n - 1] and pr.commentable(path, n)), None)
+                where = " or ".join(f"{d}/" for d in place["folders"]) or place["repo"]
+                out.append(finding("examples", "example-missing", "block", f"No example for the {name}",
+                                   f"The {lib} {lang} test server now supports the {name}, and {where} has no example of it.",
+                                   path if line else None, line,
+                                   fix=f"Add an example of the {name} to {where}.",
+                                   evidence={"lib": lib, "lang": lang, "feature": feature, "repo": place["repo"],
+                                             "folders": place["folders"]},
+                                   key_parts=[lib, lang, feature]))
     return out
 
 
@@ -1278,8 +1668,11 @@ def comment_body(f):
         out += [""] + f["why"]
     if f.get("suggestion") is not None:
         out += ["", "```suggestion", f["suggestion"], "```"]
+    if f.get("fix"):
+        out += ["", f["fix"]]
     ci = f["links"].get("ci_name") or "CI run"
-    out += ["", f"[View in dashboard]({f['links']['dashboard']}) · [{ci}]({f['links']['ci']})"]
+    code = f" · [Rust code]({f['links']['code']})" if f["links"].get("code") else ""
+    out += ["", f"[View in dashboard]({f['links']['dashboard']}) · [{ci}]({f['links']['ci']}){code}"]
     out.append(MARKER + json.dumps({"key": f["key"], "kind": f["kind"], "check": f["check"]}) + " -->")
     return "\n".join(out)
 
