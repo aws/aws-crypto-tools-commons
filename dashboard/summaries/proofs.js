@@ -1,6 +1,7 @@
 // dashboard/summaries/proofs.js: docs/verification-status.json from aws-crypto-tools-rust, written by
-// `cargo xtask verification-status`. Verus checks native Rust only, so only code with a proofs crate in
-// Checks.IMPLEMENTATIONS gets a cell; every other language's cell is "doesn't apply".
+// `cargo xtask verification-status`, for the native Rust code Verus checks (a proofs crate in
+// Checks.IMPLEMENTATIONS), and the Dafny verification jobs in CI for code built from Dafny (proofsCi).
+// Other code's cell says "no check".
 // Load it after ../test-servers/loader.js and ../checks.js.
 (() => {
 "use strict";
@@ -33,13 +34,55 @@ function readStatus(source) {
   return files.get(source);
 }
 
+// ---------- Dafny ----------
+// Code built from Dafny is proven by Dafny verification in its repository's CI. Its result is the jobs whose
+// names match impl.proofsJob in the newest finished run of impl.proofsCi on the default branch, or for a PR in
+// that repository, in the runs on the PR's head. {state, run, jobs, failed}, where state is pass, fail or ci
+// (still running) and run is {url, at, file}; or null when no run has those jobs.
+const dafnyReads = new Map();
+const RUNS_LOOKED_AT = 5;
+function readDafny(impl, source) {
+  const key = `${impl.repo}|${impl.proofsJob}|${source}`;
+  if (!dafnyReads.has(key)) dafnyReads.set(key, (async () => {
+    const pr = source ? (await C.prsFor(source)).find(p => p.repo === impl.repo) : null;
+    const runs = pr
+      ? (await ghJson(`repos/${impl.repo}/actions/runs?head_sha=${pr.pr.head.sha}&per_page=30`)).workflow_runs
+      : (await ghJson(`repos/${impl.repo}/actions/workflows/${impl.proofsCi}/runs?branch=${await C.defaultBranch(impl.repo)}&status=completed&per_page=${RUNS_LOOKED_AT}`)).workflow_runs;
+    const job = new RegExp(impl.proofsJob);
+    for (const r of runs.slice(0, pr ? runs.length : RUNS_LOOKED_AT)) {
+      const jobs = (await C.pages(`repos/${impl.repo}/actions/runs/${r.id}/jobs?filter=latest`, "jobs", 3)).filter(j => job.test(j.name));
+      if (!jobs.length) continue;
+      const failed = jobs.filter(j => j.status === "completed" && !["success", "skipped"].includes(j.conclusion)).length;
+      const state = jobs.some(j => j.status !== "completed") ? "ci" : failed ? "fail" : "pass";
+      return { state, jobs: jobs.length, failed, run: { url: r.html_url, at: r.created_at, file: (r.path || "").split("/").pop() } };
+    }
+    return null;
+  })());
+  return dafnyReads.get(key);
+}
+const DAFNY_NOTE = "Dafny's checks don't cover this language's hand-written parts, like its AWS SDK calls.";
+function dafnyCell(d) {
+  if (d === undefined) return { state: "load", text: "" };
+  if (d === null) return { state: "none", text: "", title: "No recent run has Dafny verification jobs." };
+  if (d.error) return { state: "err", text: "couldn't read", title: d.error };
+  const title = `${d.failed ? `${C.fmt(d.failed)} of ` : ""}${C.plural(d.jobs, "Dafny verification job")} ${d.failed ? "failed" : d.state === "ci" ? "running" : "passed"} in ${d.run.file}.\n${DAFNY_NOTE}`;
+  if (d.state === "ci") return { state: "ci", text: "", sub: "from Dafny", title };
+  return { state: d.state, text: d.state === "pass" ? "verified" : "failed", sub: "from Dafny", title };
+}
+
 function load(lib, source = "", onUpdate = () => {}) {
   const key = lib + "|" + source;
   if (loads.has(key)) return loads.get(key);
-  const data = { lib, source, loading: true, error: null, ref: null, pr: null, status: null };
+  const data = { lib, source, loading: true, error: null, ref: null, pr: null, status: null, dafny: {} };
   const done = (async () => {
+    const dafny = C.implementationsOf(lib).filter(i => i.dafny && i.proofsCi).map(async i => {
+      try { data.dafny[i.lang] = await readDafny(i, source); }
+      catch (e) { data.dafny[i.lang] = { error: e.message || String(e) }; }
+      onUpdate(data);
+    });
     try { Object.assign(data, await readStatus(source)); }
     catch (e) { data.error = e.message || String(e); }
+    await Promise.all(dafny);
     data.loading = false;
     onUpdate(data);
     return data;
@@ -83,12 +126,13 @@ function cellTitle(status, crate) {
 function cells(data, lang) {
   const impl = data && C.implementationOf(data.lib, lang);
   if (!impl) return { proofs: { state: "empty" } };
-  if (impl.proofs === undefined) return { proofs: { state: "na", text: "—", title: "doesn't apply" } };
+  if (impl.dafny && impl.proofsCi) return { proofs: dafnyCell((data.dafny || {})[lang]) };
+  if (impl.proofs === undefined) return { proofs: { state: "none", text: "", title: "Nothing proves this code." } };
   if (data.error) return { proofs: { state: "err", text: "couldn't read", title: data.error } };
   if (data.loading && !data.status) return { proofs: { state: "load", text: "" } };
   const status = data.status;
   const crate = status && (status.crates || []).find(c => c.name === impl.proofs);
-  if (!crate) return { proofs: { state: "none", text: "", title: "not set up" } };
+  if (!crate) return { proofs: { state: "none", text: "", title: `No Verus proofs of ${impl.proofs} yet.` } };
   const count = (status.counts || []).find(c => c.name === impl.proofs);
   const sub = `${C.fmt(crate.fns_checked)} of ${C.fmt(crate.fns_shipped)} fns`;
   if (count && !count.runs) return { proofs: { state: "err", text: "couldn't read", title: count.unavailable || "" } };
@@ -98,7 +142,7 @@ function cells(data, lang) {
   return { proofs: { ...C.shareCell(crate.lines_checked, crate.lines_shipped, cellTitle(status, crate)), sub } };
 }
 
-const summary = { FILE, load, cells, runErrors, MARKS, NOT_PROVEN, KINDS, CHECKED, SHIPPED, crateOfPath, claimsOf, kindTotals };
+const summary = { FILE, load, cells, readDafny, dafnyCell, DAFNY_NOTE, runErrors, MARKS, NOT_PROVEN, KINDS, CHECKED, SHIPPED, crateOfPath, claimsOf, kindTotals };
 if (typeof module !== "undefined") module.exports = summary;
 else Checks.summaries.proofs = summary;
 })();

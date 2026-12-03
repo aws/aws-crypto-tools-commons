@@ -20,6 +20,7 @@
 
 <script src="../test-servers/loader.js"></script>
 <script src="../checks.js"></script>
+<script src="../howto.js" data-page="all-checks"></script>
 <script src="../summaries/tests.js"></script>
 <script src="../summaries/fuzz.js"></script>
 <script src="../summaries/coverage.js"></script>
@@ -31,6 +32,7 @@
 <script src="../code/tree.js"></script>
 <script src="../code/pane.js"></script>
 <script src="../code/lines.js"></script>
+<script src="../conformance/suggest.js"></script>
 <script src="side.js"></script>
 <script>
 // Every check, for each library's code in every language, on one page: a block of rows per library, a
@@ -96,7 +98,10 @@ function later() {
 }
 
 // ---------- drawing ----------
-function draw() {
+// A redraw keeps the cursor in a Smithy reason being rewritten (../conformance/suggest.js).
+const draw = () => Suggest.keep(drawPage);
+function drawPage() {
+  Suggest.setSource(ui.source, later);
   $("from").innerHTML = Checks.sourceHtml(ui.source);
   $("side").innerHTML = "";
   if (!token()) return void ($("body").innerHTML = `<div class="note">Add a GitHub token on the dashboard's Settings page.</div>`);
@@ -150,6 +155,7 @@ $("source").addEventListener("change", () => {
   load();
 });
 
+Suggest.attach($("side"), draw);
 // A "code" link in the side column opens its file in the code pane, marked with what the checks found.
 Side.codePane($("side"), $("codePane"), () => ({ impls: grid().impls, datas, ...Side.findingsRead(ui.source) }));
 // The edge between the grid and the side column sets the column's width. While it is dragged, the

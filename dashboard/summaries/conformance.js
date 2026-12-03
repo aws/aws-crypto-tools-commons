@@ -227,9 +227,10 @@ const matches = (x, q) => !q || [x.subject, x.path, x.rust, x.rust_type, x.rust_
   .some(s => s && s.toLowerCase().includes(q.toLowerCase()));
 const find = (items, q) => items.filter(x => matches(x, q));
 
-// A finding's status as a cell: open fails, proposed and deferred warn, accepted is an exception.
-const STATUS_CELL = { open: { state: "fail", text: "open" }, proposed: { state: "warn", text: "proposed" },
-  deferred: { state: "warn", text: "deferred" }, accepted: { state: "blue", text: "accepted" } };
+// A finding's status as a cell: open fails, a person must review a proposed one, deferred passes for now,
+// and accepted is an exception.
+const STATUS_CELL = { open: { state: "fail", text: "open" }, proposed: { state: "review", text: "proposed" },
+  deferred: { state: "deferred", text: "deferred" }, accepted: { state: "blue", text: "accepted" } };
 const statusCell = f => ({ ...(STATUS_CELL[f.status] || STATUS_CELL.open), title: f.accepted || f.message });
 // A group of findings as one cell: its worst status, with the count of that status when it isn't accepted.
 function groupCell(findings) {
@@ -257,7 +258,7 @@ function runUrl(repo, art) {
 function load(lib, source, onUpdate = () => {}) {
   const key = lib + "|" + source;
   if (loads.has(key)) return loads.get(key);
-  const data = { loading: true, error: null, crates: {} };
+  const data = { lib, loading: true, error: null, crates: {} };
   const impls = C.implementationsOf(lib).filter(i => i.conformance !== undefined);
   for (const i of impls) data.crates[i.lang] = null;
   const done = (async () => {
@@ -292,9 +293,17 @@ const crateCell = c => {
   return { state: r === "pass" ? "pass" : r === "fail" ? "fail" : "err", text: r, title: crateTitle(c) };
 };
 
+// Code built from Dafny has its API generated from the Smithy model by smithy-dafny.
+const GENERATED = { state: "gen", text: "generated", sub: "from the model",
+  title: "smithy-dafny generates this API from the Smithy model, so it matches the model by construction." };
+const NO_CHECK = { state: "none", text: "", title: "Nothing compares this code's API with the Smithy model." };
+
 function cells(data, lang) {
   const crates = data && data.crates ? data.crates[lang] : undefined;
-  if (crates === undefined) return { conformance: { state: "na", text: "—", title: "doesn't apply" } };
+  if (crates === undefined) {
+    const impl = data && data.lib ? C.implementationOf(data.lib, lang) : null;
+    return { conformance: impl && impl.dafny ? GENERATED : NO_CHECK };
+  }
   if (crates === null) return { conformance: { state: "load", text: "" } };
   if (!crates.length) return { conformance: data.error ? { state: "err", text: "couldn't read", title: data.error } : { state: "none", text: "", title: "not set up" } };
   const failed = crates.filter(c => resultOf(c) === "fail").length;
@@ -334,16 +343,16 @@ function vsParent(cell, prData, parentData, lang, label = "main") {
   const docs = newlyDocumentedIn(prData, parentData, lang);
   if (!docs || !docs.length || cell.state === "fail") return plain();
   const n = docs.length;
-  return { state: "warn", text: `${C.fmt(n)} to review`, sub: `not in ${name}`,
+  return { state: "review", text: `${C.fmt(n)} to review`, sub: `not in ${name}`,
     title: `This PR documents ${C.plural(n, "new difference")} from the Smithy model. Read each reason.\nCompared with ${name}.`
       + (typeof label !== "string" && label.title ? `\n${label.title}` : "") };
 }
 
 // The libraries and languages the Smithy conformance page's grid shows: Checks.gridOf's, less the libraries
-// none of whose shown code has a conformance check (DB-ESDK, S3EC), like the All checks page's rows.
+// none of whose shown code has the row (S3EC), like the All checks page's rows.
 function gridOf(scope, lib = "", lang = "") {
   const g = C.gridOf(scope, lib, lang);
-  const libs = g.libs.filter(l => g.impls.some(i => i.lib === l && i.conformance !== undefined));
+  const libs = g.libs.filter(l => g.impls.some(i => i.lib === l && C.applies(C.ROW.conformance, i)));
   const impls = g.impls.filter(i => libs.includes(i.lib));
   return { libs, langs: [...new Set(impls.map(i => i.lang))].sort(), impls };
 }

@@ -58,6 +58,7 @@
 
 <script src="loader.js"></script>
 <script src="../checks.js"></script>
+<script src="../howto.js" data-page="fuzz"></script>
 <script src="../summaries/fuzz.js"></script>
 <script>
 // The fuzz check: the random values each library's test server run made, and the cases that ran them.
@@ -189,10 +190,13 @@ function drawDetail() {
   const sources = [];
   // The run link and its age say which run this is.
   if (data.run) sources.push(Checks.runHtml(data.run));
-  if (!sources.length) sources.push(escHtml(FUZZ.cells(data, lang).fuzz.title || "not set up"));
+  if (!sources.length) sources.push(escHtml(FUZZ.cells(data, lang).fuzz.title || "no check"));
   $("dhead").innerHTML = Checks.detailHeadHtml(lib, lang, sources);
   $("filters").style.display = entries.length ? "" : "none";
-  if (!entries.length) { $("tree").innerHTML = `<div class="note">No random values ran on ${escHtml(lang)}.</div>`; return; }
+  if (!entries.length) {
+    $("tree").innerHTML = Checks.unreadNoteHtml(lib, lang, "fuzz") || `<div class="note">No random values ran on ${escHtml(lang)}.</div>`;
+    return;
+  }
   drawTree(data, entries, lang);
 }
 
