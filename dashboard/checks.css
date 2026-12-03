@@ -404,3 +404,12 @@ aside.code-pane { cursor:auto; }
 /* The Smithy conformance page: the differences this PR documents, and their "new" chip. */
 .conformance-page .cf-h.review { color:#e3b341; }
 .conformance-page .cf-chip.new { background:rgba(210,153,34,.42); }
+
+/* How to read this (howto.js): a button in the bar that opens the page's lines over the page. */
+.howto { position:relative; }
+.howto > summary { list-style:none; background:var(--bg); color:var(--dim); border:1px solid var(--line); border-radius:6px; padding:3px 10px; font-size:13px; cursor:pointer; white-space:nowrap; }
+.howto > summary::-webkit-details-marker { display:none; }
+.howto > summary:hover, .howto[open] > summary { border-color:var(--blue); color:var(--text); }
+.howto-body { position:absolute; top:calc(100% + 6px); left:0; z-index:50; width:min(520px, 90vw); background:var(--raised); border:1px solid var(--line); border-radius:8px; padding:10px 14px; box-shadow:0 8px 24px rgba(0,0,0,.45); }
+.howto-body ul { margin:0; padding-left:18px; }
+.howto-body li { margin:4px 0; font-size:13px; line-height:1.45; }
