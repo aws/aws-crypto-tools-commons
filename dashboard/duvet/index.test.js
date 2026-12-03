@@ -123,7 +123,7 @@ const finding = (quote, state, test, line) => ({ state, tests: [test],
 const REACH = [{ ...COLUMNS[0], reach: { state: "done", mode: "all", repository: "aws/aws-crypto-tools-rust", commit: "r1", findings: [
   finding("It MUST call [KMS](kms.md) Decrypt.", "ok", "T#calls", 20),
   finding("The keyring MUST fail.", "ok", "T#fails", 10),
-  finding("The keyring MUST fail.", "never-reaches", "T#failsAgain", 12)] } }];
+  finding("The keyring MUST fail.", "never-reaches", "T#failsAgain", 14)] } }];
 
 test("test reach has a row per requirement, the ones not reached first, and no links in the rows", async () => {
   const els = await open("?run=&view=reach&lib=MPL&lang=rust", REACH);
@@ -137,20 +137,52 @@ test("test reach has a row per requirement, the ones not reached first, and no l
   assert.doesNotMatch(h, /<a |rtests/);
 });
 
-test("an open requirement lists its tests, each with a test and a code link to the code pane", async () => {
-  const els = await open("?run=&view=reach&lib=MPL&lang=rust", REACH);
+// The test file the reach findings cite: the two tests of "The keyring MUST fail.", at lines 10 and 14.
+const JAVA = Array(22).fill("");
+JAVA.splice(9, 8,
+  "  //= spec/framework/aws-kms/aws-kms-keyring.md#ondecrypt", "  //= type=test", "  //# The keyring MUST fail.", "  void fails() { run(); }",
+  "  //= spec/framework/aws-kms/aws-kms-keyring.md#ondecrypt", "  //= type=test", "  //# The keyring MUST fail.", "  void failsAgain() { skip(); }");
+// RUST, the code file, is further down.
+const reachFiles = () => ({ "repos/aws/aws-crypto-tools-rust/contents/mpl/src/k.rs?ref=r1": RUST.join("\n"),
+  "repos/aws/aws-crypto-tools-commons/contents/mpl/T.java?ref=c1": JAVA.join("\n") });
+// Opens the first requirement of the reach list; returns the page's elements and the list right after the click.
+async function openFirst(files) {
+  const els = await open("?run=&view=reach&lib=MPL&lang=rust", REACH, files);
   const key = els.lists.innerHTML.match(/data-rreq="([^"]*)"/)[1].replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
-  const click = target => els.body.on.click.forEach(f => f({ target }));
-  click({ closest: sel => sel === "[data-rreq]" ? { dataset: { rreq: key } } : null });
+  const click = () => els.body.on.click.forEach(f => f({ target: { closest: sel => sel === "[data-rreq]" ? { dataset: { rreq: key } } : null } }));
+  click();
+  return { els, first: els.lists.innerHTML, click };
+}
+
+test("an open requirement shows its code once, with the lines to reach marked, then each test, worst first", async () => {
+  const { els, first, click } = await openFirst(reachFiles());
+  // While the files are read, each snippet is one loading line.
+  assert.strictEqual(first.match(/snip-wait one/g).length, 3);
+  await new Promise(r => setTimeout(r, 100));
   const h = els.lists.innerHTML;
   assert.match(h, /<tr class="rreq opened"/);
-  assert.match(h, /<code>T#failsAgain<\/code><span class="rres r-fail"[^>]*>not reached<\/span>/);
-  assert.match(h, /<a data-code="mpl\/T.java" data-repo="aws\/aws-crypto-tools-commons" data-sha="c1" data-line="12" data-end="12">test<\/a>/);
-  assert.match(h, /<a data-code="mpl\/src\/k.rs" data-repo="aws\/aws-crypto-tools-rust" data-sha="r1" data-line="4" data-end="6">code<\/a>/);
+  // Both tests cite the same implementation annotation, so its code shows once, before the tests.
+  assert.strictEqual(h.match(/class="kind k-C"/g).length, 1);
+  const order = [...h.matchAll(/k\.rs:3<\/code>|<code>T#failsAgain<\/code>|<code>T#fails<\/code>/g)].map(m => m[0]);
+  assert.deepStrictEqual(order, ["k.rs:3</code>", "<code>T#failsAgain</code>", "<code>T#fails</code>"]);
+  assert.match(h, /<span class="cell v-fail"[^>]*>not reached<\/span><\/td><td><code>T#failsAgain<\/code>/);
+  const [code, again, fails] = h.split(/<div class="snip">/).slice(1);
+  const lines = s => [...s.matchAll(/<tr( class="mark"[^>]*)?><td class="ln">(\d+)<\/td>/g)].map(m => (m[1] ? "*" : "") + m[2]);
+  assert.deepStrictEqual(lines(code), ["2", "3", "*4", "*5", "*6"]);
+  assert.deepStrictEqual(lines(again), ["14", "15", "16", "17"]);
+  assert.deepStrictEqual(lines(fails), ["10", "11", "12", "13"]);
+  assert.match(code, /<a data-code="mpl\/src\/k.rs" data-repo="aws\/aws-crypto-tools-rust" data-sha="r1" data-line="2" data-end="6">open<\/a>/);
+  assert.match(again, /<a data-code="mpl\/T.java" data-repo="aws\/aws-crypto-tools-commons" data-sha="c1" data-line="14" data-end="17">open<\/a>/);
   assert.doesNotMatch(h, /github\.com/);
   // A second click closes it.
-  click({ closest: sel => sel === "[data-rreq]" ? { dataset: { rreq: key } } : null });
+  click();
   assert.doesNotMatch(els.lists.innerHTML, /rtests/);
+});
+
+test("a snippet whose file can't be read is its link and the error, in one line", async () => {
+  const { els } = await openFirst({});
+  await new Promise(r => setTimeout(r, 100));
+  assert.match(els.lists.innerHTML, /<div class="msg bad"><a data-code="mpl\/src\/k.rs" data-repo="aws\/aws-crypto-tools-rust" data-sha="r1" data-line="3" data-end="3"><code>k.rs:3<\/code><\/a> couldn't be read: GitHub 404/);
 });
 
 // The page's "code snippets" section on its own, with the page's own plain and letterOnly.
@@ -252,4 +284,25 @@ test("a file that can't be read says so under its annotation", async () => {
   const els = await open(AT + QUOTE, TWO);
   await settle();
   assert.match(els.detail.innerHTML, /<span class="kind k-C">code<\/span><code class="dim" title="src\/k.rs">k.rs:3<\/code><\/div><div class="msg bad">Couldn't read it: GitHub 404/);
+});
+
+// The page's "Duvet test reach: an open requirement" pure part, with the snippet section it uses.
+const reachPart = html.split("// ---------- Duvet test reach: an open requirement ----------")[1].split("// The snippet at line n of a file")[0];
+const { reachParts, reachRange } = new Function(`${helper("plain")}\n${helper("letterOnly")}\n${helper("RANK")}\n${snippets}\n${reachPart}\nreturn { reachParts, reachRange };`)();
+
+test("an open requirement's parts: each implementation once in the order named, and the tests worst first", () => {
+  const impl = (path, line) => ({ path, line, region: [line + 1, line + 1] });
+  const fs = [{ state: "ok", implementations: [impl("a.rs", 3)] }, { state: "not-run", implementations: [impl("a.rs", 3), impl("b.rs", 9)] },
+    { state: "never-reaches", implementations: [impl("b.rs", 9)] }, { state: "ok", implementations: [] }];
+  const { code, tests } = reachParts(fs);
+  assert.deepStrictEqual(code.map(i => i.path + ":" + i.line), ["a.rs:3", "b.rs:9"]);
+  assert.deepStrictEqual(tests, [fs[2], fs[1], fs[0], fs[3]]);
+});
+
+test("an implementation's snippet runs on to the end of the lines a test must reach, up to its line limit", () => {
+  const lines = ["//= a.md#s", "//# q", "a();", "b();", "c();", ...Array(20).fill("d();")];
+  assert.deepStrictEqual(reachRange(lines, 1, null), { start: 1, blockEnd: 2, code: 3, end: 3, more: false });
+  assert.deepStrictEqual(reachRange(lines, 1, [3, 5]), { start: 1, blockEnd: 2, code: 3, end: 5, more: false });
+  assert.deepStrictEqual(reachRange(lines, 1, [3, 20]), { start: 1, blockEnd: 2, code: 3, end: 12, more: true });
+  assert.strictEqual(reachRange(lines, 99, [3, 5]), null);
 });
