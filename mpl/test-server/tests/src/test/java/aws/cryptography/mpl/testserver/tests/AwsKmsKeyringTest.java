@@ -766,6 +766,19 @@ public class AwsKmsKeyringTest implements KeyringTestDefaults, KeyringContract {
 
     // -----------------------------------------------------------------------
     // Checks every keyring must pass
+    //
+    // KeyringContract holds four tests from keyring-interface.md that every keyring must pass:
+    // encryptsAndDecrypts, keepsAnExistingDataKeyOnEncrypt, rejectsDecryptionMaterialsThatHaveADataKey
+    // and failsWhenNoEdkMatches.
+    // This class implements KeyringContract, so JUnit runs those four tests for the AWS KMS keyring too.
+    // The tests don't know how to build an AWS KMS keyring, so this class gives them two things:
+    // - workingKeyring: an AWS KMS keyring on MockKms that is ready for any one of the four tests.
+    // - edksThatDontMatch: EDKs that this keyring must skip, for failsWhenNoEdkMatches.
+    //
+    // aws-kms-keyring.md repeats three of the four rules in its own words.
+    // This class overrides those three tests only to add the aws-kms-keyring.md annotation.
+    // Each override runs the same test as KeyringContract, through KeyringContract.super.
+    // encryptsAndDecrypts is not overridden, because aws-kms-keyring.md does not repeat its rule.
     // -----------------------------------------------------------------------
 
     /**
@@ -776,9 +789,15 @@ public class AwsKmsKeyringTest implements KeyringTestDefaults, KeyringContract {
 
     /**
      * A keyring for KMS_KEY_ARN on MockKms, with the KMS replies that any one {@link KeyringContract} test needs.
+     * MockKms answers each call with the next reply set up for that call, such as the next GenerateDataKey reply.
+     * <ul>
+     *   <li>GenerateDataKey: the first OnEncrypt in every test, which starts with no data key.
+     *   <li>Encrypt: the second OnEncrypt in keepsAnExistingDataKeyOnEncrypt, which already has a data key.
+     *   <li>Decrypt: the OnDecrypt that shows the keyring can decrypt its own EDKs.
+     *   <li>A second Decrypt: for a keyring that wrongly sends KMS an EDK that it should skip.
+     *       That call then succeeds, so a test that expects OnDecrypt to fail catches it.
+     * </ul>
      * No test uses every reply, and a reply that is never used does no harm.
-     * The second Decrypt reply is there for a keyring that wrongly sends KMS an EDK it should skip.
-     * That call then succeeds, so the test that expects OnDecrypt to fail catches it.
      */
     @Override
     public Keyring workingKeyring(Mpl mpl) {
@@ -796,7 +815,10 @@ public class AwsKmsKeyringTest implements KeyringTestDefaults, KeyringContract {
         return keyring;
     }
 
-    /** One EDK for another provider and one for another key. */
+    /**
+     * One EDK for another provider and one for another key.
+     * The AWS KMS keyring must skip both without calling KMS, so OnDecrypt fails.
+     */
     @Override
     public List<EncryptedDataKey> edksThatDontMatch() {
         return List.of(
@@ -811,6 +833,12 @@ public class AwsKmsKeyringTest implements KeyringTestDefaults, KeyringContract {
         }
     }
 
+    /**
+     * The KeyringContract test runs OnEncrypt twice.
+     * The first OnEncrypt calls GenerateDataKey and puts the data key in the materials.
+     * The second OnEncrypt gets those materials, so it must call Encrypt on that data key.
+     * The test checks that the data key stays the same and that a second EDK is added.
+     */
     @Override
     @KeyringTest
     public void keepsAnExistingDataKeyOnEncrypt(Mpl mpl) {
@@ -821,6 +849,10 @@ public class AwsKmsKeyringTest implements KeyringTestDefaults, KeyringContract {
         KeyringContract.super.keepsAnExistingDataKeyOnEncrypt(mpl);
     }
 
+    /**
+     * The KeyringContract test makes EDKs with OnEncrypt and shows that OnDecrypt can decrypt them.
+     * It then runs OnDecrypt on the same EDKs with materials that already hold a data key, which must fail.
+     */
     @Override
     @KeyringTest
     public void rejectsDecryptionMaterialsThatHaveADataKey(Mpl mpl) {
@@ -831,6 +863,10 @@ public class AwsKmsKeyringTest implements KeyringTestDefaults, KeyringContract {
         KeyringContract.super.rejectsDecryptionMaterialsThatHaveADataKey(mpl);
     }
 
+    /**
+     * The KeyringContract test shows that OnDecrypt can decrypt this keyring's own EDKs.
+     * It then runs OnDecrypt on {@link #edksThatDontMatch}, which must fail.
+     */
     @Override
     @KeyringTest
     public void failsWhenNoEdkMatches(Mpl mpl) {
