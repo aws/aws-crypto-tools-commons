@@ -7,7 +7,7 @@ Usage:
   mutate_java.py --repo <library repo> --repository <owner/name> --library esdk
                  --coverage-dir <raw per-test coverage dir> --per-test <java.jsonl>
                  --tools <jvm-mutants dir> --work <dir> --out <results.json>
-                 [--pit-xml <mutations.xml>] [--changed-since <git ref>] [--fail-on-survivors]
+                 [--pit-xml <mutations.xml>] [--changed-since <git ref>] [--only <globs>] [--fail-on-survivors]
 
 A mutant is a small change to the library, such as `<` turned into `<=`.
 A test kills a mutant when it fails with the mutant on.
@@ -23,6 +23,7 @@ How it works:
   - Each mutant runs only the Tests that ran its line, through MutantRunner,
     which switches the mutant on with `POST /control/mutant` to the agent.
   - --changed-since keeps only mutants on lines changed since a git ref.
+  - --only keeps only mutants in files whose path matches a glob.
 
 --fail-on-survivors exits 1 when a mutant survives. With --pit-xml it also
 exits 1 when a mutant sits on a line no test runs. Without it, such a mutant is
@@ -32,6 +33,7 @@ results.py describes results.json.
 
 import argparse
 import collections
+import fnmatch
 import json
 import os
 import signal
@@ -217,6 +219,23 @@ def run_tests(server, jobs, tests_jvm, work):
     return results
 
 
+def only_lines(args):
+    """{file relative to --repo: every line number} for each source file whose path matches an --only pattern."""
+    lines = {}
+    for root in args.sources:
+        for directory, _, names in os.walk(os.path.join(args.repo, root)):
+            for name in names:
+                path = os.path.join(directory, name)
+                relative = os.path.relpath(path, args.repo)
+                if name.endswith(".java") and any(fnmatch.fnmatch(relative, pattern) for pattern in args.only):
+                    with open(path) as f:
+                        count = sum(1 for _ in f)
+                    lines[relative] = set(range(1, count + 1))
+    if not lines:
+        raise SystemExit("no source file matches --only " + ",".join(args.only))
+    return lines
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--repo", required=True)
@@ -231,6 +250,9 @@ def main():
     parser.add_argument("--out", required=True)
     parser.add_argument("--pit-xml")
     parser.add_argument("--changed-since")
+    parser.add_argument("--only", type=lambda s: s.split(","),
+                        help="mutate only source files whose path, relative to --repo, matches one of these"
+                             " comma-separated globs, for example '*/AwsKmsKeyring/*'")
     parser.add_argument("--fail-on-survivors", action="store_true")
     args = parser.parse_args()
     args.work = os.path.abspath(args.work)
@@ -249,6 +271,9 @@ def main():
     lines = None
     if args.changed_since:
         lines = results_file.changed_lines(args.repo, args.changed_since, ["*.java"])
+    if args.only:
+        only = only_lines(args)
+        lines = only if lines is None else {file: lines[file] & numbers for file, numbers in only.items() if file in lines}
 
     server = Server(launch, args.jar, os.path.join(args.work, "server"), os.path.join(args.work, "server.log"))
     phase = time.monotonic()
