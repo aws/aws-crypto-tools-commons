@@ -73,7 +73,7 @@ public final class ListMutants {
         Path out = Path.of(args[3]);
         Set<String> lines = args.length > 4 ? new HashSet<>(Files.readAllLines(Path.of(args[4]))) : null;
 
-        Set<String> packages = sourcePackages(sourceRoots);
+        Set<String> packages = sourcePackages(sourceRoots, repo, lines);
         List<String> codePaths = new ArrayList<>();
         for (String entry : classPath) {
             if (holdsPackage(Path.of(entry), packages)) {
@@ -151,11 +151,17 @@ public final class ListMutants {
     }
 
     /** Packages, in dotted form, that hold a {@code .java} file under a source root. */
-    private static Set<String> sourcePackages(List<Path> roots) throws IOException {
+    private static Set<String> sourcePackages(List<Path> roots, Path repo, Set<String> lines) throws IOException {
+        // With a lines file, only the packages of its files, so a default-package class elsewhere
+        // doesn't turn the target into "*", which PIT refuses because it matches PIT itself.
+        Set<String> listed = lines == null ? null
+            : lines.stream().map(line -> line.split("\t")[0]).collect(Collectors.toSet());
         Set<String> packages = new TreeSet<>();
         for (Path root : roots) {
             try (Stream<Path> files = Files.walk(root)) {
-                files.filter(path -> path.toString().endsWith(".java")).forEach(path -> {
+                files.filter(path -> path.toString().endsWith(".java"))
+                    .filter(path -> listed == null || listed.contains(repo.relativize(path.toAbsolutePath().normalize()).toString()))
+                    .forEach(path -> {
                     Path parent = root.relativize(path).getParent();
                     packages.add(parent == null ? "" : parent.toString().replace(File.separatorChar, '.'));
                 });
