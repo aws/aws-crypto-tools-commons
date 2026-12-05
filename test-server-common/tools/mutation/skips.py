@@ -42,13 +42,14 @@ def load_skips(path):
     return skips
 
 
-def skip_for(mutant, by_line):
-    """The skip entry that covers this mutant, or None."""
+def skips_for(mutant, by_line):
+    """Every skip entry that covers this mutant.
+
+    A line can hold two mutants with the same description, so it can need two entries that look the same.
+    """
     key = "%s:%d" % (mutant["file"], mutant["line"])
-    for entry in by_line.get(key, []):
-        if "mutation" not in entry or entry["mutation"] == mutant["description"]:
-            return entry
-    return None
+    return [entry for entry in by_line.get(key, [])
+            if "mutation" not in entry or entry["mutation"] == mutant["description"]]
 
 
 def apply(results, skips):
@@ -60,12 +61,12 @@ def apply(results, skips):
     for mutant in results["mutants"]:
         if mutant["status"] not in LEFT:
             continue
-        entry = skip_for(mutant, by_line)
-        if entry is None:
+        entries = skips_for(mutant, by_line)
+        if not entries:
             left.append(mutant)
         else:
-            used.add(id(entry))
-            skipped.append(dict(mutant, skip_reason=entry["reason"]))
+            used.update(id(entry) for entry in entries)
+            skipped.append(dict(mutant, skip_reason=entries[0]["reason"]))
     stale = [entry for entry in skips if id(entry) not in used]
     counts = collections.Counter(m["status"] for m in results["mutants"])
     return {
