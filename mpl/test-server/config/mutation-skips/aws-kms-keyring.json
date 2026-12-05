@@ -1135,6 +1135,16 @@
       "reason": "server does not check error kinds: a test reaches this failure, but null becomes a NullPointerException that the server also reports as an MPL error"
     },
     {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsGenerateAndWrapKeyMaterial.java:93",
+      "mutation": "replaced return value with null for AwsKmsKeyring_Compile/KmsGenerateAndWrapKeyMaterial::Invoke",
+      "reason": "server does not check error kinds: the new ciphertext tests reach this failure return; null in its place throws, so OnEncrypt still fails"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsGenerateAndWrapKeyMaterial.java:99",
+      "mutation": "replaced return value with null for AwsKmsKeyring_Compile/KmsGenerateAndWrapKeyMaterial::Invoke",
+      "reason": "server does not check error kinds: the CiphertextForRecipient test reaches this failure return; null in its place throws, so OnEncrypt still fails"
+    },
+    {
       "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsGenerateAndWrapKeyMaterial.java:123",
       "mutation": "replaced return value with null for AwsKmsKeyring_Compile/KmsGenerateAndWrapKeyMaterial::_typeDescriptor",
       "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
@@ -1368,6 +1378,16 @@
       "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsWrapKeyMaterial.java:87",
       "mutation": "replaced return value with null for AwsKmsKeyring_Compile/KmsWrapKeyMaterial::Invoke",
       "reason": "server does not check error kinds: a test reaches this failure, but null becomes a NullPointerException that the server also reports as an MPL error"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsWrapKeyMaterial.java:91",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "server does not check error kinds: without this check, reading the missing Encrypt CiphertextBlob throws, so OnEncrypt still fails"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsWrapKeyMaterial.java:93",
+      "mutation": "replaced return value with null for AwsKmsKeyring_Compile/KmsWrapKeyMaterial::Invoke",
+      "reason": "server does not check error kinds: the Encrypt reply test reaches this failure return; null in its place throws, so OnEncrypt still fails"
     },
     {
       "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsWrapKeyMaterial.java:117",
