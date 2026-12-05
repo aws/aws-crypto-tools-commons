@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Code · Crypto Tools Dashboard</title>
+<link rel="stylesheet" href="../checks.css">
+<style>
+  /* A folder's or file's name is indented one step per folder above it. */
+  .tree td.path { white-space:nowrap; word-break:normal; }
+  .tree td.path span { display:inline-block; }
+  .tree tr.dir td.path { color:var(--dim); font-weight:600; }
+  .tree tr.sum td.path { color:var(--dim); font-weight:600; font-family:system-ui, sans-serif; }
+  .tree tr[data-toggle]:hover td, .tree tr.file:hover td { background:rgba(56,139,253,.08); }
+  /* Only a name opens its folder or file; the cells that open their column get the pointer in checks.css. */
+  .tree tr[data-toggle] > td.path, .tree td.path[data-code] { cursor:pointer; }
+  .tree tr.on td { background:rgba(56,139,253,.14); }
+  .tree thead th { position:sticky; top:0; background:var(--bg); z-index:1; }
+</style>
+</head>
+<body>
+<header class="bar">
+  <h1 id="title">Code</h1>
+  <label>Library <select id="lib"></select></label>
+  <label>Language <select id="lang"></select></label>
+  <label>PR <input type="text" id="source" placeholder="main, or paste a PR"></label>
+  <span class="from" id="from"></span>
+</header>
+<div class="page">
+  <div id="body"></div>
+</div>
+<aside class="code-pane" id="codePane"></aside>
+
+<script src="../test-servers/loader.js"></script>
+<script src="../checks.js"></script>
+<script src="../howto.js" data-page="code"></script>
+<script src="../summaries/tests.js"></script>
+<script src="../summaries/fuzz.js"></script>
+<script src="../summaries/coverage.js"></script>
+<script src="../summaries/mutation.js"></script>
+<script src="../summaries/duvet.js"></script>
+<script src="../summaries/proofs.js"></script>
+<script src="../summaries/conformance.js"></script>
+<script src="../summaries/examples.js"></script>
+<script src="tree.js"></script>
+<script src="pane.js"></script>
+<script src="lines.js"></script>
+<script>
+// Every check's results for one library's code in one language, from the whole code down to each line.
+// Until the Library and Language boxes are both set, the page is All checks' grid, and a click on a cell
+// sets both. Then it shows that cell's block of All checks: every check, for the whole code. Under it, a
+// tree of the code's folders and files with a column per check that has results per file, counted by
+// tree.js from the same summaries. A click on a file opens it in the code pane (pane.js), with a mark per
+// check on each line. A click on a file's or folder's cell opens the column of what that check found in
+// it (lines.js). A PR shows only the files it changes, and coverage counts only its changed lines.
+
+const $ = id => document.getElementById(id);
+const T = window.CodeTree;
+
+// all: on a PR, show everything on its branch: every check in the grid, every file in the tree, and whole
+// files' counts. Else only what the PR touches.
+const ui = { lib: Checks.readLibrary(), lang: Checks.readLanguage(), source: readSource(), open: new Map(), serverOpen: false, file: null, all: Checks.readAll() };
+// What each summary read, by library: datas[lib][summary id], and for a PR mains[lib][summary id], what it
+// read on the PR's parent (parent, Checks.parentOf's answer) to compare with. scope is Checks.prScope's for
+// a PR: undefined while it is read, null on main. changes is what the PR changes in the picked code's
+// repository: Checks.prChanges' Map, null when the tree shows every file, undefined while it is read. sha
+// is the commit whose files the code pane shows. allFiles is every file path of that commit, undefined
+// while it is read, and null when it couldn't be.
+let datas = {}, mains = {}, parent = null, loadKey = null, scope = null, scopeError = null, changes = null, sha = null, allFiles;
+
+async function load() {
+  const key = ui.lib + "|" + ui.lang + "|" + ui.source;
+  if (key === loadKey) return draw();
+  loadKey = key;
+  datas = {}; mains = {}; parent = null;
+  scope = ui.source ? undefined : null;
+  scopeError = null;
+  changes = undefined; sha = null; allFiles = undefined;
+  draw();
+  if (!token()) return;
+  if (ui.source && !Checks.parsePR(ui.source)) return draw();
+  if (ui.source) {
+    // Without the PR's files, the grid shows all the code.
+    try { scope = await Checks.prScope(ui.source); } catch (e) { scopeError = e.message || String(e); scope = null; }
+    if (scope) parent = await Checks.parentOf(ui.source).catch(() => ({ source: "", label: "main" }));
+    if (loadKey !== key) return;
+  }
+  for (const lib of grid().libs) {
+    datas[lib] = {};
+    mains[lib] = {};
+    for (const id of Checks.SUMMARIES) {
+      const update = data => { if (loadKey === key) { datas[lib][id] = data; later(); } };
+      Checks.summaries[id].load(lib, ui.source, update).then(update, e => update({ error: e.message || String(e) }));
+      // The parent's results of the same code, to say which of the PR's results are new.
+      if (!scope) continue;
+      const main = data => { if (loadKey === key) { mains[lib][id] = data; later(); } };
+      Checks.summaries[id].load(lib, parent.source, main).then(main, () => {});
+    }
+  }
+  const impl = picked();
+  if (impl) readChanges(impl).then(([c, s]) => {
+    if (loadKey !== key) return;
+    changes = c; sha = s; later();
+    readFiles(impl, s).then(f => { if (loadKey === key) { allFiles = f; later(); } }, () => { if (loadKey === key) { allFiles = null; later(); } });
+  }, () => { if (loadKey === key) { changes = null; allFiles = null; later(); } });
+  draw();
+}
+
+// Every file of the code at a commit, from the commit's git tree, so the tree lists files that no check
+// has results for.
+async function readFiles(impl, at) {
+  const t = await ghJson(`repos/${impl.repo}/git/trees/${encodeURIComponent(at)}?recursive=1`);
+  return t.tree.filter(x => x.type === "blob" && Checks.ownsFile(impl, x.path) && Checks.isLibraryCode(x.path)).map(x => x.path);
+}
+// What the tree shows of the PR's changes: none when the reader picked everything.
+const scoped = () => ui.all ? null : changes;
+
+// What the PR changes in the code's repository, and the commit to read its files at. A commons PR changes
+// the tests every language runs, so the coverage pages count every line, and so does the tree.
+async function readChanges(impl) {
+  if (!ui.source) return [null, await Checks.defaultBranch(impl.repo)];
+  const prs = await Checks.prsFor(ui.source);
+  const p = prs.find(q => q.repo === impl.repo);
+  const at = p ? p.pr.head.sha : await Checks.defaultBranch(impl.repo);
+  if (!prs.length || prs[0].repo === Checks.COMMONS_REPO) return [null, at];
+  return [p ? await Checks.prChanges(p) : new Map(), at];
+}
+
+const grid = () => Checks.gridOf(scope ? scope.all : null, ui.lib, ui.lang);
+// The code the boxes pick, once both are set.
+const picked = () => ui.lib && ui.lang ? Checks.implementationOf(ui.lib, ui.lang) : null;
+
+// Summaries report often while they load; draw at most once a frame.
+let pending = false;
+function later() {
+  if (pending) return;
+  pending = true;
+  requestAnimationFrame(() => { pending = false; draw(); });
+}
+
+// ---------- drawing ----------
+function draw() {
+  $("from").innerHTML = Checks.sourceHtml(ui.source);
+  if (!token()) return void ($("body").innerHTML = `<div class="note">Add a GitHub token on the dashboard's Settings page.</div>`);
+  if (ui.source && !Checks.parsePR(ui.source)) return void ($("body").innerHTML = `<div class="note">That is not a pull request: use a URL, owner/repo#N, or #N for commons.</div>`);
+  if (scope === undefined) return void ($("body").innerHTML = `<div class="note"><i class="spin"></i>Reading what the PR changes…</div>`);
+  const err = scopeError ? `<div class="errors">Couldn't read what the PR changes: ${escHtml(scopeError)}</div>` : "";
+  const impl = picked();
+  if (ui.lib && ui.lang && !impl) return void ($("body").innerHTML = err + `<div class="note">No code of this library in this language.</div>`);
+  if (!impl) return void ($("body").innerHTML = toggleHtml() + err + `<div class="note">Pick a library and a language to see its code.</div>` + gridHtml());
+  $("body").innerHTML = toggleHtml() + err + gridHtml() + treeHtml(impl);
+}
+// Only what the PR touches, or everything on its branch: only with a PR in the PR box.
+const toggleHtml = () => Checks.parsePR(ui.source) ? Checks.allToggleHtml(ui.all) : "";
+
+// All checks' grid for what the boxes and the PR show: with both boxes set, the one cell's block.
+function gridHtml() {
+  const { libs, langs } = grid();
+  if (!libs.length) return `<div class="note">${ui.source ? "This PR changes none of the libraries' code." : "No code of this library in this language."}</div>`;
+  // On a PR, a library's block shows the checks that matter for the code the PR changes or tests, each
+  // against the PR's parent; a line stands for the rest, and a click on it shows them. This is All checks' grid.
+  const changesLib = lib => langs.some(l => scope.changed.has(lib + "|" + l));
+  const blocks = libs.map(lib => {
+    const { rows, hidden } = Checks.prRowsOf(lib, langs, ui.all ? null : scope);
+    const out = rows.map(row => ({
+      label: row.name, lines: scope ? 2 : row.lines, attrs: `data-open="${row.page}" data-lib="${escHtml(lib)}"`,
+      cells: langs.map(lang => ({ cell: Checks.prCellOf(Checks.summaries, datas[lib] || {}, mains[lib], lib, lang, row, scope, null, parent || "main"), attrs: `data-open="${row.page}"` })),
+    }));
+    if (hidden) out.push({ fold: `▸ ${Checks.plural(hidden, "more check")}: ${changesLib(lib) ? "this PR doesn't touch what they check"
+      : `this PR changes no ${lib} code, so only its test servers and fuzz matter`}`, attrs: `data-toggle="all"` });
+    return { lib, rows: out };
+  });
+  return Checks.gridHtml({ langs, lang: ui.lang, named: libs.length > 1 || !ui.lib, blocks });
+}
+
+// ---------- the tree ----------
+// The picked code's files and what each check found in them, as tree.js counts them.
+// Showing every file needs the commit's file list first.
+function filesOf(impl) {
+  const only = scoped();
+  if (changes === undefined || (!only && allFiles === undefined)) return null;
+  return T.collect(impl, datas[impl.lib] || {}, only, only ? null : allFiles);
+}
+function cellCtx(impl) {
+  const d = datas[impl.lib] || {};
+  const cov = d.coverage && Checks.summaries.coverage.covOf(d.coverage, impl.lang);
+  const m = d.mutation && d.mutation.langs && d.mutation.langs[impl.lang];
+  const whole = Object.fromEntries(T.COLUMNS.map(c => [c.row, Checks.cellOf(Checks.summaries, d, impl.lib, impl.lang, Checks.ROW[c.row])]));
+  return { cov, pr: !!ui.source, changed: !!(cov && cov.changedFiles) && !ui.all, mutScope: m && m.scope, whole };
+}
+
+// The tree's columns: those that can apply to the code, less a check that is not set up or doesn't
+// apply to it, which would say so in every row. The grid above already says it once.
+const shownColumns = (impl, ctx) => T.columnsOf(impl, ctx.cov).filter(c => !SAYS_NOTHING.has((ctx.whole[c.row] || {}).state));
+const SAYS_NOTHING = new Set(["none", "unread", "na", "empty"]);
+
+// The tree of the library's files, without the test server's own code.
+function treeOf(impl, got, ctx) {
+  const root = (impl.dirs || [""])[0].replace(/\/$/, "") || (ctx.cov && ctx.cov.libPath) || "";
+  return T.buildTree([...got.files.values()].filter(f => !f.server), root);
+}
+
+function treeHtml(impl) {
+  const got = filesOf(impl), only = scoped();
+  const ctx = cellCtx(impl), cols = shownColumns(impl, ctx);
+  const note = !only && changes ? `<div class="note">Faded: files this PR doesn't change.</div>` : "";
+  if (!cols.length) return `<h2>Files</h2><div class="note">No check has results per file for this code.</div>`;
+  if (!got) return `<h2>Files</h2><div class="note"><i class="spin"></i>Reading…</div>`;
+  const all = [...got.files.values()];
+  if (!all.length) {
+    const loading = Object.values(ctx.whole).some(c => c.state === "load");
+    return `<h2>Files</h2>${note}<div class="note">${loading ? `<i class="spin"></i>Reading…` : only ? "This PR changes none of this code's files."
+      : allFiles === null ? "Couldn't read the commit's files, and no check found any file of this code." : "This code has no library files at this commit."}</div>`;
+  }
+  const tree = treeOf(impl, got, ctx);
+  const server = all.filter(f => f.server).sort(T.byWorstLines);
+  // A file's name opens it in the code pane (data-code). A cell with something to explain opens its
+  // column there too: a file's with data-code, a folder's (at.dir) with data-code-dir. Other cells do
+  // nothing on a click.
+  const commit = `data-repo="${escHtml(impl.repo)}" data-sha="${escHtml(sha || "")}"`;
+  const cells = (counts, at) => {
+    const c = T.cellsOf(counts, ctx);
+    return cols.map(col => Checks.cellHtml(c[col.id], !at || !T.explains(c[col.id]) ? "" : `data-cell-col="${col.id}" ${commit} `
+      + (at.dir === undefined ? `data-code="${escHtml(at.file)}"` : `data-code-dir="${escHtml(at.dir)}"`))).join("");
+  };
+  // On a PR, a file it doesn't change is faded, like the lines it doesn't change in the code pane.
+  const rowClass = f => { const c = ["file", ui.file === f.f ? "on" : "", changes && !changes.has(f.f) ? "same" : ""].filter(Boolean).join(" "); return ` class="${c}"`; };
+  const pad = depth => `padding-left:${depth * 16}px`;
+  const fileRow = (f, depth, name = f.f.split("/").pop()) => `<tr${rowClass(f)}>`
+    + `<td class="path" title="${escHtml(f.f)}" data-code="${escHtml(f.f)}" ${commit}><span style="${pad(depth)}">${escHtml(name)}</span></td>${cells(f.counts, { file: f.f })}</tr>`;
+  const rows = [];
+  // A folder is open when the reader opened it, and at first when it is the only folder beside its files,
+  // or the tree shows a PR's few files.
+  const walk = (dir, depth) => {
+    const dirs = [...dir.dirs].sort(T.byWorstLines), files = [...dir.files].sort(T.byWorstLines);
+    for (const sub of dirs) {
+      const open = ui.open.has(sub.path) ? ui.open.get(sub.path) : !!only || dirs.length === 1;
+      rows.push(`<tr class="dir" data-toggle="${escHtml(sub.path)}" data-open-now="${open ? 1 : 0}"><td class="path" title="${escHtml(sub.path)}/">`
+        + `<span style="${pad(depth)}">${open ? "▾" : "▸"} ${escHtml(sub.name)}/</span></td>${cells(sub.counts, { dir: sub.path })}</tr>`);
+      if (open) walk(sub, depth + 1);
+    }
+    for (const f of files) rows.push(fileRow(f, depth));
+  };
+  walk(tree, 0);
+  // The test server's own code is folded away, as on Line coverage: it is not the library's.
+  if (server.length) {
+    const sum = server.reduce((t, f) => T.addCounts(t, f.counts), T.emptyCounts());
+    rows.push(`<tr class="sum" data-toggle="server"><td class="path" title="${escHtml(server.map(f => f.f).join("\n"))}">`
+      + `<span>${ui.serverOpen ? "▾" : "▸"} Test server's own code (not counted)</span></td>${cells(sum)}</tr>`);
+    if (ui.serverOpen) for (const f of server) rows.push(fileRow(f, 1, f.f));
+  }
+  const head = cols.map(c => `<th>${escHtml(c.name)}</th>`).join("");
+  return `<h2>${only ? "Files this PR changes" : "Files"}</h2>${note}`
+    + `<table class="list tree"><thead><tr><th>File</th>${head}</tr></thead><tbody>${rows.join("")}</tbody></table>`;
+}
+
+// ---------- events ----------
+function pick(lib, lang) {
+  ui.lib = lib; $("lib").value = lib; Checks.writeLibrary(lib);
+  ui.lang = lang; $("lang").value = lang; Checks.writeLanguage(lang);
+  ui.open = new Map(); ui.file = null;
+  load();
+}
+Checks.gridClicks($("body"), {
+  pickLang: lang => pick(ui.lib, lang),
+  pickLib: lib => pick(lib, ui.lang),
+  // On the grid of every library and language a cell picks its code; on one code's block it opens the check.
+  cell: td => picked() ? Checks.openCheck(td.dataset.open, { lib: td.dataset.lib, lang: td.dataset.lang }) : pick(td.dataset.lib, td.dataset.lang),
+  row: th => Checks.openCheck(th.dataset.open, { lib: th.dataset.lib, lang: ui.lang }),
+});
+$("body").addEventListener("click", e => {
+  const all = e.target.closest('[data-toggle="all"]');
+  if (all) { ui.all = Checks.pickAll(all); ui.open = new Map(); return draw(); }
+  // A folder's name opens or closes it. Its cells open their column instead (CodePane.attach).
+  const tr = e.target.closest("tr[data-toggle] > td.path") && e.target.closest("tr[data-toggle]");
+  if (tr) {
+    if (tr.dataset.toggle === "server") ui.serverOpen = !ui.serverOpen;
+    else ui.open.set(tr.dataset.toggle, tr.dataset.openNow !== "1");
+    return draw();
+  }
+  const file = e.target.closest(".tree [data-code]");
+  if (file) { ui.file = file.dataset.code; draw(); }
+});
+$("source").addEventListener("change", () => {
+  ui.source = $("source").value.trim();
+  writeSource(ui.source);
+  ui.open = new Map(); ui.file = null;
+  load();
+});
+
+// A click on a file opens it with a mark per check on each line, from the same counts as its row.
+// A click on a file's or folder's cell also opens that cell's column, from the same counts.
+CodePane.attach($("body"), $("codePane"), want => {
+  const impl = picked(), got = impl && filesOf(impl);
+  const ctx = impl && cellCtx(impl);
+  const base = { impl, data: impl && datas[impl.lib], source: ui.source, onPr: !!changes,
+    colName: want.col && (T.COLUMNS.find(c => c.id === want.col) || {}).name, only: !!(ctx && ctx.changed && scoped()) };
+  const one = f => ({ entry: f, changed: (changes && changes.get(f.f)) || null });
+  if (want.dir !== undefined) {
+    const dir = got && T.findDir(treeOf(impl, got, ctx), want.dir);
+    if (!dir) return { ...base, files: [] };
+    return { ...base, files: T.filesUnder(dir).map(one), cell: T.cellsOf(dir.counts, ctx)[want.col], dirName: dir.name };
+  }
+  const file = got && got.files.get(want.file);
+  if (!file) return { ...base, marks: new Map(), changed: null, proofs: false, cov: null, files: [] };
+  const c = T.cellsOf(file.counts, ctx);
+  base.files = [one(file)];
+  base.cell = c[want.col];
+  // Under the file's name, only the checks that find something short of all good in it.
+  const note = shownColumns(impl, ctx).filter(col => T.saysSomething(c[col.id]))
+    .map(col => `${escHtml(col.name)} ${escHtml(c[col.id].text || Checks.STATE_NAMES[c[col.id].state])}`).join(" · ");
+  // The pane marks the PR's changed lines in both toggle modes.
+  return { ...base, marks: T.lineMarks(file), changed: changes ? changes.get(want.file) : undefined, proofs: impl.proofs !== undefined, note, cov: file.cov };
+});
+// The tree marks the file of the pane's bottom window.
+$("codePane").addEventListener("codepane", e => {
+  const last = e.detail.files[e.detail.files.length - 1] || null;
+  if (last !== ui.file) { ui.file = last; draw(); }
+});
+Checks.libraryBox($("lib"), lib => pick(lib, ui.lang));
+Checks.languageBox($("lang"), lang => pick(ui.lib, lang));
+$("source").value = ui.source;
+load();
+</script>
+</body>
+</html>

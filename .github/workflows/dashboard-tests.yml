@@ -1,0 +1,68 @@
+name: Dashboard tests
+
+on:
+  pull_request:
+    paths: ["dashboard/**", ".github/workflows/dashboard-tests.yml"]
+  push:
+    branches: [main]
+    paths: ["dashboard/**", ".github/workflows/dashboard-tests.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Rules every check page shares
+        run: node --test dashboard/checks.test.js
+      - name: All checks page
+        run: node --test dashboard/all-checks/index.test.js
+      - name: All checks side column
+        run: node --test dashboard/all-checks/side.test.js
+      - name: Code page's counts per file and folder
+        run: node --test dashboard/code/tree.test.js
+      - name: Code page's details of one line
+        run: node --test dashboard/code/lines.test.js
+      - name: Draggable widths
+        run: node --test dashboard/code/drag.test.js
+      - name: Stacked code windows
+        run: node --test dashboard/code/pane.test.js
+      - name: Fuzz summary
+        run: node --test dashboard/summaries/fuzz.test.js
+      - name: Mutation testing summary
+        run: node --test dashboard/summaries/mutation.test.js
+      - name: Proofs summary
+        run: node --test dashboard/summaries/proofs.test.js
+      - name: Test servers summary
+        run: node --test dashboard/summaries/tests.test.js
+      - name: Coverage summary
+        run: node --test dashboard/summaries/coverage.test.js
+      - name: Duvet summary
+        run: node --test dashboard/summaries/duvet.test.js
+      - name: Smithy conformance summary
+        run: node --test dashboard/summaries/conformance.test.js
+      - name: Smithy conformance suggestions
+        run: node --test dashboard/conformance/suggest.test.js
+      - name: Examples summary
+        run: node --test dashboard/summaries/examples.test.js
+      - name: Examples page
+        run: node --test dashboard/examples/index.test.js
+      - name: Test servers page
+        run: node --test dashboard/test-servers/index.test.js
+      - name: Fuzz page
+        run: node --test dashboard/test-servers/fuzz.test.js
+      - name: Line and branch coverage page
+        run: node --test dashboard/test-servers/coverage.test.js
+      - name: Mutation testing page
+        run: node --test dashboard/test-servers/mutation.test.js
+      - name: Duvet page
+        run: node --test dashboard/duvet/index.test.js
+      - name: Proofs page
+        run: node --test dashboard/proofs/index.test.js
