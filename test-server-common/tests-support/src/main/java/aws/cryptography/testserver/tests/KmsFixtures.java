@@ -20,6 +20,7 @@ public final class KmsFixtures {
     static final int MAX_IDENTIFIER_LENGTH = 2048;
     static final int MAX_GRANT_TOKENS = 10;
     static final int MAX_GRANT_TOKEN_LENGTH = 8192;
+    static final int MAX_CIPHERTEXT_LENGTH = 6144;
 
     private static final String ALIAS = "alias/x";
 
@@ -197,6 +198,19 @@ public final class KmsFixtures {
             new Example<>(String.valueOf(dataKeyLength - 1), dataKeyLength - 1),
             new Example<>(String.valueOf(dataKeyLength + 1), dataKeyLength + 1)));
         examples.addAll(fuzz.examples("wrongPlaintextLengths", KmsFuzzRules.wrongPlaintextLengths(dataKeyLength)));
+        return examples;
+    }
+
+    /** Ciphertext lengths that are not a KMS ciphertext's 1 to 6144 bytes: empty and one byte too long. */
+    public static List<Example<Integer>> invalidCiphertextLengths() {
+        return invalidCiphertextLengths(Fuzz.configured());
+    }
+
+    static List<Example<Integer>> invalidCiphertextLengths(Fuzz fuzz) {
+        List<Example<Integer>> examples = new ArrayList<>(List.of(
+            new Example<>("empty", 0),
+            new Example<>(String.valueOf(MAX_CIPHERTEXT_LENGTH + 1), MAX_CIPHERTEXT_LENGTH + 1)));
+        examples.addAll(fuzz.examples("invalidCiphertextLengths", KmsFuzzRules.invalidCiphertextLengths()));
         return examples;
     }
 

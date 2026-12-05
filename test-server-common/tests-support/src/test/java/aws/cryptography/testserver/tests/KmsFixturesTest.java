@@ -78,6 +78,9 @@ class KmsFixturesTest {
         for (Example<Integer> length : KmsFixtures.wrongPlaintextLengths(32, fuzz)) {
             assertTrue(length.value() >= 1 && length.value() != 32, length.name());
         }
+        for (Example<Integer> length : KmsFixtures.invalidCiphertextLengths(fuzz)) {
+            assertTrue(length.value() < 1 || length.value() > 6144, length.name());
+        }
     }
 
     /** The rules in aws-kms-key-arn.md, written out again here so the lists are checked against them. */
