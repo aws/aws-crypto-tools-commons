@@ -31,6 +31,14 @@ class ApplyTest(unittest.TestCase):
         self.assertEqual(summary["left"], [])
         self.assertEqual(summary["stale_skips"], [entry])
 
+    def test_two_same_mutants_on_a_line_use_both_entries(self):
+        results = {"mutants": [mutant(10, "negated conditional", "survived"),
+                               mutant(10, "negated conditional", "survived")]}
+        entry = {"mutant": FILE + ":10", "mutation": "negated conditional", "reason": "equivalent"}
+        summary = apply(results, [entry, dict(entry)])
+        self.assertEqual(summary["skipped"], 2)
+        self.assertEqual(summary["stale_skips"], [])
+
 
 if __name__ == "__main__":
     unittest.main()
