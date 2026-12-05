@@ -3,6 +3,7 @@ package aws.cryptography.mpl.testserver.tests;
 import static aws.cryptography.mpl.testserver.client.model.AlgorithmSuiteId.ALG_AES_128_GCM_IV12_TAG16_NO_KDF;
 import static aws.cryptography.mpl.testserver.client.model.AlgorithmSuiteId.ALG_AES_192_GCM_IV12_TAG16_NO_KDF;
 import static aws.cryptography.mpl.testserver.client.model.AlgorithmSuiteId.ALG_AES_256_GCM_IV12_TAG16_NO_KDF;
+import static aws.cryptography.mpl.testserver.tests.KmsErrors.INVALID_CIPHERTEXT_ERROR;
 import static aws.cryptography.mpl.testserver.tests.KmsErrors.INVALID_PROVIDER_INFO_ERROR;
 import static aws.cryptography.mpl.testserver.tests.KmsErrors.KMS_CALL_FAILED_ERROR;
 import static aws.cryptography.mpl.testserver.tests.KmsErrors.KMS_ERROR_CODE;
@@ -30,6 +31,7 @@ import aws.cryptography.mpl.testserver.client.model.MPLClientError;
 import aws.cryptography.mpl.testserver.tests.KeyringAssertions.KmsRequestAssert;
 import aws.cryptography.testserver.tests.Example;
 import aws.cryptography.testserver.tests.KmsFixtures;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -500,6 +502,67 @@ public class AwsKmsKeyringTest implements KeyringTestDefaults, KeyringContract {
             .unlessKnownBug("aws-kms-keyring-accepts-reply-key-id-that-is-not-a-key-arn");
     }
 
+    static List<Example<Integer>> invalidCiphertextLengths() {
+        return KmsFixtures.invalidCiphertextLengths();
+    }
+
+    /** No spec rule asks for this check. Every reference makes it, so the test keeps them the same. */
+    @KeyringTest(
+        feature = "aws-kms",
+        name = "the GenerateDataKey reply CiphertextBlob must be 1 to 6144 bytes, not {0} bytes {1}",
+        inputs = "invalidCiphertextLengths")
+    void generateDataKeyReplyCiphertextMustBeValidLength(Example<Integer> length, Mpl mpl, MockKms mockKms) {
+        Keyring keyring = mpl.awsKmsKeyring()
+            .kmsKeyId(KMS_KEY_ARN)
+            .kmsClient(mockKms.client())
+            .create();
+
+        // Generate Data Key response `CiphertextBlob` is 1 to 6144 bytes: succeeds
+        mockKms.nextGenerateDataKeyReturns(KMS_KEY_ARN, DATA_KEY_FROM_KMS, GENERATE_DATA_KEY_CIPHERTEXT);
+        keyring.onEncrypt(mpl.newEncryptionMaterials());
+
+        // Generate Data Key response `CiphertextBlob` is not 1 to 6144 bytes: fails
+        mockKms.nextGenerateDataKeyReturns(KMS_KEY_ARN, DATA_KEY_FROM_KMS, bytes(length.value(), 5));
+        keyring.onEncryptFailsWith(mpl.newEncryptionMaterials(), REJECTED_KMS_REPLY_ERROR);
+    }
+
+    /** No spec rule asks for this check. Every reference makes it, so the test keeps them the same. */
+    @KeyringTest(feature = "aws-kms", name = "the GenerateDataKey reply must have a CiphertextBlob {0}")
+    void generateDataKeyReplyMustHaveCiphertext(Mpl mpl, MockKms mockKms) {
+        Keyring keyring = mpl.awsKmsKeyring()
+            .kmsKeyId(KMS_KEY_ARN)
+            .kmsClient(mockKms.client())
+            .create();
+
+        // Generate Data Key response has a `CiphertextBlob`: succeeds
+        mockKms.nextGenerateDataKeyReturnsDataKeyFor(KMS_KEY_ARN);
+        keyring.onEncrypt(mpl.newEncryptionMaterials());
+
+        // Generate Data Key response has no `CiphertextBlob`: fails
+        mockKms.nextGenerateDataKeyReturnsNoCiphertextFor(KMS_KEY_ARN);
+        keyring.onEncryptFailsWith(mpl.newEncryptionMaterials(), REJECTED_KMS_REPLY_ERROR);
+    }
+
+    /**
+     * No spec rule asks for this check. Every reference makes it, so the test keeps them the same.
+     * The keyring's request names no recipient, so KMS never sends a CiphertextForRecipient back.
+     */
+    @KeyringTest(feature = "aws-kms", name = "the GenerateDataKey reply must not have a CiphertextForRecipient {0}")
+    void generateDataKeyReplyMustNotHaveCiphertextForRecipient(Mpl mpl, MockKms mockKms) {
+        Keyring keyring = mpl.awsKmsKeyring()
+            .kmsKeyId(KMS_KEY_ARN)
+            .kmsClient(mockKms.client())
+            .create();
+
+        // Generate Data Key response has no `CiphertextForRecipient`: succeeds
+        mockKms.nextGenerateDataKeyReturnsDataKeyFor(KMS_KEY_ARN);
+        keyring.onEncrypt(mpl.newEncryptionMaterials());
+
+        // Generate Data Key response has a `CiphertextForRecipient`: fails
+        mockKms.nextGenerateDataKeyReturnsCiphertextForRecipientFor(KMS_KEY_ARN);
+        keyring.onEncryptFailsWith(mpl.newEncryptionMaterials(), REJECTED_KMS_REPLY_ERROR);
+    }
+
     // -----------------------------------------------------------------------
     // OnEncrypt, materials with a data key: Encrypt
     // -----------------------------------------------------------------------
@@ -652,6 +715,25 @@ public class AwsKmsKeyringTest implements KeyringTestDefaults, KeyringContract {
             .unlessKnownBug("aws-kms-keyring-accepts-reply-key-id-that-is-not-a-key-arn");
     }
 
+    /** No spec rule asks for this check. Every reference makes it, so the test keeps them the same. */
+    @KeyringTest(feature = "aws-kms", name = "the Encrypt reply must have a CiphertextBlob {0}")
+    void encryptReplyMustHaveCiphertext(Mpl mpl, MockKms mockKms) {
+        Keyring keyring = mpl.awsKmsKeyring()
+            .kmsKeyId(KMS_KEY_ARN)
+            .kmsClient(mockKms.client())
+            .create();
+
+        // Encrypt response has a `CiphertextBlob`: succeeds
+        mockKms.nextEncryptReturnsCiphertextFor(KMS_KEY_ARN);
+        keyring.onEncrypt(materialsWithExistingDataKey(mpl));
+
+        // Encrypt response has no `CiphertextBlob`: fails
+        mockKms.nextEncryptReturnsNoCiphertextFor(KMS_KEY_ARN);
+        keyring.onEncryptFailsWith(
+            materialsWithExistingDataKey(mpl),
+            REJECTED_KMS_REPLY_ERROR);
+    }
+
     // -----------------------------------------------------------------------
     // The KMS client that the keyring was given, with real KMS
     //
@@ -777,8 +859,8 @@ public class AwsKmsKeyringTest implements KeyringTestDefaults, KeyringContract {
     //
     // aws-kms-keyring.md repeats three of the four rules in its own words.
     // This class overrides those three tests only to add the aws-kms-keyring.md annotation.
+    // It overrides encryptsAndDecrypts too, to cite the rules that the keyring has OnEncrypt and OnDecrypt.
     // Each override runs the same test as KeyringContract, through KeyringContract.super.
-    // encryptsAndDecrypts is not overridden, because aws-kms-keyring.md does not repeat its rule.
     // -----------------------------------------------------------------------
 
     /**
@@ -831,6 +913,25 @@ public class AwsKmsKeyringTest implements KeyringTestDefaults, KeyringContract {
         if (contractMockKms != null) {
             contractMockKms.close();
         }
+    }
+
+    /** The KeyringContract test runs OnEncrypt on new materials, then OnDecrypt on the EDKs it made. */
+    @Override
+    @KeyringTest
+    public void encryptsAndDecrypts(Mpl mpl) {
+        //= spec/framework/aws-kms/aws-kms-keyring.md#interface
+        //= type=test
+        //# MUST implement the [AWS Encryption SDK Keyring interface](../keyring-interface.md#interface)
+        //
+        //= spec/framework/aws-kms/aws-kms-keyring.md#onencrypt
+        //= type=test
+        //# OnEncrypt MUST take [encryption materials](../structures.md#encryption-materials) as input.
+        //
+        //= spec/framework/aws-kms/aws-kms-keyring.md#ondecrypt
+        //= type=test
+        //# OnDecrypt MUST take [decryption materials](../structures.md#decryption-materials) and
+        //# a list of [encrypted data keys](../structures.md#encrypted-data-key) as input.
+        KeyringContract.super.encryptsAndDecrypts(mpl);
     }
 
     /**
@@ -984,6 +1085,35 @@ public class AwsKmsKeyringTest implements KeyringTestDefaults, KeyringContract {
         mockKms.nextDecryptReturnsDataKeyFor(KMS_KEY_ARN);
         keyring.onDecryptFailsWith(mpl.newDecryptionMaterials(), edks, INVALID_PROVIDER_INFO_ERROR)
             .unlessKnownBug("aws-kms-keyring-skips-alias-arn-provider-info");
+    }
+
+    /**
+     * No spec rule asks for this check. Every reference makes it, so the test keeps them the same.
+     * MockKms has a Decrypt reply ready, so a keyring that sent the bad ciphertext to KMS would decrypt it.
+     */
+    @KeyringTest(
+        feature = "aws-kms",
+        name = "an EDK ciphertext must be 1 to 6144 bytes, not {0} bytes {1}",
+        inputs = "invalidCiphertextLengths")
+    void edkCiphertextMustBeValidLength(Example<Integer> length, Mpl mpl, MockKms mockKms) {
+        Keyring keyring = mpl.awsKmsKeyring()
+            .kmsKeyId(KMS_KEY_ARN)
+            .kmsClient(mockKms.client())
+            .create();
+        EncryptedDataKey badCiphertext = edk(1).toBuilder()
+            .ciphertext(ByteBuffer.wrap(bytes(length.value(), 1)))
+            .build();
+
+        // first encrypted data key's ciphertext is not 1 to 6144 bytes, second's is: succeeds
+        mockKms.nextDecryptReturns(KMS_KEY_ARN, DATA_KEY_FROM_KMS);
+        DecryptionMaterials decrypted = keyring.onDecrypt(
+            mpl.newDecryptionMaterials(), List.of(badCiphertext, edk(2)));
+        assertThat(decrypted).hasDataKey(DATA_KEY_FROM_KMS);
+        assertThat(mockKms.decryptCalls()).sentInOrder(edk(2));
+
+        // encrypted data key's ciphertext is not 1 to 6144 bytes: fails
+        mockKms.nextDecryptReturns(KMS_KEY_ARN, DATA_KEY_FROM_KMS);
+        keyring.onDecryptFailsWith(mpl.newDecryptionMaterials(), List.of(badCiphertext), INVALID_CIPHERTEXT_ERROR);
     }
 
     @KeyringTest(

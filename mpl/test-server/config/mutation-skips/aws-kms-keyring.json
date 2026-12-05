@@ -1,0 +1,1818 @@
+{
+  "component": "aws-kms-keyring",
+  "library": "mpl",
+  "language": "java",
+  "about": "Mutants of the Dafny-built Java MPL that no AWS KMS keyring test should kill, each with the reason. Read by skips.py.",
+  "skips": [
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AmazonDynamodbResource.java:14",
+      "mutation": "replaced boolean return with false for AwsArnParsing_Compile/AmazonDynamodbResource::_Is",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AmazonDynamodbResource.java:14",
+      "mutation": "replaced boolean return with true for AwsArnParsing_Compile/AmazonDynamodbResource::_Is",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AmazonDynamodbResource.java:18",
+      "mutation": "replaced return value with null for AwsArnParsing_Compile/AmazonDynamodbResource::_typeDescriptor",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AmazonDynamodbTableArn.java:14",
+      "mutation": "replaced boolean return with false for AwsArnParsing_Compile/AmazonDynamodbTableArn::_Is",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AmazonDynamodbTableArn.java:14",
+      "mutation": "replaced boolean return with true for AwsArnParsing_Compile/AmazonDynamodbTableArn::_Is",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AmazonDynamodbTableArn.java:18",
+      "mutation": "replaced return value with null for AwsArnParsing_Compile/AmazonDynamodbTableArn::_typeDescriptor",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AmazonDynamodbTableName.java:17",
+      "mutation": "replaced boolean return with false for AwsArnParsing_Compile/AmazonDynamodbTableName::equals",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AmazonDynamodbTableName.java:18",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AmazonDynamodbTableName.java:18",
+      "mutation": "replaced boolean return with true for AwsArnParsing_Compile/AmazonDynamodbTableName::equals",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AmazonDynamodbTableName.java:19",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AmazonDynamodbTableName.java:19",
+      "mutation": "replaced boolean return with true for AwsArnParsing_Compile/AmazonDynamodbTableName::equals",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AmazonDynamodbTableName.java:21",
+      "mutation": "replaced boolean return with false for AwsArnParsing_Compile/AmazonDynamodbTableName::equals",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AmazonDynamodbTableName.java:21",
+      "mutation": "replaced boolean return with true for AwsArnParsing_Compile/AmazonDynamodbTableName::equals",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AmazonDynamodbTableName.java:26",
+      "mutation": "Replaced Shift Left with Shift Right",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AmazonDynamodbTableName.java:26",
+      "mutation": "Replaced long addition with subtraction",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AmazonDynamodbTableName.java:27",
+      "mutation": "Replaced Shift Left with Shift Right",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AmazonDynamodbTableName.java:27",
+      "mutation": "Replaced long addition with subtraction",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AmazonDynamodbTableName.java:28",
+      "mutation": "replaced int return with 0 for AwsArnParsing_Compile/AmazonDynamodbTableName::hashCode",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AmazonDynamodbTableName.java:38",
+      "mutation": "replaced return value with \"\" for AwsArnParsing_Compile/AmazonDynamodbTableName::toString",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AmazonDynamodbTableName.java:42",
+      "mutation": "replaced return value with null for AwsArnParsing_Compile/AmazonDynamodbTableName::_typeDescriptor",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AmazonDynamodbTableName.java:47",
+      "mutation": "replaced return value with null for AwsArnParsing_Compile/AmazonDynamodbTableName::Default",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AmazonDynamodbTableName.java:50",
+      "mutation": "replaced return value with null for AwsArnParsing_Compile/AmazonDynamodbTableName::create",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AmazonDynamodbTableName.java:53",
+      "mutation": "replaced return value with null for AwsArnParsing_Compile/AmazonDynamodbTableName::create_AmazonDynamodbTableArn",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AmazonDynamodbTableName.java:55",
+      "mutation": "replaced boolean return with false for AwsArnParsing_Compile/AmazonDynamodbTableName::is_AmazonDynamodbTableArn",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AmazonDynamodbTableName.java:57",
+      "mutation": "replaced return value with null for AwsArnParsing_Compile/AmazonDynamodbTableName::dtor_a",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AmazonDynamodbTableName.java:63",
+      "mutation": "replaced return value with null for AwsArnParsing_Compile/AmazonDynamodbTableName::GetTableName",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsArn.java:27",
+      "mutation": "replaced boolean return with false for AwsArnParsing_Compile/AwsArn::equals",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsArn.java:28",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsArn.java:28",
+      "mutation": "replaced boolean return with true for AwsArnParsing_Compile/AwsArn::equals",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsArn.java:29",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsArn.java:29",
+      "mutation": "replaced boolean return with true for AwsArnParsing_Compile/AwsArn::equals",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsArn.java:31",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsArn.java:31",
+      "mutation": "replaced boolean return with true for AwsArnParsing_Compile/AwsArn::equals",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsArn.java:36",
+      "mutation": "Replaced Shift Left with Shift Right",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsArn.java:36",
+      "mutation": "Replaced long addition with subtraction",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsArn.java:37",
+      "mutation": "Replaced Shift Left with Shift Right",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsArn.java:37",
+      "mutation": "Replaced long addition with subtraction",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsArn.java:38",
+      "mutation": "Replaced Shift Left with Shift Right",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsArn.java:38",
+      "mutation": "Replaced long addition with subtraction",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsArn.java:39",
+      "mutation": "Replaced Shift Left with Shift Right",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsArn.java:39",
+      "mutation": "Replaced long addition with subtraction",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsArn.java:40",
+      "mutation": "Replaced Shift Left with Shift Right",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsArn.java:40",
+      "mutation": "Replaced long addition with subtraction",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsArn.java:41",
+      "mutation": "Replaced Shift Left with Shift Right",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsArn.java:41",
+      "mutation": "Replaced long addition with subtraction",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsArn.java:42",
+      "mutation": "Replaced Shift Left with Shift Right",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsArn.java:42",
+      "mutation": "Replaced long addition with subtraction",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsArn.java:43",
+      "mutation": "replaced int return with 0 for AwsArnParsing_Compile/AwsArn::hashCode",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsArn.java:63",
+      "mutation": "replaced return value with \"\" for AwsArnParsing_Compile/AwsArn::toString",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsArn.java:67",
+      "mutation": "replaced return value with null for AwsArnParsing_Compile/AwsArn::_typeDescriptor",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsArn.java:72",
+      "mutation": "replaced return value with null for AwsArnParsing_Compile/AwsArn::Default",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsArn.java:78",
+      "mutation": "replaced return value with null for AwsArnParsing_Compile/AwsArn::create_AwsArn",
+      "reason": "code the AWS KMS keyring does not run: multi-Region key checks, DynamoDB table ARNs, Region lookup, ARN to string, and subset-type checks the Java code never calls"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsArn.java:80",
+      "mutation": "replaced boolean return with false for AwsArnParsing_Compile/AwsArn::is_AwsArn",
+      "reason": "code the AWS KMS keyring does not run: multi-Region key checks, DynamoDB table ARNs, Region lookup, ARN to string, and subset-type checks the Java code never calls"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsArn.java:100",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "equivalent: one of AwsArn.Valid's part checks, which ParseAwsKmsArn already checks part by part"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsArn.java:103",
+      "mutation": "replaced return value with null for AwsArnParsing_Compile/AwsArn::ToString",
+      "reason": "code the AWS KMS keyring does not run: multi-Region key checks, DynamoDB table ARNs, Region lookup, ARN to string, and subset-type checks the Java code never calls"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsArn.java:109",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "code the AWS KMS keyring does not run: multi-Region key checks, DynamoDB table ARNs, Region lookup, ARN to string, and subset-type checks the Java code never calls"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsArn.java:119",
+      "mutation": "replaced return value with null for AwsArnParsing_Compile/AwsArn::ToArnString",
+      "reason": "code the AWS KMS keyring does not run: multi-Region key checks, DynamoDB table ARNs, Region lookup, ARN to string, and subset-type checks the Java code never calls"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsKmsArn.java:14",
+      "mutation": "replaced boolean return with false for AwsArnParsing_Compile/AwsKmsArn::_Is",
+      "reason": "code the AWS KMS keyring does not run: multi-Region key checks, DynamoDB table ARNs, Region lookup, ARN to string, and subset-type checks the Java code never calls"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsKmsArn.java:14",
+      "mutation": "replaced boolean return with true for AwsArnParsing_Compile/AwsKmsArn::_Is",
+      "reason": "code the AWS KMS keyring does not run: multi-Region key checks, DynamoDB table ARNs, Region lookup, ARN to string, and subset-type checks the Java code never calls"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsKmsArn.java:18",
+      "mutation": "replaced return value with null for AwsArnParsing_Compile/AwsKmsArn::_typeDescriptor",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsKmsIdentifier.java:14",
+      "mutation": "replaced return value with null for AwsArnParsing_Compile/AwsKmsIdentifier::_typeDescriptor",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsKmsIdentifier.java:19",
+      "mutation": "replaced return value with null for AwsArnParsing_Compile/AwsKmsIdentifier::Default",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsKmsIdentifier.java:25",
+      "mutation": "replaced return value with null for AwsArnParsing_Compile/AwsKmsIdentifier::create_AwsKmsRawResourceIdentifier",
+      "reason": "equivalent: ValidateKmsKeyId throws the parsed raw key ID away"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsKmsIdentifier.java:27",
+      "mutation": "replaced boolean return with true for AwsArnParsing_Compile/AwsKmsIdentifier::is_AwsKmsArnIdentifier",
+      "reason": "same result, another error, and the server does not check error kinds: OnDecrypt with a keyring configured with an alias or raw key ID. No test does this; without the check OnDecrypt still fails later because no EDK can match, just with another error"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsKmsIdentifier.java:28",
+      "mutation": "replaced boolean return with false for AwsArnParsing_Compile/AwsKmsIdentifier::is_AwsKmsRawResourceIdentifier",
+      "reason": "code the AWS KMS keyring does not run: multi-Region key checks, DynamoDB table ARNs, Region lookup, ARN to string, and subset-type checks the Java code never calls"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsKmsIdentifier.java:28",
+      "mutation": "replaced boolean return with true for AwsArnParsing_Compile/AwsKmsIdentifier::is_AwsKmsRawResourceIdentifier",
+      "reason": "code the AWS KMS keyring does not run: multi-Region key checks, DynamoDB table ARNs, Region lookup, ARN to string, and subset-type checks the Java code never calls"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsKmsIdentifier.java:35",
+      "mutation": "replaced return value with null for AwsArnParsing_Compile/AwsKmsIdentifier::dtor_r",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsKmsIdentifier.java:39",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "code the AWS KMS keyring does not run: multi-Region key checks, DynamoDB table ARNs, Region lookup, ARN to string, and subset-type checks the Java code never calls"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsKmsIdentifier.java:42",
+      "mutation": "replaced return value with null for AwsArnParsing_Compile/AwsKmsIdentifier::ToString",
+      "reason": "code the AWS KMS keyring does not run: multi-Region key checks, DynamoDB table ARNs, Region lookup, ARN to string, and subset-type checks the Java code never calls"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsKmsIdentifier.java:46",
+      "mutation": "replaced return value with null for AwsArnParsing_Compile/AwsKmsIdentifier::ToString",
+      "reason": "code the AWS KMS keyring does not run: multi-Region key checks, DynamoDB table ARNs, Region lookup, ARN to string, and subset-type checks the Java code never calls"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsKmsIdentifierString.java:14",
+      "mutation": "replaced boolean return with false for AwsArnParsing_Compile/AwsKmsIdentifierString::_Is",
+      "reason": "code the AWS KMS keyring does not run: multi-Region key checks, DynamoDB table ARNs, Region lookup, ARN to string, and subset-type checks the Java code never calls"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsKmsIdentifierString.java:14",
+      "mutation": "replaced boolean return with true for AwsArnParsing_Compile/AwsKmsIdentifierString::_Is",
+      "reason": "code the AWS KMS keyring does not run: multi-Region key checks, DynamoDB table ARNs, Region lookup, ARN to string, and subset-type checks the Java code never calls"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsKmsIdentifierString.java:18",
+      "mutation": "replaced return value with null for AwsArnParsing_Compile/AwsKmsIdentifierString::_typeDescriptor",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsKmsIdentifier_AwsKmsArnIdentifier.java:18",
+      "mutation": "replaced boolean return with false for AwsArnParsing_Compile/AwsKmsIdentifier_AwsKmsArnIdentifier::equals",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsKmsIdentifier_AwsKmsArnIdentifier.java:19",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsKmsIdentifier_AwsKmsArnIdentifier.java:19",
+      "mutation": "replaced boolean return with true for AwsArnParsing_Compile/AwsKmsIdentifier_AwsKmsArnIdentifier::equals",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsKmsIdentifier_AwsKmsArnIdentifier.java:20",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsKmsIdentifier_AwsKmsArnIdentifier.java:20",
+      "mutation": "replaced boolean return with true for AwsArnParsing_Compile/AwsKmsIdentifier_AwsKmsArnIdentifier::equals",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsKmsIdentifier_AwsKmsArnIdentifier.java:22",
+      "mutation": "replaced boolean return with false for AwsArnParsing_Compile/AwsKmsIdentifier_AwsKmsArnIdentifier::equals",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsKmsIdentifier_AwsKmsArnIdentifier.java:22",
+      "mutation": "replaced boolean return with true for AwsArnParsing_Compile/AwsKmsIdentifier_AwsKmsArnIdentifier::equals",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsKmsIdentifier_AwsKmsArnIdentifier.java:27",
+      "mutation": "Replaced Shift Left with Shift Right",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsKmsIdentifier_AwsKmsArnIdentifier.java:27",
+      "mutation": "Replaced long addition with subtraction",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsKmsIdentifier_AwsKmsArnIdentifier.java:28",
+      "mutation": "Replaced Shift Left with Shift Right",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsKmsIdentifier_AwsKmsArnIdentifier.java:28",
+      "mutation": "Replaced long addition with subtraction",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsKmsIdentifier_AwsKmsArnIdentifier.java:29",
+      "mutation": "replaced int return with 0 for AwsArnParsing_Compile/AwsKmsIdentifier_AwsKmsArnIdentifier::hashCode",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsKmsIdentifier_AwsKmsArnIdentifier.java:39",
+      "mutation": "replaced return value with \"\" for AwsArnParsing_Compile/AwsKmsIdentifier_AwsKmsArnIdentifier::toString",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsKmsIdentifier_AwsKmsRawResourceIdentifier.java:18",
+      "mutation": "replaced boolean return with false for AwsArnParsing_Compile/AwsKmsIdentifier_AwsKmsRawResourceIdentifier::equals",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsKmsIdentifier_AwsKmsRawResourceIdentifier.java:19",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsKmsIdentifier_AwsKmsRawResourceIdentifier.java:19",
+      "mutation": "replaced boolean return with true for AwsArnParsing_Compile/AwsKmsIdentifier_AwsKmsRawResourceIdentifier::equals",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsKmsIdentifier_AwsKmsRawResourceIdentifier.java:20",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsKmsIdentifier_AwsKmsRawResourceIdentifier.java:20",
+      "mutation": "replaced boolean return with true for AwsArnParsing_Compile/AwsKmsIdentifier_AwsKmsRawResourceIdentifier::equals",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsKmsIdentifier_AwsKmsRawResourceIdentifier.java:22",
+      "mutation": "replaced boolean return with false for AwsArnParsing_Compile/AwsKmsIdentifier_AwsKmsRawResourceIdentifier::equals",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsKmsIdentifier_AwsKmsRawResourceIdentifier.java:22",
+      "mutation": "replaced boolean return with true for AwsArnParsing_Compile/AwsKmsIdentifier_AwsKmsRawResourceIdentifier::equals",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsKmsIdentifier_AwsKmsRawResourceIdentifier.java:27",
+      "mutation": "Replaced Shift Left with Shift Right",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsKmsIdentifier_AwsKmsRawResourceIdentifier.java:27",
+      "mutation": "Replaced long addition with subtraction",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsKmsIdentifier_AwsKmsRawResourceIdentifier.java:28",
+      "mutation": "Replaced Shift Left with Shift Right",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsKmsIdentifier_AwsKmsRawResourceIdentifier.java:28",
+      "mutation": "Replaced long addition with subtraction",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsKmsIdentifier_AwsKmsRawResourceIdentifier.java:29",
+      "mutation": "replaced int return with 0 for AwsArnParsing_Compile/AwsKmsIdentifier_AwsKmsRawResourceIdentifier::hashCode",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsKmsIdentifier_AwsKmsRawResourceIdentifier.java:39",
+      "mutation": "replaced return value with \"\" for AwsArnParsing_Compile/AwsKmsIdentifier_AwsKmsRawResourceIdentifier::toString",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsKmsResource.java:14",
+      "mutation": "replaced boolean return with false for AwsArnParsing_Compile/AwsKmsResource::_Is",
+      "reason": "code the AWS KMS keyring does not run: multi-Region key checks, DynamoDB table ARNs, Region lookup, ARN to string, and subset-type checks the Java code never calls"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsKmsResource.java:14",
+      "mutation": "replaced boolean return with true for AwsArnParsing_Compile/AwsKmsResource::_Is",
+      "reason": "code the AWS KMS keyring does not run: multi-Region key checks, DynamoDB table ARNs, Region lookup, ARN to string, and subset-type checks the Java code never calls"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsKmsResource.java:18",
+      "mutation": "replaced return value with null for AwsArnParsing_Compile/AwsKmsResource::_typeDescriptor",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsResource.java:19",
+      "mutation": "replaced boolean return with false for AwsArnParsing_Compile/AwsResource::equals",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsResource.java:20",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsResource.java:20",
+      "mutation": "replaced boolean return with true for AwsArnParsing_Compile/AwsResource::equals",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsResource.java:21",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsResource.java:21",
+      "mutation": "replaced boolean return with true for AwsArnParsing_Compile/AwsResource::equals",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsResource.java:23",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsResource.java:23",
+      "mutation": "replaced boolean return with true for AwsArnParsing_Compile/AwsResource::equals",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsResource.java:28",
+      "mutation": "Replaced Shift Left with Shift Right",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsResource.java:28",
+      "mutation": "Replaced long addition with subtraction",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsResource.java:29",
+      "mutation": "Replaced Shift Left with Shift Right",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsResource.java:29",
+      "mutation": "Replaced long addition with subtraction",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsResource.java:30",
+      "mutation": "Replaced Shift Left with Shift Right",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsResource.java:30",
+      "mutation": "Replaced long addition with subtraction",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsResource.java:31",
+      "mutation": "replaced int return with 0 for AwsArnParsing_Compile/AwsResource::hashCode",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsResource.java:43",
+      "mutation": "replaced return value with \"\" for AwsArnParsing_Compile/AwsResource::toString",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsResource.java:47",
+      "mutation": "replaced return value with null for AwsArnParsing_Compile/AwsResource::_typeDescriptor",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsResource.java:52",
+      "mutation": "replaced return value with null for AwsArnParsing_Compile/AwsResource::Default",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsResource.java:58",
+      "mutation": "replaced return value with null for AwsArnParsing_Compile/AwsResource::create_AwsResource",
+      "reason": "code the AWS KMS keyring does not run: multi-Region key checks, DynamoDB table ARNs, Region lookup, ARN to string, and subset-type checks the Java code never calls"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsResource.java:60",
+      "mutation": "replaced boolean return with false for AwsArnParsing_Compile/AwsResource::is_AwsResource",
+      "reason": "code the AWS KMS keyring does not run: multi-Region key checks, DynamoDB table ARNs, Region lookup, ARN to string, and subset-type checks the Java code never calls"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsResource.java:71",
+      "mutation": "replaced return value with null for AwsArnParsing_Compile/AwsResource::ToString",
+      "reason": "code the AWS KMS keyring does not run: multi-Region key checks, DynamoDB table ARNs, Region lookup, ARN to string, and subset-type checks the Java code never calls"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:22",
+      "mutation": "replaced return value with null for AwsArnParsing_Compile/__default::ParseAwsKmsRawResources",
+      "reason": "server does not check error kinds: a test reaches this failure, but null becomes a NullPointerException that the server also reports as an MPL error"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:33",
+      "mutation": "changed conditional boundary",
+      "reason": "equivalent: a resource without '/' still fails ValidAwsKmsResource (empty resource ID)"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:34",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "equivalent: a resource without '/' still fails ValidAwsKmsResource (empty resource ID)"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:35",
+      "mutation": "replaced return value with null for AwsArnParsing_Compile/__default::ParseAwsKmsResources",
+      "reason": "server does not check error kinds: a test reaches this failure, but null becomes a NullPointerException that the server also reports as an MPL error"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:42",
+      "mutation": "replaced return value with null for AwsArnParsing_Compile/__default::ParseAwsKmsResources",
+      "reason": "server does not check error kinds: a test reaches this failure, but null becomes a NullPointerException that the server also reports as an MPL error"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:49",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:49",
+      "mutation": "replaced boolean return with true for AwsArnParsing_Compile/__default::ValidAmazonDynamodbResource",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:52",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:52",
+      "mutation": "replaced boolean return with true for AwsArnParsing_Compile/__default::ValidAmazonDynamodbArn",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:57",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:58",
+      "mutation": "replaced return value with null for AwsArnParsing_Compile/__default::ParseAmazonDynamodbResources",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:63",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:64",
+      "mutation": "replaced return value with null for AwsArnParsing_Compile/__default::ParseAmazonDynamodbResources",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:68",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:69",
+      "mutation": "replaced return value with null for AwsArnParsing_Compile/__default::ParseAmazonDynamodbResources",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:71",
+      "mutation": "replaced return value with null for AwsArnParsing_Compile/__default::ParseAmazonDynamodbResources",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:80",
+      "mutation": "replaced return value with null for AwsArnParsing_Compile/__default::ParseAwsKmsArn",
+      "reason": "server does not check error kinds: a test reaches this failure, but null becomes a NullPointerException that the server also reports as an MPL error"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:83",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "server does not check error kinds: without this check the next Extract() throws, so the call still fails"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:84",
+      "mutation": "replaced return value with null for AwsArnParsing_Compile/__default::ParseAwsKmsArn",
+      "reason": "server does not check error kinds: a test reaches this failure, but null becomes a NullPointerException that the server also reports as an MPL error"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:90",
+      "mutation": "replaced return value with null for AwsArnParsing_Compile/__default::ParseAwsKmsArn",
+      "reason": "server does not check error kinds: a test reaches this failure, but null becomes a NullPointerException that the server also reports as an MPL error"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:99",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:100",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:101",
+      "mutation": "replaced return value with null for AwsArnParsing_Compile/__default::ParseAmazonDynamodbTableArn",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:104",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:105",
+      "mutation": "replaced return value with null for AwsArnParsing_Compile/__default::ParseAmazonDynamodbTableArn",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:110",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:111",
+      "mutation": "replaced return value with null for AwsArnParsing_Compile/__default::ParseAmazonDynamodbTableArn",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:113",
+      "mutation": "replaced return value with null for AwsArnParsing_Compile/__default::ParseAmazonDynamodbTableArn",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:121",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "server does not check error kinds: without this check the next Extract() throws, so the call still fails"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:122",
+      "mutation": "replaced return value with null for AwsArnParsing_Compile/__default::ParseAwsKmsIdentifier",
+      "reason": "server does not check error kinds: a test reaches this failure, but null becomes a NullPointerException that the server also reports as an MPL error"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:129",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "server does not check error kinds: without this check the next Extract() throws, so the call still fails"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:130",
+      "mutation": "replaced return value with null for AwsArnParsing_Compile/__default::ParseAwsKmsIdentifier",
+      "reason": "server does not check error kinds: a test reaches this failure, but null becomes a NullPointerException that the server also reports as an MPL error"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:139",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:140",
+      "mutation": "replaced return value with null for AwsArnParsing_Compile/__default::ParseAmazonDynamodbTableName",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:145",
+      "mutation": "replaced return value with null for AwsArnParsing_Compile/__default::ParseAmazonDynamodbTableName",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:149",
+      "mutation": "replaced boolean return with false for AwsArnParsing_Compile/__default::IsMultiRegionAwsKmsArn",
+      "reason": "code the AWS KMS keyring does not run: multi-Region key checks, DynamoDB table ARNs, Region lookup, ARN to string, and subset-type checks the Java code never calls"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:149",
+      "mutation": "replaced boolean return with true for AwsArnParsing_Compile/__default::IsMultiRegionAwsKmsArn",
+      "reason": "code the AWS KMS keyring does not run: multi-Region key checks, DynamoDB table ARNs, Region lookup, ARN to string, and subset-type checks the Java code never calls"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:153",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "code the AWS KMS keyring does not run: multi-Region key checks, DynamoDB table ARNs, Region lookup, ARN to string, and subset-type checks the Java code never calls"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:156",
+      "mutation": "replaced boolean return with false for AwsArnParsing_Compile/__default::IsMultiRegionAwsKmsIdentifier",
+      "reason": "code the AWS KMS keyring does not run: multi-Region key checks, DynamoDB table ARNs, Region lookup, ARN to string, and subset-type checks the Java code never calls"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:156",
+      "mutation": "replaced boolean return with true for AwsArnParsing_Compile/__default::IsMultiRegionAwsKmsIdentifier",
+      "reason": "code the AWS KMS keyring does not run: multi-Region key checks, DynamoDB table ARNs, Region lookup, ARN to string, and subset-type checks the Java code never calls"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:160",
+      "mutation": "replaced boolean return with false for AwsArnParsing_Compile/__default::IsMultiRegionAwsKmsIdentifier",
+      "reason": "code the AWS KMS keyring does not run: multi-Region key checks, DynamoDB table ARNs, Region lookup, ARN to string, and subset-type checks the Java code never calls"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:160",
+      "mutation": "replaced boolean return with true for AwsArnParsing_Compile/__default::IsMultiRegionAwsKmsIdentifier",
+      "reason": "code the AWS KMS keyring does not run: multi-Region key checks, DynamoDB table ARNs, Region lookup, ARN to string, and subset-type checks the Java code never calls"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:164",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "code the AWS KMS keyring does not run: multi-Region key checks, DynamoDB table ARNs, Region lookup, ARN to string, and subset-type checks the Java code never calls"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:164",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "code the AWS KMS keyring does not run: multi-Region key checks, DynamoDB table ARNs, Region lookup, ARN to string, and subset-type checks the Java code never calls"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:164",
+      "mutation": "replaced boolean return with true for AwsArnParsing_Compile/__default::IsMultiRegionAwsKmsResource",
+      "reason": "code the AWS KMS keyring does not run: multi-Region key checks, DynamoDB table ARNs, Region lookup, ARN to string, and subset-type checks the Java code never calls"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:168",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "code the AWS KMS keyring does not run: multi-Region key checks, DynamoDB table ARNs, Region lookup, ARN to string, and subset-type checks the Java code never calls"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:171",
+      "mutation": "replaced return value with null for AwsArnParsing_Compile/__default::GetRegion",
+      "reason": "code the AWS KMS keyring does not run: multi-Region key checks, DynamoDB table ARNs, Region lookup, ARN to string, and subset-type checks the Java code never calls"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:174",
+      "mutation": "replaced return value with null for AwsArnParsing_Compile/__default::GetRegion",
+      "reason": "code the AWS KMS keyring does not run: multi-Region key checks, DynamoDB table ARNs, Region lookup, ARN to string, and subset-type checks the Java code never calls"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:179",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "code the AWS KMS keyring does not run: multi-Region key checks, DynamoDB table ARNs, Region lookup, ARN to string, and subset-type checks the Java code never calls"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:180",
+      "mutation": "replaced return value with null for AwsArnParsing_Compile/__default::IsAwsKmsIdentifierString",
+      "reason": "code the AWS KMS keyring does not run: multi-Region key checks, DynamoDB table ARNs, Region lookup, ARN to string, and subset-type checks the Java code never calls"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:182",
+      "mutation": "changed conditional boundary",
+      "reason": "code the AWS KMS keyring does not run: multi-Region key checks, DynamoDB table ARNs, Region lookup, ARN to string, and subset-type checks the Java code never calls"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:182",
+      "mutation": "removed conditional - replaced comparison check with false",
+      "reason": "code the AWS KMS keyring does not run: multi-Region key checks, DynamoDB table ARNs, Region lookup, ARN to string, and subset-type checks the Java code never calls"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:182",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "code the AWS KMS keyring does not run: multi-Region key checks, DynamoDB table ARNs, Region lookup, ARN to string, and subset-type checks the Java code never calls"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:182",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "code the AWS KMS keyring does not run: multi-Region key checks, DynamoDB table ARNs, Region lookup, ARN to string, and subset-type checks the Java code never calls"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:183",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "code the AWS KMS keyring does not run: multi-Region key checks, DynamoDB table ARNs, Region lookup, ARN to string, and subset-type checks the Java code never calls"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:184",
+      "mutation": "replaced return value with null for AwsArnParsing_Compile/__default::IsAwsKmsIdentifierString",
+      "reason": "code the AWS KMS keyring does not run: multi-Region key checks, DynamoDB table ARNs, Region lookup, ARN to string, and subset-type checks the Java code never calls"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:186",
+      "mutation": "replaced return value with null for AwsArnParsing_Compile/__default::IsAwsKmsIdentifierString",
+      "reason": "code the AWS KMS keyring does not run: multi-Region key checks, DynamoDB table ARNs, Region lookup, ARN to string, and subset-type checks the Java code never calls"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:191",
+      "mutation": "replaced return value with null for AwsArnParsing_Compile/__default::Error",
+      "reason": "code the AWS KMS keyring does not run: multi-Region key checks, DynamoDB table ARNs, Region lookup, ARN to string, and subset-type checks the Java code never calls"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:195",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "code the AWS KMS keyring does not run: multi-Region key checks, DynamoDB table ARNs, Region lookup, ARN to string, and subset-type checks the Java code never calls"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:196",
+      "mutation": "replaced return value with null for AwsArnParsing_Compile/__default::ValidateDdbTableArn",
+      "reason": "code the AWS KMS keyring does not run: multi-Region key checks, DynamoDB table ARNs, Region lookup, ARN to string, and subset-type checks the Java code never calls"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:200",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "code the AWS KMS keyring does not run: multi-Region key checks, DynamoDB table ARNs, Region lookup, ARN to string, and subset-type checks the Java code never calls"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:201",
+      "mutation": "replaced return value with null for AwsArnParsing_Compile/__default::ValidateDdbTableArn",
+      "reason": "code the AWS KMS keyring does not run: multi-Region key checks, DynamoDB table ARNs, Region lookup, ARN to string, and subset-type checks the Java code never calls"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:204",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "code the AWS KMS keyring does not run: multi-Region key checks, DynamoDB table ARNs, Region lookup, ARN to string, and subset-type checks the Java code never calls"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:205",
+      "mutation": "replaced return value with null for AwsArnParsing_Compile/__default::ValidateDdbTableArn",
+      "reason": "code the AWS KMS keyring does not run: multi-Region key checks, DynamoDB table ARNs, Region lookup, ARN to string, and subset-type checks the Java code never calls"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:207",
+      "mutation": "replaced return value with null for AwsArnParsing_Compile/__default::ValidateDdbTableArn",
+      "reason": "code the AWS KMS keyring does not run: multi-Region key checks, DynamoDB table ARNs, Region lookup, ARN to string, and subset-type checks the Java code never calls"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/__default.java:218",
+      "mutation": "replaced return value with \"\" for AwsArnParsing_Compile/__default::toString",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/AwsKmsKeyring.java:73",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "unreachable through the server: StringifyEncryptionContext fails only on encryption context that is not UTF-8"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/AwsKmsKeyring.java:75",
+      "mutation": "replaced return value with null for AwsKmsKeyring_Compile/AwsKmsKeyring::OnEncrypt_k",
+      "reason": "unreachable through the server: StringifyEncryptionContext fails only on encryption context that is not UTF-8"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/AwsKmsKeyring.java:91",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "server does not check error kinds: without this check the next Extract() throws, so the call still fails"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/AwsKmsKeyring.java:93",
+      "mutation": "replaced return value with null for AwsKmsKeyring_Compile/AwsKmsKeyring::OnEncrypt_k",
+      "reason": "server does not check error kinds: a test reaches this failure, but null becomes a NullPointerException that the server also reports as an MPL error"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/AwsKmsKeyring.java:107",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "unreachable: the key ARN was already checked to be ASCII, so UTF-8 encoding cannot fail"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/AwsKmsKeyring.java:109",
+      "mutation": "replaced return value with null for AwsKmsKeyring_Compile/AwsKmsKeyring::OnEncrypt_k",
+      "reason": "unreachable: the key ARN was already checked to be ASCII, so UTF-8 encoding cannot fail"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/AwsKmsKeyring.java:114",
+      "mutation": "changed conditional boundary",
+      "reason": "unreachable: provider info must be under 65535 bytes, and KMS key ARNs are at most 2048 characters"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/AwsKmsKeyring.java:115",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "unreachable: provider info must be under 65535 bytes, and KMS key ARNs are at most 2048 characters"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/AwsKmsKeyring.java:117",
+      "mutation": "replaced return value with null for AwsKmsKeyring_Compile/AwsKmsKeyring::OnEncrypt_k",
+      "reason": "unreachable: provider info must be under 65535 bytes, and KMS key ARNs are at most 2048 characters"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/AwsKmsKeyring.java:124",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "unreachable: materials checks that fail only if the keyring built bad materials (Dafny proves it doesn't)"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/AwsKmsKeyring.java:126",
+      "mutation": "replaced return value with null for AwsKmsKeyring_Compile/AwsKmsKeyring::OnEncrypt_k",
+      "reason": "unreachable: materials checks that fail only if the keyring built bad materials (Dafny proves it doesn't)"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/AwsKmsKeyring.java:135",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "unreachable: materials checks that fail only if the keyring built bad materials (Dafny proves it doesn't)"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/AwsKmsKeyring.java:137",
+      "mutation": "replaced return value with null for AwsKmsKeyring_Compile/AwsKmsKeyring::OnEncrypt_k",
+      "reason": "unreachable: materials checks that fail only if the keyring built bad materials (Dafny proves it doesn't)"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/AwsKmsKeyring.java:145",
+      "mutation": "replaced return value with null for AwsKmsKeyring_Compile/AwsKmsKeyring::OnEncrypt_k",
+      "reason": "unreachable: OnEncrypt returns in both of its branches above (new data key or existing data key), so this last return never runs"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/AwsKmsKeyring.java:156",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "server does not check error kinds: without this check the next Extract() throws, so the call still fails"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/AwsKmsKeyring.java:158",
+      "mutation": "replaced return value with null for AwsKmsKeyring_Compile/AwsKmsKeyring::OnDecrypt_k",
+      "reason": "server does not check error kinds: a test reaches this failure, but null becomes a NullPointerException that the server also reports as an MPL error"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/AwsKmsKeyring.java:162",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "same result, another error, and the server does not check error kinds: OnDecrypt with a keyring configured with an alias or raw key ID. No test does this; without the check OnDecrypt still fails later because no EDK can match, just with another error"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/AwsKmsKeyring.java:164",
+      "mutation": "replaced return value with null for AwsKmsKeyring_Compile/AwsKmsKeyring::OnDecrypt_k",
+      "reason": "same result, another error, and the server does not check error kinds: OnDecrypt with a keyring configured with an alias or raw key ID. No test does this; without the check OnDecrypt still fails later because no EDK can match, just with another error"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/AwsKmsKeyring.java:174",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "server does not check error kinds: without this check the next Extract() throws, so the call still fails"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/AwsKmsKeyring.java:176",
+      "mutation": "replaced return value with null for AwsKmsKeyring_Compile/AwsKmsKeyring::OnDecrypt_k",
+      "reason": "server does not check error kinds: a test reaches this failure, but null becomes a NullPointerException that the server also reports as an MPL error"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/AwsKmsKeyring.java:180",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "same result, another error, and the server does not check error kinds: with no matching EDK OnDecrypt still fails (nothing to decrypt), only with another error. Would be caught if Java error kinds were checked: the java-v1-server declares no error fields in feature-config.json, so the test's expected error kind is not checked for Java and any MPL error passes. Server-side gap, not commons #72"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/AwsKmsKeyring.java:183",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "unreachable: building the 'no EDK matched' message does not fail"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/AwsKmsKeyring.java:185",
+      "mutation": "replaced return value with null for AwsKmsKeyring_Compile/AwsKmsKeyring::OnDecrypt_k",
+      "reason": "unreachable: building the 'no EDK matched' message does not fail"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/AwsKmsKeyring.java:190",
+      "mutation": "replaced return value with null for AwsKmsKeyring_Compile/AwsKmsKeyring::OnDecrypt_k",
+      "reason": "server does not check error kinds: a test reaches this failure, but null becomes a NullPointerException that the server also reports as an MPL error"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/AwsKmsKeyring.java:236",
+      "mutation": "replaced return value with null for AwsKmsKeyring_Compile/AwsKmsKeyring::_typeDescriptor",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/AwsKmsKeyring.java:240",
+      "mutation": "replaced return value with \"\" for AwsKmsKeyring_Compile/AwsKmsKeyring::toString",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/DecryptSingleEncryptedDataKey.java:70",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "unreachable: materials checks that fail only if the keyring built bad materials (Dafny proves it doesn't)"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/DecryptSingleEncryptedDataKey.java:72",
+      "mutation": "replaced return value with null for AwsKmsKeyring_Compile/DecryptSingleEncryptedDataKey::Invoke",
+      "reason": "unreachable: materials checks that fail only if the keyring built bad materials (Dafny proves it doesn't)"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/DecryptSingleEncryptedDataKey.java:101",
+      "mutation": "replaced return value with null for AwsKmsKeyring_Compile/DecryptSingleEncryptedDataKey::_typeDescriptor",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/DecryptSingleEncryptedDataKey.java:105",
+      "mutation": "replaced return value with \"\" for AwsKmsKeyring_Compile/DecryptSingleEncryptedDataKey::toString",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsGenerateAndWrapKeyMaterial.java:54",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "unreachable through the server: StringifyEncryptionContext fails only on encryption context that is not UTF-8"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsGenerateAndWrapKeyMaterial.java:56",
+      "mutation": "replaced return value with null for AwsKmsKeyring_Compile/KmsGenerateAndWrapKeyMaterial::Invoke",
+      "reason": "unreachable through the server: StringifyEncryptionContext fails only on encryption context that is not UTF-8"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsGenerateAndWrapKeyMaterial.java:69",
+      "mutation": "replaced return value with null for AwsKmsKeyring_Compile/KmsGenerateAndWrapKeyMaterial::lambda$Invoke$0",
+      "reason": "server does not check error kinds: a test reaches this failure, but null becomes a NullPointerException that the server also reports as an MPL error"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsGenerateAndWrapKeyMaterial.java:71",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "server does not check error kinds: without this check the next Extract() throws, so the call still fails"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsGenerateAndWrapKeyMaterial.java:73",
+      "mutation": "replaced return value with null for AwsKmsKeyring_Compile/KmsGenerateAndWrapKeyMaterial::Invoke",
+      "reason": "server does not check error kinds: a test reaches this failure, but null becomes a NullPointerException that the server also reports as an MPL error"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsGenerateAndWrapKeyMaterial.java:81",
+      "mutation": "replaced return value with null for AwsKmsKeyring_Compile/KmsGenerateAndWrapKeyMaterial::Invoke",
+      "reason": "server does not check error kinds: a test reaches this failure, but null becomes a NullPointerException that the server also reports as an MPL error"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsGenerateAndWrapKeyMaterial.java:85",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "server does not check error kinds: without this check the next Extract() throws, so the call still fails"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsGenerateAndWrapKeyMaterial.java:87",
+      "mutation": "replaced return value with null for AwsKmsKeyring_Compile/KmsGenerateAndWrapKeyMaterial::Invoke",
+      "reason": "server does not check error kinds: a test reaches this failure, but null becomes a NullPointerException that the server also reports as an MPL error"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsGenerateAndWrapKeyMaterial.java:123",
+      "mutation": "replaced return value with null for AwsKmsKeyring_Compile/KmsGenerateAndWrapKeyMaterial::_typeDescriptor",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsGenerateAndWrapKeyMaterial.java:127",
+      "mutation": "replaced return value with \"\" for AwsKmsKeyring_Compile/KmsGenerateAndWrapKeyMaterial::toString",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsUnwrapInfo.java:41",
+      "mutation": "replaced boolean return with false for AwsKmsKeyring_Compile/KmsUnwrapInfo::equals",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsUnwrapInfo.java:42",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsUnwrapInfo.java:42",
+      "mutation": "replaced boolean return with true for AwsKmsKeyring_Compile/KmsUnwrapInfo::equals",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsUnwrapInfo.java:43",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsUnwrapInfo.java:43",
+      "mutation": "replaced boolean return with true for AwsKmsKeyring_Compile/KmsUnwrapInfo::equals",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsUnwrapInfo.java:45",
+      "mutation": "replaced boolean return with false for AwsKmsKeyring_Compile/KmsUnwrapInfo::equals",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsUnwrapInfo.java:50",
+      "mutation": "Replaced Shift Left with Shift Right",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsUnwrapInfo.java:50",
+      "mutation": "Replaced long addition with subtraction",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsUnwrapInfo.java:51",
+      "mutation": "replaced int return with 0 for AwsKmsKeyring_Compile/KmsUnwrapInfo::hashCode",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsUnwrapInfo.java:58",
+      "mutation": "replaced return value with \"\" for AwsKmsKeyring_Compile/KmsUnwrapInfo::toString",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsUnwrapInfo.java:62",
+      "mutation": "replaced return value with null for AwsKmsKeyring_Compile/KmsUnwrapInfo::_typeDescriptor",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsUnwrapInfo.java:67",
+      "mutation": "replaced return value with null for AwsKmsKeyring_Compile/KmsUnwrapInfo::Default",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsUnwrapInfo.java:70",
+      "mutation": "replaced return value with null for AwsKmsKeyring_Compile/KmsUnwrapInfo::create",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsUnwrapInfo.java:73",
+      "mutation": "replaced return value with null for AwsKmsKeyring_Compile/KmsUnwrapInfo::create_KmsUnwrapInfo",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsUnwrapInfo.java:75",
+      "mutation": "replaced boolean return with false for AwsKmsKeyring_Compile/KmsUnwrapInfo::is_KmsUnwrapInfo",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsUnwrapInfo.java:79",
+      "mutation": "replaced return value with null for AwsKmsKeyring_Compile/KmsUnwrapInfo::AllSingletonConstructors",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsUnwrapKeyMaterial.java:58",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "unreachable through the server: StringifyEncryptionContext fails only on encryption context that is not UTF-8"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsUnwrapKeyMaterial.java:60",
+      "mutation": "replaced return value with null for AwsKmsKeyring_Compile/KmsUnwrapKeyMaterial::Invoke",
+      "reason": "unreachable through the server: StringifyEncryptionContext fails only on encryption context that is not UTF-8"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsUnwrapKeyMaterial.java:109",
+      "mutation": "replaced return value with null for AwsKmsKeyring_Compile/KmsUnwrapKeyMaterial::_typeDescriptor",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsUnwrapKeyMaterial.java:113",
+      "mutation": "replaced return value with \"\" for AwsKmsKeyring_Compile/KmsUnwrapKeyMaterial::toString",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsWrapInfo.java:43",
+      "mutation": "replaced boolean return with false for AwsKmsKeyring_Compile/KmsWrapInfo::equals",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsWrapInfo.java:44",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsWrapInfo.java:44",
+      "mutation": "replaced boolean return with true for AwsKmsKeyring_Compile/KmsWrapInfo::equals",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsWrapInfo.java:45",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsWrapInfo.java:45",
+      "mutation": "replaced boolean return with true for AwsKmsKeyring_Compile/KmsWrapInfo::equals",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsWrapInfo.java:47",
+      "mutation": "replaced boolean return with false for AwsKmsKeyring_Compile/KmsWrapInfo::equals",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsWrapInfo.java:47",
+      "mutation": "replaced boolean return with true for AwsKmsKeyring_Compile/KmsWrapInfo::equals",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsWrapInfo.java:52",
+      "mutation": "Replaced Shift Left with Shift Right",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsWrapInfo.java:52",
+      "mutation": "Replaced long addition with subtraction",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsWrapInfo.java:53",
+      "mutation": "Replaced Shift Left with Shift Right",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsWrapInfo.java:53",
+      "mutation": "Replaced long addition with subtraction",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsWrapInfo.java:54",
+      "mutation": "replaced int return with 0 for AwsKmsKeyring_Compile/KmsWrapInfo::hashCode",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsWrapInfo.java:64",
+      "mutation": "replaced return value with \"\" for AwsKmsKeyring_Compile/KmsWrapInfo::toString",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsWrapInfo.java:68",
+      "mutation": "replaced return value with null for AwsKmsKeyring_Compile/KmsWrapInfo::_typeDescriptor",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsWrapInfo.java:73",
+      "mutation": "replaced return value with null for AwsKmsKeyring_Compile/KmsWrapInfo::Default",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsWrapInfo.java:79",
+      "mutation": "replaced return value with null for AwsKmsKeyring_Compile/KmsWrapInfo::create_KmsWrapInfo",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsWrapInfo.java:81",
+      "mutation": "replaced boolean return with false for AwsKmsKeyring_Compile/KmsWrapInfo::is_KmsWrapInfo",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsWrapKeyMaterial.java:54",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "unreachable through the server: StringifyEncryptionContext fails only on encryption context that is not UTF-8"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsWrapKeyMaterial.java:56",
+      "mutation": "replaced return value with null for AwsKmsKeyring_Compile/KmsWrapKeyMaterial::Invoke",
+      "reason": "unreachable through the server: StringifyEncryptionContext fails only on encryption context that is not UTF-8"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsWrapKeyMaterial.java:62",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "unreachable: the data key length comes from the algorithm suite, always within KMS Encrypt's limit"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsWrapKeyMaterial.java:64",
+      "mutation": "replaced return value with null for AwsKmsKeyring_Compile/KmsWrapKeyMaterial::Invoke",
+      "reason": "unreachable: the data key length comes from the algorithm suite, always within KMS Encrypt's limit"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsWrapKeyMaterial.java:75",
+      "mutation": "replaced return value with null for AwsKmsKeyring_Compile/KmsWrapKeyMaterial::lambda$Invoke$0",
+      "reason": "server does not check error kinds: a test reaches this failure, but null becomes a NullPointerException that the server also reports as an MPL error"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsWrapKeyMaterial.java:77",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "server does not check error kinds: without this check the next Extract() throws, so the call still fails"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsWrapKeyMaterial.java:79",
+      "mutation": "replaced return value with null for AwsKmsKeyring_Compile/KmsWrapKeyMaterial::Invoke",
+      "reason": "server does not check error kinds: a test reaches this failure, but null becomes a NullPointerException that the server also reports as an MPL error"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsWrapKeyMaterial.java:87",
+      "mutation": "replaced return value with null for AwsKmsKeyring_Compile/KmsWrapKeyMaterial::Invoke",
+      "reason": "server does not check error kinds: a test reaches this failure, but null becomes a NullPointerException that the server also reports as an MPL error"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsWrapKeyMaterial.java:117",
+      "mutation": "replaced return value with null for AwsKmsKeyring_Compile/KmsWrapKeyMaterial::_typeDescriptor",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsWrapKeyMaterial.java:121",
+      "mutation": "replaced return value with \"\" for AwsKmsKeyring_Compile/KmsWrapKeyMaterial::toString",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/OnDecryptEncryptedDataKeyFilter.java:50",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "same result, another error, and the server does not check error kinds: UTF8.Decode a few lines later also rejects provider info that is not UTF-8, with another error"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/OnDecryptEncryptedDataKeyFilter.java:52",
+      "mutation": "replaced return value with null for AwsKmsKeyring_Compile/OnDecryptEncryptedDataKeyFilter::Invoke",
+      "reason": "server does not check error kinds: a test reaches this failure, but null becomes a NullPointerException that the server also reports as an MPL error"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/OnDecryptEncryptedDataKeyFilter.java:56",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "equivalent: the line before already rejects provider info that is not UTF-8, so Decode cannot fail"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/OnDecryptEncryptedDataKeyFilter.java:58",
+      "mutation": "replaced return value with null for AwsKmsKeyring_Compile/OnDecryptEncryptedDataKeyFilter::Invoke",
+      "reason": "equivalent: the line before already rejects provider info that is not UTF-8, so Decode cannot fail"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/OnDecryptEncryptedDataKeyFilter.java:64",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "server does not check error kinds: without this check the next Extract() throws, so the call still fails"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/OnDecryptEncryptedDataKeyFilter.java:66",
+      "mutation": "replaced return value with null for AwsKmsKeyring_Compile/OnDecryptEncryptedDataKeyFilter::Invoke",
+      "reason": "server does not check error kinds: a test reaches this failure, but null becomes a NullPointerException that the server also reports as an MPL error"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/OnDecryptEncryptedDataKeyFilter.java:80",
+      "mutation": "replaced return value with null for AwsKmsKeyring_Compile/OnDecryptEncryptedDataKeyFilter::_typeDescriptor",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/OnDecryptEncryptedDataKeyFilter.java:84",
+      "mutation": "replaced return value with \"\" for AwsKmsKeyring_Compile/OnDecryptEncryptedDataKeyFilter::toString",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/OnDecryptMrkAwareEncryptedDataKeyFilter.java:24",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/OnDecryptMrkAwareEncryptedDataKeyFilter.java:26",
+      "mutation": "replaced return value with null for AwsKmsUtils_Compile/OnDecryptMrkAwareEncryptedDataKeyFilter::Invoke",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/OnDecryptMrkAwareEncryptedDataKeyFilter.java:28",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/OnDecryptMrkAwareEncryptedDataKeyFilter.java:30",
+      "mutation": "replaced return value with null for AwsKmsUtils_Compile/OnDecryptMrkAwareEncryptedDataKeyFilter::Invoke",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/OnDecryptMrkAwareEncryptedDataKeyFilter.java:34",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/OnDecryptMrkAwareEncryptedDataKeyFilter.java:36",
+      "mutation": "replaced return value with null for AwsKmsUtils_Compile/OnDecryptMrkAwareEncryptedDataKeyFilter::Invoke",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/OnDecryptMrkAwareEncryptedDataKeyFilter.java:42",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/OnDecryptMrkAwareEncryptedDataKeyFilter.java:44",
+      "mutation": "replaced return value with null for AwsKmsUtils_Compile/OnDecryptMrkAwareEncryptedDataKeyFilter::Invoke",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/OnDecryptMrkAwareEncryptedDataKeyFilter.java:49",
+      "mutation": "replaced return value with null for AwsKmsUtils_Compile/OnDecryptMrkAwareEncryptedDataKeyFilter::Invoke",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/OnDecryptMrkAwareEncryptedDataKeyFilter.java:54",
+      "mutation": "replaced return value with null for AwsKmsUtils_Compile/OnDecryptMrkAwareEncryptedDataKeyFilter::awsKmsKey",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/OnDecryptMrkAwareEncryptedDataKeyFilter.java:59",
+      "mutation": "replaced return value with null for AwsKmsUtils_Compile/OnDecryptMrkAwareEncryptedDataKeyFilter::providerId",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/OnDecryptMrkAwareEncryptedDataKeyFilter.java:63",
+      "mutation": "replaced return value with null for AwsKmsUtils_Compile/OnDecryptMrkAwareEncryptedDataKeyFilter::_typeDescriptor",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/OnDecryptMrkAwareEncryptedDataKeyFilter.java:67",
+      "mutation": "replaced return value with \"\" for AwsKmsUtils_Compile/OnDecryptMrkAwareEncryptedDataKeyFilter::toString",
+      "reason": "generated Dafny boilerplate: type descriptor, default value, toString, equals or hashCode"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:16",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "same result, another error, and the server does not check error kinds: OnDecrypt with a keyring configured with an alias or raw key ID. No test does this; without the check OnDecrypt still fails later because no EDK can match, just with another error"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:17",
+      "mutation": "replaced return value with null for AwsKmsUtils_Compile/__default::OkForDecrypt",
+      "reason": "same result, another error, and the server does not check error kinds: OnDecrypt with a keyring configured with an alias or raw key ID. No test does this; without the check OnDecrypt still fails later because no EDK can match, just with another error"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:18",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "same result, another error, and the server does not check error kinds: OnDecrypt with a keyring configured with an alias or raw key ID. No test does this; without the check OnDecrypt still fails later because no EDK can match, just with another error"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:19",
+      "mutation": "replaced return value with null for AwsKmsUtils_Compile/__default::OkForDecrypt",
+      "reason": "same result, another error, and the server does not check error kinds: OnDecrypt with a keyring configured with an alias or raw key ID. No test does this; without the check OnDecrypt still fails later because no EDK can match, just with another error"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:25",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "unreachable through the server: StringifyEncryptionContext fails only on encryption context that is not UTF-8"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:26",
+      "mutation": "replaced return value with null for AwsKmsUtils_Compile/__default::StringifyEncryptionContext",
+      "reason": "unreachable through the server: StringifyEncryptionContext fails only on encryption context that is not UTF-8"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:41",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "unreachable through the server: checks whether any encryption context pair failed UTF-8 decoding"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:41",
+      "mutation": "replaced Boolean return with False for AwsKmsUtils_Compile/__default::lambda$StringifyEncryptionContext$3",
+      "reason": "unreachable through the server: checks whether any encryption context pair failed UTF-8 decoding"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:44",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "unreachable through the server: checks whether any encryption context pair failed UTF-8 decoding"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:46",
+      "mutation": "replaced return value with null for AwsKmsUtils_Compile/__default::StringifyEncryptionContext",
+      "reason": "unreachable through the server: needs an encryption context that is not valid UTF-8, and the server only sends strings"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:48",
+      "mutation": "replaced Boolean return with True for AwsKmsUtils_Compile/__default::lambda$StringifyEncryptionContext$6",
+      "reason": "equivalent: checks that UTF-8-decoded encryption context keys are unique; decoding is one-to-one, so this never fails"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:51",
+      "mutation": "replaced boolean return with true for AwsKmsUtils_Compile/__default::lambda$null$5",
+      "reason": "equivalent: checks that UTF-8-decoded encryption context keys are unique; decoding is one-to-one, so this never fails"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:54",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "equivalent: checks that UTF-8-decoded encryption context keys are unique; decoding is one-to-one, so this never fails"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:54",
+      "mutation": "replaced boolean return with true for AwsKmsUtils_Compile/__default::lambda$null$4",
+      "reason": "equivalent: checks that UTF-8-decoded encryption context keys are unique; decoding is one-to-one, so this never fails"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:57",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "equivalent: checks that UTF-8-decoded encryption context keys are unique; decoding is one-to-one, so this never fails"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:58",
+      "mutation": "replaced return value with null for AwsKmsUtils_Compile/__default::StringifyEncryptionContext",
+      "reason": "unreachable through the server: needs an encryption context that is not valid UTF-8, and the server only sends strings"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:78",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "unreachable through the server: UTF-8 decode failure of an encryption context key or value"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:79",
+      "mutation": "replaced return value with null for AwsKmsUtils_Compile/__default::StringifyEncryptionContextPair",
+      "reason": "unreachable through the server: UTF-8 decode failure of an encryption context key or value"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:83",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "unreachable through the server: UTF-8 decode failure of an encryption context key or value"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:84",
+      "mutation": "replaced return value with null for AwsKmsUtils_Compile/__default::StringifyEncryptionContextPair",
+      "reason": "unreachable through the server: UTF-8 decode failure of an encryption context key or value"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:92",
+      "mutation": "replaced return value with null for AwsKmsUtils_Compile/__default::WrapStringToError",
+      "reason": "server does not check error kinds: a test reaches this failure, but null becomes a NullPointerException that the server also reports as an MPL error"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:96",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "server does not check error kinds: without this check the next Extract() throws, so the call still fails"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:97",
+      "mutation": "replaced return value with null for AwsKmsUtils_Compile/__default::ValidateKmsKeyId",
+      "reason": "server does not check error kinds: a test reaches this failure, but null becomes a NullPointerException that the server also reports as an MPL error"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:102",
+      "mutation": "replaced return value with null for AwsKmsUtils_Compile/__default::ValidateKmsKeyId",
+      "reason": "server does not check error kinds: a test reaches this failure, but null becomes a NullPointerException that the server also reports as an MPL error"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:104",
+      "mutation": "changed conditional boundary",
+      "reason": "equivalent: repeats the 1..2048 length check that ParseAwsKmsIdentifier already enforces (AwsArnParsing.dfy:469)"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:104",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "equivalent: repeats the 1..2048 length check that ParseAwsKmsIdentifier already enforces (AwsArnParsing.dfy:469)"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:106",
+      "mutation": "replaced return value with null for AwsKmsUtils_Compile/__default::ValidateKmsKeyId",
+      "reason": "server does not check error kinds: a test reaches this failure, but null becomes a NullPointerException that the server also reports as an MPL error"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:115",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "equivalent: the '11 tokens' test kills this line's other mutants, so this is the `0 <= |tokens|` half, which is always true"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:117",
+      "mutation": "replaced return value with null for AwsKmsUtils_Compile/__default::GetValidGrantTokens",
+      "reason": "server does not check error kinds: a test reaches this failure, but null becomes a NullPointerException that the server also reports as an MPL error"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:125",
+      "mutation": "replaced return value with null for AwsKmsUtils_Compile/__default::GetValidGrantTokens",
+      "reason": "server does not check error kinds: a test reaches this failure, but null becomes a NullPointerException that the server also reports as an MPL error"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:143",
+      "mutation": "replaced return value with null for AwsKmsUtils_Compile/__default::lambda$GetEcdhPublicKey$11",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:145",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:147",
+      "mutation": "replaced return value with null for AwsKmsUtils_Compile/__default::GetEcdhPublicKey",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:152",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:153",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:155",
+      "mutation": "replaced return value with null for AwsKmsUtils_Compile/__default::GetEcdhPublicKey",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:158",
+      "mutation": "replaced return value with null for AwsKmsUtils_Compile/__default::GetEcdhPublicKey",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:164",
+      "mutation": "replaced return value with null for AwsKmsUtils_Compile/__default::lambda$ParseKeyNamespaceAndName$12",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:166",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:167",
+      "mutation": "replaced return value with null for AwsKmsUtils_Compile/__default::ParseKeyNamespaceAndName",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:170",
+      "mutation": "changed conditional boundary",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:170",
+      "mutation": "removed conditional - replaced comparison check with false",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:171",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:172",
+      "mutation": "replaced return value with null for AwsKmsUtils_Compile/__default::ParseKeyNamespaceAndName",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:176",
+      "mutation": "replaced return value with null for AwsKmsUtils_Compile/__default::lambda$ParseKeyNamespaceAndName$13",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:178",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:179",
+      "mutation": "replaced return value with null for AwsKmsUtils_Compile/__default::ParseKeyNamespaceAndName",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:182",
+      "mutation": "changed conditional boundary",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:182",
+      "mutation": "removed conditional - replaced comparison check with false",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:183",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:184",
+      "mutation": "replaced return value with null for AwsKmsUtils_Compile/__default::ParseKeyNamespaceAndName",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:186",
+      "mutation": "replaced return value with null for AwsKmsUtils_Compile/__default::ParseKeyNamespaceAndName",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:193",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:194",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:195",
+      "mutation": "replaced return value with null for AwsKmsUtils_Compile/__default::ValidateDiscoveryFilter",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:197",
+      "mutation": "replaced Boolean return with False for AwsKmsUtils_Compile/__default::lambda$ValidateDiscoveryFilter$15",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:197",
+      "mutation": "replaced Boolean return with True for AwsKmsUtils_Compile/__default::lambda$ValidateDiscoveryFilter$15",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:200",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:200",
+      "mutation": "replaced boolean return with true for AwsKmsUtils_Compile/__default::lambda$null$14",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:202",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:203",
+      "mutation": "replaced return value with null for AwsKmsUtils_Compile/__default::ValidateDiscoveryFilter",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:205",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:206",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:207",
+      "mutation": "replaced return value with null for AwsKmsUtils_Compile/__default::ValidateDiscoveryFilter",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:209",
+      "mutation": "replaced return value with null for AwsKmsUtils_Compile/__default::ValidateDiscoveryFilter",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java:216",
+      "mutation": "replaced return value with \"\" for AwsKmsUtils_Compile/__default::toString",
+      "reason": "code for other keyrings (DynamoDB, MRK, discovery or ECDH); the AWS KMS keyring does not run it"
+    }
+  ]
+}

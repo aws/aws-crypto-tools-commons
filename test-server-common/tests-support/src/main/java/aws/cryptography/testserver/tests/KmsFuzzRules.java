@@ -196,6 +196,14 @@ public final class KmsFuzzRules {
         };
     }
 
+    /** Empty, or 1 to 64 bytes longer than a KMS ciphertext can be. */
+    public static Function<Random, Example<Integer>> invalidCiphertextLengths() {
+        return random -> {
+            int length = random.nextInt(4) == 0 ? 0 : KmsFixtures.MAX_CIPHERTEXT_LENGTH + 1 + random.nextInt(64);
+            return new Example<>(String.valueOf(length), length);
+        };
+    }
+
     /** {@code arn} with one lower-case letter of its key ID in upper case, or a random key ID if it has none. */
     private static String withOneLetterUpperCase(KmsKeyArn arn, Random random) {
         String keyId = arn.keyId();
