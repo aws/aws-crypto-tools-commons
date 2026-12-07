@@ -32,7 +32,7 @@ How it works:
     jvm.json that the agent wrote. The default fits the machine; see default_servers.
   - --cache <file> saves each mutant's result. A later run reuses a result only
     when the mutant, the server's class files, the Tests' class files, the
-    Tests the mutant would run and this tool are all the same. See code_hash.
+    Tests the mutant would run and CACHE_VERSION are all the same. See code_parts.
   - --changed-since keeps only mutants on lines changed since a git ref.
   - --only keeps only mutants in files whose path matches a glob.
   - --roots keeps only methods the roots can call, and --skip-methods leaves out
@@ -68,7 +68,7 @@ SERVER_TIMEOUT_SECONDS = 60
 START_TIMEOUT_SECONDS = 600
 TIMED_OUT_EXIT = 3
 # Change this when a change to this tool, MutantSwitch or MutantRunner can change a mutant's result.
-CACHE_VERSION = "1"
+CACHE_VERSION = "2"
 # A server JVM and its Tests JVM use about 0.6 GB, and the first server's Gradle JVMs 0.5 GB more.
 MEMORY_PER_SERVER_GB = 1
 MAX_SERVERS = 8
@@ -325,33 +325,42 @@ def file_hash(digest, path):
     digest.update(b"\1")
 
 
-def class_path_hash(class_path):
-    digest = hashlib.sha256()
-    for entry in class_path.split(os.pathsep):
-        if entry:
-            file_hash(digest, entry)
-    return digest.hexdigest()
+def without_paths(text):
+    """`text` with this run's directories replaced, since a CI runner puts each run in a new directory."""
+    for directory, name in ((os.getcwd(), "<work>"), (os.path.expanduser("~"), "<home>")):
+        text = text.replace(directory, name)
+    return text
 
 
-def code_hash(jvm, tests_jvm):
-    """A hash of everything besides the mutant and its Tests that a mutant's result depends on:
-    CACHE_VERSION, the server JVM's options and class path (the library, the server and their
-    dependencies), the server's config files, and the Tests JVM's class path (the Tests,
-    tests-support with MutantRunner, and their dependencies) and settings."""
-    digest = hashlib.sha256(CACHE_VERSION.encode() + b"\0")
-    options = [option for option in jvm["jvm_args"] if not option.startswith("-javaagent:")]
-    digest.update(json.dumps([jvm["main"], options]).encode())
-    digest.update(class_path_hash(jvm["class_path"]).encode())
+def code_parts(jvm, tests_jvm):
+    """{part: hash} of everything besides the mutant and its Tests that a mutant's result depends on:
+    CACHE_VERSION, the server JVM's options and each class path entry (the library, the server and
+    their dependencies), the server's config files, and the Tests JVM's settings and each class path
+    entry (the Tests, tests-support with MutantRunner, and their dependencies)."""
+    def text(value):
+        return hashlib.sha256(without_paths(json.dumps(value, sort_keys=True)).encode()).hexdigest()
+
+    def path(file):
+        digest = hashlib.sha256()
+        file_hash(digest, file)
+        return digest.hexdigest()
+
+    parts = {"version": text([CACHE_VERSION, SERVER_TIMEOUT_SECONDS]),
+             "server options": text([jvm["main"], [o for o in jvm["jvm_args"] if not o.startswith("-javaagent:")]])}
+    for name, class_path in (("server", jvm["class_path"]), ("tests", tests_jvm["class_path"])):
+        for index, entry in enumerate(entry for entry in class_path.split(os.pathsep) if entry):
+            parts["%s class path %d: %s" % (name, index, without_paths(entry))] = path(entry)
     for name in sorted(os.listdir(jvm["directory"])):
         if name.endswith(".json"):
-            digest.update(name.encode() + b"\0")
-            file_hash(digest, os.path.join(jvm["directory"], name))
+            parts["server file " + name] = path(os.path.join(jvm["directory"], name))
     properties = system_properties(tests_jvm, "")
     properties.pop("testserver.targets")
-    digest.update(json.dumps(properties, sort_keys=True).encode())
-    digest.update(class_path_hash(tests_jvm["class_path"]).encode())
-    digest.update(str(SERVER_TIMEOUT_SECONDS).encode())
-    return digest.hexdigest()
+    parts["tests settings"] = text(properties)
+    return parts
+
+
+def code_hash(parts):
+    return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()
 
 
 def spot(mutant):
@@ -457,7 +466,14 @@ def main():
             jvm = json.load(f)
         phase = time.monotonic()
         cache = load_cache(args.cache)
-        code = code_hash(jvm, tests_jvm) if args.cache else None
+        code = None
+        if args.cache:
+            parts = code_parts(jvm, tests_jvm)
+            code = code_hash(parts)
+            changed = sorted(set(parts.items()) ^ set(cache.get("code_parts", {}).items()))
+            if cache.get("code_parts") and changed:
+                log("the saved results are for other code: %s changed" % ", ".join(sorted({name for name, _ in changed})))
+            cache["code_parts"] = parts
         phases["hash the code"] = time.monotonic() - phase
 
         phase = time.monotonic()
