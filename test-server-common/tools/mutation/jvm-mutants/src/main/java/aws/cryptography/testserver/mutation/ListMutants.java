@@ -47,6 +47,9 @@ import org.pitest.plugin.FeatureParser;
  * <p>{@code <lines>}, when given, keeps only mutants on the listed lines, one
  * {@code <file relative to the repo root><tab><line>} per line.
  *
+ * <p>The system properties {@code mutants.roots} and {@code mutants.skipMethods} narrow it to
+ * some methods; see {@link MethodScope}.
+ *
  * <p>It reads the classes from the class path that MutantSwitch wrote, so the
  * mutants start from the bytes the server loads. The classes mutated are those
  * whose source file is under a source root. PIT's default mutators and its
@@ -105,9 +108,17 @@ public final class ListMutants {
         MutationSource source = new MutationSource(new MutationConfig(engine, null), noTests, classes, filters);
         Mutater mutater = engine.createMutator(classes);
 
+        MethodScope scope = new MethodScope(classes,
+            code.getCodeUnderTestNames().stream().map(ClassName::asInternalName).toList(),
+            System.getProperty("mutants.roots"), System.getProperty("mutants.skipMethods"));
+        if (scope.reachedCount() >= 0) {
+            System.out.println("[ListMutants] the roots reach " + scope.reachedCount() + " methods");
+        }
+
         Files.createDirectories(out);
         int id = 0;
         int skipped = 0;
+        int outOfScope = 0;
         try (BufferedWriter tsv = Files.newBufferedWriter(out.resolve("mutants.tsv"), StandardCharsets.UTF_8)) {
             for (ClassName name : new TreeSet<>(code.getCodeUnderTestNames())) {
                 List<Mutant> mutants = new ArrayList<>();
@@ -118,9 +129,15 @@ public final class ListMutants {
                             continue;
                         }
                         String relative = repo.relativize(file).toString();
-                        if (lines == null || lines.contains(relative + "\t" + details.getLineNumber())) {
-                            mutants.add(new Mutant(details, relative, mutater.getMutation(details.getId()).getBytes()));
+                        if (lines != null && !lines.contains(relative + "\t" + details.getLineNumber())) {
+                            continue;
                         }
+                        if (!scope.keep(name.asInternalName(), details.getMethod(),
+                                details.getId().getLocation().getMethodDesc())) {
+                            outOfScope++;
+                            continue;
+                        }
+                        mutants.add(new Mutant(details, relative, mutater.getMutation(details.getId()).getBytes()));
                     }
                 } catch (PitError e) {
                     // A class that uses a type missing from the server's class path (for example
@@ -144,7 +161,8 @@ public final class ListMutants {
                 }
             }
         }
-        System.out.println("[ListMutants] " + id + " mutants; " + skipped + " classes skipped");
+        System.out.println("[ListMutants] " + id + " mutants; " + skipped + " classes skipped; "
+            + outOfScope + " mutants left out by the roots or skipped method names");
     }
 
     private record Mutant(MutationDetails details, String file, byte[] bytes) {

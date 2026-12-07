@@ -7,7 +7,8 @@ Usage:
   mutate_java.py --repo <library repo> --repository <owner/name> --library esdk
                  --coverage-dir <raw per-test coverage dir> --per-test <java.jsonl>
                  --tools <jvm-mutants dir> --work <dir> --out <results.json>
-                 [--pit-xml <mutations.xml>] [--changed-since <git ref>] [--only <globs>] [--fail-on-survivors]
+                 [--pit-xml <mutations.xml>] [--changed-since <git ref>] [--only <globs>]
+                 [--roots <roots>] [--skip-methods <regex>] [--fail-on-survivors]
 
 A mutant is a small change to the library, such as `<` turned into `<=`.
 A test kills a mutant when it fails with the mutant on.
@@ -24,6 +25,8 @@ How it works:
     which switches the mutant on with `POST /control/mutant` to the agent.
   - --changed-since keeps only mutants on lines changed since a git ref.
   - --only keeps only mutants in files whose path matches a glob.
+  - --roots keeps only methods the roots can call, and --skip-methods leaves out
+    methods by name. See MethodScope.java.
 
 --fail-on-survivors exits 1 when a mutant survives. With --pit-xml it also
 exits 1 when a mutant sits on a line no test runs. Without it, such a mutant is
@@ -129,6 +132,7 @@ def list_mutants(args, server, lines):
     """Runs ListMutants on the classes the server loaded; returns the mutant list."""
     out = server.dir
     command = ["java", "-cp", "%s:%s" % (args.jar, args.tools_classpath),
+               "-Dmutants.roots=" + (args.roots or ""), "-Dmutants.skipMethods=" + (args.skip_methods or ""),
                "aws.cryptography.testserver.mutation.ListMutants", os.path.join(out, "classpath.txt"),
                args.repo, ":".join(os.path.join(args.repo, root) for root in args.sources), out]
     if lines is not None:
@@ -253,6 +257,10 @@ def main():
     parser.add_argument("--only", type=lambda s: s.split(","),
                         help="mutate only source files whose path, relative to --repo, matches one of these"
                              " comma-separated globs, for example '*/AwsKmsKeyring/*'")
+    parser.add_argument("--roots",
+                        help="mutate only methods these can call, read from the bytecode: comma-separated class"
+                             " globs such as 'AwsKmsKeyring_Compile.*' or '<class>#<method>'")
+    parser.add_argument("--skip-methods", help="never mutate a method whose name matches this regex")
     parser.add_argument("--fail-on-survivors", action="store_true")
     args = parser.parse_args()
     args.work = os.path.abspath(args.work)
