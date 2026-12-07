@@ -15,6 +15,9 @@
 #   MPL_REPO      required: the MPL checkout
 #   TEST_CLASS    the commons MPL test class, a JUnit filter (default AwsKmsKeyringTest)
 #   TARGETS       comma-separated globs of the Dafny-generated Java files to mutate (required)
+#   ROOTS         mutate only the TARGETS methods these can call (see mutate_java.py --roots), such as
+#                 'AwsKmsKeyring_Compile.*,AwsCryptographyMaterialProvidersOperations_Compile.__default#CreateAwsKmsKeyring'
+#   SKIP_METHODS  a regex of method names never to mutate (default: Dafny's generated helpers, below)
 #   SKIPS         a skip list, such as mpl/test-server/config/mutation-skips/aws-kms-keyring.json
 #   OUT           where results.json, summary.json and the logs go (default ./mutation-out)
 #   SKIP_BUILD=1     don't transpile or build; use the MPL already in ~/.m2
@@ -28,6 +31,11 @@ COMMONS=$(cd "$(dirname "$0")/../../.." && pwd)
 : "${TARGETS:?set TARGETS to the globs of the Java files to mutate}"
 MPL_REPO=$(cd "$MPL_REPO" && pwd)
 TEST_CLASS=${TEST_CLASS:-AwsKmsKeyringTest}
+ROOTS=${ROOTS:-}
+# Dafny generates these for every type: type descriptors, default values, toString, equals,
+# hashCode, and a datatype's constructors (create*), tests (is_*) and field getters (dtor_*).
+# They hold none of the library's own logic, so breaking them doesn't test it.
+SKIP_METHODS=${SKIP_METHODS-'_typeDescriptor|Default|toString|equals|hashCode|create(_.*)?|is_.*|dtor_.*|AllSingletonConstructors'}
 OUT=$(mkdir -p "${OUT:-mutation-out}" && cd "${OUT:-mutation-out}" && pwd)
 TOOLS=${TOOLS:-$HOME/.cache/test-server-mutation-tools}
 DAFNY_VERSION=${DAFNY_VERSION:-4.9.0}
@@ -109,7 +117,7 @@ if [ "${SKIP_MUTATION:-}" != 1 ]; then
   SOURCES=$SOURCES,AwsCryptographicMaterialProviders/runtimes/java/src/main/java
   python3 "$COMMONS/test-server-common/tools/mutation/mutate_java.py" \
     --repo "$MPL_REPO" --repository aws/aws-cryptographic-material-providers-library --library mpl \
-    --sources "$SOURCES" --only "$TARGETS" \
+    --sources "$SOURCES" --only "$TARGETS" --roots "$ROOTS" --skip-methods "$SKIP_METHODS" \
     --coverage-dir "$COVERAGE" --per-test "$OUT/coverage/out/java.jsonl" \
     --tools "$COMMONS/test-server-common/tools/mutation/jvm-mutants" \
     --work "$OUT/work" --out "$OUT/results.json" 2>&1 | tee "$OUT/logs/mutate.log"
