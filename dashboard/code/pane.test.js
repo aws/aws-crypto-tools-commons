@@ -34,3 +34,9 @@ test("a window's head names the file, links to it, says its line, and has × to 
   assert.doesNotMatch(h, /legend|Click a line/);
   assert.match(h, /<tr class="here" id="code-L2" data-line="2">/);
 });
+
+test("a generated file's head names it with no link, because GitHub has no copy of it", () => {
+  const h = Pane.html({ repo: "o/r", sha: "abc", file: "gen/A.java", line: 1, marks: new Map(), generated: true }, ["a"]);
+  assert.match(h, /^<div class="code-head"><h3>gen\/A\.java<\/h3>/);
+  assert.doesNotMatch(h, /github\.com/);
+});

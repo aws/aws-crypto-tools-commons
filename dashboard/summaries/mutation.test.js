@@ -59,3 +59,41 @@ test("each status has the cells' word", () => {
   assert.deepStrictEqual(["killed", "timed_out", "survived", "unviable", "not_covered", "build_failed"].map(M.word),
     ["caught", "caught", "survive", "unviable", "not covered", "build failed"]);
 });
+
+// A run with reasons: two reasons, one mutant of each status, and one stale entry.
+const withReasons = () => ({
+  mutants: [
+    { file: "a.java", line: 1, status: "survived", reason: "Same result either way" },
+    { file: "a.java", line: 2, status: "not_covered", reason: "Can't fail" },
+    { file: "a.java", line: 3, status: "survived", reason: "Can't fail" },
+    { file: "a.java", line: 4, status: "survived" },
+    { file: "a.java", line: 5, status: "killed" },
+  ],
+  reasons: { name: "AWS KMS keyring", list: [{ title: "Same result either way", why: "w1" }, { title: "Can't fail", why: "w2" }, { title: "Unused", why: "w3" }],
+    stale: [{ file: "a.java", line: 9, change: "c", now: "gone", reason: "Can't fail" }] },
+});
+
+test("a run with no reasons has no reason view", () => {
+  assert.strictEqual(M.byReason({ mutants: [{ status: "survived" }] }), null);
+});
+
+test("reasons group every not caught mutant, and the ones with no reason stay not caught", () => {
+  const v = M.byReason(withReasons());
+  assert.strictEqual(v.name, "AWS KMS keyring");
+  assert.strictEqual(v.notCaught, 4);
+  // The reasons with the most mutants come first, and a reason with none still shows.
+  assert.deepStrictEqual(v.groups.map(g => [g.title, g.mutants.map(m => m.line)]),
+    [["Can't fail", [2, 3]], ["Same result either way", [1]], ["Unused", []]]);
+  assert.deepStrictEqual(v.none.map(m => m.line), [4]);
+  assert.deepStrictEqual(v.stale.map(e => e.line), [9]);
+});
+
+test("a caught mutant never counts under a reason, even when it has one", () => {
+  const r = withReasons();
+  r.mutants[0].status = "killed";
+  assert.deepStrictEqual(M.byReason(r).groups.find(g => g.title === "Same result either way").mutants, []);
+});
+
+test("reasons sort by title on request", () => {
+  assert.deepStrictEqual(M.byReason(withReasons(), "reason").groups.map(g => g.title), ["Can't fail", "Same result either way", "Unused"]);
+});
