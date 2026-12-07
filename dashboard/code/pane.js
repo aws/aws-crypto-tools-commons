@@ -65,7 +65,7 @@ function legendHtml({ used, changed, findings }) {
 // One window's HTML for a file. marks is CodeTree.lineMarks' Map, changed the Set of lines the PR adds
 // or changes (or null), findings the PR's findings in the file (All checks only), note a line under the
 // file's name, like what the file's counts are.
-function html({ repo, sha, file, line, end, marks, changed, findings, proofs, note }, lines) {
+function html({ repo, sha, file, line, end, marks, changed, findings, proofs, note, generated }, lines) {
   const mine = (findings || []).filter(f => f.file === file && f.line);
   const hit = n => mine.filter(f => n >= f.line && n <= (f.end_line || f.line));
   const rows = lines.map((text, k) => {
@@ -76,7 +76,9 @@ function html({ repo, sha, file, line, end, marks, changed, findings, proofs, no
     const after = fs.length && n === (end || line) ? `<tr class="note"><td></td><td></td><td>${fs.map(f => `<b>${esc(f.title)}</b> ${md(f.what || "")}`).join("<br>")}</td></tr>` : "";
     return `<tr class="${cls}" id="code-L${n}" data-line="${n}"><td class="ln">${n}</td><td class="mk">${marksHtml(marks.get(n), proofs)}</td><td class="src">${esc(text) || " "}</td></tr>${after}`;
   }).join("");
-  return head(`<a href="https://github.com/${esc(repo)}/blob/${esc(sha)}/${esc(file)}${line ? `#L${line}` : ""}" target="_blank">${esc(file)}</a>`, note || "")
+  // GitHub has no copy of a file that the build generates, so its name links nowhere.
+  const name = generated ? esc(file) : `<a href="https://github.com/${esc(repo)}/blob/${esc(sha)}/${esc(file)}${line ? `#L${line}` : ""}" target="_blank">${esc(file)}</a>`;
+  return head(name, note || "")
     + `<div class="code-body"><div class="code-scroll"><table class="code"><tbody>${rows}</tbody></table></div><div class="drag-edge info-edge" title="${DRAG}"></div><div class="line-info"></div></div>`;
 }
 // A window's head: its name, the line under it, and × to close the window. name is HTML. The × comes
@@ -121,6 +123,13 @@ const keptSplits = () => { try { return JSON.parse(localStorage.getItem(SPLIT)) 
 // CodeLines.open, and for a cell {files, cell, colName, only}, see CodeLines.openCell.
 // The pane sends a "codepane" event whenever a window opens or closes, with detail.files the files (or
 // folders) its windows show, top to bottom.
+// The text of files that GitHub doesn't have, such as code that a build generates, by repo, commit and
+// file. A page adds them with addText before it links to them.
+const texts = new Map();
+const textKey = (repo, sha, file) => `${repo}@${sha}:${file}`;
+function addText(repo, sha, file, text) { texts.set(textKey(repo, sha, file), text); }
+const generatedText = want => texts.get(textKey(want.repo, want.sha, want.file));
+
 function attach(root, pane, ctx) {
   // What each window shows: its want and ctx's answer, and the file's lines.
   const shown = new Map();
@@ -205,7 +214,7 @@ function attach(root, pane, ctx) {
     w.dataset.ask = ask;
     let lines, got;
     try {
-      [lines, got] = await Promise.all([dir !== undefined ? null : again ? shown.get(w).lines : ghRaw(want.repo, want.file, want.sha).then(t => t.split("\n")), ctx(want)]);
+      [lines, got] = await Promise.all([dir !== undefined ? null : again ? shown.get(w).lines : (generatedText(want) !== undefined ? Promise.resolve(generatedText(want)) : ghRaw(want.repo, want.file, want.sha)).then(t => t.split("\n")), ctx(want)]);
     } catch (err) {
       if (w.dataset.ask === ask) w.innerHTML = head(esc(want.file || `${dir}/`), `<span class="errors">Couldn't read it: ${esc(err.message || err)}</span>`);
       return;
@@ -219,7 +228,7 @@ function attach(root, pane, ctx) {
       w.innerHTML = dirHtml({ dir, note: got.note });
       shown.set(w, { ...want, ...got });
     } else {
-      if (!again) w.innerHTML = html({ ...want, ...got }, lines);
+      if (!again) w.innerHTML = html({ ...want, ...got, generated: generatedText(want) !== undefined }, lines);
       else {
         for (const tr of w.querySelectorAll("table.code tr.here")) tr.classList.remove("here");
         const note = w.querySelector(".win-note");
@@ -306,7 +315,7 @@ function attach(root, pane, ctx) {
   });
 }
 
-const CodePane = { html, attach, marksHtml, marksUsed, legendHtml, sizesFor, moveSplit, MAX };
+const CodePane = { html, attach, addText, marksHtml, marksUsed, legendHtml, sizesFor, moveSplit, MAX };
 if (node) module.exports = CodePane;
 else window.CodePane = CodePane;
 })();
