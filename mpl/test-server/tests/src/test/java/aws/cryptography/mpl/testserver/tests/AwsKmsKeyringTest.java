@@ -7,6 +7,7 @@ import static aws.cryptography.mpl.testserver.tests.KmsErrors.INVALID_CIPHERTEXT
 import static aws.cryptography.mpl.testserver.tests.KmsErrors.INVALID_PROVIDER_INFO_ERROR;
 import static aws.cryptography.mpl.testserver.tests.KmsErrors.KMS_CALL_FAILED_ERROR;
 import static aws.cryptography.mpl.testserver.tests.KmsErrors.KMS_ERROR_CODE;
+import static aws.cryptography.mpl.testserver.tests.KmsErrors.KMS_KEY_ID_NOT_KEY_ARN_ERROR;
 import static aws.cryptography.mpl.testserver.tests.KmsErrors.REJECTED_KMS_REPLY_ERROR;
 import static aws.cryptography.mpl.testserver.tests.KmsErrors.WRONG_REGION_KMS_ERROR;
 import static aws.cryptography.mpl.testserver.tests.KeyringAssertions.assertThat;
@@ -78,6 +79,7 @@ public class AwsKmsKeyringTest implements KeyringTestDefaults, KeyringContract {
     private static final byte[] ENCRYPT_CIPHERTEXT = bytes(64, 4);
 
     private static final Map<String, String> ENCRYPTION_CONTEXT = Map.of("purpose", "aws-kms-keyring-test");
+    private static final Map<String, String> EMPTY_ENCRYPTION_CONTEXT = Map.of();
 
     @Override
     public AlgorithmSuiteId algorithmSuite() {
@@ -335,10 +337,10 @@ public class AwsKmsKeyringTest implements KeyringTestDefaults, KeyringContract {
     }
 
     /** A configured key identifier form with an algorithm suite and its data key length. */
-    record RequestCase(String kmsKeyId, AlgorithmSuiteId suite, int dataKeyLength) {
+    record RequestCase(Example<String> kmsKeyId, AlgorithmSuiteId suite, int dataKeyLength) {
         @Override
         public String toString() {
-            return kmsKeyId + " " + suite.getValue();
+            return kmsKeyId.name() + " " + suite.getValue();
         }
     }
 
@@ -346,9 +348,9 @@ public class AwsKmsKeyringTest implements KeyringTestDefaults, KeyringContract {
     static List<RequestCase> requestCases() {
         List<RequestCase> cases = new ArrayList<>();
         for (Example<String> kmsKeyId : KmsFixtures.validKmsIdentifiers(KMS_KEY_ARN)) {
-            cases.add(new RequestCase(kmsKeyId.value(), ALG_AES_128_GCM_IV12_TAG16_NO_KDF, 16));
-            cases.add(new RequestCase(kmsKeyId.value(), ALG_AES_192_GCM_IV12_TAG16_NO_KDF, 24));
-            cases.add(new RequestCase(kmsKeyId.value(), ALG_AES_256_GCM_IV12_TAG16_NO_KDF, 32));
+            cases.add(new RequestCase(kmsKeyId, ALG_AES_128_GCM_IV12_TAG16_NO_KDF, 16));
+            cases.add(new RequestCase(kmsKeyId, ALG_AES_192_GCM_IV12_TAG16_NO_KDF, 24));
+            cases.add(new RequestCase(kmsKeyId, ALG_AES_256_GCM_IV12_TAG16_NO_KDF, 32));
         }
         return cases;
     }
@@ -360,7 +362,7 @@ public class AwsKmsKeyringTest implements KeyringTestDefaults, KeyringContract {
     void generateDataKeyRequest(RequestCase requestCase, Mpl mpl, MockKms mockKms) {
         // GenerateDataKey request: sent
         Keyring keyring = mpl.awsKmsKeyring()
-            .kmsKeyId(requestCase.kmsKeyId())
+            .kmsKeyId(requestCase.kmsKeyId().value())
             .kmsClient(mockKms.client())
             .grantTokens(GRANT_TOKENS)
             .create();
@@ -378,7 +380,7 @@ public class AwsKmsKeyringTest implements KeyringTestDefaults, KeyringContract {
         //= spec/framework/aws-kms/aws-kms-keyring.md#onencrypt
         //= type=test
         //# - `KeyId` MUST be the keyring's KMS key identifier.
-        request.sentKeyId(requestCase.kmsKeyId());
+        request.sentKeyId(requestCase.kmsKeyId().value());
         //= spec/framework/aws-kms/aws-kms-keyring.md#onencrypt
         //= type=test
         //# - `NumberOfBytes` MUST be the [key derivation input length](../algorithm-suites.md#key-derivation-input-length)
@@ -567,22 +569,16 @@ public class AwsKmsKeyringTest implements KeyringTestDefaults, KeyringContract {
     // OnEncrypt, materials with a data key: Encrypt
     // -----------------------------------------------------------------------
 
-    static List<String> kmsKeyIdForms() {
-        return KmsFixtures.validKmsIdentifiers(KMS_KEY_ARN).stream()
-            .map(kmsKeyId -> kmsKeyId.value())
-            .toList();
-    }
-
     /** MockKms replies with a different key than the keyring's own, and the EDK must record the key from the reply. */
     @KeyringTest(
         feature = "aws-kms",
         name = "OnEncrypt with a data key calls Encrypt {0} {1}",
-        inputs = "kmsKeyIdForms")
-    void onEncryptWithDataKeyCallsEncrypt(String kmsKeyId, Mpl mpl, MockKms mockKms) {
+        inputs = "validKmsIdentifiers")
+    void onEncryptWithDataKeyCallsEncrypt(Example<String> kmsKeyId, Mpl mpl, MockKms mockKms) {
         // materials do contain a plaintext data key: succeeds
 
         Keyring keyring = mpl.awsKmsKeyring()
-            .kmsKeyId(kmsKeyId)
+            .kmsKeyId(kmsKeyId.value())
             .kmsClient(mockKms.client())
             .grantTokens(GRANT_TOKENS)
             .create();
@@ -606,7 +602,7 @@ public class AwsKmsKeyringTest implements KeyringTestDefaults, KeyringContract {
         //= spec/framework/aws-kms/aws-kms-keyring.md#onencrypt
         //= type=test
         //# - `KeyId` MUST be the configured AWS KMS key identifier.
-        request.sentKeyId(kmsKeyId);
+        request.sentKeyId(kmsKeyId.value());
         //= spec/framework/aws-kms/aws-kms-keyring.md#onencrypt
         //= type=test
         //# - `PlaintextDataKey` MUST be the plaintext data key in the [encryption materials](../structures.md#encryption-materials).
@@ -1034,6 +1030,44 @@ public class AwsKmsKeyringTest implements KeyringTestDefaults, KeyringContract {
         assertOnlyMatchingEdkSentToKms(mpl, mockKms, other);
     }
 
+    /** The valid KMS identifiers that are not key ARNs, such as an alias ARN, a raw alias or a raw key ID. */
+    static List<Example<String>> kmsIdentifiersThatAreNotKeyArns() {
+        return KmsFixtures.validKmsIdentifiers(KMS_KEY_ARN).stream()
+            .filter(kmsKeyId -> !isKeyArn(kmsKeyId.value()))
+            .toList();
+    }
+
+    /**
+     * An EDK's provider info is a key ARN, so it can't match a keyring made with an alias or a raw key ID.
+     * MockKms has a Decrypt reply for that keyring's identifier,
+     * so a keyring that sent the EDK to KMS anyway would decrypt it.
+     */
+    @KeyringTest(
+        feature = "aws-kms",
+        name = "the provider info must match the KMS key ID, so no EDK matches {0} {1}",
+        inputs = "kmsIdentifiersThatAreNotKeyArns")
+    void providerInfoMustMatchKmsKeyIdThatIsNotKeyArn(Example<String> kmsKeyId, Mpl mpl, MockKms mockKms) {
+        //= spec/framework/aws-kms/aws-kms-keyring.md#ondecrypt
+        //= type=test
+        //# - The provider info MUST match the configured AWS KMS key identifier.
+
+        // provider info matches the configured AWS KMS key identifier: succeeds
+        Keyring keyArnKeyring = mpl.awsKmsKeyring()
+            .kmsKeyId(KMS_KEY_ARN)
+            .kmsClient(mockKms.client())
+            .create();
+        mockKms.nextDecryptReturnsDataKeyFor(KMS_KEY_ARN);
+        keyArnKeyring.onDecrypt(mpl.newDecryptionMaterials(), List.of(edk(1)));
+
+        // provider info does not match the configured AWS KMS key identifier: fails
+        Keyring keyring = mpl.awsKmsKeyring()
+            .kmsKeyId(kmsKeyId.value())
+            .kmsClient(mockKms.client())
+            .create();
+        mockKms.nextDecryptReturnsDataKeyFor(kmsKeyId.value());
+        keyring.onDecryptFailsWith(mpl.newDecryptionMaterials(), List.of(edk(1)), KMS_KEY_ID_NOT_KEY_ARN_ERROR);
+    }
+
     static List<Example<byte[]>> nonArnProviderInfos() {
         return KmsFixtures.nonArnProviderInfos(KMS_KEY_ARN);
     }
@@ -1201,6 +1235,38 @@ public class AwsKmsKeyringTest implements KeyringTestDefaults, KeyringContract {
         //= type=test
         //# - `GrantTokens` MUST be this keyring's [grant tokens](https://docs.aws.amazon.com/kms/latest/developerguide/concepts.html#grant_token).
         request.sentGrantTokens(GRANT_TOKENS);
+    }
+
+    @KeyringTest(feature = "aws-kms", name = "KMS requests with an empty encryption context {0}")
+    void kmsRequestsWithEmptyEncryptionContext(Mpl mpl, MockKms mockKms) {
+        // empty encryption context: sent
+        Keyring keyring = mpl.awsKmsKeyring()
+            .kmsKeyId(KMS_KEY_ARN)
+            .kmsClient(mockKms.client())
+            .create();
+        mockKms.nextGenerateDataKeyReturnsDataKeyFor(KMS_KEY_ARN);
+        EncryptionMaterials generated = keyring.onEncrypt(mpl.newEncryptionMaterials(EMPTY_ENCRYPTION_CONTEXT));
+        mockKms.nextEncryptReturnsCiphertextFor(KMS_KEY_ARN);
+        keyring.onEncrypt(generated);
+        mockKms.nextDecryptReturnsDataKeyFor(KMS_KEY_ARN);
+        keyring.onDecrypt(mpl.newDecryptionMaterials(EMPTY_ENCRYPTION_CONTEXT), generated.getEncryptedDataKeys());
+
+        //= spec/framework/aws-kms/aws-kms-keyring.md#onencrypt
+        //= type=test
+        //# - `EncryptionContext` MUST be the [encryption context](../structures.md#encryption-context)
+        //# included in the input [encryption materials](../structures.md#encryption-materials).
+        assertThat(mockKms.generateDataKeyCalls())
+            .onlyOneCall()
+            .sentEncryptionContext(EMPTY_ENCRYPTION_CONTEXT);
+        assertThat(mockKms.encryptCalls())
+            .onlyOneCall()
+            .sentEncryptionContext(EMPTY_ENCRYPTION_CONTEXT);
+        //= spec/framework/aws-kms/aws-kms-keyring.md#ondecrypt
+        //= type=test
+        //# - `EncryptionContext` MUST be the [encryption context](../structures.md#encryption-context) included in the input [decryption materials](../structures.md#decryption-materials).
+        assertThat(mockKms.decryptCalls())
+            .onlyOneCall()
+            .sentEncryptionContext(EMPTY_ENCRYPTION_CONTEXT);
     }
 
     @KeyringTest(feature = "aws-kms", name = "the Decrypt reply KeyId must equal the KMS key ID {0}")

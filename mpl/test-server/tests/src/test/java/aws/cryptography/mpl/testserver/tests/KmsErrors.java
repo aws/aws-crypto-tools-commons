@@ -46,6 +46,14 @@ final class KmsErrors {
         .kind("Cryptographic")
         .build();
 
+    /**
+     * The error for OnDecrypt on a keyring made with an alias or a raw key ID.
+     * No EDK can match such a keyring.
+     */
+    static final ExpectedError KMS_KEY_ID_NOT_KEY_ARN_ERROR = ExpectedError.builder()
+        .kind("Validation")
+        .build();
+
     private KmsErrors() {
     }
 }

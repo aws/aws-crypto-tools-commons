@@ -30,6 +30,7 @@ public final class KmsFixtures {
     /**
      * Every form of KMS identifier that aws-kms-key-arn.md calls valid:
      * {@code keyArn} itself, its key ID, an alias ARN in the same account and Region, and a raw alias.
+     * One raw alias has 2048 characters, the most that a KMS identifier can have.
      *
      * @param keyArn a key ARN, such as {@code arn:aws:kms:us-west-2:111122223333:key/<key ID>}
      */
@@ -43,7 +44,8 @@ public final class KmsFixtures {
             new Example<>("key ARN", keyArn),
             new Example<>("alias ARN", arn.prefix() + ALIAS),
             new Example<>("raw key ID", arn.keyId()),
-            new Example<>("raw alias", ALIAS)));
+            new Example<>("raw alias", ALIAS),
+            new Example<>("2048 characters", "alias/" + "a".repeat(MAX_IDENTIFIER_LENGTH - "alias/".length()))));
         examples.addAll(fuzz.examples("validKmsIdentifiers", KmsFuzzRules.validKmsIdentifiers(keyArn)));
         return examples;
     }

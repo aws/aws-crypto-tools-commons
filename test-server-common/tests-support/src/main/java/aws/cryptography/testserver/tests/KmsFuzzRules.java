@@ -23,10 +23,14 @@ public final class KmsFuzzRules {
     /** A random KMS identifier in one of the forms that aws-kms-key-arn.md calls valid. */
     public static Function<Random, Example<String>> validKmsIdentifiers(String keyArn) {
         KmsKeyArn arn = KmsKeyArn.parse(keyArn);
-        return random -> switch (random.nextInt(4)) {
+        return random -> switch (random.nextInt(5)) {
             case 0 -> new Example<>("key ARN with a random key ID", arn.prefix() + "key/" + uuid(random));
             case 1 -> new Example<>("alias ARN with a random name", arn.prefix() + "alias/" + aliasName(random));
             case 2 -> new Example<>("random raw key ID", uuid(random));
+            case 3 -> {
+                int length = "alias/".length() + 1 + random.nextInt(KmsFixtures.MAX_IDENTIFIER_LENGTH - "alias/".length());
+                yield new Example<>(length + " characters", "alias/" + "a".repeat(length - "alias/".length()));
+            }
             default -> new Example<>("random raw alias", "alias/" + aliasName(random));
         };
     }
