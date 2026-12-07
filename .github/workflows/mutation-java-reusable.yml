@@ -9,9 +9,10 @@
 #
 # A pull request mutates only the library lines it changes, and the job fails
 # if one of those mutants survives a Test that runs its line.
-# Any other event mutates the whole library and only reports.
+# Any other event, or `full`, mutates the whole library and only reports.
 # It uploads mutation-results-<library>-java-test-server (results.json) for
-# the dashboard's Mutation testing page.
+# the dashboard's Mutation testing page, or mutation-results-<library>-java-<component>
+# when `component` is set.
 
 name: Java test server mutation testing
 
@@ -40,6 +41,38 @@ on:
         default: main
       aws-role-arn:
         description: Role for the Tests that call AWS KMS. Those Tests fail without it and are left out.
+        type: string
+        default: ""
+      component:
+        description: The component these mutants belong to, for example aws-kms-keyring. It names the results.
+        type: string
+        default: ""
+      dafny:
+        description: The library is built from Dafny, so install Dafny and smithy-dafny for the build.
+        type: boolean
+        default: false
+      full:
+        description: Mutate the whole library on a pull request too, and only report.
+        type: boolean
+        default: false
+      tests:
+        description: Run only these Tests, a JUnit filter such as AwsKmsKeyringTest.
+        type: string
+        default: ""
+      only:
+        description: Mutate only files that match these comma-separated globs (mutate_java.py --only).
+        type: string
+        default: ""
+      roots:
+        description: Mutate only methods that these can call (mutate_java.py --roots).
+        type: string
+        default: ""
+      skip-methods:
+        description: Never mutate methods whose name matches this regex (mutate_java.py --skip-methods).
+        type: string
+        default: ""
+      reasons:
+        description: A reasons file in commons, such as mpl/test-server/config/mutation-reasons/aws-kms-keyring.json. reasons.py adds its reasons to the results.
         type: string
         default: ""
     secrets:
@@ -95,12 +128,25 @@ jobs:
           token: ${{ secrets.repo-pat }}
           path: commons
 
+      - name: Name the results after the library
+        if: inputs.component == ''
+        env:
+          LIBRARY_NAME: ${{ inputs.library }}
+        run: echo "RESULTS_NAME=mutation-results-$LIBRARY_NAME-java-test-server" >> "$GITHUB_ENV"
+
+      - name: Name the results after the component
+        if: inputs.component != ''
+        env:
+          LIBRARY_NAME: ${{ inputs.library }}
+          COMPONENT: ${{ inputs.component }}
+        run: echo "RESULTS_NAME=mutation-results-$LIBRARY_NAME-java-$COMPONENT" >> "$GITHUB_ENV"
+
       - name: Mutate the whole library
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' || inputs.full
         run: echo "MUTATE=true" >> "$GITHUB_ENV"
 
       - name: Mutate only the library lines this pull request changes
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && !inputs.full
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           SOURCES: ${{ inputs.sources }}
@@ -157,6 +203,31 @@ jobs:
             -Dfile="$tmp/stub.jar" -DgroupId=software.amazon.cryptography \
             -DartifactId=TestAwsCryptographicMaterialProviders -Dversion=1.7.0 -Dpackaging=jar
 
+      - name: Set up .NET for Dafny
+        if: env.MUTATE == 'true' && inputs.dafny
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Install Dafny and the smithy-dafny code generator
+        # The dafnyVersion in the MPL's project.properties.
+        if: env.MUTATE == 'true' && inputs.dafny
+        env:
+          DAFNY_VERSION: 4.9.0
+        run: |
+          set -euo pipefail
+          # smithy-dafny passes LANG=java to make, and Dafny (.NET) crashes reading that locale.
+          # LC_ALL wins over LANG, and invariant globalization keeps .NET off the locale.
+          echo "LC_ALL=C.UTF-8" >> "$GITHUB_ENV"
+          echo "DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1" >> "$GITHUB_ENV"
+          dotnet tool install --global dafny --version "$DAFNY_VERSION"
+          echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
+          git -C library submodule update --init --recursive --depth 1 --jobs 8 libraries smithy-dafny
+          JAVA_HOME="$JAVA_HOME_17_X64" make -C library/smithy-dafny mvn_local_deploy_polymorph_dependencies
+          # The build splices the code generator's output into a dafny command line.
+          # Download its Gradle now, so a first run's download message doesn't land there.
+          (cd library/smithy-dafny/codegen && JAVA_HOME="$JAVA_HOME_17_X64" ./gradlew --version)
+
       - name: Download the JaCoCo agent and command line
         if: env.MUTATE == 'true'
         env:
@@ -190,10 +261,11 @@ jobs:
           TESTSERVER_PER_TEST_COVERAGE: "1"
           TESTSERVER_READY_TIMEOUT_SECONDS: "900"
           PRODUCT: ${{ inputs.product }}
+          TESTS: ${{ inputs.tests }}
         run: |
           repository=$(basename "$GITHUB_REPOSITORY")
           # A failed Test (for example one that needs AWS) only drops out of the plan.
-          make -C "commons/$PRODUCT/test-server" orchestrate \
+          make -C "commons/$PRODUCT/test-server" orchestrate TESTS="$TESTS" \
             ORCHESTRATE_ARGS="languages=java workingTreeOverlay.$repository=$LIBRARY workingTreeLanguages=java" \
             || echo "some Tests failed"
           python3 commons/test-server-common/tools/per_test_coverage.py build \
@@ -211,19 +283,34 @@ jobs:
         env:
           LIBRARY_NAME: ${{ inputs.library }}
           SOURCES: ${{ inputs.sources }}
+          ONLY: ${{ inputs.only }}
+          ROOTS: ${{ inputs.roots }}
+          SKIP_METHODS: ${{ inputs.skip-methods }}
         run: |
           mkdir -p results
+          args=()
+          if [ -n "$ONLY" ]; then args+=(--only "$ONLY"); fi
+          if [ -n "$ROOTS" ]; then args+=(--roots "$ROOTS"); fi
+          if [ -n "$SKIP_METHODS" ]; then args+=(--skip-methods "$SKIP_METHODS"); fi
           python3 commons/test-server-common/tools/mutation/mutate_java.py \
             --repo "$LIBRARY" --repository "$GITHUB_REPOSITORY" --library "$LIBRARY_NAME" --sources "$SOURCES" \
             --coverage-dir coverage/test-server --per-test coverage/out/java.jsonl \
             --tools commons/test-server-common/tools/mutation/jvm-mutants \
-            --work mutation-work --out results/results.json $MUTATION_ARGS
+            --work mutation-work --out results/results.json "${args[@]}" $MUTATION_ARGS
+
+      - name: Add the reasons that no test catches some mutants
+        if: env.MUTATE == 'true' && inputs.reasons != ''
+        env:
+          REASONS: ${{ inputs.reasons }}
+        run: |
+          python3 commons/test-server-common/tools/mutation/reasons.py results/results.json "commons/$REASONS" \
+            --out results/results.json
 
       - name: Upload the mutation results
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: mutation-results-${{ inputs.library }}-java-test-server
+          name: ${{ env.RESULTS_NAME }}
           path: results/results.json
           if-no-files-found: error
 
