@@ -965,6 +965,16 @@
       "reason": "server does not check error kinds: a test reaches this failure, but null becomes a NullPointerException that the server also reports as an MPL error"
     },
     {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/AwsKmsKeyring.java:100",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "needs an algorithm suite with symmetric signing, and the test server model has none"
+    },
+    {
+      "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/AwsKmsKeyring.java:100",
+      "mutation": "removed conditional - replaced equality check with false",
+      "reason": "needs an algorithm suite with symmetric signing, and the test server model has none"
+    },
+    {
       "mutant": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/AwsKmsKeyring.java:107",
       "mutation": "removed conditional - replaced equality check with false",
       "reason": "unreachable: the key ARN was already checked to be ASCII, so UTF-8 encoding cannot fail"
