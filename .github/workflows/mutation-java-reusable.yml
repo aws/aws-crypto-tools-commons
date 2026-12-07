@@ -202,6 +202,14 @@ jobs:
         with:
           dotnet-version: 8.0.x
 
+      - name: Select the .NET 8 SDK
+        # Some runner images hold a global.json that asks for another SDK, so pin the 8.0 feature band
+        # for everything under the runner workspace.
+        if: env.MUTATE == 'true' && inputs.dafny
+        run: |
+          printf '{"sdk":{"version":"8.0.100","rollForward":"latestFeature"}}\n' > "$RUNNER_WORKSPACE/global.json"
+          dotnet --version
+
       - name: Install Dafny and the smithy-dafny code generator
         # The dafnyVersion in the MPL's project.properties.
         if: env.MUTATE == 'true' && inputs.dafny
