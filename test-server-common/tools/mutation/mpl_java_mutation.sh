@@ -11,6 +11,11 @@
 # lines each test runs, then runs those tests against each mutant of the TARGETS files.
 # It uses the commons checkout that holds this script, and the MPL checkout as they are: it fetches nothing.
 #
+# A second run with nothing changed reuses the last run's work:
+#   - the MPL build, saved under TOOLS by a hash of the MPL source (source_key.sh) and the Dafny version
+#   - the coverage pass in OUT, when the MPL, the commons tests, the server and the settings are the same
+#   - each mutant's result, in CACHE (see mutate_java.py --cache)
+#
 # Settings (environment variables):
 #   MPL_REPO      required: the MPL checkout
 #   TEST_CLASS    the commons MPL test class, a JUnit filter (default AwsKmsKeyringTest)
@@ -21,8 +26,10 @@
 #   REASONS       the reasons that no test catches some mutants, such as
 #                 mpl/test-server/config/mutation-reasons/aws-kms-keyring.json (see reasons.py)
 #   OUT           where results.json and the logs go (default ./mutation-out)
+#   SERVERS       mutated servers to run at once (default: mutate_java.py picks from the CPUs and memory)
+#   CACHE         the saved mutant results (default OUT/mutation-cache.json; empty for none)
 #   SKIP_BUILD=1     don't transpile or build; use the MPL already in ~/.m2
-#   SKIP_COVERAGE=1  reuse the last coverage pass in OUT
+#   SKIP_COVERAGE=1  reuse the last coverage pass in OUT, even if something changed
 #   SKIP_MUTATION=1  reuse OUT/results.json and only group it by REASONS
 # Without AWS credentials, the tests that call real KMS fail and are left out of the mutation run.
 set -euo pipefail
@@ -38,6 +45,8 @@ ROOTS=${ROOTS:-}
 # They hold none of the library's own logic, so breaking them doesn't test it.
 SKIP_METHODS=${SKIP_METHODS-'_typeDescriptor|Default|toString|equals|hashCode|create(_.*)?|is_.*|dtor_.*|AllSingletonConstructors'}
 OUT=$(mkdir -p "${OUT:-mutation-out}" && cd "${OUT:-mutation-out}" && pwd)
+CACHE=${CACHE-$OUT/mutation-cache.json}
+SERVERS=${SERVERS:-}
 TOOLS=${TOOLS:-$HOME/.cache/test-server-mutation-tools}
 DAFNY_VERSION=${DAFNY_VERSION:-4.9.0}
 JACOCO_VERSION=0.8.13
@@ -56,7 +65,20 @@ export PATH=$TOOLS/dafny-$DAFNY_VERSION:$JDK21/bin:$PATH
 export JAVA_HOME=$JDK21
 export GRADLE_OPTS=-Dorg.gradle.daemon=false
 
-if [ "${SKIP_BUILD:-}" != 1 ]; then
+# The MPL's Dafny build reads everything in its checkout except its CI and test servers.
+BUILD_KEY=dafny$DAFNY_VERSION-$("$COMMONS/test-server-common/tools/mutation/source_key.sh" "$MPL_REPO" . \
+  ':(exclude).github' ':(exclude)test-server')
+SAVED_BUILD=$TOOLS/mpl-java-build/$BUILD_KEY
+M2=software/amazon/cryptography
+if [ "${SKIP_BUILD:-}" = 1 ]; then
+  :
+elif [ -f "$SAVED_BUILD/m2.tar" ]; then
+  log "restoring the MPL build saved as $SAVED_BUILD"
+  rm -rf "$HOME/.m2/repository/$M2"
+  mkdir -p "$HOME/.m2/repository"
+  tar -xf "$SAVED_BUILD/m2.tar" -C "$HOME/.m2/repository"
+  tar -xf "$SAVED_BUILD/generated.tar" -C "$MPL_REPO"
+else
   log "transpiling the MPL from Dafny and publishing it to ~/.m2 (log: $OUT/logs/dafny-build.log)"
   (
     export JAVA_HOME=$JDK17 PATH=$JDK17/bin:$PATH
@@ -66,6 +88,13 @@ if [ "${SKIP_BUILD:-}" != 1 ]; then
     make -C StandardLibrary setup_net
     make -C AwsCryptographicMaterialProviders build_java mvn_local_deploy CORES="$(nproc)"
   ) > "$OUT/logs/dafny-build.log" 2>&1 || { tail -40 "$OUT/logs/dafny-build.log"; exit 1; }
+  log "saving the MPL build as $SAVED_BUILD"
+  # Keep only this build, so old builds don't pile up.
+  rm -rf "$TOOLS/mpl-java-build"
+  mkdir -p "$SAVED_BUILD"
+  tar -cf "$SAVED_BUILD/m2.tar" -C "$HOME/.m2/repository" "$M2"
+  (cd "$MPL_REPO" && find . -path '*/runtimes/java/src/main/dafny-generated' -prune -print0 \
+    | tar -cf "$SAVED_BUILD/generated.tar" --null -T -)
 fi
 
 # The orchestrator builds the MPL again unless this file holds the MPL commit and the tree is clean.
@@ -94,7 +123,18 @@ export TESTSERVER_JACOCO_AGENT=$JACOCO/jacocoagent.jar
 export TESTSERVER_JACOCO_CLI=$JACOCO/jacococli.jar
 
 COVERAGE=$OUT/coverage/test-server
-if [ "${SKIP_COVERAGE:-}" != 1 ]; then
+# The coverage pass depends on the MPL, the commons tests and orchestrator, the Java server and these settings.
+COVERAGE_KEY=$BUILD_KEY-$("$COMMONS/test-server-common/tools/mutation/source_key.sh" "$COMMONS" mpl/test-server \
+  test-server-common ':(exclude)test-server-common/tools/mutation')-$("$COMMONS/test-server-common/tools/mutation/source_key.sh" \
+  "$MPL_REPO" test-server/mpl/java-v1-server)-$(
+  # Which AWS credentials exist decides whether the tests that call real KMS pass.
+  printf '%s\n' "$TEST_CLASS" "$(env | grep '^TESTSERVER_' | sort || true)" "$(env | grep -o '^AWS_[A-Z_]*' | sort || true)" \
+    "$(stat -c %Y "$HOME/.aws/credentials" "$HOME/.aws/config" 2>/dev/null || true)" | sha256sum | cut -c1-16)
+if [ "${SKIP_COVERAGE:-}" = 1 ]; then
+  python3 "$COMMONS/test-server-common/tools/per_test_coverage.py" build "$COVERAGE" "$OUT/coverage/out"
+elif [ "$(cat "$OUT/coverage/key" 2>/dev/null)" = "$COVERAGE_KEY" ] && [ -f "$OUT/coverage/out/java.jsonl" ]; then
+  log "reusing the coverage pass in $OUT/coverage: nothing it depends on changed"
+else
   log "running $TEST_CLASS once against the java-v1-server, recording lines per test (log: $OUT/logs/coverage-pass.log)"
   rm -rf "$OUT/coverage"
   # A failed test only drops out of the mutation run.
@@ -102,8 +142,9 @@ if [ "${SKIP_COVERAGE:-}" != 1 ]; then
     make -C "$COMMONS/mpl/test-server" orchestrate MPL_JAVA_REPO="$MPL_REPO" TESTS="$TEST_CLASS" \
       ORCHESTRATE_ARGS="languages=java workingTreeLanguages=java" > "$OUT/logs/coverage-pass.log" 2>&1 \
     || log "some tests failed; see $OUT/logs/coverage-pass.log"
+  python3 "$COMMONS/test-server-common/tools/per_test_coverage.py" build "$COVERAGE" "$OUT/coverage/out"
+  echo "$COVERAGE_KEY" > "$OUT/coverage/key"
 fi
-python3 "$COMMONS/test-server-common/tools/per_test_coverage.py" build "$COVERAGE" "$OUT/coverage/out"
 
 if [ "${SKIP_MUTATION:-}" != 1 ]; then
   log "building the mutant switch agent"
@@ -121,6 +162,7 @@ if [ "${SKIP_MUTATION:-}" != 1 ]; then
     --sources "$SOURCES" --only "$TARGETS" --roots "$ROOTS" --skip-methods "$SKIP_METHODS" \
     --coverage-dir "$COVERAGE" --per-test "$OUT/coverage/out/java.jsonl" \
     --tools "$COMMONS/test-server-common/tools/mutation/jvm-mutants" \
+    ${SERVERS:+--servers "$SERVERS"} ${CACHE:+--cache "$CACHE"} \
     --work "$OUT/work" --out "$OUT/results.json" 2>&1 | tee "$OUT/logs/mutate.log"
 fi
 

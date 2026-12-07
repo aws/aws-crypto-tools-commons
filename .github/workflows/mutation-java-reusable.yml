@@ -13,6 +13,11 @@
 # It uploads mutation-results-<library>-java-test-server (results.json) for
 # the dashboard's Mutation testing page, or mutation-results-<library>-java-<component>
 # when `component` is set.
+#
+# Saved in the GitHub Actions cache, so a run with nothing changed skips the work:
+#   - the Dafny library build, named by a hash of the library's source (source_key.sh)
+#   - the Dafny and smithy-dafny install, named by their versions; only a library build uses it
+#   - each mutant's result (mutate_java.py --cache), restored from the newest earlier run
 
 name: Java test server mutation testing
 
@@ -89,6 +94,8 @@ jobs:
       LIBRARY: ${{ github.workspace }}/library
       COMMONS: ${{ github.workspace }}/commons
       GRADLE_OPTS: -Dorg.gradle.daemon=false
+      # The dafnyVersion in the MPL's project.properties.
+      DAFNY_VERSION: 4.9.0
     steps:
       - uses: actions/checkout@v6
         with:
@@ -196,8 +203,49 @@ jobs:
             -Dfile="$tmp/stub.jar" -DgroupId=software.amazon.cryptography \
             -DartifactId=TestAwsCryptographicMaterialProviders -Dversion=1.7.0 -Dpackaging=jar
 
-      - name: Set up .NET for Dafny
+      - name: Name the saved Dafny install and library build
+        id: saved
         if: env.MUTATE == 'true' && inputs.dafny
+        env:
+          PRODUCT: ${{ inputs.product }}
+          LIBRARY_NAME: ${{ inputs.library }}
+        run: |
+          set -euo pipefail
+          smithy_dafny=$(git -C library ls-files -s smithy-dafny | cut -d' ' -f2)
+          echo "dafny=dafny-$RUNNER_OS-$DAFNY_VERSION-smithy-dafny-$smithy_dafny" >> "$GITHUB_OUTPUT"
+          # The Dafny build reads everything in the library repository except its CI and test servers.
+          source=$(commons/test-server-common/tools/mutation/source_key.sh library . ':(exclude).github' ':(exclude)test-server')
+          echo "build=$LIBRARY_NAME-java-build-$RUNNER_OS-dafny$DAFNY_VERSION-$source" >> "$GITHUB_OUTPUT"
+          # The orchestrator skips the build when <Dafny project>/.java-library-build-stamp holds the library commit.
+          # The Dafny project holds the runtimes/java directory that server-config.json names.
+          python3 - "commons/$PRODUCT/test-server/config/server-config.json" >> "$GITHUB_OUTPUT" <<'PY'
+          import json, os, sys
+          entry = next(e for e in json.load(open(sys.argv[1]))["entries"] if e["language"] == "java")
+          print("project=library/" + os.path.dirname(os.path.dirname(entry["libraryRepository"]["path"])))
+          PY
+          cat "$GITHUB_OUTPUT"
+
+      - name: Restore the saved library build
+        id: build-cache
+        if: env.MUTATE == 'true' && inputs.dafny
+        uses: actions/cache/restore@v4
+        with:
+          key: ${{ steps.saved.outputs.build }}
+          path: |
+            ~/.m2/repository/software/amazon/cryptography
+            library/*/runtimes/java/src/main/dafny-generated
+
+      - name: Use the saved library build
+        if: env.MUTATE == 'true' && inputs.dafny && steps.build-cache.outputs.cache-hit == 'true'
+        env:
+          PROJECT: ${{ steps.saved.outputs.project }}
+        run: |
+          # The orchestrator builds a checkout with files git doesn't ignore again, so git ignores the stamp.
+          echo '.java-library-build-stamp' >> library/.git/info/exclude
+          git -C library rev-parse HEAD > "$PROJECT/.java-library-build-stamp"
+
+      - name: Set up .NET for Dafny
+        if: env.MUTATE == 'true' && inputs.dafny && steps.build-cache.outputs.cache-hit != 'true'
         uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 8.0.x
@@ -205,26 +253,54 @@ jobs:
       - name: Select the .NET 8 SDK
         # Some runner images hold a global.json that asks for another SDK, so pin the 8.0 feature band
         # for everything under the runner workspace.
-        if: env.MUTATE == 'true' && inputs.dafny
+        if: env.MUTATE == 'true' && inputs.dafny && steps.build-cache.outputs.cache-hit != 'true'
         run: |
           printf '{"sdk":{"version":"8.0.100","rollForward":"latestFeature"}}\n' > "$RUNNER_WORKSPACE/global.json"
           dotnet --version
 
+      - name: Restore the saved Dafny and smithy-dafny install
+        id: dafny-cache
+        if: env.MUTATE == 'true' && inputs.dafny && steps.build-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v4
+        with:
+          key: ${{ steps.saved.outputs.dafny }}
+          path: |
+            ~/.dotnet/tools
+            ~/.m2/repository/software/amazon/smithy/rust/codegen
+            ~/.m2/repository/software/amazon/smithy/python
+            ~/.m2/repository/software/amazon/rustruntime
+
+      - name: Check out the Dafny build's submodules
+        if: env.MUTATE == 'true' && inputs.dafny && steps.build-cache.outputs.cache-hit != 'true'
+        run: git -C library submodule update --init --recursive --depth 1 --jobs 8 libraries smithy-dafny
+
       - name: Install Dafny and the smithy-dafny code generator
-        # The dafnyVersion in the MPL's project.properties.
-        if: env.MUTATE == 'true' && inputs.dafny
-        env:
-          DAFNY_VERSION: 4.9.0
+        if: env.MUTATE == 'true' && inputs.dafny && steps.build-cache.outputs.cache-hit != 'true' && steps.dafny-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          dotnet tool install --global dafny --version "$DAFNY_VERSION"
+          JAVA_HOME="$JAVA_HOME_17_X64" make -C library/smithy-dafny mvn_local_deploy_polymorph_dependencies
+
+      - name: Save the Dafny and smithy-dafny install
+        if: env.MUTATE == 'true' && inputs.dafny && steps.build-cache.outputs.cache-hit != 'true' && steps.dafny-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          key: ${{ steps.saved.outputs.dafny }}
+          path: |
+            ~/.dotnet/tools
+            ~/.m2/repository/software/amazon/smithy/rust/codegen
+            ~/.m2/repository/software/amazon/smithy/python
+            ~/.m2/repository/software/amazon/rustruntime
+
+      - name: Set up the Dafny build
+        if: env.MUTATE == 'true' && inputs.dafny && steps.build-cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           # smithy-dafny passes LANG=java to make, and Dafny (.NET) crashes reading that locale.
           # LC_ALL wins over LANG, and invariant globalization keeps .NET off the locale.
           echo "LC_ALL=C.UTF-8" >> "$GITHUB_ENV"
           echo "DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1" >> "$GITHUB_ENV"
-          dotnet tool install --global dafny --version "$DAFNY_VERSION"
           echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
-          git -C library submodule update --init --recursive --depth 1 --jobs 8 libraries smithy-dafny
-          JAVA_HOME="$JAVA_HOME_17_X64" make -C library/smithy-dafny mvn_local_deploy_polymorph_dependencies
           # The build splices the code generator's output into a dafny command line.
           # Download its Gradle now, so a first run's download message doesn't land there.
           (cd library/smithy-dafny/codegen && JAVA_HOME="$JAVA_HOME_17_X64" ./gradlew --version)
@@ -272,12 +348,39 @@ jobs:
           python3 commons/test-server-common/tools/per_test_coverage.py build \
             "$TESTSERVER_COVERAGE_DIR" coverage/out
 
+      # The orchestrator writes the stamp only after the build succeeds.
+      - name: Check that the library built
+        id: built
+        if: env.MUTATE == 'true' && inputs.dafny && steps.build-cache.outputs.cache-hit != 'true'
+        env:
+          PROJECT: ${{ steps.saved.outputs.project }}
+        run: |
+          if [ -f "$PROJECT/.java-library-build-stamp" ]; then echo "built=true" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Save the library build
+        if: steps.built.outputs.built == 'true'
+        uses: actions/cache/save@v4
+        with:
+          key: ${{ steps.saved.outputs.build }}
+          path: |
+            ~/.m2/repository/software/amazon/cryptography
+            library/*/runtimes/java/src/main/dafny-generated
+
       - name: Build the mutant switch agent
         if: env.MUTATE == 'true'
         working-directory: commons/test-server-common/tools/mutation/jvm-mutants
         run: |
           mvn -q -B package -Dmaven.test.skip=true
           mvn -q -B dependency:build-classpath -Dmdep.outputFile=target/classpath.txt
+
+      - name: Restore the saved mutant results
+        if: env.MUTATE == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          key: ${{ env.RESULTS_NAME }}-cache-${{ github.run_id }}-${{ github.run_attempt }}
+          # The newest earlier run's results.
+          restore-keys: ${{ env.RESULTS_NAME }}-cache-
+          path: mutation-cache
 
       - name: Run the mutants
         if: env.MUTATE == 'true'
@@ -296,8 +399,15 @@ jobs:
           python3 commons/test-server-common/tools/mutation/mutate_java.py \
             --repo "$LIBRARY" --repository "$GITHUB_REPOSITORY" --library "$LIBRARY_NAME" --sources "$SOURCES" \
             --coverage-dir coverage/test-server --per-test coverage/out/java.jsonl \
-            --tools commons/test-server-common/tools/mutation/jvm-mutants \
+            --tools commons/test-server-common/tools/mutation/jvm-mutants --cache mutation-cache/results.json \
             --work mutation-work --out results/results.json "${args[@]}" $MUTATION_ARGS
+
+      - name: Save the mutant results
+        if: always() && env.MUTATE == 'true' && hashFiles('mutation-cache/results.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          key: ${{ env.RESULTS_NAME }}-cache-${{ github.run_id }}-${{ github.run_attempt }}
+          path: mutation-cache
 
       - name: Add the reasons that no test catches some mutants
         if: env.MUTATE == 'true' && inputs.reasons != ''
@@ -315,10 +425,10 @@ jobs:
           path: results/results.json
           if-no-files-found: error
 
-      - name: Upload the server log
+      - name: Upload the server logs
         if: failure() && env.MUTATE == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: mutation-server-log-${{ inputs.library }}-java
-          path: mutation-work/server.log
+          path: mutation-work/server*.log
           if-no-files-found: ignore
