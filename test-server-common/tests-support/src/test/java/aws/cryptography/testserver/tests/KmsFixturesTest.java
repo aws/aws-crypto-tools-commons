@@ -14,7 +14,8 @@ class KmsFixturesTest {
     @Test
     void validIdentifiersComeFromTheKeyArn() {
         assertEquals(
-            List.of(KEY_ARN, "arn:aws:kms:us-west-2:111122223333:alias/x", "1234abcd", "alias/x"),
+            List.of(KEY_ARN, "arn:aws:kms:us-west-2:111122223333:alias/x", "1234abcd", "alias/x",
+                "alias/" + "a".repeat(2042)),
             KmsFixtures.validKmsIdentifiers(KEY_ARN, Fuzz.NONE).stream().map(Example::value).toList());
     }
 
@@ -77,6 +78,9 @@ class KmsFixturesTest {
         }
         for (Example<Integer> length : KmsFixtures.wrongPlaintextLengths(32, fuzz)) {
             assertTrue(length.value() >= 1 && length.value() != 32, length.name());
+        }
+        for (Example<Integer> length : KmsFixtures.invalidCiphertextLengths(fuzz)) {
+            assertTrue(length.value() < 1 || length.value() > 6144, length.name());
         }
     }
 

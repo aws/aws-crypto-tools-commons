@@ -20,6 +20,7 @@ public final class KmsFixtures {
     static final int MAX_IDENTIFIER_LENGTH = 2048;
     static final int MAX_GRANT_TOKENS = 10;
     static final int MAX_GRANT_TOKEN_LENGTH = 8192;
+    static final int MAX_CIPHERTEXT_LENGTH = 6144;
 
     private static final String ALIAS = "alias/x";
 
@@ -29,6 +30,7 @@ public final class KmsFixtures {
     /**
      * Every form of KMS identifier that aws-kms-key-arn.md calls valid:
      * {@code keyArn} itself, its key ID, an alias ARN in the same account and Region, and a raw alias.
+     * One raw alias has 2048 characters, the most that a KMS identifier can have.
      *
      * @param keyArn a key ARN, such as {@code arn:aws:kms:us-west-2:111122223333:key/<key ID>}
      */
@@ -42,7 +44,8 @@ public final class KmsFixtures {
             new Example<>("key ARN", keyArn),
             new Example<>("alias ARN", arn.prefix() + ALIAS),
             new Example<>("raw key ID", arn.keyId()),
-            new Example<>("raw alias", ALIAS)));
+            new Example<>("raw alias", ALIAS),
+            new Example<>("2048 characters", "alias/" + "a".repeat(MAX_IDENTIFIER_LENGTH - "alias/".length()))));
         examples.addAll(fuzz.examples("validKmsIdentifiers", KmsFuzzRules.validKmsIdentifiers(keyArn)));
         return examples;
     }
@@ -197,6 +200,19 @@ public final class KmsFixtures {
             new Example<>(String.valueOf(dataKeyLength - 1), dataKeyLength - 1),
             new Example<>(String.valueOf(dataKeyLength + 1), dataKeyLength + 1)));
         examples.addAll(fuzz.examples("wrongPlaintextLengths", KmsFuzzRules.wrongPlaintextLengths(dataKeyLength)));
+        return examples;
+    }
+
+    /** Ciphertext lengths that are not a KMS ciphertext's 1 to 6144 bytes: empty and one byte too long. */
+    public static List<Example<Integer>> invalidCiphertextLengths() {
+        return invalidCiphertextLengths(Fuzz.configured());
+    }
+
+    static List<Example<Integer>> invalidCiphertextLengths(Fuzz fuzz) {
+        List<Example<Integer>> examples = new ArrayList<>(List.of(
+            new Example<>("empty", 0),
+            new Example<>(String.valueOf(MAX_CIPHERTEXT_LENGTH + 1), MAX_CIPHERTEXT_LENGTH + 1)));
+        examples.addAll(fuzz.examples("invalidCiphertextLengths", KmsFuzzRules.invalidCiphertextLengths()));
         return examples;
     }
 
