@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.lang.instrument.ClassFileTransformer;
 import java.lang.instrument.Instrumentation;
+import java.lang.management.ManagementFactory;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -21,16 +22,20 @@ import java.util.Map;
 /**
  * A Java agent that turns one mutant of the library on or off in a running JVM.
  *
- * <p>Usage: {@code -javaagent:jvm-mutants.jar=port=<port>,dir=<dir>}
+ * <p>Usage: {@code -javaagent:jvm-mutants.jar=port=<port>,dir=<dir>[,bytes=<bytes dir>]}
  *
  * <p>At start it writes the JVM's class path to {@code <dir>/classpath.txt}, so
- * {@link ListMutants} reads the same class files this JVM loads. It then listens
- * on {@code 127.0.0.1:<port>} for {@code POST /control/mutant} with a mutant id
+ * {@link ListMutants} reads the same class files this JVM loads. It also writes
+ * {@code <dir>/jvm.json}: the java executable, JVM options, class path and main
+ * class, so mutate_java.py can start more servers like this one without Gradle.
+ * It then listens on {@code 127.0.0.1:<port>} for {@code POST /control/mutant} with a mutant id
  * as the body. Id 0 turns every mutant off. Any other id loads
- * {@code <dir>/bytes/<id>/<class name>.class}, which ListMutants wrote, and
+ * {@code <bytes dir>/<id>/<class name>.class}, which ListMutants wrote, and
  * swaps that class for it with {@link Instrumentation#retransformClasses}. The
  * class that the last mutant changed goes back to its original bytes at the
  * same time. A class that is not loaded yet gets the mutant when it loads.
+ * The bytes dir is {@code <dir>/bytes} unless {@code bytes} names another, so
+ * several servers can share the class files one ListMutants run wrote.
  *
  * <p>The reply is 200 when the swap worked, and 409 with the reason when the
  * JVM refused it. The mutation driver then counts the mutant as unviable.
@@ -56,13 +61,45 @@ public final class MutantSwitch implements ClassFileTransformer {
         Path dir = Path.of(options.get("dir"));
         Files.createDirectories(dir);
         Files.writeString(dir.resolve("classpath.txt"), System.getProperty("java.class.path"));
+        Files.writeString(dir.resolve("jvm.json"), jvmJson());
 
-        MutantSwitch mutantSwitch = new MutantSwitch(instrumentation, dir.resolve("bytes"));
+        Path bytes = options.containsKey("bytes") ? Path.of(options.get("bytes")) : dir.resolve("bytes");
+        MutantSwitch mutantSwitch = new MutantSwitch(instrumentation, bytes);
         instrumentation.addTransformer(mutantSwitch, true);
         HttpServer server = HttpServer.create(
             new InetSocketAddress(InetAddress.getLoopbackAddress(), Integer.parseInt(options.get("port"))), 0);
         server.createContext("/control/mutant", mutantSwitch::handle);
         server.start();
+    }
+
+    /** {"java": ..., "jvm_args": [...], "class_path": ..., "main": ..., "directory": ...} for this JVM. */
+    private static String jvmJson() {
+        String command = System.getProperty("sun.java.command", "");
+        StringBuilder json = new StringBuilder("{\"java\": ")
+            .append(quote(Path.of(System.getProperty("java.home"), "bin", "java").toString()))
+            .append(", \"jvm_args\": [");
+        List<String> arguments = ManagementFactory.getRuntimeMXBean().getInputArguments();
+        for (int i = 0; i < arguments.size(); i++) {
+            json.append(i == 0 ? "" : ", ").append(quote(arguments.get(i)));
+        }
+        return json.append("], \"class_path\": ").append(quote(System.getProperty("java.class.path")))
+            .append(", \"main\": ").append(quote(command.split(" ", 2)[0]))
+            .append(", \"directory\": ").append(quote(System.getProperty("user.dir")))
+            .append("}\n").toString();
+    }
+
+    private static String quote(String text) {
+        StringBuilder out = new StringBuilder("\"");
+        for (char c : text.toCharArray()) {
+            if (c == '"' || c == '\\') {
+                out.append('\\').append(c);
+            } else if (c < 0x20) {
+                out.append(String.format("\\u%04x", (int) c));
+            } else {
+                out.append(c);
+            }
+        }
+        return out.append('"').toString();
     }
 
     private void handle(HttpExchange exchange) throws IOException {
