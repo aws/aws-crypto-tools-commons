@@ -343,8 +343,18 @@ def main():
         "local_results": bool(args.pit_xml), "seconds": time.monotonic() - started, "phases": phases,
         "tests_run": sum(mutant.get("tests_run", 0) for mutant in mutants),
     }
+    # The dashboard reads a mutant's file from GitHub, which has no file that the build generates.
+    # So the results carry the text of each mutated file that git doesn't track.
+    files = sorted({mutant["file"] for mutant in mutants})
+    tracked = set(subprocess.run(["git", "-C", args.repo, "ls-files", "--", *files], check=True, capture_output=True,
+                                 text=True).stdout.splitlines()) if files else set()
+    sources = {}
+    for file in files:
+        if file not in tracked:
+            with open(os.path.join(args.repo, file)) as f:
+                sources[file] = f.read()
     with open(args.out, "w") as f:
-        json.dump({"summary": summary, "mutants": mutants}, f, indent=1)
+        json.dump({"summary": summary, "mutants": mutants, "sources": sources}, f, indent=1)
     log(json.dumps(summary, indent=1))
     if args.pit_xml:
         return results_file.check(args.out, args.fail_on_survivors)

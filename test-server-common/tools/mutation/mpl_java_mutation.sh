@@ -18,11 +18,12 @@
 #   ROOTS         mutate only the TARGETS methods these can call (see mutate_java.py --roots), such as
 #                 'AwsKmsKeyring_Compile.*,AwsCryptographyMaterialProvidersOperations_Compile.__default#CreateAwsKmsKeyring'
 #   SKIP_METHODS  a regex of method names never to mutate (default: Dafny's generated helpers, below)
-#   SKIPS         a skip list, such as mpl/test-server/config/mutation-skips/aws-kms-keyring.json
-#   OUT           where results.json, summary.json and the logs go (default ./mutation-out)
+#   REASONS       the reasons that no test catches some mutants, such as
+#                 mpl/test-server/config/mutation-reasons/aws-kms-keyring.json (see reasons.py)
+#   OUT           where results.json and the logs go (default ./mutation-out)
 #   SKIP_BUILD=1     don't transpile or build; use the MPL already in ~/.m2
 #   SKIP_COVERAGE=1  reuse the last coverage pass in OUT
-#   SKIP_MUTATION=1  reuse OUT/results.json and only apply SKIPS
+#   SKIP_MUTATION=1  reuse OUT/results.json and only group it by REASONS
 # Without AWS credentials, the tests that call real KMS fail and are left out of the mutation run.
 set -euo pipefail
 
@@ -123,7 +124,7 @@ if [ "${SKIP_MUTATION:-}" != 1 ]; then
     --work "$OUT/work" --out "$OUT/results.json" 2>&1 | tee "$OUT/logs/mutate.log"
 fi
 
-if [ -n "${SKIPS:-}" ]; then
-  python3 "$COMMONS/test-server-common/tools/mutation/skips.py" "$OUT/results.json" "$SKIPS" --out "$OUT/summary.json"
+if [ -n "${REASONS:-}" ]; then
+  python3 "$COMMONS/test-server-common/tools/mutation/reasons.py" "$OUT/results.json" "$REASONS" --out "$OUT/results.json"
 fi
 log "done: $OUT/results.json"
