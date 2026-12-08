@@ -44,8 +44,10 @@ const LIBRARY = Object.fromEntries(LIBRARIES.map(l => [l.name, l]));
 // the default branch verify the Dafny code, and proofsJob matches the names of its verification jobs; the
 // Proofs row reads them. Every other <row>Ci is a check the dashboard doesn't read, so its cell says
 // "not shown yet" (unreadCell).
+// Duvet test reach needs the line of Dafny that each generated line came from. Dafny writes that only for each function.
+const DAFNY_REACH = "Dafny's generated code names the line of Dafny of each function, not of each line, so a test's lines can't be matched to the Dafny lines its annotations cite.";
 const dafnyLangs = (lib, repo, prefix, langs, more = {}) => langs.map(lang => ({ lib, lang, repo, dafny: true,
-  coverage: [`local-coverage-${prefix}-${lang}`], mutation: [], reach: [], duvet: SPEC_REPORT, ...more }));
+  coverage: [`local-coverage-${prefix}-${lang}`], mutation: [], reach: [], reachWhy: DAFNY_REACH, duvet: SPEC_REPORT, ...more }));
 const IMPLEMENTATIONS = [
   { lib: "ESDK", lang: "c", repo: "aws/aws-encryption-sdk-c", coverage: ["local-coverage-c"], mutation: [], reach: [],
     duvetCi: "codebuild.yml", proofsCi: "proof_ci.yml" },

@@ -155,7 +155,7 @@ function columnsOf(lib) {
     out.push({ key: dafny ? impl.repo + "|dafny" : impl.lang, label: dafny ? "dafny" : impl.lang, langs: [impl.lang],
       repo: impl.repo, dir: impl.duvetDir || "", folders: foldersOf(impl), artifact: impl.duvet || null,
       state: impl.duvet ? "load" : "none", why: "", reachNames: impl.reach || null,
-      reach: impl.reach === undefined ? null : { state: impl.reach.length ? "load" : "none" } });
+      reach: impl.reach === undefined ? null : { state: impl.reach.length ? "load" : "none", why: impl.reachWhy || "" } });
   }
   return out;
 }
