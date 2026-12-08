@@ -113,9 +113,9 @@ def parse_java(path):
                 blocks.append(block)
             continue
         if stripped.startswith("//#"):
-            if block is None:
-                raise SystemExit(f"{path}:{number}: //# line with no //= target above it")
-            block.quote.append(stripped[3:])
+            # A quote whose //= line is commented out (`// //=`) cites nothing, as duvet reads it.
+            if block is not None:
+                block.quote.append(stripped[3:])
             continue
         block = None
         code = raw
