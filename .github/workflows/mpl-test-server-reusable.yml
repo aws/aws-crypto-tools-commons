@@ -331,8 +331,10 @@ jobs:
             "$go/.mpl-build-stamp"
           # The transpiled library and its dependencies installed in the local
           # Maven repository, plus its stamp; the java server itself builds in the test job.
+          # Line coverage maps the library's classes to the transpiled sources, so they come too.
           emit java java "-dafny$DAFNY_VERSION" \
             "$m2" \
+            "$java_project/src/main/dafny-generated" \
             "$java_project/.java-library-build-stamp"
           # The venv (editable installs of the transpiled library and the
           # server, plus its stamp) and the transpiled library source.
