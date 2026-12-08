@@ -75,21 +75,26 @@ def tokens(text):
 
 
 class Function:
-    def __init__(self, module, name, start, body_start, body_end):
-        self.module, self.name = module, name
+    def __init__(self, module, owner, name, start, body_start, body_end):
+        self.module, self.owner, self.name = module, owner, name
         self.start, self.body_start, self.body_end = start, body_start, body_end
         self.calls = []
 
     def __repr__(self):
-        return "%s::%s" % (self.module, self.name)
+        return "%s::%s::%s" % (self.module, self.owner, self.name)
 
 
 def functions(text):
-    """Every function with a body, with the innermost module around it and the names its body calls."""
-    found, stack, pending_module, pending_fn = [], [], None, None
+    """Every function with a body, with the innermost module and impl type around it, and the
+    names its body calls."""
+    found, stack, pending_module, pending_fn, pending_impl = [], [], None, None, None
     previous = []
     for kind, value, offset in tokens(text):
-        if kind == "ident" and previous[-1:] == ["mod"]:
+        if pending_impl is not None and kind == "ident":
+            pending_impl.append(value)
+        if kind == "ident" and value == "impl" and pending_fn is None:
+            pending_impl = []
+        elif kind == "ident" and previous[-1:] == ["mod"]:
             pending_module = value
         elif kind == "ident" and previous[-1:] == ["fn"]:
             pending_fn = (value, offset)
@@ -102,9 +107,16 @@ def functions(text):
                 pending_module = None
             elif pending_fn:
                 module = next((entry[1] for entry in reversed(stack) if entry[0] == "mod"), "")
-                function = Function(module, pending_fn[0], pending_fn[1], offset, None)
+                owner = next((entry[1] for entry in reversed(stack) if entry[0] == "impl"), "")
+                function = Function(module, owner, pending_fn[0], pending_fn[1], offset, None)
                 stack.append(("fn", function, offset))
                 pending_fn = None
+            elif pending_impl is not None:
+                # `impl Trait<..> for Type` belongs to Type, and `impl Type` to Type.
+                names = pending_impl
+                owner = names[names.index("for") + 1] if "for" in names[:-1] else (names[0] if names else "")
+                stack.append(("impl", owner, offset))
+                pending_impl = None
             else:
                 stack.append(("block", None, offset))
         elif kind == "}" and stack:
@@ -122,7 +134,8 @@ def functions(text):
                     path.append(previous[j - 1])
                     j -= 2
                 qualifier = next((p for p in path if p.endswith("_Compile")), None)
-                fn.calls.append((qualifier, previous[-1]))
+                owner = path[0] if path and not path[0].endswith("_Compile") else None
+                fn.calls.append((qualifier, owner, previous[-1]))
         if kind in ("ident", "::"):
             previous.append(value)
             del previous[:-16]
@@ -175,10 +188,13 @@ def scope(text, only, roots):
         if id(f) in reached:
             continue
         reached[id(f)] = f
-        for qualifier, name in f.calls:
+        for qualifier, owner, name in f.calls:
             targets = by_name.get(name, [])
             if qualifier:
                 targets = [t for t in targets if t.module == qualifier]
+            # `Type::name(` calls the `name` of that type, when the modules have one.
+            if owner and any(t.owner == owner for t in targets):
+                targets = [t for t in targets if t.owner == owner]
             elif any(t.module == f.module for t in targets):
                 targets = [t for t in targets if t.module == f.module]
             queue += targets
