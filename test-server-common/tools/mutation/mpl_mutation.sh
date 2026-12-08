@@ -10,7 +10,7 @@
 #
 #   MPL_REPO=<MPL checkout> LANGUAGE=go TEST_CLASS=AwsKmsKeyringTest \
 #   ONLY=AwsKmsKeyring,AwsArnParsing,AwsKmsUtils \
-#   ROOTS='AwsKmsKeyring.*,AwsCryptographyMaterialProvidersOperations.Companion_Default___.CreateAwsKmsKeyring' \
+#   ROOTS='AwsKmsKeyring.*,AwsCryptographyMaterialProvidersOperations.CompanionStruct_Default___.CreateAwsKmsKeyring' \
 #   test-server-common/tools/mutation/mpl_mutation.sh
 #
 # The MPL commits its generated Rust under releases/rust/mpl and its generated Go under
