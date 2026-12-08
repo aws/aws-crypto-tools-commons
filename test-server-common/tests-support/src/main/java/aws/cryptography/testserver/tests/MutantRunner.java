@@ -136,7 +136,14 @@ public final class MutantRunner {
             HttpRequest request = HttpRequest.newBuilder(server.resolve("/control/mutant"))
                 .timeout(Duration.ofSeconds(10))
                 .POST(HttpRequest.BodyPublishers.ofString(String.valueOf(id))).build();
-            HttpResponse<String> response = HTTP.send(request, HttpResponse.BodyHandlers.ofString());
+            HttpResponse<String> response;
+            try {
+                response = HTTP.send(request, HttpResponse.BodyHandlers.ofString());
+            } catch (IOException e) {
+                // The .NET HttpListener resets a kept-alive connection that sat idle
+                // while a test ran; a new connection gets through.
+                response = HTTP.send(request, HttpResponse.BodyHandlers.ofString());
+            }
             if (response.statusCode() != 200) {
                 throw new IOException("POST " + request.uri() + " returned " + response.statusCode()
                     + ": " + response.body());
