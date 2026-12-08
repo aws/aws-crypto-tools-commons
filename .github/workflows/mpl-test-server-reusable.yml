@@ -315,6 +315,7 @@ jobs:
           rust=$(server_dir rust); rustdafny=$(server_dir rust-dafny)
           net=$(server_dir net); go=$(server_dir go)
           java_project="$mpl/$(dirname "$(dirname "$(library_path java)")")"
+          java_library="$mpl/$(library_path java)"
           python_library="$mpl/$(library_path python)"
           m2=$HOME/.m2/repository/software/amazon/cryptography
           emit rust rust "-branch-coverage" \
@@ -334,7 +335,7 @@ jobs:
           # Line coverage maps the library's classes to the transpiled sources, so they come too.
           emit java java "-dafny$DAFNY_VERSION" \
             "$m2" \
-            "$java_project/src/main/dafny-generated" \
+            "$java_library/src/main/dafny-generated" \
             "$java_project/.java-library-build-stamp"
           # The venv (editable installs of the transpiled library and the
           # server, plus its stamp) and the transpiled library source.
