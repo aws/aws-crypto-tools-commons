@@ -1,0 +1,9 @@
+[package]
+name = "test-server-control"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "The mutant switch that mutate.py builds into a copy of a Dafny-generated Rust library and its test server."
+
+[dependencies]
