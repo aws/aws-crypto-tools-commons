@@ -23,6 +23,8 @@
 #       REPOSITORY, SHA        github.repository, github.sha
 #       PR_NUMBER, EVENT_BODY  the pull request's number and description, if any
 #       HEAD_REF               github.head_ref
+#       GITHUB_EVENT_NAME, GITHUB_REF_NAME   set by Actions; a manual run on a pull request's
+#                              branch finds that pull request
 #       INPUT_COMMONS_REF, INPUT_LANGUAGE_REPOSITORY, INPUT_LANGUAGE_REF
 #       GH_TOKEN               reads this repository's pull request
 #   resolve-test-server-refs.sh apply
@@ -36,6 +38,13 @@ resolve() {
   # The description is fetched fresh because a re-run replays the original
   # event, which carries the description as it was when the run was triggered.
   local body=""
+  # A manual run on a pull request's branch uses that pull request's description, as its own runs do.
+  if [ -z "${PR_NUMBER:-}" ] && [ "${GITHUB_EVENT_NAME:-}" = workflow_dispatch ] && [ -n "${GITHUB_REF_NAME:-}" ]; then
+    PR_NUMBER=$(gh api "repos/$REPOSITORY/pulls?state=open&head=${REPOSITORY%%/*}:$GITHUB_REF_NAME" \
+      --jq '.[0].number // ""' 2>/dev/null || true)
+    HEAD_REF=${HEAD_REF:-$GITHUB_REF_NAME}
+    if [ -n "$PR_NUMBER" ]; then echo "A manual run on the branch of #$PR_NUMBER: reading its Test-Server-Override lines."; fi
+  fi
   if [ -n "${PR_NUMBER:-}" ]; then
     if ! body=$(gh api "repos/$REPOSITORY/pulls/$PR_NUMBER" --jq '.body // ""' 2>/dev/null); then
       echo "Could not fetch the description of #$PR_NUMBER; using the triggering event's copy."
