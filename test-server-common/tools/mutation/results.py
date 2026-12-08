@@ -17,7 +17,9 @@ results.json, written by mutate.py for Rust and by the <tool>.py converters for 
      "tool": "pit",                             # mutate.py or pit
      "scope": "changed" or "full",              # changed: only mutants on the pull request's changed lines
      "mutants": <count>, "statuses": {"<status>": <count>},
-     "seconds": <wall time>, "phases": {"<step>": <seconds>}, ...},
+     "seconds": <wall time>, "phases": {"<step>": <seconds>},
+     "scope_lines": {"<file>": [<line>, ...]},   # optional: the lines of the functions that were mutated
+     ...},
    "mutants": [{"id", "file", "line", "kind", "description", "function", "source_line",
                 "status", "killed_by"}, ...]}
 "file" is relative to the repository root.

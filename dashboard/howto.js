@@ -70,6 +70,13 @@ const PAGES = {
     "Rust rows are compiled. The other languages are written from their signatures.",
     "<b>Customers</b> counts public GitHub code that sets the option.",
   ],
+  "components": [
+    "Each row is one implementation of the component, such as the AWS KMS keyring in Go.",
+    "Each number counts only the component's own code in that implementation: components.json names it.",
+    "For code built from Dafny, that is the functions its mutation run mutated, when those results are read.",
+    "<b>Mutation testing</b> says how many breaks a test caught. Hover to see the rest by reason.",
+    "Click a cell to open that check's page for the implementation.",
+  ],
   "examples": [
     "Each row is a keyring. Each column is a language.",
     "✓ means there is an example for it. Click it to read the example. ✗ means there is none.",

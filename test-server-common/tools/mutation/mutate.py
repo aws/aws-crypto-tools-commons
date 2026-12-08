@@ -594,6 +594,11 @@ def main():
         written = write_mutants(tool, args.repo, os.path.join(args.work, "copy"), args.crates, set(), lines_file,
                                 os.path.join(args.work, "mutants.json"))
     mutants, skipped_by_rule = written["mutants"], written["skipped"]
+    # The component's own lines: what --scope or the Go tool kept, for its line and branch coverage.
+    scope_lines = written.get("scope")
+    if scope_lines is None and args.scope:
+        with open(args.scope) as f:
+            scope_lines = json.load(f)
 
     # A change to the tool that writes the mutants can change which code a mutant's id switches on.
     code_hash = hashlib.sha256((tool_hash() + tree_hash(args.repo, args.crates + [CONTROL_CRATE, server_dir])
@@ -708,6 +713,7 @@ def main():
         "ran": len(to_run),
         "cached": sum(1 for r in results.values() if r.get("cached")),
         "skipped_by_rule": skipped_by_rule,
+        "scope_lines": scope_lines,
         "seconds": time.monotonic() - total_start,
         "phases": clock.phases,
         "servers": args.servers,

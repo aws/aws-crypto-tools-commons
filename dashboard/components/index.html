@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Components · Crypto Tools Dashboard</title>
+<link rel="stylesheet" href="../checks.css">
+</head>
+<body class="components-page">
+<header class="bar">
+  <h1 id="title">Components</h1>
+  <label>Component <select id="component"></select></label>
+  <label>PR <input type="text" id="source" placeholder="main, or paste a PR"></label>
+  <span class="from" id="from"></span>
+</header>
+<div class="page">
+  <div id="body"></div>
+</div>
+
+<script src="../test-servers/loader.js"></script>
+<script src="../checks.js"></script>
+<script src="../howto.js" data-page="components"></script>
+<script src="../summaries/tests.js"></script>
+<script src="../summaries/coverage.js"></script>
+<script src="../summaries/mutation.js"></script>
+<script src="compare.js"></script>
+<script>
+// One component, such as the AWS KMS keyring, side by side in every implementation: a row per
+// implementation and a column per check. compare.js reads the checks and counts only the component's own
+// code, which components.json names. A cell opens that check's page for the implementation's library and
+// language.
+
+const $ = id => document.getElementById(id);
+const ui = { component: new URLSearchParams(location.search).get("component") || "", source: readSource() };
+let config = null, configError = null, data = null, loadKey = null;
+
+async function load() {
+  if (!config && !configError) {
+    try { config = await (await fetch("components.json", { cache: "no-store" })).json(); } catch (e) { configError = e.message || String(e); }
+    if (config) {
+      $("component").innerHTML = config.components.map(c => `<option value="${escHtml(c.id)}">${escHtml(c.name)}</option>`).join("");
+      if (!config.components.some(c => c.id === ui.component)) ui.component = config.components[0].id;
+      $("component").value = ui.component;
+    }
+  }
+  const key = ui.component + "|" + ui.source;
+  if (key === loadKey) return draw();
+  loadKey = key;
+  data = null;
+  draw();
+  const comp = component();
+  if (!comp || !token() || (ui.source && !Checks.parsePR(ui.source))) return;
+  Compare.load(comp, ui.source, d => { if (loadKey === key) { data = d; later(); } }).then(d => { if (loadKey === key) { data = d; draw(); } });
+}
+
+const component = () => config && config.components.find(c => c.id === ui.component);
+
+// The summaries report often while they load; draw at most once a frame.
+let pending = false;
+function later() {
+  if (pending) return;
+  pending = true;
+  requestAnimationFrame(() => { pending = false; draw(); });
+}
+
+// ---------- drawing ----------
+function draw() {
+  $("from").innerHTML = Checks.sourceHtml(ui.source);
+  if (configError) return void ($("body").innerHTML = `<div class="errors">Couldn't read components.json: ${escHtml(configError)}</div>`);
+  if (!token()) return void ($("body").innerHTML = `<div class="note">Add a GitHub token on the dashboard's Settings page.</div>`);
+  if (ui.source && !Checks.parsePR(ui.source)) return void ($("body").innerHTML = `<div class="note">That is not a pull request: use a URL, owner/repo#N, or #N for commons.</div>`);
+  const comp = component();
+  if (!comp) return void ($("body").innerHTML = `<div class="note"><i class="spin"></i>Reading components.json…</div>`);
+  $("body").innerHTML = tableHtml(comp);
+}
+
+function tableHtml(comp) {
+  const states = new Set();
+  const head = Compare.COLUMNS.map(c => `<th>${escHtml(c.name)}</th>`).join("");
+  let h = `<table class="grid"><thead><tr><th></th>${head}</tr></thead><tbody>`;
+  for (const impl of comp.implementations) {
+    const cells = data ? Compare.rowCells(comp, impl, data) : Object.fromEntries(Compare.COLUMNS.map(c => [c.id, { state: "load", text: "" }]));
+    const label = impl.label || impl.lang;
+    h += `<tr class="two"><th class="d0" title="${escHtml(impl.lib + " " + impl.lang)}">${escHtml(label)}</th>`;
+    for (const col of Compare.COLUMNS) {
+      const cell = cells[col.id];
+      states.add(cell.state);
+      const open = cell.state === "empty" ? "" : `data-open="${col.page}" data-lib="${escHtml(impl.lib)}" data-lang="${escHtml(impl.lang)}"`;
+      h += Checks.cellHtml(cell, open);
+    }
+    h += "</tr>";
+  }
+  return h + "</tbody></table>" + Checks.legendHtml(states);
+}
+
+// ---------- events ----------
+$("body").addEventListener("click", e => {
+  const td = e.target.closest("td[data-open]");
+  if (td) Checks.openCheck(td.dataset.open, { lib: td.dataset.lib, lang: td.dataset.lang });
+});
+$("component").addEventListener("change", () => {
+  ui.component = $("component").value;
+  history.replaceState(null, "", `?component=${encodeURIComponent(ui.component)}`);
+  load();
+});
+$("source").addEventListener("change", () => {
+  ui.source = $("source").value.trim();
+  writeSource(ui.source);
+  load();
+});
+$("source").value = ui.source;
+load();
+</script>
+</body>
+</html>
