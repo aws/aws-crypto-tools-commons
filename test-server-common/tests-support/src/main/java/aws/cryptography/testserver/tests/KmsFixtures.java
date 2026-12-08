@@ -80,7 +80,9 @@ public final class KmsFixtures {
             new Example<>("ARN resource key", arn.prefix() + "key"),
             new Example<>("raw key/<key ID>", "key/" + keyId),
             new Example<>("raw foo/bar", "foo/bar"),
-            new Example<>("raw alias/", "alias/")));
+            new Example<>("raw alias/", "alias/"),
+            // Starts like an ARN and has nothing after it, so it must not be read as a raw key ID.
+            new Example<>("only arn:", "arn:")));
         examples.addAll(fuzz.examples("invalidKmsIdentifiers", KmsFuzzRules.invalidKmsIdentifiers(keyArn)));
         return examples;
     }
