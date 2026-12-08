@@ -6,12 +6,20 @@ A reasons file is a JSON file such as mpl/test-server/config/mutation-reasons/aw
     {
       "component": "aws-kms-keyring",
       "name": "AWS KMS keyring",
-      "reasons": [
-        {"title": "<short plain title>", "why": "<one plain sentence>",
-         "mutants": [{"file": "<file>", "line": <line>, "change": "<description from results.json>",
-                      "method": "<function from results.json>", "note": "<optional detail>"}]}
-      ]
+      "languages": {
+        "<language>": {
+          "reasons": [
+            {"title": "<short plain title>", "why": "<one plain sentence>",
+             "mutants": [{"file": "<file>", "line": <line>, "change": "<description from results.json>",
+                          "method": "<function from results.json>", "note": "<optional detail>"}]}
+          ]
+        }
+      }
     }
+
+Each language that has a mutation run has its own section, because each language's generated code
+has its own files and its own breaks. A results.json uses the section of its summary's language.
+A file of one language may instead have its "reasons" at the top level.
 
 A reason only explains a mutant. It never changes the mutant's status: a survived or not covered mutant stays not caught.
 A not caught mutant that no entry lists has no reason yet.
@@ -35,9 +43,14 @@ import sys
 NOT_CAUGHT = ("survived", "not_covered")
 
 
-def load(path):
+def load(path, language=None):
+    """The reasons file's component, name and the reasons of one language."""
     with open(path) as f:
         data = json.load(f)
+    if "languages" in data:
+        section = data["languages"].get(language, {})
+        data = dict({k: v for k, v in data.items() if k != "languages"}, language=language,
+                    reasons=section.get("reasons", []))
     titles = set()
     for reason in data.get("reasons", []):
         if not str(reason.get("title", "")).strip() or not str(reason.get("why", "")).strip():
@@ -102,7 +115,8 @@ def main():
 
     with open(args.results) as f:
         results = json.load(f)
-    joined = join(results, load(args.reasons), args.reasons)
+    language = results.get("summary", {}).get("language")
+    joined = join(results, load(args.reasons, language), args.reasons)
 
     not_caught = [m for m in joined["mutants"] if m["status"] in NOT_CAUGHT]
     print("not caught: %d" % len(not_caught))
