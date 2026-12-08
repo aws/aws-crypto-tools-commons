@@ -66,8 +66,10 @@ GO_CONTROL_DIR = os.path.join(HERE, "go-control")
 # The package the Go mutant switch is copied to, in each Go module that --crates names.
 GO_SWITCH_PACKAGE = "testservermutant"
 PY_SCHEMATA = os.path.join(HERE, "py-schemata.py")
+NET_SCHEMATA_DIR = os.path.join(HERE, "net-schemata")
+NET_SWITCH = os.path.join(HERE, "net-control", "MutantSwitch.cs")
 PY_CONTROL_DIR = os.path.join(HERE, "py-control")
-# Set by main: "rust", "go" or "python", and for Go and Python the --only, --roots and --skip-methods scope.
+# Set by main: "rust", "go", "python" or "net", and for the last three the --only, --roots and --skip-methods scope.
 LANGUAGE = {"name": "rust", "scope": []}
 LOCAL_TIMEOUT_SECONDS = 60
 SERVER_TIMEOUT_SECONDS = 60
@@ -103,6 +105,13 @@ class Clock:
 # ---------------------------------------------------------------- the mutated copy
 
 def tracked_sources(repo, crate):
+    if LANGUAGE["name"] == "net":
+        # The Dafny-generated C# is transpiled, not committed; the library's tests are not its code.
+        found = []
+        for parent, names, files in os.walk(os.path.join(repo, crate)):
+            names[:] = [n for n in names if n not in ("bin", "obj", "tests")]
+            found += [os.path.relpath(os.path.join(parent, f), repo) for f in files if f.endswith(".cs")]
+        return sorted(found)
     if LANGUAGE["name"] == "python":
         # The generated Python is transpiled, not committed, so git doesn't list it.
         found = []
@@ -125,6 +134,10 @@ def schemata_tool():
     """The command that writes the mutants, as a list."""
     if LANGUAGE["name"] == "python":
         return [sys.executable, PY_SCHEMATA]
+    if LANGUAGE["name"] == "net":
+        target = os.environ.get("MUTATION_SCHEMATA_TARGET", os.path.join(NET_SCHEMATA_DIR, "bin", "tool"))
+        run(["dotnet", "build", "-c", "Release", "-o", target, "--nologo", "-v", "quiet"], cwd=NET_SCHEMATA_DIR)
+        return ["dotnet", os.path.join(target, "net-mutant-schemata.dll")]
     if LANGUAGE["name"] == "go":
         target = os.path.join(os.environ.get("MUTATION_SCHEMATA_TARGET", os.path.join(GO_SCHEMATA_DIR, "target")))
         run(["go", "build", "-o", os.path.join(target, "go-mutant-schemata"), "."], cwd=GO_SCHEMATA_DIR)
@@ -151,7 +164,7 @@ def write_mutants(tool, repo, copy, crates, skip, lines_file, out):
     cmd = tool + ["--root", copy, "--out", out, "--skip", ",".join(map(str, sorted(skip)))]
     if LANGUAGE["name"] == "go":
         cmd += ["--switch", go_module(copy, crates[0]) + "/" + GO_SWITCH_PACKAGE] + LANGUAGE["scope"]
-    if LANGUAGE["name"] == "python":
+    if LANGUAGE["name"] in ("python", "net"):
         cmd += LANGUAGE["scope"]
     if lines_file:
         cmd += ["--lines", lines_file]
@@ -211,8 +224,9 @@ def mutant_at(copy, path, line):
             REWRITTEN[path] = f.read().splitlines()
     lines = REWRITTEN[path]
     for number in range(min(line, len(lines)), 0, -1):
-        found = re.findall(r"mutant::is_on\((\d+)u32\)|mutantSwitch\.On\((\d+)\)", lines[number - 1])
-        found = [rust or go for rust, go in found]
+        found = re.findall(r"mutant::is_on\((\d+)u32\)|mutantSwitch\.On\((\d+)\)|MutantSwitch\.On\((\d+)\)",
+                           lines[number - 1])
+        found = [rust or go or net for rust, go, net in found]
         if found:
             return int(found[-1])
     return None
@@ -240,8 +254,32 @@ def unviable_go_mutants(copy, server_dir):
     return found
 
 
+def unviable_net_mutants(copy, server_dir):
+    """Ids of C# mutants that do not compile, from one `dotnet build` of the server."""
+    directory = os.path.join(copy, server_dir)
+    result = subprocess.run(["dotnet", "build", "-c", "Release", "--nologo", "-v", "quiet", "-clp:NoSummary"],
+                            cwd=directory, capture_output=True, text=True)
+    found, other = set(), []
+    for line in result.stdout.splitlines():
+        match = re.match(r"^\s*(\S+\.cs)\((\d+),\d+\): error ", line)
+        if not match:
+            continue
+        path = os.path.relpath(os.path.normpath(os.path.join(directory, match.group(1))), copy)
+        mutant = mutant_at(copy, path, int(match.group(2))) if os.path.exists(os.path.join(copy, path)) else None
+        if mutant is None:
+            other.append(line)
+        else:
+            found.add(mutant)
+    if result.returncode != 0 and not found:
+        raise RuntimeError("the mutated copy fails to build for a reason no mutant explains:\n"
+                           + "\n".join(other[:5] or result.stdout.splitlines()[-5:]))
+    return found
+
+
 def unviable_mutants(copy, crates, server_dir, target_dir):
     """Ids of mutants that do not compile, from one `cargo check` per crate and the server."""
+    if LANGUAGE["name"] == "net":
+        return unviable_net_mutants(copy, server_dir)
     if LANGUAGE["name"] == "go":
         return unviable_go_mutants(copy, server_dir)
     if LANGUAGE["name"] == "python":
@@ -294,7 +332,8 @@ def prepare(args, clock, tool, lines_file, skip, local_tests=True):
             break
         unviable |= bad
     with clock.phase("build"):
-        if LANGUAGE["name"] == "python":
+        if LANGUAGE["name"] in ("python", "net"):
+            # unviable_net_mutants' last build, with no unviable mutant left, built the server.
             return unviable, {}
         if LANGUAGE["name"] == "go":
             binary = os.path.join(target_dir, "release", args.server.split(":")[1])
@@ -526,7 +565,7 @@ def tree_hash(repo, paths):
 
 def untracked_hash(repo, crates):
     """A hash of the generated Python, which git doesn't track; empty for the other languages."""
-    if LANGUAGE["name"] != "python":
+    if LANGUAGE["name"] not in ("python", "net"):
         return ""
     digest = hashlib.sha256()
     for crate in crates:
@@ -544,12 +583,17 @@ def tool_hash():
         parts = [GO_SCHEMATA_DIR, GO_CONTROL_DIR]
     elif LANGUAGE["name"] == "python":
         parts = [PY_CONTROL_DIR]
+    elif LANGUAGE["name"] == "net":
+        parts = [os.path.dirname(NET_SWITCH), NET_SCHEMATA_DIR]
     else:
         parts = [os.path.join(SCHEMATA_DIR, "src"), os.path.join(HERE, "rust-control", "src")]
     files = [os.path.abspath(__file__)] + ([PY_SCHEMATA] if LANGUAGE["name"] == "python" else [])
     for directory in parts:
         for parent, _, names in os.walk(directory):
-            files += [os.path.join(parent, name) for name in names if name.endswith((".go", ".rs", ".mod", ".toml", ".py"))]
+            if "/bin" in parent or "/obj" in parent:
+                continue
+            files += [os.path.join(parent, name) for name in names
+                      if name.endswith((".go", ".rs", ".mod", ".toml", ".py", ".cs", ".csproj"))]
     for path in sorted(files):
         digest.update(os.path.relpath(path, HERE).encode() + b"\0")
         with open(path, "rb") as f:
@@ -590,9 +634,10 @@ def main():
     parser.add_argument("--target-language", default="rust", help="the test server language of the mutated server")
     parser.add_argument("--control-crate", help="a test-server-control crate to copy in when --repo has none")
     parser.add_argument("--scope", help="a JSON object of the only lines to mutate, per file")
-    parser.add_argument("--language", choices=["rust", "go", "python"], default="rust",
+    parser.add_argument("--language", choices=["rust", "go", "python", "net"], default="rust",
                         help="go: --crates are Go modules, mutated by go-schemata/; "
-                             "python: --crates is a folder of generated Python, mutated by py-schemata.py")
+                             "python: --crates is a folder of generated Python, mutated by py-schemata.py; "
+                             "net: --crates is a .NET library project folder, mutated by net-schemata/")
     parser.add_argument("--python", help="python: the server's interpreter, whose venv has the server and library")
     parser.add_argument("--python-source", help="python: the folder, relative to --repo, that the library's "
                                                 "packages import from")
@@ -633,6 +678,9 @@ def main():
             copy_go_switch(os.path.join(args.work, "copy"), args.crates)
         elif args.language == "python":
             run(["rsync", "-a", PY_CONTROL_DIR + "/", os.path.join(args.work, "py-control") + "/"])
+        elif args.language == "net":
+            # The library's project compiles every file under Extern/.
+            run(["cp", NET_SWITCH, os.path.join(args.work, "copy", args.crates[0], "Extern", "MutantSwitch.cs")])
         elif args.control_crate:
             copy_control_crate(args.control_crate, os.path.join(args.work, "copy"))
             add_control_dependency(os.path.join(args.work, "copy"), args.crates + [server_dir])
@@ -719,6 +767,9 @@ def main():
         if args.language == "python":
             command = [args.python, "-m", server_binary]
             server_env = dict(os.environ, PYTHONPATH=python_path(args.work))
+        elif args.language == "net":
+            command = ["dotnet", os.path.join(args.work, "copy", server_dir, server_binary)]
+            server_env = None
         else:
             command, server_env = os.path.join(args.work, "target", "release", server_binary), None
         server = run_server_tests(args, jobs, command,

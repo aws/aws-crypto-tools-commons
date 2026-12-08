@@ -75,6 +75,11 @@ def callee(func):
 
 
 def functions_of(module, file, tree):
+    # The names a module's imports bind, such as UTF8 for `import ...generated.UTF8 as UTF8`.
+    imported = set()
+    for node in tree.body:
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            imported |= {(a.asname or a.name).split(".")[0] for a in node.names}
     out = []
     for node in tree.body:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -83,6 +88,8 @@ def functions_of(module, file, tree):
             for item in node.body:
                 if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     out.append(Function(module, file, node.name, item))
+    for f in out:
+        f.imports = imported
     return out
 
 
@@ -102,6 +109,7 @@ def scope(every, only, roots, skip_methods):
         return [f for f in every if keep(f)]
     universe = [f for f in every if in_only(f)]
     modules = {f.module for f in every}
+    imports = {f.module: f.imports for f in every}
     queue = []
     for root in roots:
         parts = root.split(".")
@@ -119,6 +127,9 @@ def scope(every, only, roots, skip_methods):
         for path, name in f.calls:
             targets = [t for t in universe if t.name == name]
             module = next((p for p in path if p in modules), None)
+            # `UTF8.ValidUTF8Bytes._Is(` calls an imported module that is not one of these files.
+            if path and not module and path[0] in imports.get(f.module, set()):
+                continue
             if module:
                 targets = [t for t in targets if t.module == module]
             elif any(t.module == f.module for t in targets):
@@ -154,7 +165,8 @@ class Mutator(ast.NodeTransformer):
 
     def condition(self, node):
         # The test may already be a mutated node with no line, so the statement's line names the spot.
-        if not self.wanted(node):
+        # Dafny writes an else as `elif True:`, and breaking a constant changes nothing worth a test.
+        if not self.wanted(node) or isinstance(node.test, ast.Constant):
             return node
         t = self.new_id(node, "condition", "replace the condition with true")
         f = self.new_id(node, "condition", "replace the condition with false")
