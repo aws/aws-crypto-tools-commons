@@ -17,7 +17,8 @@
 //	    [--skip <id,id,...>] [--only <package dir,...>] [--roots <roots>] [--skip-methods <regex>]
 //	    [--lines <lines.json>] <file.go>...
 //
-// File paths are relative to --root, and so are the paths in mutants.json.
+// File paths are relative to --root, and so are the paths in mutants.json. Its "scope" lists the
+// lines of the functions in scope, by file.
 // --only keeps the functions of files in those directories (relative to --root).
 // --roots keeps only the functions the roots can call through other functions in --only. A root is
 // <package dir>.* for every function in a directory, or <package dir>.<function> or
@@ -154,7 +155,14 @@ func main() {
 	if mutants == nil {
 		mutants = []mutant{}
 	}
-	data, err := json.MarshalIndent(map[string]any{"mutants": mutants, "skipped": map[string]int{}}, "", " ")
+	// The lines of the functions in scope, so a page can count a component's own line coverage.
+	scopeLines := map[string][]int{}
+	for _, f := range kept {
+		for n := fset.Position(f.decl.Body.Lbrace).Line; n <= fset.Position(f.decl.Body.Rbrace).Line; n++ {
+			scopeLines[f.file] = append(scopeLines[f.file], n)
+		}
+	}
+	data, err := json.MarshalIndent(map[string]any{"mutants": mutants, "skipped": map[string]int{}, "scope": scopeLines}, "", " ")
 	check(err)
 	check(os.WriteFile(*out, data, 0o644))
 	fmt.Fprintf(os.Stderr, "%d functions, %d mutants\n", len(kept), len(mutants))
