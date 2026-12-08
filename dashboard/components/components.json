@@ -10,7 +10,7 @@
         {
           "lib": "MPL", "lang": "rust", "label": "rust (native)",
           "files": ["mpl/src/aws_kms/aws_kms_keyring.rs", "mpl/src/aws_kms/user_agent.rs"],
-          "mutation": ["mutation-results-mpl"]
+          "mutation": ["mutation-results-mpl-aws-kms-keyring"]
         },
         {
           "lib": "MPL", "lang": "java-native", "label": "java (native)",
