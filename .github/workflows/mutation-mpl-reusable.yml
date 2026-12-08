@@ -147,6 +147,15 @@ jobs:
         with:
           dotnet-version: 8.0.x
 
+      - name: Select the .NET 8 SDK
+        # The CodeBuild image's /codebuild/global.json asks for an SDK it doesn't have, so pin
+        # the 8.0 feature band for everything under the runner workspace.
+        if: inputs.language == 'python' || inputs.language == 'net'
+        run: |
+          set -euo pipefail
+          printf '{"sdk":{"version":"8.0.100","rollForward":"latestFeature"}}\n' > "$RUNNER_WORKSPACE/global.json"
+          dotnet --version
+
       - name: Install Dafny
         if: inputs.language == 'python' || inputs.language == 'net'
         env:

@@ -374,6 +374,9 @@ def load_coverage(paths):
                 for file, lines in record["files"].items():
                     for line in lines:
                         by_line[(file, line)].append(record)
+    if paths and not by_line:
+        # Every mutant would be "not covered"; that is a broken coverage pass, not a result.
+        sys.exit("no passing test in %s ran any library line; the coverage pass recorded nothing" % ", ".join(paths))
     return by_line
 
 
@@ -725,7 +728,8 @@ def main():
     results = {}
     for mutant in chosen:
         previous = cache.get(keys[mutant["id"]])
-        if previous and previous.get("code") == code_hash:
+        # "not covered" depends on this run's coverage, not on the code, so it is never reused.
+        if previous and previous.get("code") == code_hash and previous["result"]["status"] != "not_covered":
             results[mutant["id"]] = dict(previous["result"], cached=True)
 
     # Cached and unsampled mutants stay out of the build, so it compiles only what runs.
@@ -751,7 +755,6 @@ def main():
         tests = plan_tests(mutant, by_line, all_tests, args, killers.get(spots[mutant["id"]]))
         if not tests:
             results[mutant["id"]] = {"status": "not_covered", "tests_run": 0, "seconds": 0}
-            cache[keys[mutant["id"]]] = {"code": code_hash, "result": results[mutant["id"]]}
         else:
             to_run.append((mutant, tests, keys[mutant["id"]]))
     log("%d mutants: %d cached, %d do not compile, %d not covered, %d to run" % (
