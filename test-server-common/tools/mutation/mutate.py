@@ -65,8 +65,12 @@ GO_SCHEMATA_DIR = os.path.join(HERE, "go-schemata")
 GO_CONTROL_DIR = os.path.join(HERE, "go-control")
 # The package the Go mutant switch is copied to, in each Go module that --crates names.
 GO_SWITCH_PACKAGE = "testservermutant"
-# Set by main: "rust" or "go", and for Go the --only, --roots and --skip-methods scope.
-LANGUAGE = {"name": "rust", "go_scope": []}
+PY_SCHEMATA = os.path.join(HERE, "py-schemata.py")
+NET_SCHEMATA_DIR = os.path.join(HERE, "net-schemata")
+NET_SWITCH = os.path.join(HERE, "net-control", "MutantSwitch.cs")
+PY_CONTROL_DIR = os.path.join(HERE, "py-control")
+# Set by main: "rust", "go", "python" or "net", and for the last three the --only, --roots and --skip-methods scope.
+LANGUAGE = {"name": "rust", "scope": []}
 LOCAL_TIMEOUT_SECONDS = 60
 SERVER_TIMEOUT_SECONDS = 60
 
@@ -101,6 +105,19 @@ class Clock:
 # ---------------------------------------------------------------- the mutated copy
 
 def tracked_sources(repo, crate):
+    if LANGUAGE["name"] == "net":
+        # The Dafny-generated C# is transpiled, not committed; the library's tests are not its code.
+        found = []
+        for parent, names, files in os.walk(os.path.join(repo, crate)):
+            names[:] = [n for n in names if n not in ("bin", "obj", "tests")]
+            found += [os.path.relpath(os.path.join(parent, f), repo) for f in files if f.endswith(".cs")]
+        return sorted(found)
+    if LANGUAGE["name"] == "python":
+        # The generated Python is transpiled, not committed, so git doesn't list it.
+        found = []
+        for parent, _, names in os.walk(os.path.join(repo, crate)):
+            found += [os.path.relpath(os.path.join(parent, n), repo) for n in names if n.endswith(".py")]
+        return sorted(found)
     if LANGUAGE["name"] == "go":
         listed = run(["git", "-C", repo, "ls-files", crate], capture_output=True, text=True).stdout.split()
         return sorted(path for path in listed if path.endswith(".go") and not path.endswith("_test.go"))
@@ -114,14 +131,21 @@ def go_module(copy, crate):
 
 
 def schemata_tool():
+    """The command that writes the mutants, as a list."""
+    if LANGUAGE["name"] == "python":
+        return [sys.executable, PY_SCHEMATA]
+    if LANGUAGE["name"] == "net":
+        target = os.environ.get("MUTATION_SCHEMATA_TARGET", os.path.join(NET_SCHEMATA_DIR, "bin", "tool"))
+        run(["dotnet", "build", "-c", "Release", "-o", target, "--nologo", "-v", "quiet"], cwd=NET_SCHEMATA_DIR)
+        return ["dotnet", os.path.join(target, "net-mutant-schemata.dll")]
     if LANGUAGE["name"] == "go":
         target = os.path.join(os.environ.get("MUTATION_SCHEMATA_TARGET", os.path.join(GO_SCHEMATA_DIR, "target")))
         run(["go", "build", "-o", os.path.join(target, "go-mutant-schemata"), "."], cwd=GO_SCHEMATA_DIR)
-        return os.path.join(target, "go-mutant-schemata")
+        return [os.path.join(target, "go-mutant-schemata")]
     target = os.environ.get("MUTATION_SCHEMATA_TARGET", os.path.join(SCHEMATA_DIR, "target"))
     run(["cargo", "build", "--quiet", "--release", "--manifest-path", os.path.join(SCHEMATA_DIR, "Cargo.toml"),
          "--target-dir", target])
-    return os.path.join(target, "release", "rust-mutant-schemata")
+    return [os.path.join(target, "release", "rust-mutant-schemata")]
 
 
 def copy_repo(repo, copy):
@@ -137,9 +161,11 @@ def write_mutants(tool, repo, copy, crates, skip, lines_file, out):
             with open(os.path.join(repo, path), "rb") as original, open(os.path.join(copy, path), "wb") as target:
                 target.write(original.read())
     files = [path for crate in crates for path in tracked_sources(repo, crate)]
-    cmd = [tool, "--root", copy, "--out", out, "--skip", ",".join(map(str, sorted(skip)))]
+    cmd = tool + ["--root", copy, "--out", out, "--skip", ",".join(map(str, sorted(skip)))]
     if LANGUAGE["name"] == "go":
-        cmd += ["--switch", go_module(copy, crates[0]) + "/" + GO_SWITCH_PACKAGE] + LANGUAGE["go_scope"]
+        cmd += ["--switch", go_module(copy, crates[0]) + "/" + GO_SWITCH_PACKAGE] + LANGUAGE["scope"]
+    if LANGUAGE["name"] in ("python", "net"):
+        cmd += LANGUAGE["scope"]
     if lines_file:
         cmd += ["--lines", lines_file]
     run(cmd + files)
@@ -175,6 +201,11 @@ def copy_control_crate(source, copy):
         run(["rsync", "-a", "--exclude", "target", os.path.realpath(source) + "/", target + "/"])
 
 
+def python_path(work):
+    """The mutated server's PYTHONPATH: the copy's library source, then the mutant switch."""
+    return os.pathsep.join([os.path.join(work, "copy", LANGUAGE["python_source"]), os.path.join(work, "py-control")])
+
+
 def build_env(target_dir):
     if LANGUAGE["name"] == "go":
         # The copy's go.mod files and go.sum stay as they are.
@@ -193,8 +224,9 @@ def mutant_at(copy, path, line):
             REWRITTEN[path] = f.read().splitlines()
     lines = REWRITTEN[path]
     for number in range(min(line, len(lines)), 0, -1):
-        found = re.findall(r"mutant::is_on\((\d+)u32\)|mutantSwitch\.On\((\d+)\)", lines[number - 1])
-        found = [rust or go for rust, go in found]
+        found = re.findall(r"mutant::is_on\((\d+)u32\)|mutantSwitch\.On\((\d+)\)|MutantSwitch\.On\((\d+)\)",
+                           lines[number - 1])
+        found = [rust or go or net for rust, go, net in found]
         if found:
             return int(found[-1])
     return None
@@ -222,10 +254,37 @@ def unviable_go_mutants(copy, server_dir):
     return found
 
 
+def unviable_net_mutants(copy, server_dir):
+    """Ids of C# mutants that do not compile, from one `dotnet build` of the server."""
+    directory = os.path.join(copy, server_dir)
+    result = subprocess.run(["dotnet", "build", "-c", "Release", "--nologo", "-v", "quiet", "-clp:NoSummary"],
+                            cwd=directory, capture_output=True, text=True)
+    found, other = set(), []
+    for line in result.stdout.splitlines():
+        match = re.match(r"^\s*(\S+\.cs)\((\d+),\d+\): error ", line)
+        if not match:
+            continue
+        path = os.path.relpath(os.path.normpath(os.path.join(directory, match.group(1))), copy)
+        mutant = mutant_at(copy, path, int(match.group(2))) if os.path.exists(os.path.join(copy, path)) else None
+        if mutant is None:
+            other.append(line)
+        else:
+            found.add(mutant)
+    if result.returncode != 0 and not found:
+        raise RuntimeError("the mutated copy fails to build for a reason no mutant explains:\n"
+                           + "\n".join(other[:5] or result.stdout.splitlines()[-5:]))
+    return found
+
+
 def unviable_mutants(copy, crates, server_dir, target_dir):
     """Ids of mutants that do not compile, from one `cargo check` per crate and the server."""
+    if LANGUAGE["name"] == "net":
+        return unviable_net_mutants(copy, server_dir)
     if LANGUAGE["name"] == "go":
         return unviable_go_mutants(copy, server_dir)
+    if LANGUAGE["name"] == "python":
+        # ast.unparse writes valid Python, so every mutant runs.
+        return set()
     found, other = set(), []
     for directory in [os.path.join(copy, crate) for crate in crates] + [os.path.join(copy, server_dir)]:
         result = subprocess.run(["cargo", "check", "--tests", "--message-format=json"], cwd=directory,
@@ -273,6 +332,9 @@ def prepare(args, clock, tool, lines_file, skip, local_tests=True):
             break
         unviable |= bad
     with clock.phase("build"):
+        if LANGUAGE["name"] in ("python", "net"):
+            # unviable_net_mutants' last build, with no unviable mutant left, built the server.
+            return unviable, {}
         if LANGUAGE["name"] == "go":
             binary = os.path.join(target_dir, "release", args.server.split(":")[1])
             run(["go", "build", "-tags", "testserver_mutants", "-o", binary, "."], cwd=os.path.join(copy, server_dir),
@@ -334,14 +396,17 @@ def free_port():
 
 
 class Server:
-    def __init__(self, binary, cwd, log_path=None):
-        self.binary, self.cwd, self.process, self.port = binary, cwd, None, None
-        self.log_path = log_path
+    """A mutated server: `command` is the binary, or the interpreter and module, before the port."""
+
+    def __init__(self, command, cwd, log_path=None, env=None):
+        self.command = command if isinstance(command, list) else [command]
+        self.cwd, self.process, self.port = cwd, None, None
+        self.log_path, self.env = log_path, env
 
     def start(self):
         self.port = free_port()
         out = open(self.log_path, "a") if self.log_path else subprocess.DEVNULL
-        self.process = subprocess.Popen([self.binary, str(self.port)], cwd=self.cwd,
+        self.process = subprocess.Popen(self.command + [str(self.port)], cwd=self.cwd, env=self.env,
                                         stdout=out, stderr=subprocess.STDOUT)
         deadline = time.monotonic() + 30
         while time.monotonic() < deadline:
@@ -398,7 +463,7 @@ def run_local_tests(mutant, tests, binaries, stop_early):
     return outcome
 
 
-def run_server_tests(args, jobs, binary, server_cwd, tests_jvm, results_path, clock):
+def run_server_tests(args, jobs, binary, server_cwd, tests_jvm, results_path, clock, env=None):
     """Runs [(mutant id, [junit ids])] through MutantRunner on args.servers mutated servers."""
     if not jobs:
         return {}
@@ -408,7 +473,7 @@ def run_server_tests(args, jobs, binary, server_cwd, tests_jvm, results_path, cl
         open(out, "w").close()
         remaining, results = list(shard), {}
         one_at_a_time = args.relaunch or args.new_jvm
-        server = Server(binary, server_cwd, "%s.server.%d.log" % (results_path, index))
+        server = Server(binary, server_cwd, "%s.server.%d.log" % (results_path, index), env)
         server.start()
         while remaining:
             # A mutant can crash the server, such as with a stack overflow. The test that was running
@@ -498,17 +563,37 @@ def tree_hash(repo, paths):
     return digest.hexdigest()
 
 
+def untracked_hash(repo, crates):
+    """A hash of the generated Python, which git doesn't track; empty for the other languages."""
+    if LANGUAGE["name"] not in ("python", "net"):
+        return ""
+    digest = hashlib.sha256()
+    for crate in crates:
+        for path in tracked_sources(repo, crate):
+            digest.update(path.encode() + b"\0")
+            with open(os.path.join(repo, path), "rb") as f:
+                digest.update(hashlib.sha256(f.read()).digest())
+    return digest.hexdigest()
+
+
 def tool_hash():
     """A hash of this script and the language's mutant writer and switch."""
     digest = hashlib.sha256()
     if LANGUAGE["name"] == "go":
         parts = [GO_SCHEMATA_DIR, GO_CONTROL_DIR]
+    elif LANGUAGE["name"] == "python":
+        parts = [PY_CONTROL_DIR]
+    elif LANGUAGE["name"] == "net":
+        parts = [os.path.dirname(NET_SWITCH), NET_SCHEMATA_DIR]
     else:
         parts = [os.path.join(SCHEMATA_DIR, "src"), os.path.join(HERE, "rust-control", "src")]
-    files = [os.path.abspath(__file__)]
+    files = [os.path.abspath(__file__)] + ([PY_SCHEMATA] if LANGUAGE["name"] == "python" else [])
     for directory in parts:
         for parent, _, names in os.walk(directory):
-            files += [os.path.join(parent, name) for name in names if name.endswith((".go", ".rs", ".mod", ".toml"))]
+            if "/bin" in parent or "/obj" in parent:
+                continue
+            files += [os.path.join(parent, name) for name in names
+                      if name.endswith((".go", ".rs", ".mod", ".toml", ".py", ".cs", ".csproj"))]
     for path in sorted(files):
         digest.update(os.path.relpath(path, HERE).encode() + b"\0")
         with open(path, "rb") as f:
@@ -549,16 +634,22 @@ def main():
     parser.add_argument("--target-language", default="rust", help="the test server language of the mutated server")
     parser.add_argument("--control-crate", help="a test-server-control crate to copy in when --repo has none")
     parser.add_argument("--scope", help="a JSON object of the only lines to mutate, per file")
-    parser.add_argument("--language", choices=["rust", "go"], default="rust",
-                        help="go: --crates are Go modules, mutated by go-schemata/")
+    parser.add_argument("--language", choices=["rust", "go", "python", "net"], default="rust",
+                        help="go: --crates are Go modules, mutated by go-schemata/; "
+                             "python: --crates is a folder of generated Python, mutated by py-schemata.py; "
+                             "net: --crates is a .NET library project folder, mutated by net-schemata/")
+    parser.add_argument("--python", help="python: the server's interpreter, whose venv has the server and library")
+    parser.add_argument("--python-source", help="python: the folder, relative to --repo, that the library's "
+                                                "packages import from")
     parser.add_argument("--only", help="go: the package directories to mutate (go-mutant-schemata --only)")
     parser.add_argument("--roots", help="go: mutate only functions these can call (go-mutant-schemata --roots)")
     parser.add_argument("--skip-methods", help="go: never mutate functions whose name matches this regex")
     args = parser.parse_args()
     LANGUAGE["name"] = args.language
+    LANGUAGE["python_source"] = args.python_source
     for flag, value in (("--only", args.only), ("--roots", args.roots), ("--skip-methods", args.skip_methods)):
         if value:
-            LANGUAGE["go_scope"] += [flag, value]
+            LANGUAGE["scope"] += [flag, value]
     args.work = os.path.abspath(args.work)
     os.makedirs(args.work, exist_ok=True)
 
@@ -585,6 +676,11 @@ def main():
         copy_repo(args.repo, os.path.join(args.work, "copy"))
         if args.language == "go":
             copy_go_switch(os.path.join(args.work, "copy"), args.crates)
+        elif args.language == "python":
+            run(["rsync", "-a", PY_CONTROL_DIR + "/", os.path.join(args.work, "py-control") + "/"])
+        elif args.language == "net":
+            # The library's project compiles every file under Extern/.
+            run(["cp", NET_SWITCH, os.path.join(args.work, "copy", args.crates[0], "Extern", "MutantSwitch.cs")])
         elif args.control_crate:
             copy_control_crate(args.control_crate, os.path.join(args.work, "copy"))
             add_control_dependency(os.path.join(args.work, "copy"), args.crates + [server_dir])
@@ -602,6 +698,7 @@ def main():
 
     # A change to the tool that writes the mutants can change which code a mutant's id switches on.
     code_hash = hashlib.sha256((tool_hash() + tree_hash(args.repo, args.crates + [CONTROL_CRATE, server_dir])
+                                + untracked_hash(args.repo, args.crates)
                                 + (tree_hash(args.control_crate, ["."]) if args.control_crate else "")
                                 + "".join(tree_hash(directory, ["."]) for directory in args.tests_source)).encode()).hexdigest()
     # cache: results by mutant and exact code. killers: the test that last killed a mutant
@@ -667,9 +764,17 @@ def main():
         if server_tests:
             jobs.append((mutant["id"], server_tests))
     with clock.phase("run test server tests"):
-        server = run_server_tests(args, jobs, os.path.join(args.work, "target", "release", server_binary),
+        if args.language == "python":
+            command = [args.python, "-m", server_binary]
+            server_env = dict(os.environ, PYTHONPATH=python_path(args.work))
+        elif args.language == "net":
+            command = ["dotnet", os.path.join(args.work, "copy", server_dir, server_binary)]
+            server_env = None
+        else:
+            command, server_env = os.path.join(args.work, "target", "release", server_binary), None
+        server = run_server_tests(args, jobs, command,
                                   os.path.join(args.work, "copy", server_dir), tests_jvm,
-                                  os.path.join(args.work, "server-results.jsonl"), clock)
+                                  os.path.join(args.work, "server-results.jsonl"), clock, server_env)
 
     for mutant, tests, key in to_run:
         outcome = dict(local[mutant["id"]])
