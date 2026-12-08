@@ -403,19 +403,28 @@ class Server:
         self.cwd, self.process, self.port = cwd, None, None
         self.log_path, self.env = log_path, env
 
-    def start(self):
-        self.port = free_port()
-        out = open(self.log_path, "a") if self.log_path else subprocess.DEVNULL
-        self.process = subprocess.Popen(self.command + [str(self.port)], cwd=self.cwd, env=self.env,
-                                        stdout=out, stderr=subprocess.STDOUT)
-        deadline = time.monotonic() + 30
-        while time.monotonic() < deadline:
-            try:
-                socket.create_connection(("127.0.0.1", self.port), timeout=0.2).close()
+    def start(self, attempts=5):
+        # A server can die just after it starts listening: .NET's HttpListener crashes when a connection
+        # arrives while it is still starting. So it must still be up a moment later, or it starts again.
+        for _ in range(attempts):
+            self.port = free_port()
+            out = open(self.log_path, "a") if self.log_path else subprocess.DEVNULL
+            self.process = subprocess.Popen(self.command + [str(self.port)], cwd=self.cwd, env=self.env,
+                                            stdout=out, stderr=subprocess.STDOUT)
+            deadline, listening = time.monotonic() + 30, False
+            while not listening and time.monotonic() < deadline and self.process.poll() is None:
+                try:
+                    socket.create_connection(("127.0.0.1", self.port), timeout=0.2).close()
+                    listening = True
+                except OSError:
+                    time.sleep(0.05)
+            if not listening and self.process.poll() is None:
+                self.stop()
+                raise RuntimeError("the mutated server did not start on port %d" % self.port)
+            time.sleep(0.5)
+            if self.process.poll() is None:
                 return
-            except OSError:
-                time.sleep(0.02)
-        raise RuntimeError("the mutated server did not start on port %d" % self.port)
+        raise RuntimeError("the mutated server kept exiting as it started, on port %d" % self.port)
 
     def stop(self):
         if self.process:
