@@ -273,13 +273,15 @@ def free_port():
 
 
 class Server:
-    def __init__(self, binary, cwd):
+    def __init__(self, binary, cwd, log_path=None):
         self.binary, self.cwd, self.process, self.port = binary, cwd, None, None
+        self.log_path = log_path
 
     def start(self):
         self.port = free_port()
+        out = open(self.log_path, "a") if self.log_path else subprocess.DEVNULL
         self.process = subprocess.Popen([self.binary, str(self.port)], cwd=self.cwd,
-                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                                        stdout=out, stderr=subprocess.STDOUT)
         deadline = time.monotonic() + 30
         while time.monotonic() < deadline:
             try:
@@ -346,9 +348,14 @@ def run_server_tests(args, jobs, binary, server_cwd, tests_jvm, results_path, cl
         open(out, "w").close()
         remaining, results = list(shard), {}
         one_at_a_time = args.relaunch or args.new_jvm
-        server = Server(binary, server_cwd)
+        server = Server(binary, server_cwd, "%s.server.%d.log" % (results_path, index))
         server.start()
         while remaining:
+            # A mutant can crash the server, such as with a stack overflow. The test that was running
+            # then failed, so that mutant is killed, and the rest get a new server.
+            if server.process.poll() is not None:
+                log("server %d exited with %s; starting it again" % (index, server.process.returncode))
+                server.start()
             batch = remaining[:1] if one_at_a_time else remaining
             plan = {
                 "servers": [server.url],

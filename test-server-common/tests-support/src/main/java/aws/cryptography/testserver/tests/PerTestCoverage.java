@@ -41,10 +41,15 @@ import org.junit.platform.launcher.TestPlan;
  * one at a time. A language takes part when its {@code meta.json} there
  * names a tool with a per-test dump:
  * <ul>
- *   <li>{@code llvm} (Rust): the server answers {@code POST /control/coverage}
- *       with the file path as the body.</li>
+ *   <li>{@code llvm} (Rust) and {@code coverage.py} (Python): the server answers
+ *       {@code POST /control/coverage} with the file path as the body.</li>
+ *   <li>{@code gocover} (Go): the server answers {@code POST /control/coverage}
+ *       with a directory as the body, and writes its counters there.</li>
  *   <li>{@code jacoco} (Java): the JaCoCo agent listens on
  *       {@code jacoco_port}, and this listener writes the file it sends.</li>
+ *   <li>{@code dotnet-coverage} (.NET): the server runs under
+ *       {@code dotnet-coverage collect --session-id <session>}, and this listener
+ *       runs {@code dotnet-coverage snapshot --reset} on that session.</li>
  * </ul>
  */
 public final class PerTestCoverage implements TestExecutionListener {
@@ -66,7 +71,8 @@ public final class PerTestCoverage implements TestExecutionListener {
     private int running;
     private boolean warned;
 
-    private record Server(LanguageServerTarget target, String tool, int jacocoPort, Path files) {
+    private record Server(LanguageServerTarget target, String tool, int jacocoPort, Path files,
+            String dotnetCoverage, String session) {
     }
 
     @Override
@@ -186,13 +192,20 @@ public final class PerTestCoverage implements TestExecutionListener {
                 // Two targets of one language share the directory, so the label tells their files apart.
                 String name = file + "." + server.target().label();
                 switch (server.tool()) {
-                    case "llvm" -> dumpLlvm(server, server.files().resolve(name + ".profraw"));
+                    case "llvm" -> dumpOverHttp(server, server.files().resolve(name + ".profraw"));
+                    case "coverage.py" -> dumpOverHttp(server, server.files().resolve(name + ".coverage"));
+                    case "gocover" -> {
+                        Path directory = server.files().resolve(name + ".gocover");
+                        Files.createDirectories(directory);
+                        dumpOverHttp(server, directory);
+                    }
                     case "jacoco" -> dumpJacoco(server, server.files().resolve(name + ".exec"));
+                    case "dotnet-coverage" -> dumpDotnet(server, server.files().resolve(name + ".coverage"));
                     default -> throw new IllegalStateException(server.tool());
                 }
             } catch (IOException e) {
-                // A server built without the dump (for example the Dafny-generated Rust
-                // servers) fails every time, so it is asked only once. Its tests show no lines.
+                // A server built without the dump fails every time, so it is asked only once.
+                // Its tests show no lines.
                 System.err.println("[per-test coverage] " + server.target().label()
                     + " gives no per-test coverage: " + e.getMessage());
                 failed.add(server);
@@ -206,7 +219,7 @@ public final class PerTestCoverage implements TestExecutionListener {
         }
     }
 
-    private static void dumpLlvm(Server server, Path file) throws IOException, InterruptedException {
+    private static void dumpOverHttp(Server server, Path file) throws IOException, InterruptedException {
         HttpRequest request = HttpRequest.newBuilder(server.target().endpoint().resolve("/control/coverage"))
             .timeout(Duration.ofSeconds(60))
             .POST(HttpRequest.BodyPublishers.ofString(file.toAbsolutePath().toString()))
@@ -215,6 +228,16 @@ public final class PerTestCoverage implements TestExecutionListener {
         if (response.statusCode() != 200) {
             throw new IOException("POST /control/coverage returned " + response.statusCode()
                 + ": " + response.body());
+        }
+    }
+
+    private static void dumpDotnet(Server server, Path file) throws IOException, InterruptedException {
+        Process process = new ProcessBuilder(server.dotnetCoverage(), "snapshot", "--reset", "--nologo",
+            "--output", file.toAbsolutePath().toString(), server.session())
+            .redirectErrorStream(true).start();
+        String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        if (process.waitFor() != 0) {
+            throw new IOException("dotnet-coverage snapshot failed: " + output.strip());
         }
     }
 
@@ -235,9 +258,13 @@ public final class PerTestCoverage implements TestExecutionListener {
             }
             String tool = meta.get().path("tool").asText();
             int jacocoPort = meta.get().path("jacoco_port").asInt(0);
-            if (tool.equals("llvm") || (tool.equals("jacoco") && jacocoPort > 0)) {
+            String dotnetCoverage = meta.get().path("dotnet_coverage").asText("");
+            String session = meta.get().path("session").asText("");
+            boolean overHttp = tool.equals("llvm") || tool.equals("coverage.py") || tool.equals("gocover");
+            boolean dotnet = tool.equals("dotnet-coverage") && !dotnetCoverage.isEmpty() && !session.isEmpty();
+            if (overHttp || dotnet || (tool.equals("jacoco") && jacocoPort > 0)) {
                 servers.add(new Server(target, tool, jacocoPort,
-                    directory.resolve(target.language()).resolve("tests")));
+                    directory.resolve(target.language()).resolve("tests"), dotnetCoverage, session));
             }
         }
         return List.copyOf(servers);

@@ -75,9 +75,10 @@ class DotnetLaunchPlanTest {
         assertEquals(
             List.of("/tools/dotnet-coverage", "collect",
                 "--settings", "/coverage/net/coverage.settings.xml",
-                "--output", "/coverage/net/net-1.coverage", "--",
+                "--output", "/coverage/net/net-1.coverage", "--session-id", "testserver-net-8097", "--",
                 "dotnet", SERVER.resolve("bin/Release/net8.0/EsdkTestServer.dll").toString(), "8097"),
-            DotnetLaunchPlan.coverageCommand("/tools/dotnet-coverage", directory, "net-1.coverage", server));
+            DotnetLaunchPlan.coverageCommand("/tools/dotnet-coverage", directory, "net-1.coverage",
+                "testserver-net-8097", server));
     }
 
     @Test
