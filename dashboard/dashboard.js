@@ -14,6 +14,7 @@ const CHECK_FRAMES = {
     'proofs': ['proofsFrame', 'proofs/index.html'],
     'smithy-conformance': ['smithyConformanceFrame', 'conformance/index.html'],
     'examples': ['examplesFrame', 'examples/index.html'],
+    'components': ['componentsFrame', 'components/index.html'],
     'api-types': ['apiTypesFrame', 'api-examples/types.html'],
 };
 // Links made before the pages were renamed or split.

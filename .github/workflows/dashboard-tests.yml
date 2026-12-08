@@ -24,6 +24,8 @@ jobs:
         run: node --test dashboard/checks.test.js
       - name: All checks page
         run: node --test dashboard/all-checks/index.test.js
+      - name: Components page
+        run: node --test dashboard/components/compare.test.js
       - name: All checks side column
         run: node --test dashboard/all-checks/side.test.js
       - name: Code page's counts per file and folder
