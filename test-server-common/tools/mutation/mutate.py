@@ -10,6 +10,7 @@ Usage:
             [--changed-since <git ref>] [--servers N] [--cache <file>]
             [--sample N] [--no-select] [--no-stop] [--relaunch] [--new-jvm]
             [--library mpl] [--fail-on-survivors]
+            [--target-language rust-dafny] [--control-crate <dir>] [--scope <lines.json>]
 
 A mutant is a small change to the library, such as `<` turned into `<=`.
 A test kills a mutant when it fails with the mutant on. A mutant that no test
@@ -29,6 +30,13 @@ How this stays fast on one machine:
   - --servers N runs N mutated servers, each with its own Tests JVM.
 The --no-select, --no-stop, --relaunch and --new-jvm flags turn single steps off,
 to measure what each one saves.
+
+For a repository with no test-server-control crate, such as the MPL's
+Dafny-generated Rust, --control-crate names one (rust-control/) to copy in, and
+the server gets it as a dependency too. --scope names a JSON object
+{"<file>": [<line>, ...]}, such as rust_scope.py writes: only mutants on those
+lines are made. --target-language is the language whose test server target the
+Tests point at the mutated server.
 
 --fail-on-survivors exits 1 when a mutant survives or sits on a line no test runs.
 results.py describes results.json.
@@ -120,6 +128,7 @@ def write_mutants(tool, repo, copy, crates, skip, lines_file, out):
 
 
 def add_control_dependency(copy, crates):
+    """Adds the copy's test-server-control crate to each of `crates`' dependencies."""
     for crate in crates:
         path = os.path.join(copy, crate, "Cargo.toml")
         with open(path) as f:
@@ -130,6 +139,12 @@ def add_control_dependency(copy, crates):
         text = text.replace("\n[dependencies]\n", "\n[dependencies]\n" + line, 1)
         with open(path, "w") as f:
             f.write(text)
+
+
+def copy_control_crate(source, copy):
+    target = os.path.join(copy, CONTROL_CRATE)
+    if not os.path.isdir(target):
+        run(["rsync", "-a", "--exclude", "target", os.path.realpath(source) + "/", target + "/"])
 
 
 def build_env(target_dir):
@@ -181,7 +196,7 @@ def unviable_mutants(copy, crates, server_dir, target_dir):
     return found
 
 
-def prepare(args, clock, tool, lines_file, skip):
+def prepare(args, clock, tool, lines_file, skip, local_tests=True):
     """Writes and builds the mutated copy, leaving out the `skip` ids.
 
     Returns (ids that do not compile, local test binaries).
@@ -204,7 +219,7 @@ def prepare(args, clock, tool, lines_file, skip):
     with clock.phase("build"):
         run(["cargo", "build", "--release", "--quiet"], cwd=os.path.join(copy, server_dir), env=build_env(target_dir))
         binaries = {}
-        for crate in args.crates:
+        for crate in args.crates if local_tests else []:
             # --release shares the dependencies the server build just compiled.
             result = run(["cargo", "test", "--release", "--no-run", "--message-format=json"], cwd=os.path.join(copy, crate),
                          env=build_env(target_dir), capture_output=True, text=True)
@@ -337,7 +352,7 @@ def run_server_tests(args, jobs, binary, server_cwd, tests_jvm, results_path, cl
             batch = remaining[:1] if one_at_a_time else remaining
             plan = {
                 "servers": [server.url],
-                "system_properties": system_properties(tests_jvm, server.url),
+                "system_properties": system_properties(tests_jvm, server.url, args.target_language),
                 "timeout_seconds": SERVER_TIMEOUT_SECONDS,
                 "stop_at_first_kill": not args.no_stop,
                 "mutants": [{"id": mutant_id, "tests": tests} for mutant_id, tests in batch],
@@ -370,14 +385,14 @@ def run_server_tests(args, jobs, binary, server_cwd, tests_jvm, results_path, cl
     return merged
 
 
-def system_properties(tests_jvm, url):
-    """The Tests JVM's testserver.* properties, with the rust target pointed at the mutated server."""
+def system_properties(tests_jvm, url, language="rust"):
+    """The Tests JVM's testserver.* properties, with only the `language` target, pointed at the mutated server."""
     properties = dict(tests_jvm["system_properties"])
     properties.pop("testserver.featureGateLog", None)
     targets = []
     for entry in properties["testserver.targets"].split(","):
         key, _, _ = entry.partition("=")
-        if key.split(":")[0] == "rust":
+        if key.split(":")[0] == language:
             targets.append(key + "=" + url)
     properties["testserver.targets"] = ",".join(targets)
     properties.pop("testserver.focus", None)
@@ -429,6 +444,9 @@ def main():
     parser.add_argument("--new-jvm", action="store_true", help="start a new Tests JVM for every mutant")
     parser.add_argument("--library", help="esdk, mpl, dbesdk or prim; defaults to the first crate")
     parser.add_argument("--fail-on-survivors", action="store_true")
+    parser.add_argument("--target-language", default="rust", help="the test server language of the mutated server")
+    parser.add_argument("--control-crate", help="a test-server-control crate to copy in when --repo has none")
+    parser.add_argument("--scope", help="a JSON object of the only lines to mutate, per file")
     args = parser.parse_args()
     args.work = os.path.abspath(args.work)
     os.makedirs(args.work, exist_ok=True)
@@ -438,19 +456,33 @@ def main():
     with clock.phase("build the schemata tool"):
         tool = schemata_tool()
     lines_file = None
-    if args.changed_since:
-        lines_file = os.path.join(args.work, "changed-lines.json")
+    if args.changed_since or args.scope:
+        lines = None
+        if args.scope:
+            with open(args.scope) as f:
+                lines = {path: set(numbers) for path, numbers in json.load(f).items()}
+        if args.changed_since:
+            changed = {path: set(numbers) for path, numbers in
+                       results_file.changed_lines(args.repo, args.changed_since, ["*.rs"]).items()}
+            lines = changed if lines is None else {path: lines[path] & changed[path] for path in lines if path in changed}
+        lines_file = os.path.join(args.work, "mutate-lines.json")
         with open(lines_file, "w") as f:
-            json.dump(results_file.changed_lines(args.repo, args.changed_since, ["*.rs"]), f)
+            json.dump({path: sorted(numbers) for path, numbers in lines.items()}, f)
+    server_dir = args.server.split(":")[0]
     with clock.phase("copy"):
         copy_repo(args.repo, os.path.join(args.work, "copy"))
-        add_control_dependency(os.path.join(args.work, "copy"), args.crates)
+        if args.control_crate:
+            copy_control_crate(args.control_crate, os.path.join(args.work, "copy"))
+            add_control_dependency(os.path.join(args.work, "copy"), args.crates + [server_dir])
+        else:
+            add_control_dependency(os.path.join(args.work, "copy"), args.crates)
     with clock.phase("write mutants"):
         written = write_mutants(tool, args.repo, os.path.join(args.work, "copy"), args.crates, set(), lines_file,
                                 os.path.join(args.work, "mutants.json"))
     mutants, skipped_by_rule = written["mutants"], written["skipped"]
 
-    code_hash = hashlib.sha256((tree_hash(args.repo, args.crates + [CONTROL_CRATE, args.server.split(":")[0]])
+    code_hash = hashlib.sha256((tree_hash(args.repo, args.crates + [CONTROL_CRATE, server_dir])
+                                + (tree_hash(args.control_crate, ["."]) if args.control_crate else "")
                                 + "".join(tree_hash(directory, ["."]) for directory in args.tests_source)).encode()).hexdigest()
     # cache: results by mutant and exact code. killers: the test that last killed a mutant
     # at the same spot, kept across code changes to pick which test to try first.
@@ -474,15 +506,16 @@ def main():
     chosen_ids = {mutant["id"] for mutant in chosen}
     skip = {mutant["id"] for mutant in mutants if mutant["id"] not in chosen_ids or mutant["id"] in results}
     unviable, binaries = set(), {}
+    by_line = load_coverage(args.per_test)
+    local_tests = any(record["source"] == "local" for records in by_line.values() for record in records)
     if len(skip) < len(mutants):
-        unviable, binaries = prepare(args, clock, tool, lines_file, skip)
+        unviable, binaries = prepare(args, clock, tool, lines_file, skip, local_tests)
     for mutant_id in unviable:
         results[mutant_id] = {"status": "unviable", "tests_run": 0, "seconds": 0}
         cache[keys[mutant_id]] = {"code": code_hash, "result": results[mutant_id]}
 
     with open(args.tests_jvm) as f:
         tests_jvm = json.load(f)
-    by_line = load_coverage(args.per_test)
     all_tests = list({record["test"]: record for records in by_line.values() for record in records}.values())
 
     to_run = []
@@ -550,7 +583,7 @@ def main():
     summary = {
         "repository": args.repository,
         "commit": run(["git", "-C", args.repo, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip(),
-        "language": "rust",
+        "language": args.target_language,
         "library": args.library or args.crates[0],
         "tool": "mutate.py",
         "scope": "changed" if args.changed_since else "full",
