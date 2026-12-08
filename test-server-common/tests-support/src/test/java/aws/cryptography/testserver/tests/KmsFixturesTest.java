@@ -28,16 +28,16 @@ class KmsFixturesTest {
 
     @Test
     void defaultRunHasOnlyTheFixedExamples() {
-        assertEquals(14, KmsFixtures.invalidKmsIdentifiers(KEY_ARN, Fuzz.NONE).size());
+        assertEquals(15, KmsFixtures.invalidKmsIdentifiers(KEY_ARN, Fuzz.NONE).size());
     }
 
     @Test
     void fuzzAddsRandomExamplesThatTheSeedRepeats() {
         Fuzz fuzz = new Fuzz(50, 42, null);
         List<Example<String>> first = KmsFixtures.invalidKmsIdentifiers(KEY_ARN, fuzz);
-        assertEquals(14 + 50, first.size());
+        assertEquals(15 + 50, first.size());
         assertEquals(first, KmsFixtures.invalidKmsIdentifiers(KEY_ARN, fuzz));
-        assertTrue(first.get(14).name().startsWith("fuzz 0 seed=42: "));
+        assertTrue(first.get(15).name().startsWith("fuzz 0 seed=42: "));
         assertEquals(2 + 50, KmsFixtures.validGrantTokenLists(fuzz).size());
         assertTrue(KmsFixtures.validGrantTokenLists(fuzz).stream()
             .allMatch(e -> e.value().size() <= 10 && e.value().stream().allMatch(t -> !t.isEmpty() && t.length() <= 8192)));
