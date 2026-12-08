@@ -53,8 +53,9 @@ ROOTS=${ROOTS:-}
 OUT=$(mkdir -p "${OUT:-mutation-out}" && cd "${OUT:-mutation-out}" && pwd)
 CACHE=${CACHE-$OUT/mutation-cache.json}
 SERVERS=${SERVERS:-4}
-# Dafny generates these Go functions for every type. They hold none of a component's own logic.
+# Dafny generates these functions for every type, in Go and in Python. They hold none of a component's own logic.
 GO_SKIP_METHODS='New_.*|Equals|EqualsGeneric|String|Type_.*|Default|ParentTraits_|Is_.*|Dtor_.*|Get_.*|Create_.*_|AllSingletonConstructors.*|Companion_.*'
+PY_SKIP_METHODS='__init__|__dafnystr__|__repr__|__eq__|__ne__|__hash__|default|AllSingletonConstructors|is_.*'
 
 case "$LANGUAGE" in
   rust-dafny)
@@ -130,6 +131,14 @@ if [ "${SKIP_MUTATION:-}" != 1 ]; then
     python3 "$TOOLS_DIR/mutation/rust_scope.py" --repo "$MPL_REPO" --file "$GENERATED" --only "$ONLY" \
       --roots "$ROOTS" --out "$OUT/scope.json" | tee "$OUT/logs/scope.log"
     args+=(--control-crate "$TOOLS_DIR/mutation/rust-control" --scope "$OUT/scope.json")
+  elif [ "$LANGUAGE" = python ]; then
+    only=()
+    IFS=, read -ra parts <<< "$ONLY"
+    for part in "${parts[@]}"; do only+=("$LIBRARY_DIR/$part.py"); done
+    # The coverage pass's server venv has the library and the server installed.
+    python=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["python"])' "$COVERAGE/python/meta.json")
+    args+=(--language python --only "$(IFS=,; echo "${only[*]}")" --roots "$ROOTS" --skip-methods "$PY_SKIP_METHODS"
+      --python "$python" --python-source AwsCryptographicMaterialProviders/runtimes/python/src)
   else
     only=() roots=()
     IFS=, read -ra parts <<< "$ONLY"
