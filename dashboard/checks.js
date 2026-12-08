@@ -74,7 +74,7 @@ const IMPLEMENTATIONS = [
   // The MPL's mutation testing runs one component at a time.
   ...dafnyLangs("MPL", REPO_MPL, "mpl", ["go", "java", "net", "python", "rust-dafny"],
     { proofsCi: "daily_ci.yml", proofsJob: "verification \\(AwsCryptographicMaterialProviders,", fuzzCi: "daily_ci.yml" })
-    .map(i => ["java", "rust-dafny", "go"].includes(i.lang)
+    .map(i => ["java", "rust-dafny", "go", "python", "net"].includes(i.lang)
       ? { ...i, mutation: ["aws-kms-keyring", "raw-aes-keyring"].map(c => `mutation-results-mpl-${i.lang}-${c}`) } : i),
   ...dafnyLangs("DB-ESDK", REPO_DBESDK, "dbesdk", ["java", "net", "rust"], { proofsCi: "push.yml", proofsJob: "-ci-verification / verification \\(" }),
   { lib: "Primitives", lang: "rust", repo: REPO_RUST, dirs: ["prim/"], coverage: ["local-coverage-prim"], mutation: ["mutation-results-prim"],
