@@ -1257,6 +1257,284 @@
           ]
         }
       ]
+    },
+    "net": {
+      "reasons": [
+        {
+          "title": "An earlier check already makes sure this passes",
+          "why": "Earlier code, or a Dafny proof, rules out the failure that this check looks for, so breaking the check changes nothing.",
+          "mutants": [
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 22450,
+              "change": "replace < with <=",
+              "method": "Valid",
+              "note": "ParseAwsKmsArn already checks each part of the ARN before Valid runs."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 22820,
+              "change": "replace < with <=",
+              "method": "ValidateKmsKeyId",
+              "note": "ParseAwsKmsIdentifier already rejects an empty key ID."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 29281,
+              "change": "replace the condition with false",
+              "method": "OnEncrypt_k",
+              "note": "The key ARN was already checked to be ASCII, so encoding it as UTF-8 can't fail."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 29288,
+              "change": "replace < with <=",
+              "method": "OnEncrypt_k",
+              "note": "A KMS key ARN is at most 2048 characters, so the provider info is always under 65535 bytes."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 29289,
+              "change": "replace the condition with false",
+              "method": "OnEncrypt_k",
+              "note": "Runs only when the length check above fails."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 29298,
+              "change": "replace the condition with false",
+              "method": "OnEncrypt_k",
+              "note": "Dafny proves that the keyring adds a valid data key to the materials."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 29309,
+              "change": "replace the condition with false",
+              "method": "OnEncrypt_k",
+              "note": "Dafny proves that the keyring adds a valid encrypted data key to the materials."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 29356,
+              "change": "replace the condition with false",
+              "method": "OnDecrypt_k",
+              "note": "Building the message for no matching encrypted data key can't fail."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 29426,
+              "change": "replace the condition with false",
+              "method": "Invoke",
+              "note": "The check above already rejects provider info that is not UTF-8, so decoding it can't fail."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 29485,
+              "change": "replace the condition with false",
+              "method": "Invoke",
+              "note": "Dafny proves that the decryption materials the keyring builds are valid."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 29795,
+              "change": "replace the condition with false",
+              "method": "Invoke",
+              "note": "The data key length comes from the algorithm suite, which is always valid for KMS Encrypt."
+            }
+          ]
+        },
+        {
+          "title": "Encryption context is always valid UTF-8",
+          "why": "The MPL's encryption context type is map<Utf8Bytes, Utf8Bytes>, and Utf8Bytes is ValidUTF8Bytes, so decoding it never fails.",
+          "mutants": [
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 22753,
+              "change": "replace the condition with true",
+              "method": "StringifyEncryptionContext",
+              "note": "Every key of the encryption context is valid UTF-8, so the filter keeps every key."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 22761,
+              "change": "replace the condition with false",
+              "method": "StringifyEncryptionContext"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 22794,
+              "change": "replace the condition with false",
+              "method": "StringifyEncryptionContextPair"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 22799,
+              "change": "replace the condition with false",
+              "method": "StringifyEncryptionContextPair"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 29247,
+              "change": "replace the condition with false",
+              "method": "OnEncrypt_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 29635,
+              "change": "replace the condition with false",
+              "method": "Invoke"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 29702,
+              "change": "replace the condition with false",
+              "method": "Invoke"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 29787,
+              "change": "replace the condition with false",
+              "method": "Invoke"
+            }
+          ]
+        },
+        {
+          "title": "Decoded encryption context keys are always unique",
+          "why": "UTF-8 decoding never turns two different byte strings into the same string, so this check never fails.",
+          "mutants": [
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 22771,
+              "change": "replace && with ||",
+              "method": "StringifyEncryptionContext"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 22771,
+              "change": "delete !",
+              "method": "StringifyEncryptionContext"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 22771,
+              "change": "delete !",
+              "method": "StringifyEncryptionContext"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 22774,
+              "change": "replace the condition with false",
+              "method": "StringifyEncryptionContext"
+            }
+          ]
+        },
+        {
+          "title": "Same result either way",
+          "why": "Skipping the shortcut for an empty encryption context still returns an empty map.",
+          "mutants": [
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 22746,
+              "change": "replace the condition with false",
+              "method": "StringifyEncryptionContext"
+            }
+          ]
+        },
+        {
+          "title": "This check is always true where it runs",
+          "why": "Dafny writes some checks into the generated code that are always true where they run, so breaking them changes nothing.",
+          "mutants": [
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 22754,
+              "change": "replace the condition with true",
+              "method": "StringifyEncryptionContext",
+              "note": "Each key comes from the map's own keys, so it is always in them."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 22781,
+              "change": "replace the condition with true",
+              "method": "StringifyEncryptionContext",
+              "note": "Each value comes from the map's own values, so it is always in them."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 29306,
+              "change": "replace the condition with true",
+              "method": "OnEncrypt_k",
+              "note": "The wrap output is either GenerateAndWrap or WrapOnly, so in this else branch it is always WrapOnly."
+            }
+          ]
+        },
+        {
+          "title": "The call still fails, with a different error",
+          "why": "The tests check that the call fails, not which error it returns.",
+          "mutants": [
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 22739,
+              "change": "replace the condition with false",
+              "method": "OkForDecrypt",
+              "note": "For a keyring made with an alias ARN, OnDecrypt still fails later, because no encrypted data key or KMS reply can match it."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 29329,
+              "change": "replace the condition with false",
+              "method": "OnDecrypt_k",
+              "note": "With a data key already in the materials, OnDecrypt still fails when it adds the new data key."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 29335,
+              "change": "replace the condition with false",
+              "method": "OnDecrypt_k",
+              "note": "For a keyring made with an alias or a raw key ID, OnDecrypt still fails later, because no encrypted data key or KMS reply can match it."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 29353,
+              "change": "replace the condition with false",
+              "method": "OnDecrypt_k",
+              "note": "With no encrypted data key to try, OnDecrypt still fails, with \"unable to decrypt\"."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 29420,
+              "change": "replace the condition with false",
+              "method": "Invoke",
+              "note": "Provider info that is not UTF-8 still fails when the next check decodes it."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 29731,
+              "change": "replace && with ||",
+              "method": "Invoke",
+              "note": "A GenerateDataKey reply with a plaintext of the wrong length still fails when the data key is added to the materials."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 29732,
+              "change": "replace the condition with false",
+              "method": "Invoke",
+              "note": "A GenerateDataKey reply with a plaintext of the wrong length still fails when the data key is added to the materials."
+            }
+          ]
+        },
+        {
+          "title": "No algorithm suite with symmetric signing",
+          "why": "This drops the symmetric signing key, and the test server model has no algorithm suite that uses symmetric signing.",
+          "mutants": [
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 29274,
+              "change": "replace the condition with false",
+              "method": "OnEncrypt_k"
+            }
+          ]
+        }
+      ]
     }
   }
 }
