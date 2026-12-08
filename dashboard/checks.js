@@ -69,8 +69,11 @@ const IMPLEMENTATIONS = [
     duvet: "mpl-duvet-report", duvetDir: "mpl", reach: ["duvet-test-reach-mpl-rust"],
     perTest: ["per-test-coverage-mpl"], conformance: ["smithy-conformance-mpl"], proofs: "mpl", linesCi: "library_rust_coverage_report.yml" },
   // The MPL's push CI fails at startup, so its Daily CI is the one that verifies main.
+  // The MPL's mutation testing runs one component at a time.
   ...dafnyLangs("MPL", REPO_MPL, "mpl", ["go", "java", "net", "python", "rust-dafny"],
-    { proofsCi: "daily_ci.yml", proofsJob: "verification \\(AwsCryptographicMaterialProviders,", fuzzCi: "daily_ci.yml" }),
+    { proofsCi: "daily_ci.yml", proofsJob: "verification \\(AwsCryptographicMaterialProviders,", fuzzCi: "daily_ci.yml" })
+    .map(i => ["java", "rust-dafny", "go"].includes(i.lang)
+      ? { ...i, mutation: ["aws-kms-keyring", "raw-aes-keyring"].map(c => `mutation-results-mpl-${i.lang}-${c}`) } : i),
   ...dafnyLangs("DB-ESDK", REPO_DBESDK, "dbesdk", ["java", "net", "rust"], { proofsCi: "push.yml", proofsJob: "-ci-verification / verification \\(" }),
   { lib: "Primitives", lang: "rust", repo: REPO_RUST, dirs: ["prim/"], coverage: ["local-coverage-prim"], mutation: ["mutation-results-prim"],
     reach: [], conformance: ["smithy-conformance-prim"], proofs: "prim", linesCi: "library_rust_coverage_report.yml" },
@@ -117,9 +120,10 @@ function libraryBox(select, onChange, only = null) {
 
 // ---------- only what a PR touches, or everything ----------
 // With a PR in the PR box, every page shows only what the PR touches, or everything on the PR's branch.
-// The pick holds for every page in this tab, so a cell opens its page the same way.
+// The pick holds for every page in this tab, so a cell opens its page the same way. A link can pick
+// everything with ?all=1.
 const ALL_KEY = "checksAll";
-const readAll = () => sessionStorage.getItem(ALL_KEY) === "1";
+const readAll = () => new URLSearchParams(location.search).get("all") === "1" || sessionStorage.getItem(ALL_KEY) === "1";
 const writeAll = all => all ? sessionStorage.setItem(ALL_KEY, "1") : sessionStorage.removeItem(ALL_KEY);
 // The two buttons that switch it, under the CI line. none, when given, says why this page has nothing
 // more to show, like a check that ran on the PR's changed lines only; then the second button is off.

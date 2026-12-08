@@ -36,9 +36,22 @@ final class KmsErrors {
         .resource(KMS_KEY_RESOURCE)
         .build();
 
+    /** The error for an aws-kms EDK whose ciphertext is not 1 to 6144 bytes, so it can't be a KMS ciphertext. */
+    static final ExpectedError INVALID_CIPHERTEXT_ERROR = ExpectedError.builder()
+        .kind("Cryptographic")
+        .build();
+
     /** The error for an aws-kms EDK whose provider info is not a key ARN. */
     static final ExpectedError INVALID_PROVIDER_INFO_ERROR = ExpectedError.builder()
         .kind("Cryptographic")
+        .build();
+
+    /**
+     * The error for OnDecrypt on a keyring made with an alias or a raw key ID.
+     * No EDK can match such a keyring.
+     */
+    static final ExpectedError KMS_KEY_ID_NOT_KEY_ARN_ERROR = ExpectedError.builder()
+        .kind("Validation")
         .build();
 
     private KmsErrors() {

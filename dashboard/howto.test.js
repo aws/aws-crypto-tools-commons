@@ -6,7 +6,7 @@ const path = require("node:path");
 const { PAGES } = require("./howto.js");
 
 const pages = ["all-checks/index.html", "api-examples/types.html", "code/index.html", "conformance/index.html",
-  "duvet/index.html", "examples/index.html", "proofs/index.html", "test-servers/coverage.html",
+  "components/index.html", "duvet/index.html", "examples/index.html", "proofs/index.html", "test-servers/coverage.html",
   "test-servers/fuzz.html", "test-servers/index.html", "test-servers/mutation.html", "test-servers/upset.html"];
 
 test("every check page has How to read this", () => {

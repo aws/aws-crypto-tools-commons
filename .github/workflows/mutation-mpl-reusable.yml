@@ -1,0 +1,210 @@
+# Mutation testing of the MPL's Dafny-generated Rust or Go against the shared test server Tests,
+# callable by the MPL repository. Java has mutation-java-reusable.yml.
+#
+# A mutant is a small change to the library, such as `<` turned into `<=`.
+# This job records which Tests run which library lines, builds every mutant
+# into one copy of the language's server, and runs the Tests that reach each
+# mutant's line with that mutant on.
+# test-server-common/tools/mutation/mpl_mutation.sh runs the same steps by hand.
+#
+# It uploads mutation-results-<library>-<language>-<component> (results.json)
+# for the dashboard's Mutation testing page. It only reports.
+#
+# Saved in the GitHub Actions cache, so a run with nothing changed skips the work:
+#   - the Cargo registry and the coverage and mutant build directories
+#   - each mutant's result (mutate.py --cache), restored from the newest earlier run
+
+name: MPL test server mutation testing
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: Runner label.
+        type: string
+        default: ubuntu-latest
+      library:
+        description: The library, for example mpl. It names the results.
+        type: string
+        default: mpl
+      language:
+        description: rust-dafny or go.
+        type: string
+        required: true
+      commons-ref:
+        description: The aws-crypto-tools-commons ref whose Tests and tools run, unless a Test-Server-Override line names another.
+        type: string
+        default: main
+      aws-role-arn:
+        description: Role for the Tests that call AWS KMS. Those Tests fail without it and are left out.
+        type: string
+        default: ""
+      component:
+        description: The component these mutants belong to, for example aws-kms-keyring. It names the results.
+        type: string
+        required: true
+      tests:
+        description: The commons Test class that tests the component, a JUnit filter such as AwsKmsKeyringTest.
+        type: string
+        required: true
+      only:
+        description: The Rust modules of implementation_from_dafny.rs, or the Go package directories under releases/go/mpl, to mutate (mpl_mutation.sh ONLY).
+        type: string
+        required: true
+      roots:
+        description: Mutate only functions that these can call (mpl_mutation.sh ROOTS).
+        type: string
+        default: ""
+      reasons:
+        description: A reasons file in commons, such as mpl/test-server/config/mutation-reasons/aws-kms-keyring.json.
+        type: string
+        default: ""
+
+jobs:
+  mutation:
+    name: ${{ inputs.library }} ${{ inputs.language }} ${{ inputs.component }} mutation testing
+    runs-on: ${{ inputs.runner }}
+    permissions:
+      contents: read
+      id-token: write
+      # The resolve script reads this pull request's Test-Server-Override lines.
+      pull-requests: read
+    env:
+      LIBRARY: ${{ github.workspace }}/library
+      GRADLE_OPTS: -Dorg.gradle.daemon=false
+      CARGO_INCREMENTAL: "0"
+      # The coverage build's branch coverage needs a nightly compiler, the one the test server CI uses.
+      RUSTUP_TOOLCHAIN: nightly-2026-10-26
+      RESULTS_NAME: mutation-results-${{ inputs.library }}-${{ inputs.language }}-${{ inputs.component }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: library
+
+      - name: Check out the resolve script
+        uses: actions/checkout@v6
+        with:
+          repository: aws/aws-crypto-tools-commons
+          ref: ${{ inputs.commons-ref }}
+          sparse-checkout: .github/scripts
+          path: resolve
+
+      - name: Resolve the commons ref, Test-Server-Override lines included
+        id: refs
+        env:
+          REPOSITORY: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_REF: ${{ github.head_ref }}
+          EVENT_BODY: ${{ github.event.pull_request.body }}
+          INPUT_COMMONS_REF: ${{ inputs.commons-ref }}
+          GH_TOKEN: ${{ github.token }}
+        run: resolve/.github/scripts/resolve-test-server-refs.sh resolve
+
+      - uses: actions/checkout@v6
+        with:
+          repository: aws/aws-crypto-tools-commons
+          ref: ${{ steps.refs.outputs.commons_ref }}
+          path: commons
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Go (the Go server; aws-lc-sys native builds)
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache: false
+
+      # The CodeBuild runners have no Rust preinstalled.
+      - name: Set up the Rust toolchain
+        if: inputs.language == 'rust-dafny'
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUSTUP_TOOLCHAIN }}
+          components: llvm-tools-preview, rustfmt
+
+      - name: Restore the Cargo registry and build directories
+        if: inputs.language == 'rust-dafny'
+        uses: actions/cache/restore@v4
+        with:
+          key: ${{ env.RESULTS_NAME }}-cargo-${{ runner.os }}-${{ hashFiles('library/test-server/mpl/rust-dafny-v1-server/Cargo.lock') }}-${{ github.run_id }}
+          restore-keys: |
+            ${{ env.RESULTS_NAME }}-cargo-${{ runner.os }}-${{ hashFiles('library/test-server/mpl/rust-dafny-v1-server/Cargo.lock') }}-
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            library/test-server/mpl/rust-dafny-v1-server/target
+            mutation-out/work/target
+
+      - name: Restore the saved mutant results
+        uses: actions/cache/restore@v4
+        with:
+          key: ${{ env.RESULTS_NAME }}-cache-${{ github.run_id }}-${{ github.run_attempt }}
+          # The newest earlier run's results.
+          restore-keys: ${{ env.RESULTS_NAME }}-cache-
+          path: mutation-cache
+
+      - name: Configure AWS credentials
+        if: inputs.aws-role-arn != ''
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          aws-region: us-west-2
+          role-to-assume: ${{ inputs.aws-role-arn }}
+          role-session-name: MplMutationTesting
+
+      - name: Use the reasons file
+        if: inputs.reasons != ''
+        env:
+          REASONS_FILE: ${{ inputs.reasons }}
+        run: echo "REASONS=$GITHUB_WORKSPACE/commons/$REASONS_FILE" >> "$GITHUB_ENV"
+
+      - name: Run the mutants
+        env:
+          MPL_REPO: ${{ github.workspace }}/library
+          LANGUAGE: ${{ inputs.language }}
+          TEST_CLASS: ${{ inputs.tests }}
+          ONLY: ${{ inputs.only }}
+          ROOTS: ${{ inputs.roots }}
+          OUT: ${{ github.workspace }}/mutation-out
+          CACHE: ${{ github.workspace }}/mutation-cache/results.json
+        run: commons/test-server-common/tools/mutation/mpl_mutation.sh
+
+      - name: Save the mutant results
+        if: always() && hashFiles('mutation-cache/results.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          key: ${{ env.RESULTS_NAME }}-cache-${{ github.run_id }}-${{ github.run_attempt }}
+          path: mutation-cache
+
+      - name: Save the Cargo registry and build directories
+        if: always() && inputs.language == 'rust-dafny'
+        uses: actions/cache/save@v4
+        with:
+          key: ${{ env.RESULTS_NAME }}-cargo-${{ runner.os }}-${{ hashFiles('library/test-server/mpl/rust-dafny-v1-server/Cargo.lock') }}-${{ github.run_id }}
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            library/test-server/mpl/rust-dafny-v1-server/target
+            mutation-out/work/target
+
+      - name: Upload the mutation results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.RESULTS_NAME }}
+          path: mutation-out/results.json
+          if-no-files-found: error
+
+      - name: Upload the logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mutation-logs-${{ inputs.library }}-${{ inputs.language }}-${{ inputs.component }}
+          path: |
+            mutation-out/logs
+            mutation-out/work/server-results.jsonl.server.*.log
+          if-no-files-found: ignore

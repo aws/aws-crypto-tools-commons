@@ -262,6 +262,7 @@ assertThat(edk).hasCiphertext(ciphertext);
 - Put `@UsesRealKms` on each test that makes a call that reaches real KMS, or on the class when all of its tests do.
   It adds the JUnit tag `real-kms`.
 - These tests need AWS credentials, and a run can pick or leave them out by that tag.
+  `TESTSERVER_EXCLUDE_TAGS=real-kms make orchestrate` leaves them out.
 - A side that fails when the keyring is created never calls KMS.
   Give it `mockKms.client()`, not a real KMS client, and do not tag the test for it.
 

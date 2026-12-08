@@ -55,6 +55,10 @@ tasks.withType<Test>().configureEach {
     )
     useJUnitPlatform {
         includeEngines("junit-jupiter")
+        // TESTSERVER_EXCLUDE_TAGS=real-kms leaves out the tests that call real KMS.
+        System.getenv("TESTSERVER_EXCLUDE_TAGS")?.split(",")?.filter { it.isNotBlank() }?.let {
+            excludeTags(*it.toTypedArray())
+        }
     }
     // Pass through the shared runner-emitted runtime configuration
     // (targets/features/featureCatalog/knownBugs/referenceImplementation).

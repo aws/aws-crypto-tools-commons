@@ -13,6 +13,10 @@
   .kind { font-size:11px; padding:0 6px; border-radius:8px; border:1px solid var(--line); color:var(--dim); white-space:nowrap; margin-right:4px; }
   .detail { margin-top:18px; }
   .list tr.sel td { background:rgba(56,139,253,.22); }
+  .list tr.reason[data-reason]:hover td { background:rgba(56,139,253,.08); }
+  .list tr.reason td:first-child { white-space:nowrap; }
+  .list tr.in > td { padding:4px 0 10px 22px; }
+  .tw { display:inline-block; width:14px; color:var(--dim); }
 </style>
 </head>
 <body>
@@ -56,7 +60,8 @@ const secs = s => s >= 3600 ? (s / 3600).toFixed(1) + " h" : s >= 60 ? (s / 60).
 const runUrl = (repo, art) => `https://github.com/${repo}/actions/runs/${art.workflow_run.id}`;
 
 // all: the toggle's pick on a PR, every mutant of the PR's runs (true) or only those on the lines it changes.
-const ui = { lib: "", lang: "", source: readSource(), all: Checks.readAll() };
+// sort: the order of the Not caught reasons, "count" or "reason". open: the reasons whose mutants show.
+const ui = { lib: "", lang: "", source: readSource(), all: Checks.readAll(), sort: "count", open: new Set() };
 // A link from another page (Checks.openCheck) can name a file and line with ?file=&line=. The detail
 // then lists every mutant of that file, whatever its result, with the ones on the line marked and
 // scrolled to, until the reader clicks anything or changes a box. The linked line can be one the PR
@@ -205,11 +210,13 @@ const resultCell = m => Checks.cellHtml({ state: STATE_OF[M.word(m.status)] || "
 // The rows on the linked line get the sel class. A file's row opens the file in the code pane, and a
 // mutant's line opens it at that line with the line's details. A table of one result, like Survive, has
 // no Result column: its title says it. A file's count shows when the table has more than one file.
+// A table under a reason has no title, and has a Note column when one of its mutants has a note.
 function mutantTable(title, mutants, repo, commit, results = false) {
   const at = f => `data-code="${esc(f)}" data-repo="${esc(repo)}" data-sha="${esc(commit || "HEAD")}"`;
-  const cols = results ? 5 : 4, files = new Set(mutants.map(m => m.file)).size;
-  let h = `<h2>${esc(title)} (${Checks.fmt(mutants.length)})</h2>`;
-  h += `<table class="list"><thead><tr><th>Line</th>${results ? "<th>Result</th>" : ""}<th>Mutation</th><th>Code</th><th>Function</th></tr></thead><tbody>`;
+  const notes = mutants.some(m => m.note);
+  const cols = (results ? 5 : 4) + (notes ? 1 : 0), files = new Set(mutants.map(m => m.file)).size;
+  let h = title ? `<h2>${esc(title)} (${Checks.fmt(mutants.length)})</h2>` : "";
+  h += `<table class="list"><thead><tr><th>Line</th>${results ? "<th>Result</th>" : ""}<th>Mutation</th><th>Code</th><th>Function</th>${notes ? "<th>Note</th>" : ""}</tr></thead><tbody>`;
   let file = null;
   for (const m of [...mutants].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line)) {
     if (m.file !== file) {
@@ -220,7 +227,38 @@ function mutantTable(title, mutants, repo, commit, results = false) {
     const sel = deep && m.file === deep.file && m.line === deep.line;
     h += `<tr${sel ? ` class="sel"` : ""}><td class="n"><a ${at(m.file)} data-line="${m.line}" data-line-open>${Checks.fmt(m.line)}</a></td>${results ? resultCell(m) : ""}`
       + `<td><span class="kind">${esc(m.kind || "")}</span>${esc(m.description || "")}</td>`
-      + `<td class="code">${esc(m.source_line || "")}</td><td class="mono">${esc(m.function || "")}</td></tr>`;
+      + `<td class="code">${esc(m.source_line || "")}</td><td class="mono">${esc(m.function || "")}</td>${notes ? `<td>${esc(m.note || "")}</td>` : ""}</tr>`;
+  }
+  return h + `</tbody></table>`;
+}
+
+// The not caught mutants of a run that has reasons (M.byReason): a row per reason with its count, and a
+// click on a row shows its mutants. No reason yet always shows, so a count of 0 says each one has a reason.
+// Stale entries show only when there are some.
+function reasonsHtml(view, repo, commit) {
+  const sortTh = (key, name) => `<th data-sort="${key}"${ui.sort === key ? ` class="on"` : ""} title="Sort">${name}${ui.sort === key ? " ▾" : ""}</th>`;
+  const row = (key, title, why, n, inner) => {
+    const open = n && ui.open.has(key);
+    return `<tr class="reason"${n ? ` data-reason="${esc(key)}"` : ""}><td>${n ? `<span class="tw">${open ? "▾" : "▸"}</span>` : `<span class="tw"></span>`}${esc(title)}</td>`
+      + `<td>${esc(why)}</td><td class="n">${Checks.fmt(n)}</td></tr>`
+      + (open ? `<tr class="in"><td colspan="3">${inner()}</td></tr>` : "");
+  };
+  let h = `<h2>Not caught: ${Checks.fmt(view.notCaught)}</h2><table class="list"><thead><tr>${sortTh("reason", "Reason")}<th>Why</th>${sortTh("count", "Mutants")}</tr></thead><tbody>`;
+  h += row("none:", "No reason yet", "", view.none.length, () => mutantTable("", view.none, repo, commit, true));
+  // A reason whose mutants are all caught now shows under the stale entries instead.
+  for (const g of view.groups.filter(g => g.mutants.length)) h += row("reason:" + g.title, g.title, g.why, g.mutants.length, () => mutantTable("", g.mutants, repo, commit, true));
+  if (view.stale.length) h += row("stale:", "Listed, but now caught or gone", "The reasons file lists these mutants, but this run caught them or no longer makes them.",
+    view.stale.length, () => staleTable(view.stale, repo, commit));
+  return h + `</tbody></table>`;
+}
+// A stale entry's line opens in the code pane only when its mutant is still there, caught.
+function staleTable(stale, repo, commit) {
+  const at = f => `data-code="${esc(f)}" data-repo="${esc(repo)}" data-sha="${esc(commit || "HEAD")}"`;
+  let h = `<table class="list"><thead><tr><th>File</th><th>Line</th><th>Now</th><th>Mutation</th><th>Function</th><th>Reason</th></tr></thead><tbody>`;
+  for (const e of stale) {
+    const line = e.now === "caught" ? `<a ${at(e.file)} data-line="${e.line}" data-line-open>${Checks.fmt(e.line)}</a>` : Checks.fmt(e.line);
+    h += `<tr><td class="path">${esc(e.file)}</td><td class="n">${line}</td>${Checks.cellHtml({ state: e.now === "caught" ? "pass" : "zero", text: e.now })}`
+      + `<td>${esc(e.change)}</td><td class="mono">${esc(e.method || "")}</td><td>${esc(e.reason)}</td></tr>`;
   }
   return h + `</tbody></table>`;
 }
@@ -235,13 +273,15 @@ function partHtml(repo, { art, results }) {
   const order = ["caught", "survive", "unviable", "not covered"];
   const words = Object.keys(byWord).sort((a, b) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99));
   const tally = words.map(w => `${Checks.fmt(byWord[w])} ${esc(w)}`).join(" · ");
-  let h = `<p class="dim">${Checks.plural(mutants.length, "mutant")}${tally ? ": " + tally : ""}</p>`;
+  const view = M.byReason(results, ui.sort);
+  let h = `<p class="dim">${view && view.name ? `${esc(view.name)}: ` : ""}${Checks.plural(mutants.length, "mutant")}${tally ? ": " + tally : ""}</p>`;
   if (s.seconds !== undefined && Object.keys(s.phases || {}).length) {
     h += `<details class="steps"><summary>Took ${secs(s.seconds)}</summary><table class="list fit"><thead><tr><th>Step</th><th>Time</th></tr></thead><tbody>`;
     for (const [phase, t] of Object.entries(s.phases)) h += `<tr><td>${esc(phase)}</td><td class="n">${secs(t)}</td></tr>`;
     h += `</tbody></table></details>`;
   }
   const commit = s.commit || art.workflow_run.head_sha;
+  for (const [file, text] of Object.entries(results.sources || {})) window.CodePane.addText(repo, commit, file, text);
   const survive = mutants.filter(m => m.status === "survived");
   const uncovered = mutants.filter(m => m.status === "not_covered");
   if (deep) {
@@ -249,6 +289,7 @@ function partHtml(repo, { art, results }) {
     return h + (inFile.length ? mutantTable("Mutants in this file", inFile, repo, commit, true)
       : `<div class="note">This run made no mutants in ${esc(deep.file)}.</div>`);
   }
+  if (view) return h + reasonsHtml(view, repo, commit);
   if (survive.length) h += mutantTable("Survive", survive, repo, commit);
   if (uncovered.length) h += mutantTable("Not covered", uncovered, repo, commit);
   return h;
@@ -311,6 +352,16 @@ Checks.gridClicks($("grid"), {
   pickLib: l => pick(l, ui.lang),
   // A cell of the check's row sets both boxes, so the grid shows that one cell and its detail.
   cell: td => pick(td.dataset.lib, td.dataset.lang),
+});
+// A reason's row shows or hides its mutants, and a sortable head sorts the reasons.
+$("detail").addEventListener("click", e => {
+  const th = e.target.closest("th[data-sort]");
+  if (th) { ui.sort = th.dataset.sort; draw(); return; }
+  const tr = e.target.closest("tr[data-reason]");
+  if (!tr) return;
+  const key = tr.dataset.reason;
+  ui.open.has(key) ? ui.open.delete(key) : ui.open.add(key);
+  draw();
 });
 $("toggle").addEventListener("click", e => {
   const t = e.target.closest('[data-toggle="all"]');
