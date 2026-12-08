@@ -267,15 +267,16 @@ public final class GoLaunchPlan implements Launcher {
     }
 
     /**
-     * {@code go build -buildvcs=false -cover -coverpkg=<module>/...,... -o
+     * {@code go build -buildvcs=false -cover -covermode=atomic -coverpkg=<module>/...,... -o
      * esdk-test-server .}: counts the statements of every package of
-     * {@code modules}. The server's own module must be one of them, since a
+     * {@code modules}. Atomic counters let the server zero them between tests
+     * for per-test coverage. The server's own module must be one of them, since a
      * binary whose main package is not instrumented writes no counters.
      */
     static List<String> coverageBuildCommand(String go, String serverBinaryName,
             Collection<String> modules) {
         String coverpkg = String.join(",", modules.stream().map(m -> m + "/...").toList());
-        return List.of(go, "build", "-buildvcs=false", "-cover", "-coverpkg=" + coverpkg,
+        return List.of(go, "build", "-buildvcs=false", "-cover", "-covermode=atomic", "-coverpkg=" + coverpkg,
             "-o", serverBinaryName, ".");
     }
 

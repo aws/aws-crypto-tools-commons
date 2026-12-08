@@ -1,6 +1,10 @@
 import unittest
 
-from reasons import join
+import json
+import os
+import tempfile
+
+from reasons import join, load
 
 FILE = "src/Keyring.java"
 
@@ -40,6 +44,20 @@ class JoinTest(unittest.TestCase):
         self.assertEqual(["reason" in m for m in one["mutants"]], [True, False])
         two = join(results, reasons((10, "negated conditional"), (10, "negated conditional")))
         self.assertEqual(["reason" in m for m in two["mutants"]], [True, True])
+
+
+class LoadTest(unittest.TestCase):
+    def test_each_language_gets_only_its_own_reasons(self):
+        data = {"component": "keyring", "languages": {
+            "java": reasons((10, "negated conditional")),
+            "rust-dafny": {"reasons": []}}}
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "reasons.json")
+            with open(path, "w") as f:
+                json.dump(data, f)
+            self.assertEqual(len(load(path, "java")["reasons"]), 1)
+            self.assertEqual(load(path, "rust-dafny")["reasons"], [])
+            self.assertEqual(load(path, "go")["reasons"], [])
 
 
 if __name__ == "__main__":
