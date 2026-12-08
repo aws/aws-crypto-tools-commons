@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Mutation testing of the MPL's Dafny-generated Rust or Go against one commons MPL test class,
+# Mutation testing of the MPL's Dafny-generated Rust, Go or Python against one commons MPL test class,
 # run by hand or in CI. Java has its own script, mpl_java_mutation.sh.
 #
 # Usage:
@@ -13,19 +13,26 @@
 #   ROOTS='AwsKmsKeyring.*,AwsCryptographyMaterialProvidersOperations.CompanionStruct_Default___.CreateAwsKmsKeyring' \
 #   test-server-common/tools/mutation/mpl_mutation.sh
 #
+#   MPL_REPO=<MPL checkout> LANGUAGE=python TEST_CLASS=AwsKmsKeyringTest \
+#   ONLY=AwsKmsKeyring,AwsArnParsing,AwsKmsUtils \
+#   ROOTS='AwsKmsKeyring.*,AwsCryptographyMaterialProvidersOperations.default__.CreateAwsKmsKeyring' \
+#   test-server-common/tools/mutation/mpl_mutation.sh
+#
 # The MPL commits its generated Rust under releases/rust/mpl and its generated Go under
-# releases/go/mpl, so nothing is transpiled. This runs the test class once against a coverage build
+# releases/go/mpl, so those are not transpiled. The coverage pass transpiles the Python from Dafny,
+# which needs dafny, black and docformatter on PATH. This runs the test class once against a coverage build
 # of the language's server to record which library lines each test runs, then runs those tests
 # against each mutant of the ONLY modules or packages.
 # It uses the commons checkout that holds this script, and the MPL checkout as they are: it fetches nothing.
 #
 # Settings (environment variables):
 #   MPL_REPO      required: the MPL checkout
-#   LANGUAGE      rust-dafny or go (required)
+#   LANGUAGE      rust-dafny, go or python (required)
 #   TEST_CLASS    the commons MPL test class, a JUnit filter (default AwsKmsKeyringTest)
 #   ONLY          required: rust-dafny: the Rust modules of implementation_from_dafny.rs (rust_scope.py --only);
-#                 go: the package directories under releases/go/mpl (go-mutant-schemata --only)
-#   ROOTS         mutate only the functions these can call (rust_scope.py or go-mutant-schemata --roots)
+#                 go: the package directories under releases/go/mpl (go-mutant-schemata --only);
+#                 python: the generated modules (py-schemata.py --only)
+#   ROOTS         mutate only the functions these can call (rust_scope.py, go-mutant-schemata or py-schemata.py --roots)
 #   REASONS       the reasons that no test catches some mutants (see reasons.py)
 #   OUT           where results.json and the logs go (default ./mutation-out)
 #   SERVERS       mutated servers to run at once (default: 4)
@@ -38,7 +45,7 @@ set -euo pipefail
 COMMONS=$(cd "$(dirname "$0")/../../.." && pwd)
 TOOLS_DIR=$COMMONS/test-server-common/tools
 : "${MPL_REPO:?set MPL_REPO to the MPL checkout}"
-: "${LANGUAGE:?set LANGUAGE to rust-dafny or go}"
+: "${LANGUAGE:?set LANGUAGE to rust-dafny, go or python}"
 : "${ONLY:?set ONLY to the modules or packages to mutate}"
 MPL_REPO=$(cd "$MPL_REPO" && pwd)
 TEST_CLASS=${TEST_CLASS:-AwsKmsKeyringTest}
@@ -52,15 +59,23 @@ GO_SKIP_METHODS='New_.*|Equals|EqualsGeneric|String|Type_.*|Default|ParentTraits
 case "$LANGUAGE" in
   rust-dafny)
     LIBRARY_DIR=releases/rust/mpl
+    KEY_DIRS=(releases/rust/mpl)
     GENERATED=releases/rust/mpl/src/implementation_from_dafny.rs
     SERVER=test-server/mpl/rust-dafny-v1-server:mpl-test-server
     ;;
   go)
     LIBRARY_DIR=releases/go/mpl
+    KEY_DIRS=(releases/go/mpl)
     SERVER=test-server/mpl/go-v1-server:mpl-go-mutant-server
     ;;
+  python)
+    # Transpiled by the coverage pass, so git doesn't track it: the key reads the Dafny it comes from.
+    LIBRARY_DIR=AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated
+    KEY_DIRS=(AwsCryptographicMaterialProviders StandardLibrary ComAmazonawsKms ComAmazonawsDynamodb AwsCryptographyPrimitives)
+    SERVER=test-server/mpl/python-v1-server:mpl_test_server
+    ;;
   *)
-    echo "LANGUAGE must be rust-dafny or go, not $LANGUAGE" >&2
+    echo "LANGUAGE must be rust-dafny, go or python, not $LANGUAGE" >&2
     exit 2
     ;;
 esac
@@ -82,7 +97,7 @@ export GRADLE_OPTS=-Dorg.gradle.daemon=false
 COVERAGE=$OUT/coverage/test-server
 # The coverage pass depends on the generated library and its server, the commons tests and orchestrator,
 # and these settings.
-COVERAGE_KEY=$("$TOOLS_DIR/mutation/source_key.sh" "$MPL_REPO" "$LIBRARY_DIR" "${SERVER%%:*}")-$(
+COVERAGE_KEY=$("$TOOLS_DIR/mutation/source_key.sh" "$MPL_REPO" "${KEY_DIRS[@]}" "${SERVER%%:*}")-$(
   "$TOOLS_DIR/mutation/source_key.sh" "$COMMONS" mpl/test-server test-server-common \
   ':(exclude)test-server-common/tools/mutation')-$(
   printf '%s\n' "$TEST_CLASS" "$(env | grep '^TESTSERVER_' | sort || true)" "$(env | grep -o '^AWS_[A-Z_]*' | sort || true)" \
