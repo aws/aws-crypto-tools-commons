@@ -109,7 +109,7 @@ jobs:
 
       # JDK 21 last so it owns JAVA_HOME (the orchestrator).
       - name: Set up JDK 17 for smithy-dafny
-        if: inputs.language == 'python' || inputs.language == 'net'
+        if: inputs.language == 'python'
         uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -187,10 +187,10 @@ jobs:
         run: python -m pip install black==25.1 docformatter==1.7.7
 
       - name: Install the smithy-dafny codegen dependencies
-        # The Python and C# transpile runs the smithy-dafny codegen, which needs these in the local
+        # The Python transpile runs the smithy-dafny codegen, which needs these in the local
         # Maven repository. The Makefile splices the codegen's `gradlew -q` output into the dafny
         # command line, so the Gradle download happens here and not there.
-        if: inputs.language == 'python' || inputs.language == 'net'
+        if: inputs.language == 'python'
         run: |
           set -euo pipefail
           git -C library submodule update --init --recursive --depth 1 --jobs 8 libraries smithy-dafny
