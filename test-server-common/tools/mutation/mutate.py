@@ -580,11 +580,14 @@ def untracked_hash(repo, crates):
     if LANGUAGE["name"] not in ("python", "net"):
         return ""
     digest = hashlib.sha256()
+    # Dafny writes its command line, with the checkout's absolute path, into the generated code,
+    # and each CI job checks out to a different directory.
+    root = os.path.abspath(repo).encode()
     for crate in crates:
         for path in tracked_sources(repo, crate):
             digest.update(path.encode() + b"\0")
             with open(os.path.join(repo, path), "rb") as f:
-                digest.update(hashlib.sha256(f.read()).digest())
+                digest.update(hashlib.sha256(f.read().replace(root, b"<checkout>")).digest())
     return digest.hexdigest()
 
 
