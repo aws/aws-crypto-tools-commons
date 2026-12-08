@@ -482,6 +482,24 @@ def tree_hash(repo, paths):
     return digest.hexdigest()
 
 
+def tool_hash():
+    """A hash of this script and the language's mutant writer and switch."""
+    digest = hashlib.sha256()
+    if LANGUAGE["name"] == "go":
+        parts = [GO_SCHEMATA_DIR, GO_CONTROL_DIR]
+    else:
+        parts = [os.path.join(SCHEMATA_DIR, "src"), os.path.join(HERE, "rust-control", "src")]
+    files = [os.path.abspath(__file__)]
+    for directory in parts:
+        for parent, _, names in os.walk(directory):
+            files += [os.path.join(parent, name) for name in names if name.endswith((".go", ".rs", ".mod", ".toml"))]
+    for path in sorted(files):
+        digest.update(os.path.relpath(path, HERE).encode() + b"\0")
+        with open(path, "rb") as f:
+            digest.update(hashlib.sha256(f.read()).digest())
+    return digest.hexdigest()
+
+
 def mutant_key(mutant, code_hash):
     described = "%s:%d:%d:%s:%s" % (mutant["file"], mutant["line"], mutant["column"], mutant["kind"], mutant["description"])
     return hashlib.sha256((described + "\0" + code_hash).encode()).hexdigest()
@@ -561,7 +579,8 @@ def main():
                                 os.path.join(args.work, "mutants.json"))
     mutants, skipped_by_rule = written["mutants"], written["skipped"]
 
-    code_hash = hashlib.sha256((tree_hash(args.repo, args.crates + [CONTROL_CRATE, server_dir])
+    # A change to the tool that writes the mutants can change which code a mutant's id switches on.
+    code_hash = hashlib.sha256((tool_hash() + tree_hash(args.repo, args.crates + [CONTROL_CRATE, server_dir])
                                 + (tree_hash(args.control_crate, ["."]) if args.control_crate else "")
                                 + "".join(tree_hash(directory, ["."]) for directory in args.tests_source)).encode()).hexdigest()
     # cache: results by mutant and exact code. killers: the test that last killed a mutant
