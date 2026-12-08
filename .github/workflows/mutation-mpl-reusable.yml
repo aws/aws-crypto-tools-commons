@@ -107,6 +107,14 @@ jobs:
           ref: ${{ steps.refs.outputs.commons_ref }}
           path: commons
 
+      # JDK 21 last so it owns JAVA_HOME (the orchestrator).
+      - name: Set up JDK 17 for smithy-dafny
+        if: inputs.language == 'python' || inputs.language == 'net'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
       - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
@@ -177,6 +185,17 @@ jobs:
       - name: Install the Python formatters the Dafny Python transpile runs
         if: inputs.language == 'python'
         run: python -m pip install black==25.1 docformatter==1.7.7
+
+      - name: Install the smithy-dafny codegen dependencies
+        # The Python and C# transpile runs the smithy-dafny codegen, which needs these in the local
+        # Maven repository. The Makefile splices the codegen's `gradlew -q` output into the dafny
+        # command line, so the Gradle download happens here and not there.
+        if: inputs.language == 'python' || inputs.language == 'net'
+        run: |
+          set -euo pipefail
+          git -C library submodule update --init --recursive --depth 1 --jobs 8 libraries smithy-dafny
+          JAVA_HOME="$JAVA_HOME_17_X64" make -C library/smithy-dafny mvn_local_deploy_polymorph_dependencies
+          (cd library/smithy-dafny/codegen && JAVA_HOME="$JAVA_HOME_17_X64" ./gradlew --version)
 
       - name: Install dotnet-coverage
         # The .NET server runs under dotnet-coverage, which records which lines each test runs.
