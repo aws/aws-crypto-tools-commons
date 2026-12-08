@@ -151,6 +151,7 @@ static class Scope
         if (o.Roots.Count == 0) return all.Where(Keep).ToList();
         var universe = all.Where(InOnly).ToList();
         var namespaces = all.Select(m => m.Namespace).ToHashSet();
+        var classes = all.Select(m => m.Class).ToHashSet();
         var queue = new Stack<Method>();
         foreach (var root in o.Roots)
         {
@@ -169,8 +170,12 @@ static class Scope
             if (!reached.Add(m)) continue;
             foreach (var (path, name) in m.Calls)
             {
-                var targets = universe.Where(t => t.Name == name).ToList();
                 var ns = path.FirstOrDefault(p => namespaces.Contains(p));
+                // `UTF8.ValidUTF8Bytes._Is(` calls a namespace or class outside these files. Dafny's
+                // locals, the other receivers, start with `_` or a lower-case letter.
+                if (ns == null && path.Count > 0 && path[0].Length > 0 && char.IsUpper(path[0][0])
+                    && !classes.Contains(path[0])) continue;
+                var targets = universe.Where(t => t.Name == name).ToList();
                 if (ns != null) targets = targets.Where(t => t.Namespace == ns).ToList();
                 else if (targets.Any(t => t.Namespace == m.Namespace)) targets = targets.Where(t => t.Namespace == m.Namespace).ToList();
                 var owner = path.Count > 0 ? path[^1] : null;

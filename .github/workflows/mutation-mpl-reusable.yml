@@ -1,4 +1,4 @@
-# Mutation testing of the MPL's Dafny-generated Rust or Go against the shared test server Tests,
+# Mutation testing of the MPL's Dafny-generated Rust, Go, Python or C# against the shared test server Tests,
 # callable by the MPL repository. Java has mutation-java-reusable.yml.
 #
 # A mutant is a small change to the library, such as `<` turned into `<=`.
@@ -28,7 +28,7 @@ on:
         type: string
         default: mpl
       language:
-        description: rust-dafny or go.
+        description: rust-dafny, go, python or net.
         type: string
         required: true
       commons-ref:
@@ -48,7 +48,7 @@ on:
         type: string
         required: true
       only:
-        description: The Rust modules of implementation_from_dafny.rs, or the Go package directories under releases/go/mpl, to mutate (mpl_mutation.sh ONLY).
+        description: The modules, packages or namespaces to mutate (mpl_mutation.sh ONLY).
         type: string
         required: true
       roots:
@@ -139,6 +139,45 @@ jobs:
             ~/.cargo/git
             library/test-server/mpl/rust-dafny-v1-server/target
             mutation-out/work/target
+
+      # Python and C# are transpiled from Dafny by the coverage pass, which needs Dafny and .NET.
+      - name: Set up .NET for Dafny and the .NET server
+        if: inputs.language == 'python' || inputs.language == 'net'
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Install Dafny
+        if: inputs.language == 'python' || inputs.language == 'net'
+        env:
+          # The dafnyVersion in the MPL's project.properties.
+          DAFNY_VERSION: 4.9.0
+        run: |
+          dotnet tool install --global dafny --version "$DAFNY_VERSION"
+          echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
+          # smithy-dafny passes LANG=<language> to make, and Dafny (.NET) crashes reading that locale.
+          echo "LC_ALL=C.UTF-8" >> "$GITHUB_ENV"
+          echo "DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1" >> "$GITHUB_ENV"
+
+      - name: Set up Python
+        if: inputs.language == 'python'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install the Python formatters the Dafny Python transpile runs
+        if: inputs.language == 'python'
+        run: python -m pip install black==25.1 docformatter==1.7.7
+
+      - name: Install dotnet-coverage
+        # The .NET server runs under dotnet-coverage, which records which lines each test runs.
+        if: inputs.language == 'net'
+        run: |
+          dir="$RUNNER_TEMP/dotnet-coverage"
+          dotnet tool install dotnet-coverage --version 18.12.0 --tool-path "$dir"
+          echo "TESTSERVER_DOTNET_COVERAGE=$dir/dotnet-coverage" >> "$GITHUB_ENV"
+          echo "DOTNET_COVERAGE_TELEMETRY_OPTOUT=1" >> "$GITHUB_ENV"
+          echo "DOTNET_COVERAGE_NOLOGO=1" >> "$GITHUB_ENV"
 
       - name: Restore the saved mutant results
         uses: actions/cache/restore@v4
