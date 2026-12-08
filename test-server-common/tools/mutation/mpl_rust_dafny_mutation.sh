@@ -41,6 +41,7 @@ GENERATED=releases/rust/mpl/src/implementation_from_dafny.rs
 SERVER=test-server/mpl/rust-dafny-v1-server
 
 mkdir -p "$OUT/logs"
+if [ -n "$CACHE" ]; then mkdir -p "$(dirname "$CACHE")"; fi
 log() { echo "[mpl_rust_dafny_mutation] $*"; }
 
 # The coverage build needs a nightly compiler for branch coverage (RustLaunchPlan.COVERAGE_RUSTFLAGS),

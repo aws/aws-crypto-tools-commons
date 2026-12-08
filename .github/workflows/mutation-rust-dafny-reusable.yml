@@ -1,0 +1,201 @@
+# Mutation testing of the MPL's Dafny-generated Rust against the shared test server Tests,
+# callable by the MPL repository.
+#
+# A mutant is a small change to the library, such as `<` turned into `<=`.
+# This job records which Tests run which library lines, builds every mutant
+# into one copy of the rust-dafny server, and runs the Tests that reach each
+# mutant's line with that mutant on.
+# test-server-common/tools/mutation/mpl_rust_dafny_mutation.sh runs the same steps by hand.
+#
+# It uploads mutation-results-<library>-rust-dafny-<component> (results.json)
+# for the dashboard's Mutation testing page. It only reports.
+#
+# Saved in the GitHub Actions cache, so a run with nothing changed skips the work:
+#   - the Cargo registry and the coverage and mutant build directories
+#   - each mutant's result (mutate.py --cache), restored from the newest earlier run
+
+name: Rust (Dafny) test server mutation testing
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: Runner label.
+        type: string
+        default: ubuntu-latest
+      library:
+        description: The library, for example mpl. It names the results.
+        type: string
+        default: mpl
+      commons-ref:
+        description: The aws-crypto-tools-commons ref whose Tests and tools run, unless a Test-Server-Override line names another.
+        type: string
+        default: main
+      aws-role-arn:
+        description: Role for the Tests that call AWS KMS. Those Tests fail without it and are left out.
+        type: string
+        default: ""
+      component:
+        description: The component these mutants belong to, for example aws-kms-keyring. It names the results.
+        type: string
+        required: true
+      tests:
+        description: The commons Test class that tests the component, a JUnit filter such as AwsKmsKeyringTest.
+        type: string
+        required: true
+      only:
+        description: The Rust modules of implementation_from_dafny.rs to mutate (rust_scope.py --only).
+        type: string
+        required: true
+      roots:
+        description: Mutate only functions that these can call (rust_scope.py --roots).
+        type: string
+        default: ""
+      reasons:
+        description: A reasons file in commons, such as mpl/test-server/config/mutation-reasons/aws-kms-keyring.json.
+        type: string
+        default: ""
+
+jobs:
+  mutation:
+    name: ${{ inputs.library }} rust-dafny ${{ inputs.component }} mutation testing
+    runs-on: ${{ inputs.runner }}
+    permissions:
+      contents: read
+      id-token: write
+      # The resolve script reads this pull request's Test-Server-Override lines.
+      pull-requests: read
+    env:
+      LIBRARY: ${{ github.workspace }}/library
+      GRADLE_OPTS: -Dorg.gradle.daemon=false
+      CARGO_INCREMENTAL: "0"
+      # The coverage build's branch coverage needs a nightly compiler, the one the test server CI uses.
+      RUSTUP_TOOLCHAIN: nightly-2026-10-26
+      RESULTS_NAME: mutation-results-${{ inputs.library }}-rust-dafny-${{ inputs.component }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: library
+
+      - name: Check out the resolve script
+        uses: actions/checkout@v6
+        with:
+          repository: aws/aws-crypto-tools-commons
+          ref: ${{ inputs.commons-ref }}
+          sparse-checkout: .github/scripts
+          path: resolve
+
+      - name: Resolve the commons ref, Test-Server-Override lines included
+        id: refs
+        env:
+          REPOSITORY: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_REF: ${{ github.head_ref }}
+          EVENT_BODY: ${{ github.event.pull_request.body }}
+          INPUT_COMMONS_REF: ${{ inputs.commons-ref }}
+          GH_TOKEN: ${{ github.token }}
+        run: resolve/.github/scripts/resolve-test-server-refs.sh resolve
+
+      - uses: actions/checkout@v6
+        with:
+          repository: aws/aws-crypto-tools-commons
+          ref: ${{ steps.refs.outputs.commons_ref }}
+          path: commons
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Go (aws-lc-sys native builds)
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+          cache: false
+
+      - name: Set up the Rust toolchain
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component llvm-tools-preview
+          rustup toolchain install stable --profile minimal
+
+      - name: Restore the Cargo registry and build directories
+        uses: actions/cache/restore@v4
+        with:
+          key: ${{ env.RESULTS_NAME }}-cargo-${{ runner.os }}-${{ hashFiles('library/test-server/mpl/rust-dafny-v1-server/Cargo.lock') }}-${{ github.run_id }}
+          restore-keys: |
+            ${{ env.RESULTS_NAME }}-cargo-${{ runner.os }}-${{ hashFiles('library/test-server/mpl/rust-dafny-v1-server/Cargo.lock') }}-
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            library/test-server/mpl/rust-dafny-v1-server/target
+            mutation-out/work/target
+
+      - name: Restore the saved mutant results
+        uses: actions/cache/restore@v4
+        with:
+          key: ${{ env.RESULTS_NAME }}-cache-${{ github.run_id }}-${{ github.run_attempt }}
+          # The newest earlier run's results.
+          restore-keys: ${{ env.RESULTS_NAME }}-cache-
+          path: mutation-cache
+
+      - name: Configure AWS credentials
+        if: inputs.aws-role-arn != ''
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          aws-region: us-west-2
+          role-to-assume: ${{ inputs.aws-role-arn }}
+          role-session-name: RustDafnyMutationTesting
+
+      - name: Use the reasons file
+        if: inputs.reasons != ''
+        env:
+          REASONS_FILE: ${{ inputs.reasons }}
+        run: echo "REASONS=$GITHUB_WORKSPACE/commons/$REASONS_FILE" >> "$GITHUB_ENV"
+
+      - name: Run the mutants
+        env:
+          MPL_REPO: ${{ github.workspace }}/library
+          TEST_CLASS: ${{ inputs.tests }}
+          ONLY: ${{ inputs.only }}
+          ROOTS: ${{ inputs.roots }}
+          OUT: ${{ github.workspace }}/mutation-out
+          CACHE: ${{ github.workspace }}/mutation-cache/results.json
+        run: commons/test-server-common/tools/mutation/mpl_rust_dafny_mutation.sh
+
+      - name: Save the mutant results
+        if: always() && hashFiles('mutation-cache/results.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          key: ${{ env.RESULTS_NAME }}-cache-${{ github.run_id }}-${{ github.run_attempt }}
+          path: mutation-cache
+
+      - name: Save the Cargo registry and build directories
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          key: ${{ env.RESULTS_NAME }}-cargo-${{ runner.os }}-${{ hashFiles('library/test-server/mpl/rust-dafny-v1-server/Cargo.lock') }}-${{ github.run_id }}
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            library/test-server/mpl/rust-dafny-v1-server/target
+            mutation-out/work/target
+
+      - name: Upload the mutation results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.RESULTS_NAME }}
+          path: mutation-out/results.json
+          if-no-files-found: error
+
+      - name: Upload the logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mutation-logs-${{ inputs.library }}-rust-dafny-${{ inputs.component }}
+          path: |
+            mutation-out/logs
+            mutation-out/work/server-results.jsonl.server.*.log
+          if-no-files-found: ignore
