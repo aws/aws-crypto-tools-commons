@@ -701,6 +701,284 @@
           ]
         }
       ]
+    },
+    "go": {
+      "reasons": [
+        {
+          "title": "An earlier check already makes sure this passes",
+          "why": "Earlier code, or a Dafny proof, rules out the failure that this check looks for, so breaking the check changes nothing.",
+          "mutants": [
+            {
+              "file": "releases/go/mpl/AwsArnParsing/AwsArnParsing.go",
+              "line": 647,
+              "change": "replace < with <=",
+              "method": "Valid",
+              "note": "ParseAwsKmsArn already checks each part of the ARN before Valid runs."
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsKeyring/AwsKmsKeyring.go",
+              "line": 319,
+              "change": "replace the condition with false",
+              "method": "OnEncrypt_k",
+              "note": "The key ARN was already checked to be ASCII, so encoding it as UTF-8 can't fail."
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsKeyring/AwsKmsKeyring.go",
+              "line": 328,
+              "change": "replace < with <=",
+              "method": "OnEncrypt_k",
+              "note": "A KMS key ARN is at most 2048 characters, so the provider info is always under 65535 bytes."
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsKeyring/AwsKmsKeyring.go",
+              "line": 329,
+              "change": "replace the condition with false",
+              "method": "OnEncrypt_k",
+              "note": "Runs only when the length check above fails."
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsKeyring/AwsKmsKeyring.go",
+              "line": 340,
+              "change": "replace the condition with false",
+              "method": "OnEncrypt_k",
+              "note": "Dafny proves that the keyring adds a valid data key to the materials."
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsKeyring/AwsKmsKeyring.go",
+              "line": 353,
+              "change": "replace the condition with false",
+              "method": "OnEncrypt_k",
+              "note": "Dafny proves that the keyring adds a valid encrypted data key to the materials."
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsKeyring/AwsKmsKeyring.go",
+              "line": 413,
+              "change": "replace the condition with false",
+              "method": "OnDecrypt_k",
+              "note": "Building the message for no matching encrypted data key can't fail."
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsKeyring/AwsKmsKeyring.go",
+              "line": 557,
+              "change": "replace the condition with false",
+              "method": "Invoke",
+              "note": "The check above already rejects provider info that is not UTF-8, so decoding it can't fail."
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsKeyring/AwsKmsKeyring.go",
+              "line": 688,
+              "change": "replace the condition with false",
+              "method": "Invoke",
+              "note": "Dafny proves that the decryption materials the keyring builds are valid."
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsKeyring/AwsKmsKeyring.go",
+              "line": 1318,
+              "change": "replace the condition with false",
+              "method": "Invoke",
+              "note": "The data key length comes from the algorithm suite, which is always valid for KMS Encrypt."
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsUtils/AwsKmsUtils.go",
+              "line": 277,
+              "change": "replace < with <=",
+              "method": "ValidateKmsKeyId",
+              "note": "ParseAwsKmsIdentifier already rejects an empty key ID."
+            }
+          ]
+        },
+        {
+          "title": "Encryption context is always valid UTF-8",
+          "why": "The MPL's encryption context type is map<Utf8Bytes, Utf8Bytes>, and Utf8Bytes is ValidUTF8Bytes, so decoding it never fails.",
+          "mutants": [
+            {
+              "file": "releases/go/mpl/AwsKmsKeyring/AwsKmsKeyring.go",
+              "line": 270,
+              "change": "replace the condition with false",
+              "method": "OnEncrypt_k"
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsKeyring/AwsKmsKeyring.go",
+              "line": 1005,
+              "change": "replace the condition with false",
+              "method": "Invoke"
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsKeyring/AwsKmsKeyring.go",
+              "line": 1146,
+              "change": "replace the condition with false",
+              "method": "Invoke"
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsKeyring/AwsKmsKeyring.go",
+              "line": 1308,
+              "change": "replace the condition with false",
+              "method": "Invoke"
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsUtils/AwsKmsUtils.go",
+              "line": 181,
+              "change": "replace the condition with true",
+              "method": "StringifyEncryptionContext",
+              "note": "Every key of the encryption context is valid UTF-8, so the filter keeps every key."
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsUtils/AwsKmsUtils.go",
+              "line": 190,
+              "change": "replace the condition with false",
+              "method": "StringifyEncryptionContext"
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsUtils/AwsKmsUtils.go",
+              "line": 237,
+              "change": "replace the condition with false",
+              "method": "StringifyEncryptionContextPair"
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsUtils/AwsKmsUtils.go",
+              "line": 248,
+              "change": "replace the condition with false",
+              "method": "StringifyEncryptionContextPair"
+            }
+          ]
+        },
+        {
+          "title": "Decoded encryption context keys are always unique",
+          "why": "UTF-8 decoding never turns two different byte strings into the same string, so this check never fails.",
+          "mutants": [
+            {
+              "file": "releases/go/mpl/AwsKmsUtils/AwsKmsUtils.go",
+              "line": 203,
+              "change": "replace && with ||",
+              "method": "StringifyEncryptionContext"
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsUtils/AwsKmsUtils.go",
+              "line": 203,
+              "change": "delete !",
+              "method": "StringifyEncryptionContext"
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsUtils/AwsKmsUtils.go",
+              "line": 203,
+              "change": "delete !",
+              "method": "StringifyEncryptionContext"
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsUtils/AwsKmsUtils.go",
+              "line": 207,
+              "change": "replace the condition with false",
+              "method": "StringifyEncryptionContext"
+            }
+          ]
+        },
+        {
+          "title": "Same result either way",
+          "why": "Skipping the shortcut for an empty encryption context still returns an empty map.",
+          "mutants": [
+            {
+              "file": "releases/go/mpl/AwsKmsUtils/AwsKmsUtils.go",
+              "line": 168,
+              "change": "replace the condition with false",
+              "method": "StringifyEncryptionContext"
+            }
+          ]
+        },
+        {
+          "title": "This check is always true where it runs",
+          "why": "Dafny writes some checks into the generated code that are always true where they run, so breaking them changes nothing.",
+          "mutants": [
+            {
+              "file": "releases/go/mpl/AwsKmsKeyring/AwsKmsKeyring.go",
+              "line": 349,
+              "change": "replace the condition with true",
+              "method": "OnEncrypt_k",
+              "note": "The wrap output is either GenerateAndWrap or WrapOnly, so in this else branch it is always WrapOnly."
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsUtils/AwsKmsUtils.go",
+              "line": 182,
+              "change": "replace the condition with true",
+              "method": "StringifyEncryptionContext",
+              "note": "Each key comes from the map's own keys, so it is always in them."
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsUtils/AwsKmsUtils.go",
+              "line": 220,
+              "change": "replace the condition with true",
+              "method": "StringifyEncryptionContext",
+              "note": "Each value comes from the map's own values, so it is always in them."
+            }
+          ]
+        },
+        {
+          "title": "The call still fails, with a different error",
+          "why": "The tests check that the call fails, not which error it returns.",
+          "mutants": [
+            {
+              "file": "releases/go/mpl/AwsKmsKeyring/AwsKmsKeyring.go",
+              "line": 379,
+              "change": "replace the condition with false",
+              "method": "OnDecrypt_k",
+              "note": "With a data key already in the materials, OnDecrypt still fails when it adds the new data key."
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsKeyring/AwsKmsKeyring.go",
+              "line": 386,
+              "change": "replace the condition with false",
+              "method": "OnDecrypt_k",
+              "note": "For a keyring made with an alias or a raw key ID, OnDecrypt still fails later, because no encrypted data key or KMS reply can match it."
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsKeyring/AwsKmsKeyring.go",
+              "line": 409,
+              "change": "replace the condition with false",
+              "method": "OnDecrypt_k",
+              "note": "With no encrypted data key to try, OnDecrypt still fails, with \"unable to decrypt\"."
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsKeyring/AwsKmsKeyring.go",
+              "line": 546,
+              "change": "replace the condition with false",
+              "method": "Invoke",
+              "note": "Provider info that is not UTF-8 still fails when the next check decodes it."
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsKeyring/AwsKmsKeyring.go",
+              "line": 1187,
+              "change": "replace && with ||",
+              "method": "Invoke",
+              "note": "A GenerateDataKey reply with a plaintext of the wrong length still fails when the data key is added to the materials."
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsKeyring/AwsKmsKeyring.go",
+              "line": 1188,
+              "change": "replace the condition with false",
+              "method": "Invoke",
+              "note": "A GenerateDataKey reply with a plaintext of the wrong length still fails when the data key is added to the materials."
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsUtils/AwsKmsUtils.go",
+              "line": 161,
+              "change": "replace the condition with false",
+              "method": "OkForDecrypt",
+              "note": "For a keyring made with an alias ARN, OnDecrypt still fails later, because no encrypted data key or KMS reply can match it."
+            }
+          ]
+        },
+        {
+          "title": "No algorithm suite with symmetric signing",
+          "why": "This drops the symmetric signing key, and the test server model has no algorithm suite that uses symmetric signing.",
+          "mutants": [
+            {
+              "file": "releases/go/mpl/AwsKmsKeyring/AwsKmsKeyring.go",
+              "line": 307,
+              "change": "replace the condition with false",
+              "method": "OnEncrypt_k"
+            }
+          ]
+        }
+      ]
     }
   }
 }
