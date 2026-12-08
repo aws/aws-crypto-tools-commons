@@ -337,12 +337,17 @@ func (m *mutator) wanted(at token.Pos) bool {
 
 // body returns the edits for every if condition in a function body, each written with the
 // mutants of the expressions inside it.
+//
+// Every edit holds the mutants inside it: a closure in a condition is written with the condition, so
+// no mutant is counted whose code is never written.
 func (m *mutator) body(body *ast.BlockStmt) []edit {
 	var edits []edit
-	ast.Inspect(body, func(n ast.Node) bool {
+	var visit func(n ast.Node) bool
+	visit = func(n ast.Node) bool {
 		switch s := n.(type) {
 		case *ast.FuncLit:
-			return true
+			edits = append(edits, m.body(s.Body)...)
+			return false
 		case *ast.IfStmt:
 			text := m.expr(s.Cond)
 			if m.wanted(s.Cond.Pos()) {
@@ -351,31 +356,32 @@ func (m *mutator) body(body *ast.BlockStmt) []edit {
 				text = fmt.Sprintf("(mutantSwitch.On(%d) || (!mutantSwitch.On(%d) && (%s)))", t, f, text)
 			}
 			edits = append(edits, edit{m.offset(s.Cond.Pos()), m.offset(s.Cond.End()), text})
-			return true
-		case *ast.ReturnStmt, *ast.AssignStmt, *ast.ExprStmt, *ast.ValueSpec:
-			// Comparisons outside if conditions, such as `return a < b`.
-			ast.Inspect(n, func(inner ast.Node) bool {
-				if _, ok := inner.(*ast.FuncLit); ok {
-					return false
-				}
-				if b, ok := inner.(*ast.BinaryExpr); ok {
-					if _, swap := swaps[b.Op]; swap {
-						edits = append(edits, edit{m.offset(b.Pos()), m.offset(b.End()), m.expr(b)})
-						return false
-					}
-				}
-				if u, ok := inner.(*ast.UnaryExpr); ok && u.Op == token.NOT {
-					edits = append(edits, edit{m.offset(u.Pos()), m.offset(u.End()), m.expr(u)})
-					return false
-				}
-				return true
-			})
+			if s.Init != nil {
+				ast.Inspect(s.Init, visit)
+			}
+			ast.Inspect(s.Body, visit)
+			if s.Else != nil {
+				ast.Inspect(s.Else, visit)
+			}
 			return false
+		case *ast.BinaryExpr:
+			// Comparisons outside if conditions, such as `return a < b`.
+			if _, swap := swaps[s.Op]; swap {
+				edits = append(edits, edit{m.offset(s.Pos()), m.offset(s.End()), m.expr(s)})
+				return false
+			}
+		case *ast.UnaryExpr:
+			if s.Op == token.NOT {
+				edits = append(edits, edit{m.offset(s.Pos()), m.offset(s.End()), m.expr(s)})
+				return false
+			}
 		}
 		return true
-	})
+	}
+	ast.Inspect(body, visit)
 	return outermost(edits)
 }
+
 
 // expr writes an expression with the mutants of its comparisons, `&&`, `||` and `!`.
 func (m *mutator) expr(e ast.Expr) string {
@@ -387,6 +393,7 @@ func (m *mutator) expr(e ast.Expr) string {
 		}
 		switch x := n.(type) {
 		case *ast.FuncLit:
+			inner = append(inner, m.body(x.Body)...)
 			return false
 		case *ast.BinaryExpr:
 			if _, ok := swaps[x.Op]; ok {
