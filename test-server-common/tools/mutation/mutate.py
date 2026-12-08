@@ -402,9 +402,8 @@ def run_server_tests(args, jobs, binary, server_cwd, tests_jvm, results_path, cl
     """Runs [(mutant id, [junit ids])] through MutantRunner on args.servers mutated servers."""
     if not jobs:
         return {}
-    shards = [jobs[i::args.servers] for i in range(args.servers)]
 
-    def run_shard(index, shard):
+    def run_shard(index, shard, results_path):
         out = "%s.%d" % (results_path, index)
         open(out, "w").close()
         remaining, results = list(shard), {}
@@ -446,10 +445,27 @@ def run_server_tests(args, jobs, binary, server_cwd, tests_jvm, results_path, cl
         server.stop()
         return results
 
-    merged = {}
-    with concurrent.futures.ThreadPoolExecutor(args.servers) as pool:
-        for shard_results in pool.map(lambda pair: run_shard(*pair), enumerate(shards)):
-            merged.update(shard_results)
+    def run_shards(jobs, results_path):
+        shards = [shard for shard in (jobs[i::args.servers] for i in range(args.servers)) if shard]
+        merged = {}
+        with concurrent.futures.ThreadPoolExecutor(len(shards)) as pool:
+            for shard_results in pool.map(lambda pair: run_shard(pair[0], pair[1], results_path), enumerate(shards)):
+                merged.update(shard_results)
+        return merged
+
+    merged = run_shards(jobs, results_path)
+
+    # A test can fail for a reason that has nothing to do with its mutant, such as a slow machine. So each
+    # kill is tried once more with only the killing test, on fresh servers. A mutant that test no longer
+    # kills runs all its tests again, and that second answer counts.
+    killed = [(mutant_id, [result["killed_by"]]) for mutant_id, result in merged.items()
+              if result["status"] == "killed" and result.get("killed_by")]
+    if killed and not args.no_stop:
+        again = run_shards(killed, "%s.confirm" % results_path)
+        unconfirmed = [job for job in jobs if job[0] in again and again[job[0]]["status"] != "killed"]
+        if unconfirmed:
+            log("%d kills did not repeat; running those mutants' tests again" % len(unconfirmed))
+            merged.update(run_shards(unconfirmed, "%s.retry" % results_path))
     return merged
 
 
