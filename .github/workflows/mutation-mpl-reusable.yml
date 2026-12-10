@@ -13,6 +13,8 @@
 # Saved in the GitHub Actions cache, so a run with nothing changed skips the work:
 #   - the Cargo registry and the coverage and mutant build directories
 #   - each mutant's result (mutate.py --cache), restored from the newest earlier run
+#   - the whole run's results, named by everything they depend on (run_key.sh). A run whose
+#     inputs all match an earlier run reuses those results and sets up and builds nothing.
 
 name: MPL test server mutation testing
 
@@ -76,6 +78,8 @@ jobs:
       # The coverage build's branch coverage needs a nightly compiler, the one the test server CI uses.
       RUSTUP_TOOLCHAIN: nightly-2026-10-26
       RESULTS_NAME: mutation-results-${{ inputs.library }}-${{ inputs.language }}-${{ inputs.component }}
+      # The dafnyVersion in the MPL's project.properties.
+      DAFNY_VERSION: 4.9.0
     steps:
       - uses: actions/checkout@v6
         with:
@@ -108,21 +112,50 @@ jobs:
           ref: ${{ steps.refs.outputs.commons_ref }}
           path: commons
 
+      - name: Name this run's results by everything they depend on
+        id: run-key
+        env:
+          INPUTS: ${{ toJSON(inputs) }}
+        run: |
+          # The runner label can hold the run's number, which doesn't change the results.
+          inputs=$(jq -cS 'del(.runner)' <<< "$INPUTS")
+          key=$(commons/test-server-common/tools/mutation/run_key.sh library commons \
+            commons/.github/workflows/mutation-mpl-reusable.yml "$inputs" "$RUSTUP_TOOLCHAIN" "$DAFNY_VERSION" "$RUNNER_OS")
+          echo "key=$RESULTS_NAME-run-$key" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the results of an earlier run with the same inputs
+        id: reused
+        uses: actions/cache/restore@v4
+        with:
+          key: ${{ steps.run-key.outputs.key }}
+          path: |
+            mutation-out/results.json
+            mutation-out/computed-by
+
+      - name: Mark the earlier run's results as this run's
+        if: steps.reused.outputs.cache-hit == 'true'
+        run: |
+          python3 commons/test-server-common/tools/mutation/results.py reuse mutation-out/results.json \
+            --commit "$GITHUB_SHA" --run "$(cat mutation-out/computed-by)"
+          echo "Reused the results of $(cat mutation-out/computed-by), whose inputs were the same." | tee -a "$GITHUB_STEP_SUMMARY"
+
       # JDK 21 last so it owns JAVA_HOME (the orchestrator).
       - name: Set up JDK 17 for smithy-dafny
-        if: inputs.language == 'python'
+        if: steps.reused.outputs.cache-hit != 'true' && inputs.language == 'python'
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
 
       - name: Set up JDK 21
+        if: steps.reused.outputs.cache-hit != 'true'
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "21"
 
       - name: Set up Go (the Go server; aws-lc-sys native builds)
+        if: steps.reused.outputs.cache-hit != 'true'
         uses: actions/setup-go@v5
         with:
           go-version: "1.24"
@@ -130,14 +163,14 @@ jobs:
 
       # The CodeBuild runners have no Rust preinstalled.
       - name: Set up the Rust toolchain
-        if: inputs.language == 'rust-dafny'
+        if: steps.reused.outputs.cache-hit != 'true' && inputs.language == 'rust-dafny'
         uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUSTUP_TOOLCHAIN }}
           components: llvm-tools-preview, rustfmt
 
       - name: Restore the Cargo registry and build directories
-        if: inputs.language == 'rust-dafny'
+        if: steps.reused.outputs.cache-hit != 'true' && inputs.language == 'rust-dafny'
         uses: actions/cache/restore@v4
         with:
           key: ${{ env.RESULTS_NAME }}-cargo-${{ runner.os }}-${{ hashFiles('library/test-server/mpl/rust-dafny-v1-server/Cargo.lock') }}-${{ github.run_id }}
@@ -151,7 +184,7 @@ jobs:
 
       # Python and C# are transpiled from Dafny by the coverage pass, which needs Dafny and .NET.
       - name: Set up .NET for Dafny and the .NET server
-        if: inputs.language == 'python' || inputs.language == 'net'
+        if: steps.reused.outputs.cache-hit != 'true' && (inputs.language == 'python' || inputs.language == 'net')
         uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 8.0.x
@@ -159,17 +192,14 @@ jobs:
       - name: Select the .NET 8 SDK
         # The CodeBuild image's /codebuild/global.json asks for an SDK it doesn't have, so pin
         # the 8.0 feature band for everything under the runner workspace.
-        if: inputs.language == 'python' || inputs.language == 'net'
+        if: steps.reused.outputs.cache-hit != 'true' && (inputs.language == 'python' || inputs.language == 'net')
         run: |
           set -euo pipefail
           printf '{"sdk":{"version":"8.0.100","rollForward":"latestFeature"}}\n' > "$RUNNER_WORKSPACE/global.json"
           dotnet --version
 
       - name: Install Dafny
-        if: inputs.language == 'python' || inputs.language == 'net'
-        env:
-          # The dafnyVersion in the MPL's project.properties.
-          DAFNY_VERSION: 4.9.0
+        if: steps.reused.outputs.cache-hit != 'true' && (inputs.language == 'python' || inputs.language == 'net')
         run: |
           dotnet tool install --global dafny --version "$DAFNY_VERSION"
           echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
@@ -178,20 +208,20 @@ jobs:
           echo "DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1" >> "$GITHUB_ENV"
 
       - name: Set up Python
-        if: inputs.language == 'python'
+        if: steps.reused.outputs.cache-hit != 'true' && inputs.language == 'python'
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
 
       - name: Install the Python formatters the Dafny Python transpile runs
-        if: inputs.language == 'python'
+        if: steps.reused.outputs.cache-hit != 'true' && inputs.language == 'python'
         run: python -m pip install black==25.1 docformatter==1.7.7
 
       - name: Install the smithy-dafny codegen dependencies
         # The Python transpile runs the smithy-dafny codegen, which needs these in the local
         # Maven repository. The Makefile splices the codegen's `gradlew -q` output into the dafny
         # command line, so the Gradle download happens here and not there.
-        if: inputs.language == 'python'
+        if: steps.reused.outputs.cache-hit != 'true' && inputs.language == 'python'
         run: |
           set -euo pipefail
           git -C library submodule update --init --recursive --depth 1 --jobs 8 libraries smithy-dafny
@@ -200,7 +230,7 @@ jobs:
 
       - name: Install dotnet-coverage
         # The .NET server runs under dotnet-coverage, which records which lines each test runs.
-        if: inputs.language == 'net'
+        if: steps.reused.outputs.cache-hit != 'true' && inputs.language == 'net'
         run: |
           dir="$RUNNER_TEMP/dotnet-coverage"
           dotnet tool install dotnet-coverage --version 18.12.0 --tool-path "$dir"
@@ -209,6 +239,7 @@ jobs:
           echo "DOTNET_COVERAGE_NOLOGO=1" >> "$GITHUB_ENV"
 
       - name: Restore the saved mutant results
+        if: steps.reused.outputs.cache-hit != 'true'
         uses: actions/cache/restore@v4
         with:
           key: ${{ env.RESULTS_NAME }}-cache-${{ github.run_id }}-${{ github.run_attempt }}
@@ -217,7 +248,7 @@ jobs:
           path: mutation-cache
 
       - name: Configure AWS credentials
-        if: inputs.aws-role-arn != ''
+        if: steps.reused.outputs.cache-hit != 'true' && inputs.aws-role-arn != ''
         uses: aws-actions/configure-aws-credentials@v6
         with:
           aws-region: us-west-2
@@ -225,12 +256,13 @@ jobs:
           role-session-name: MplMutationTesting
 
       - name: Use the reasons file
-        if: inputs.reasons != ''
+        if: steps.reused.outputs.cache-hit != 'true' && inputs.reasons != ''
         env:
           REASONS_FILE: ${{ inputs.reasons }}
         run: echo "REASONS=$GITHUB_WORKSPACE/commons/$REASONS_FILE" >> "$GITHUB_ENV"
 
       - name: Run the mutants
+        if: steps.reused.outputs.cache-hit != 'true'
         env:
           MPL_REPO: ${{ github.workspace }}/library
           LANGUAGE: ${{ inputs.language }}
@@ -242,14 +274,14 @@ jobs:
         run: commons/test-server-common/tools/mutation/mpl_mutation.sh
 
       - name: Save the mutant results
-        if: always() && hashFiles('mutation-cache/results.json') != ''
+        if: always() && steps.reused.outputs.cache-hit != 'true' && hashFiles('mutation-cache/results.json') != ''
         uses: actions/cache/save@v4
         with:
           key: ${{ env.RESULTS_NAME }}-cache-${{ github.run_id }}-${{ github.run_attempt }}
           path: mutation-cache
 
       - name: Save the Cargo registry and build directories
-        if: always() && inputs.language == 'rust-dafny'
+        if: always() && steps.reused.outputs.cache-hit != 'true' && inputs.language == 'rust-dafny'
         uses: actions/cache/save@v4
         with:
           key: ${{ env.RESULTS_NAME }}-cargo-${{ runner.os }}-${{ hashFiles('library/test-server/mpl/rust-dafny-v1-server/Cargo.lock') }}-${{ github.run_id }}
@@ -258,6 +290,21 @@ jobs:
             ~/.cargo/git
             library/test-server/mpl/rust-dafny-v1-server/target
             mutation-out/work/target
+
+      # A test that failed in the coverage pass may pass next time, so this saves only the results of a clean pass.
+      - name: Record which run computed the results
+        id: computed
+        if: steps.reused.outputs.cache-hit != 'true' && hashFiles('mutation-out/coverage/tests-failed') == ''
+        run: echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > mutation-out/computed-by
+
+      - name: Save the results for a later run with the same inputs
+        if: steps.computed.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          key: ${{ steps.run-key.outputs.key }}
+          path: |
+            mutation-out/results.json
+            mutation-out/computed-by
 
       - name: Upload the mutation results
         if: always()
