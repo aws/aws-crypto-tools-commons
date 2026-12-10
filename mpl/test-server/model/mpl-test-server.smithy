@@ -26,8 +26,9 @@ use smithy.protocols#rpcv2Cbor
 ///
 /// Errors travel as the rpcv2Cbor body `{"__type": <shape id>, "message": ...}`
 /// with HTTP 400, where <shape id> is exactly
-/// `aws.cryptography.mpl.testserver#GenericServerError` or
-/// `aws.cryptography.mpl.testserver#MPLClientError`.
+/// `aws.cryptography.mpl.testserver#GenericServerError`,
+/// `aws.cryptography.mpl.testserver#MPLClientError` or
+/// `aws.cryptography.mpl.testserver#LibraryCrash`.
 @rpcv2Cbor
 service MPLTestServer {
     version: "2026-09-28"
@@ -48,6 +49,7 @@ service MPLTestServer {
     errors: [
         GenericServerError
         MPLClientError
+        LibraryCrash
     ]
 }
 
@@ -675,9 +677,40 @@ structure GenericServerError {
     message: String
 }
 
+/// The MPL threw something that is not one of its own errors, such as a
+/// NullPointerException. A server that can't tell the two apart sends
+/// MPLClientError instead. Tests fail on this error.
+@error("server")
+structure LibraryCrash {
+    /// The type and message of what the MPL threw.
+    @required
+    message: String
+}
+
 /// A failure forwarded from the underlying Material Providers Library.
+///
+/// The other members describe the error for the error checks.
+/// A server fills in only the members its library has.
+/// The value formats are in `ErrorFields` in test-server-common/tests-support.
 @error("client")
 structure MPLClientError {
     @required
     message: String
+
+    kind: String
+    service: String
+    resource: String
+    code: String
+    retryable: Boolean
+    retryKind: String
+    conflictReason: String
+
+    /// The messages of the errors the MPL collected before it failed, in
+    /// order, such as one per encrypted data key a keyring tried.
+    /// Absent when the error collected none.
+    collectedErrors: ErrorMessageList
+}
+
+list ErrorMessageList {
+    member: String
 }

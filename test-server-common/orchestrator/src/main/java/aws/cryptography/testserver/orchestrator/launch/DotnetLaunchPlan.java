@@ -239,7 +239,7 @@ public final class DotnetLaunchPlan implements Launcher {
         Optional<Path> coverage = startCoverage(entry, sources, serverDir);
         if (coverage.isPresent()) {
             command = coverageCommand(System.getenv(DOTNET_COVERAGE_VARIABLE), coverage.get(),
-                "net-" + System.currentTimeMillis() + ".coverage", command);
+                "net-" + System.currentTimeMillis() + ".coverage", sessionId(entry), command);
         }
         ProcessBuilder process = new ProcessBuilder(command);
         process.directory(serverDir.toFile());
@@ -308,7 +308,7 @@ public final class DotnetLaunchPlan implements Launcher {
             return Optional.empty();
         }
         Optional<Path> directory = Coverage.start(entry, sources, "dotnet-coverage",
-            Map.of("dotnet_coverage", tool));
+            Map.of("dotnet_coverage", tool, "session", sessionId(entry)));
         if (directory.isEmpty()) {
             return directory;
         }
@@ -327,13 +327,22 @@ public final class DotnetLaunchPlan implements Launcher {
     }
 
     /**
-     * {@code <dotnet-coverage> collect --settings <dir>/coverage.settings.xml
-     * --output <dir>/<output> -- <server command>}.
+     * The dotnet-coverage session of one server. The per-test coverage listener
+     * names it to {@code dotnet-coverage snapshot}.
      */
-    static List<String> coverageCommand(String tool, Path directory, String output, List<String> server) {
+    static String sessionId(ConfigurationEntry entry) {
+        return "testserver-" + entry.language() + "-" + entry.port();
+    }
+
+    /**
+     * {@code <dotnet-coverage> collect --settings <dir>/coverage.settings.xml
+     * --output <dir>/<output> --session-id <session> -- <server command>}.
+     */
+    static List<String> coverageCommand(String tool, Path directory, String output, String session,
+            List<String> server) {
         List<String> command = new ArrayList<>(List.of(tool, "collect",
             "--settings", directory.resolve("coverage.settings.xml").toString(),
-            "--output", directory.resolve(output).toString(), "--"));
+            "--output", directory.resolve(output).toString(), "--session-id", session, "--"));
         command.addAll(server);
         return command;
     }

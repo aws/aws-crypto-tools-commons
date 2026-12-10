@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mutation testing · Crypto Tools Dashboard</title>
+<link rel="stylesheet" href="../checks.css">
+<style>
+  table.list.fit { width:auto; }
+  details.steps { margin:0 0 8px; color:var(--dim); }
+  details.steps summary { cursor:pointer; }
+  .list tr.file td { background:var(--panel); color:var(--text); font-weight:600; }
+  .list td.code { font-family:ui-monospace, monospace; font-size:12px; white-space:pre-wrap; }
+  .kind { font-size:11px; padding:0 6px; border-radius:8px; border:1px solid var(--line); color:var(--dim); white-space:nowrap; margin-right:4px; }
+  .detail { margin-top:18px; }
+  .list tr.sel td { background:rgba(56,139,253,.22); }
+  .list tr.reason[data-reason]:hover td { background:rgba(56,139,253,.08); }
+  .list tr.reason td:first-child { white-space:nowrap; }
+  .list tr.in > td { padding:4px 0 10px 22px; }
+  .tw { display:inline-block; width:14px; color:var(--dim); }
+</style>
+</head>
+<body>
+<header class="bar">
+  <h1 id="title">Mutation testing</h1>
+  <label>Library <select id="lib"></select></label>
+  <label>Language <select id="lang"></select></label>
+  <label>PR <input type="text" id="source" placeholder="main, or paste a PR"></label>
+  <span class="from" id="from"></span>
+</header>
+<div class="page">
+  <div id="toggle"></div>
+  <div id="grid"></div>
+  <div id="detail" class="detail"></div>
+</div>
+<aside class="code-pane" id="codePane"></aside>
+
+<script src="loader.js"></script>
+<script src="../checks.js"></script>
+<script src="../howto.js" data-page="mutation"></script>
+<script src="../summaries/coverage.js"></script>
+<script src="../summaries/mutation.js"></script>
+<script src="../summaries/duvet.js"></script>
+<script src="../summaries/proofs.js"></script>
+<script src="../code/tree.js"></script>
+<script src="../code/pane.js"></script>
+<script src="../code/lines.js"></script>
+<script>
+// The Mutation testing page: All checks' Mutation testing row, one layer down. ../summaries/mutation.js
+// reads each library's results and makes the grid's cells, the same ones All checks shows. With both
+// boxes set, the detail under the grid lists the mutants of that one library and language that no test
+// caught. A PR shows only the code it is about (Checks.scopeFor), the same rows and columns as All checks.
+// A mutant's line, or a file's row, opens that file in the code pane (../code/pane.js), as on the Code
+// page: a mark per check on each line, and a mutant's line opens with its details.
+
+const $ = id => document.getElementById(id);
+const esc = escHtml;
+const M = Checks.summaries.mutation;
+const ROW = Checks.ROW.mutants;
+const secs = s => s >= 3600 ? (s / 3600).toFixed(1) + " h" : s >= 60 ? (s / 60).toFixed(1) + " min" : s.toFixed(s < 10 ? 2 : 0) + " s";
+const runUrl = (repo, art) => `https://github.com/${repo}/actions/runs/${art.workflow_run.id}`;
+
+// all: the toggle's pick on a PR, every mutant of the PR's runs (true) or only those on the lines it changes.
+// sort: the order of the Not caught reasons, "count" or "reason". open: the reasons whose mutants show.
+const ui = { lib: "", lang: "", source: readSource(), all: Checks.readAll(), sort: "count", open: new Set() };
+// A link from another page (Checks.openCheck) can name a file and line with ?file=&line=. The detail
+// then lists every mutant of that file, whatever its result, with the ones on the line marked and
+// scrolled to, until the reader clicks anything or changes a box. The linked line can be one the PR
+// doesn't change, so a link shows everything on the PR, without saving that pick for the other pages.
+const linkQuery = new URLSearchParams(location.search);
+let deep = linkQuery.get("file") ? { file: linkQuery.get("file"), line: +linkQuery.get("line") || 0, scrolled: false } : null;
+if (deep) ui.all = true;
+function dropDeep() {
+  if (!deep) return;
+  deep = null;
+  const q = new URLSearchParams(location.search);
+  q.delete("file"); q.delete("line");
+  history.replaceState(null, "", "?" + q + location.hash);
+  draw();
+}
+// datas[lib]: the summary's data for each library, for the PR box value in ui.source. scope is the code
+// the PR is about: undefined while it is read, null on main.
+let datas = {}, problem = null, scope = null, scopeError = null;
+
+async function load() {
+  const mine = ui.source;
+  datas = {};
+  prLines = {};
+  covs = {};
+  problem = null;
+  scope = mine ? undefined : null;
+  scopeError = null;
+  if (!token()) problem = "Add a GitHub token on the dashboard's Settings page.";
+  else if (mine && !Checks.parsePR(mine)) problem = "That is not a pull request: use a URL, owner/repo#N, or #N for commons.";
+  draw();
+  if (problem) return;
+  if (mine) {
+    // Without the PR's files, the grid shows all the code.
+    try { scope = await Checks.scopeFor(mine); } catch (e) { scopeError = e.message || String(e); scope = null; }
+    if (ui.source !== mine) return;
+  }
+  // Every library in the PR's scope, so the boxes can change without loading again.
+  for (const l of Checks.gridOf(scope).libs) {
+    const update = d => { if (ui.source === mine) { datas[l] = d; later(); } };
+    M.load(l, mine, update).then(update, e => update({ error: e.message || String(e) }));
+  }
+  draw();
+}
+
+// The summary reports often while it loads; draw at most once a frame.
+let pending = false;
+function later() {
+  if (pending) return;
+  pending = true;
+  requestAnimationFrame(() => { pending = false; draw(); });
+}
+
+// ---------- only what the PR touches ----------
+// A PR's run mutates either only its changed lines (scope "changed") or the whole library ("full"). With
+// the toggle on only what the PR touches, a full run is cut down to the mutants on the lines the PR adds
+// or changes, so its cell and detail count those alone. A changed run is shown as it is.
+
+// The mutants of a done result r on lines: Checks.prChanges' Map(path -> Set of lines, or null for a
+// file whose patch GitHub left out, which counts every line). The result then reads as a changed run.
+function onlyChanged(r, lines) {
+  const keep = m => lines.has(m.file) && (!lines.get(m.file) || lines.get(m.file).has(m.line));
+  const parts = r.parts.map(p => ({ ...p, results: { ...p.results, mutants: (p.results.mutants || []).filter(keep) } }));
+  return { ...r, scope: "changed", parts, counts: M.tally(parts) };
+}
+
+// repo -> the lines the PR box's PR changes in it: a Map once read, null while it is read, and an empty
+// Map when the PR has no PR in that repository. One that can't be read shows the run whole.
+let prLines = {};
+function linesIn(repo) {
+  if (!(repo in prLines)) {
+    prLines[repo] = null;
+    const mine = ui.source;
+    (async () => {
+      const p = (await Checks.prsFor(mine)).find(x => x.repo === repo);
+      return p ? Checks.prChanges(p) : new Map();
+    })().catch(() => "err").then(m => { if (ui.source === mine) { prLines[repo] = m; later(); } });
+  }
+  return prLines[repo];
+}
+
+// ---------- the code pane ----------
+// covs[lib]: the coverage summary's data, for the S and L marks and the line details in the code pane.
+// It is read once the detail shows a library: undefined while nothing is read yet.
+let covs = {};
+function coverageOf(lib) {
+  if (!(lib in covs)) {
+    covs[lib] = undefined;
+    const mine = ui.source;
+    const update = d => { if (ui.source === mine) { covs[lib] = d; later(); } };
+    Checks.summaries.coverage.load(lib, mine, update).then(update, e => update({ error: e.message || String(e) }));
+  }
+  return covs[lib];
+}
+// What the code pane shows of a file of the picked library and language: CodePane.attach's ctx. data
+// reads datas and covs when the line details draw, so they show what has been read by then.
+function paneCtx(want) {
+  const impl = Checks.implementationOf(ui.lib, ui.lang);
+  if (!impl) return { marks: new Map(), changed: undefined, proofs: false };
+  const lib = ui.lib;
+  const data = { get mutation() { return datas[lib]; }, get coverage() { return coverageOf(lib); } };
+  const file = window.CodeTree.collect(impl, { mutation: datas[lib], coverage: coverageOf(lib) }).files.get(want.file);
+  const lines = ui.source ? linesIn(impl.repo) : null;
+  const changes = lines instanceof Map && lines.size ? lines : null;
+  return { impl, data, source: ui.source, onPr: !!changes, marks: file ? window.CodeTree.lineMarks(file) : new Map(),
+    changed: changes ? changes.get(want.file) : undefined, proofs: false, cov: file ? file.cov : null };
+}
+
+// One language's result as the page shows it, for the toggle's pick.
+function shownResult(r) {
+  if (!ui.source || ui.all || !r || r.status !== "done" || r.scope !== "full") return r;
+  const lines = linesIn(r.repo);
+  return lines === null ? { status: "load" } : lines === "err" ? r : onlyChanged(r, lines);
+}
+const shownData = l => datas[l] && datas[l].langs
+  ? { ...datas[l], langs: Object.fromEntries(Object.entries(datas[l].langs).map(([g, r]) => [g, shownResult(r)])) } : datas[l];
+
+// Why the toggle has nothing more to show: every run the grid shows mutated only the PR's changed lines.
+function toggleNone() {
+  const { libs, langs } = grid();
+  const runs = libs.flatMap(l => langs.map(g => datas[l] && datas[l].langs && datas[l].langs[g])).filter(r => r && r.status === "done");
+  return runs.length && runs.every(r => r.scope === "changed") ? "This PR's mutation run tested only its changed lines" : "";
+}
+
+// The check's cell for one library and language: the same call All checks makes.
+const cellOf = (l, g) => Checks.cellOf(Checks.summaries, { mutation: shownData(l) }, l, g, ROW);
+const grid = () => Checks.gridOf(scope || null, ui.lib, ui.lang);
+
+// ---------- the grid ----------
+function gridHtml() {
+  const { libs, langs } = grid();
+  if (!libs.length) return `<div class="note">${ui.source ? "This PR changes none of the libraries' code." : "No code of this library in this language."}</div>`;
+  const blocks = libs.map(l => ({ lib: l, rows: [{
+    label: ROW.name, lines: ROW.lines, attrs: `data-pick-lib="${esc(l)}"`,
+    cells: langs.map(g => ({ cell: cellOf(l, g) })),
+  }] }));
+  return Checks.gridHtml({ langs, lang: ui.lang, named: libs.length > 1 || !ui.lib, blocks });
+}
+
+// ---------- the detail for one library and language ----------
+// Each mutant's result is a cell: survive fails, and so does not covered, which the cell counts with
+// the mutants that survive.
+// A linked file's list also has caught mutants, which pass, and unviable ones, which no test could run.
+const STATE_OF = { caught: "pass", unviable: "zero" };
+const resultCell = m => Checks.cellHtml({ state: STATE_OF[M.word(m.status)] || "fail", text: M.word(m.status) });
+
+// The rows on the linked line get the sel class. A file's row opens the file in the code pane, and a
+// mutant's line opens it at that line with the line's details. A table of one result, like Survive, has
+// no Result column: its title says it. A file's count shows when the table has more than one file.
+// A table under a reason has no title, and has a Note column when one of its mutants has a note.
+function mutantTable(title, mutants, repo, commit, results = false) {
+  const at = f => `data-code="${esc(f)}" data-repo="${esc(repo)}" data-sha="${esc(commit || "HEAD")}"`;
+  const notes = mutants.some(m => m.note);
+  const cols = (results ? 5 : 4) + (notes ? 1 : 0), files = new Set(mutants.map(m => m.file)).size;
+  let h = title ? `<h2>${esc(title)} (${Checks.fmt(mutants.length)})</h2>` : "";
+  h += `<table class="list"><thead><tr><th>Line</th>${results ? "<th>Result</th>" : ""}<th>Mutation</th><th>Code</th><th>Function</th>${notes ? "<th>Note</th>" : ""}</tr></thead><tbody>`;
+  let file = null;
+  for (const m of [...mutants].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line)) {
+    if (m.file !== file) {
+      file = m.file;
+      const n = mutants.filter(x => x.file === file).length;
+      h += `<tr class="file"><td colspan="${cols}" class="path" ${at(file)}>${esc(file)}${files > 1 ? ` <span class="dim">(${Checks.fmt(n)})</span>` : ""}</td></tr>`;
+    }
+    const sel = deep && m.file === deep.file && m.line === deep.line;
+    h += `<tr${sel ? ` class="sel"` : ""}><td class="n"><a ${at(m.file)} data-line="${m.line}" data-line-open>${Checks.fmt(m.line)}</a></td>${results ? resultCell(m) : ""}`
+      + `<td><span class="kind">${esc(m.kind || "")}</span>${esc(m.description || "")}</td>`
+      + `<td class="code">${esc(m.source_line || "")}</td><td class="mono">${esc(m.function || "")}</td>${notes ? `<td>${esc(m.note || "")}</td>` : ""}</tr>`;
+  }
+  return h + `</tbody></table>`;
+}
+
+// The not caught mutants of a run that has reasons (M.byReason): a row per reason with its count, and a
+// click on a row shows its mutants. No reason yet always shows, so a count of 0 says each one has a reason.
+// Stale entries show only when there are some.
+function reasonsHtml(view, repo, commit) {
+  const sortTh = (key, name) => `<th data-sort="${key}"${ui.sort === key ? ` class="on"` : ""} title="Sort">${name}${ui.sort === key ? " ▾" : ""}</th>`;
+  const row = (key, title, why, n, inner) => {
+    const open = n && ui.open.has(key);
+    return `<tr class="reason"${n ? ` data-reason="${esc(key)}"` : ""}><td>${n ? `<span class="tw">${open ? "▾" : "▸"}</span>` : `<span class="tw"></span>`}${esc(title)}</td>`
+      + `<td>${esc(why)}</td><td class="n">${Checks.fmt(n)}</td></tr>`
+      + (open ? `<tr class="in"><td colspan="3">${inner()}</td></tr>` : "");
+  };
+  let h = `<h2>Not caught: ${Checks.fmt(view.notCaught)}</h2><table class="list"><thead><tr>${sortTh("reason", "Reason")}<th>Why</th>${sortTh("count", "Mutants")}</tr></thead><tbody>`;
+  h += row("none:", "No reason yet", "", view.none.length, () => mutantTable("", view.none, repo, commit, true));
+  // A reason whose mutants are all caught now shows under the stale entries instead.
+  for (const g of view.groups.filter(g => g.mutants.length)) h += row("reason:" + g.title, g.title, g.why, g.mutants.length, () => mutantTable("", g.mutants, repo, commit, true));
+  if (view.stale.length) h += row("stale:", "Listed, but now caught or gone", "The reasons file lists these mutants, but this run caught them or no longer makes them.",
+    view.stale.length, () => staleTable(view.stale, repo, commit));
+  return h + `</tbody></table>`;
+}
+// A stale entry's line opens in the code pane only when its mutant is still there, caught.
+function staleTable(stale, repo, commit) {
+  const at = f => `data-code="${esc(f)}" data-repo="${esc(repo)}" data-sha="${esc(commit || "HEAD")}"`;
+  let h = `<table class="list"><thead><tr><th>File</th><th>Line</th><th>Now</th><th>Mutation</th><th>Function</th><th>Reason</th></tr></thead><tbody>`;
+  for (const e of stale) {
+    const line = e.now === "caught" ? `<a ${at(e.file)} data-line="${e.line}" data-line-open>${Checks.fmt(e.line)}</a>` : Checks.fmt(e.line);
+    h += `<tr><td class="path">${esc(e.file)}</td><td class="n">${line}</td>${Checks.cellHtml({ state: e.now === "caught" ? "pass" : "zero", text: e.now })}`
+      + `<td>${esc(e.change)}</td><td class="mono">${esc(e.method || "")}</td><td>${esc(e.reason)}</td></tr>`;
+  }
+  return h + `</tbody></table>`;
+}
+
+// One results.json: its tally in the cells' words, how long it took (each step's time behind a click),
+// and the mutants no test caught.
+function partHtml(repo, { art, results }) {
+  const s = results.summary || {};
+  const mutants = (results.mutants || []).filter(m => m.status !== "not_sampled");
+  const byWord = {};
+  for (const m of mutants) byWord[M.word(m.status)] = (byWord[M.word(m.status)] || 0) + 1;
+  const order = ["caught", "survive", "unviable", "not covered"];
+  const words = Object.keys(byWord).sort((a, b) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99));
+  const tally = words.map(w => `${Checks.fmt(byWord[w])} ${esc(w)}`).join(" · ");
+  const view = M.byReason(results, ui.sort);
+  let h = `<p class="dim">${view && view.name ? `${esc(view.name)}: ` : ""}${Checks.plural(mutants.length, "mutant")}${tally ? ": " + tally : ""}</p>`;
+  if (s.seconds !== undefined && Object.keys(s.phases || {}).length) {
+    h += `<details class="steps"><summary>Took ${secs(s.seconds)}</summary><table class="list fit"><thead><tr><th>Step</th><th>Time</th></tr></thead><tbody>`;
+    for (const [phase, t] of Object.entries(s.phases)) h += `<tr><td>${esc(phase)}</td><td class="n">${secs(t)}</td></tr>`;
+    h += `</tbody></table></details>`;
+  }
+  const commit = s.commit || art.workflow_run.head_sha;
+  for (const [file, text] of Object.entries(results.sources || {})) window.CodePane.addText(repo, commit, file, text);
+  const survive = mutants.filter(m => m.status === "survived");
+  const uncovered = mutants.filter(m => m.status === "not_covered");
+  if (deep) {
+    const inFile = mutants.filter(m => m.file === deep.file);
+    return h + (inFile.length ? mutantTable("Mutants in this file", inFile, repo, commit, true)
+      : `<div class="note">This run made no mutants in ${esc(deep.file)}.</div>`);
+  }
+  if (view) return h + reasonsHtml(view, repo, commit);
+  if (survive.length) h += mutantTable("Survive", survive, repo, commit);
+  if (uncovered.length) h += mutantTable("Not covered", uncovered, repo, commit);
+  return h;
+}
+
+// Where the detail's numbers come from: each run.
+function sourcesOf(r) {
+  const runs = new Map();
+  for (const { art } of r.parts) runs.set(art.workflow_run.id, Checks.runHtml({ url: runUrl(r.repo, art), at: art.created_at, name: "mutation run" }));
+  return [...runs.values()];
+}
+
+function detailHtml(l, g) {
+  if (!Checks.implementationOf(l, g)) return "";
+  const d = shownData(l);
+  const r = d && d.langs && d.langs[g];
+  // While it loads, the line under the head holds the place of the sources line that replaces it.
+  if (!d || (!r && d.loading !== false) || (r && r.status === "load"))
+    return Checks.detailHeadHtml(l, g, [`<i class="spin"></i>Reading the mutation results…`]);
+  // A cell that says not set up or doesn't apply has nothing more under it. Any other, like an error,
+  // says why.
+  if (!r || r.status !== "done") {
+    const c = cellOf(l, g);
+    return STATE_WORD[c.state] ? "" : Checks.detailHeadHtml(l, g, [esc(c.title || Checks.STATE_NAMES[c.state] || "")]);
+  }
+  return Checks.detailHeadHtml(l, g, sourcesOf(r)) + r.parts.map(p => partHtml(r.repo, p)).join("");
+}
+const STATE_WORD = { none: "no check", na: "doesn't apply" };
+
+// ---------- drawing ----------
+function draw() {
+  $("from").innerHTML = Checks.sourceHtml(ui.source);
+  // The toggle shows as soon as the PR is known, so the page doesn't jump when its results arrive.
+  $("toggle").innerHTML = !problem && ui.source ? Checks.allToggleHtml(ui.all, scope === undefined ? "" : toggleNone()) : "";
+  if (problem) { $("grid").innerHTML = `<div class="note">${esc(problem)}</div>`; $("detail").innerHTML = ""; return; }
+  if (scope === undefined) { $("grid").innerHTML = `<div class="note"><i class="spin"></i>Reading what the PR changes…</div>`; $("detail").innerHTML = ""; return; }
+  $("grid").innerHTML = (scopeError ? `<div class="errors">Couldn't read what the PR changes: ${esc(scopeError)}</div>` : "") + gridHtml();
+  const { libs, langs } = grid();
+  $("detail").innerHTML = ui.lib && ui.lang && libs.includes(ui.lib) && langs.includes(ui.lang) ? detailHtml(ui.lib, ui.lang) : "";
+  // The linked line's first mutant scrolls into the middle of the page once; later draws keep the scroll.
+  const row = deep && !deep.scrolled && document.querySelector && document.querySelector("#detail tr.sel");
+  if (row) { deep.scrolled = true; row.scrollIntoView({ block: "center" }); }
+  // The code pane's marks need the coverage, so it is read while the reader looks at the list. A link's
+  // line opens in the pane once the coverage is read.
+  if (!$("detail").innerHTML || !Checks.implementationOf(ui.lib, ui.lang)) return;
+  const cov = coverageOf(ui.lib);
+  const sel = deep && !deep.opened && cov && cov.phase !== "loading" && document.querySelector && document.querySelector("#detail tr.sel a[data-code]");
+  if (sel) { deep.opened = true; sel.click(); }
+}
+
+// ---------- events ----------
+function pick(l, g) {
+  dropDeep();
+  ui.lib = l; $("lib").value = l; Checks.writeLibrary(l);
+  ui.lang = g; $("lang").value = g; Checks.writeLanguage(g);
+  draw();
+}
+Checks.gridClicks($("grid"), {
+  pickLang: g => pick(ui.lib, g),
+  pickLib: l => pick(l, ui.lang),
+  // A cell of the check's row sets both boxes, so the grid shows that one cell and its detail.
+  cell: td => pick(td.dataset.lib, td.dataset.lang),
+});
+// A reason's row shows or hides its mutants, and a sortable head sorts the reasons.
+$("detail").addEventListener("click", e => {
+  const th = e.target.closest("th[data-sort]");
+  if (th) { ui.sort = th.dataset.sort; draw(); return; }
+  const tr = e.target.closest("tr[data-reason]");
+  if (!tr) return;
+  const key = tr.dataset.reason;
+  ui.open.has(key) ? ui.open.delete(key) : ui.open.add(key);
+  draw();
+});
+$("toggle").addEventListener("click", e => {
+  const t = e.target.closest('[data-toggle="all"]');
+  if (t) { ui.all = Checks.pickAll(t); draw(); }
+});
+$("source").addEventListener("change", () => {
+  dropDeep();
+  ui.source = $("source").value.trim();
+  writeSource(ui.source);
+  load();
+});
+
+ui.lib = Checks.libraryBox($("lib"), v => { ui.lib = v; dropDeep(); draw(); });
+ui.lang = Checks.languageBox($("lang"), v => { ui.lang = v; dropDeep(); draw(); });
+window.CodePane.attach($("detail"), $("codePane"), paneCtx);
+// Any click on the page ends a link's mark, but not one that opens the code pane or is inside it. The
+// page's own handlers run first, on the element clicked.
+addEventListener("click", e => { if (!(e.target.closest && e.target.closest("[data-code], #codePane"))) dropDeep(); });
+$("source").value = ui.source;
+load();
+</script>
+</body>
+</html>

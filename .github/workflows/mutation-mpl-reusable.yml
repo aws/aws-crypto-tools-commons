@@ -1,0 +1,325 @@
+# Mutation testing of the MPL's Dafny-generated Rust, Go, Python or C# against the shared test server Tests,
+# callable by the MPL repository. Java has mutation-java-reusable.yml.
+#
+# A mutant is a small change to the library, such as `<` turned into `<=`.
+# This job records which Tests run which library lines, builds every mutant
+# into one copy of the language's server, and runs the Tests that reach each
+# mutant's line with that mutant on.
+# test-server-common/tools/mutation/mpl_mutation.sh runs the same steps by hand.
+#
+# It uploads mutation-results-<library>-<language>-<component> (results.json)
+# for the dashboard's Mutation testing page. It only reports.
+#
+# Saved in the GitHub Actions cache, so a run with nothing changed skips the work:
+#   - the Cargo registry and the coverage and mutant build directories
+#   - each mutant's result (mutate.py --cache), restored from the newest earlier run
+#   - the whole run's results, named by everything they depend on (run_key.sh). A run whose
+#     inputs all match an earlier run reuses those results and sets up and builds nothing.
+
+name: MPL test server mutation testing
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: Runner label.
+        type: string
+        default: ubuntu-latest
+      library:
+        description: The library, for example mpl. It names the results.
+        type: string
+        default: mpl
+      language:
+        description: rust-dafny, go, python or net.
+        type: string
+        required: true
+      commons-ref:
+        description: The aws-crypto-tools-commons ref whose Tests and tools run, unless a Test-Server-Override line names another.
+        type: string
+        default: main
+      aws-role-arn:
+        description: Role for the Tests that call AWS KMS. Those Tests fail without it and are left out.
+        type: string
+        default: ""
+      component:
+        description: The component these mutants belong to, for example aws-kms-keyring. It names the results.
+        type: string
+        required: true
+      tests:
+        description: The commons Test class that tests the component, a JUnit filter such as AwsKmsKeyringTest.
+        type: string
+        required: true
+      only:
+        description: The modules, packages or namespaces to mutate (mpl_mutation.sh ONLY).
+        type: string
+        required: true
+      roots:
+        description: Mutate only functions that these can call (mpl_mutation.sh ROOTS).
+        type: string
+        default: ""
+      reasons:
+        description: A reasons file in commons, such as mpl/test-server/config/mutation-reasons/aws-kms-keyring.json.
+        type: string
+        default: ""
+
+jobs:
+  mutation:
+    name: ${{ inputs.library }} ${{ inputs.language }} ${{ inputs.component }} mutation testing
+    runs-on: ${{ inputs.runner }}
+    permissions:
+      contents: read
+      id-token: write
+      # The resolve script reads this pull request's Test-Server-Override lines.
+      pull-requests: read
+    env:
+      LIBRARY: ${{ github.workspace }}/library
+      GRADLE_OPTS: -Dorg.gradle.daemon=false
+      CARGO_INCREMENTAL: "0"
+      # The coverage build's branch coverage needs a nightly compiler, the one the test server CI uses.
+      RUSTUP_TOOLCHAIN: nightly-2026-10-26
+      RESULTS_NAME: mutation-results-${{ inputs.library }}-${{ inputs.language }}-${{ inputs.component }}
+      # The dafnyVersion in the MPL's project.properties.
+      DAFNY_VERSION: 4.9.0
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: library
+
+      - name: Check out the resolve script
+        uses: actions/checkout@v6
+        with:
+          repository: aws/aws-crypto-tools-commons
+          ref: ${{ inputs.commons-ref }}
+          sparse-checkout: .github/scripts
+          path: resolve
+
+      - name: Resolve the commons ref, Test-Server-Override lines included
+        id: refs
+        env:
+          REPOSITORY: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          EVENT_BODY: ${{ github.event.pull_request.body }}
+          INPUT_COMMONS_REF: ${{ inputs.commons-ref }}
+          GH_TOKEN: ${{ github.token }}
+        run: resolve/.github/scripts/resolve-test-server-refs.sh resolve
+
+      - uses: actions/checkout@v6
+        with:
+          repository: aws/aws-crypto-tools-commons
+          ref: ${{ steps.refs.outputs.commons_ref }}
+          path: commons
+
+      - name: Name this run's results by everything they depend on
+        id: run-key
+        env:
+          INPUTS: ${{ toJSON(inputs) }}
+        run: |
+          # The runner label can hold the run's number, which doesn't change the results.
+          inputs=$(jq -cS 'del(.runner)' <<< "$INPUTS")
+          key=$(commons/test-server-common/tools/mutation/run_key.sh library commons \
+            commons/.github/workflows/mutation-mpl-reusable.yml "$inputs" "$RUSTUP_TOOLCHAIN" "$DAFNY_VERSION" "$RUNNER_OS")
+          echo "key=$RESULTS_NAME-run-$key" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the results of an earlier run with the same inputs
+        id: reused
+        uses: actions/cache/restore@v4
+        with:
+          key: ${{ steps.run-key.outputs.key }}
+          path: |
+            mutation-out/results.json
+            mutation-out/computed-by
+
+      - name: Mark the earlier run's results as this run's
+        if: steps.reused.outputs.cache-hit == 'true'
+        run: |
+          python3 commons/test-server-common/tools/mutation/results.py reuse mutation-out/results.json \
+            --commit "$GITHUB_SHA" --run "$(cat mutation-out/computed-by)"
+          echo "Reused the results of $(cat mutation-out/computed-by), whose inputs were the same." | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # JDK 21 last so it owns JAVA_HOME (the orchestrator).
+      - name: Set up JDK 17 for smithy-dafny
+        if: steps.reused.outputs.cache-hit != 'true' && inputs.language == 'python'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up JDK 21
+        if: steps.reused.outputs.cache-hit != 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Go (the Go server; aws-lc-sys native builds)
+        if: steps.reused.outputs.cache-hit != 'true'
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache: false
+
+      # The CodeBuild runners have no Rust preinstalled.
+      - name: Set up the Rust toolchain
+        if: steps.reused.outputs.cache-hit != 'true' && inputs.language == 'rust-dafny'
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUSTUP_TOOLCHAIN }}
+          components: llvm-tools-preview, rustfmt
+
+      - name: Restore the Cargo registry and build directories
+        if: steps.reused.outputs.cache-hit != 'true' && inputs.language == 'rust-dafny'
+        uses: actions/cache/restore@v4
+        with:
+          key: ${{ env.RESULTS_NAME }}-cargo-${{ runner.os }}-${{ hashFiles('library/test-server/mpl/rust-dafny-v1-server/Cargo.lock') }}-${{ github.run_id }}
+          restore-keys: |
+            ${{ env.RESULTS_NAME }}-cargo-${{ runner.os }}-${{ hashFiles('library/test-server/mpl/rust-dafny-v1-server/Cargo.lock') }}-
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            library/test-server/mpl/rust-dafny-v1-server/target
+            mutation-out/work/target
+
+      # Python and C# are transpiled from Dafny by the coverage pass, which needs Dafny and .NET.
+      - name: Set up .NET for Dafny and the .NET server
+        if: steps.reused.outputs.cache-hit != 'true' && (inputs.language == 'python' || inputs.language == 'net')
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Select the .NET 8 SDK
+        # The CodeBuild image's /codebuild/global.json asks for an SDK it doesn't have, so pin
+        # the 8.0 feature band for everything under the runner workspace.
+        if: steps.reused.outputs.cache-hit != 'true' && (inputs.language == 'python' || inputs.language == 'net')
+        run: |
+          set -euo pipefail
+          printf '{"sdk":{"version":"8.0.100","rollForward":"latestFeature"}}\n' > "$RUNNER_WORKSPACE/global.json"
+          dotnet --version
+
+      - name: Install Dafny
+        if: steps.reused.outputs.cache-hit != 'true' && (inputs.language == 'python' || inputs.language == 'net')
+        run: |
+          dotnet tool install --global dafny --version "$DAFNY_VERSION"
+          echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
+          # smithy-dafny passes LANG=<language> to make, and Dafny (.NET) crashes reading that locale.
+          echo "LC_ALL=C.UTF-8" >> "$GITHUB_ENV"
+          echo "DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1" >> "$GITHUB_ENV"
+
+      - name: Set up Python
+        if: steps.reused.outputs.cache-hit != 'true' && inputs.language == 'python'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install the Python formatters the Dafny Python transpile runs
+        if: steps.reused.outputs.cache-hit != 'true' && inputs.language == 'python'
+        run: python -m pip install black==25.1 docformatter==1.7.7
+
+      - name: Install the smithy-dafny codegen dependencies
+        # The Python transpile runs the smithy-dafny codegen, which needs these in the local
+        # Maven repository. The Makefile splices the codegen's `gradlew -q` output into the dafny
+        # command line, so the Gradle download happens here and not there.
+        if: steps.reused.outputs.cache-hit != 'true' && inputs.language == 'python'
+        run: |
+          set -euo pipefail
+          git -C library submodule update --init --recursive --depth 1 --jobs 8 libraries smithy-dafny
+          JAVA_HOME="$JAVA_HOME_17_X64" make -C library/smithy-dafny mvn_local_deploy_polymorph_dependencies
+          (cd library/smithy-dafny/codegen && JAVA_HOME="$JAVA_HOME_17_X64" ./gradlew --version)
+
+      - name: Install dotnet-coverage
+        # The .NET server runs under dotnet-coverage, which records which lines each test runs.
+        if: steps.reused.outputs.cache-hit != 'true' && inputs.language == 'net'
+        run: |
+          dir="$RUNNER_TEMP/dotnet-coverage"
+          dotnet tool install dotnet-coverage --version 18.12.0 --tool-path "$dir"
+          echo "TESTSERVER_DOTNET_COVERAGE=$dir/dotnet-coverage" >> "$GITHUB_ENV"
+          echo "DOTNET_COVERAGE_TELEMETRY_OPTOUT=1" >> "$GITHUB_ENV"
+          echo "DOTNET_COVERAGE_NOLOGO=1" >> "$GITHUB_ENV"
+
+      - name: Restore the saved mutant results
+        if: steps.reused.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v4
+        with:
+          key: ${{ env.RESULTS_NAME }}-cache-${{ github.run_id }}-${{ github.run_attempt }}
+          # The newest earlier run's results.
+          restore-keys: ${{ env.RESULTS_NAME }}-cache-
+          path: mutation-cache
+
+      - name: Configure AWS credentials
+        if: steps.reused.outputs.cache-hit != 'true' && inputs.aws-role-arn != ''
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          aws-region: us-west-2
+          role-to-assume: ${{ inputs.aws-role-arn }}
+          role-session-name: MplMutationTesting
+
+      - name: Use the reasons file
+        if: steps.reused.outputs.cache-hit != 'true' && inputs.reasons != ''
+        env:
+          REASONS_FILE: ${{ inputs.reasons }}
+        run: echo "REASONS=$GITHUB_WORKSPACE/commons/$REASONS_FILE" >> "$GITHUB_ENV"
+
+      - name: Run the mutants
+        if: steps.reused.outputs.cache-hit != 'true'
+        env:
+          MPL_REPO: ${{ github.workspace }}/library
+          LANGUAGE: ${{ inputs.language }}
+          TEST_CLASS: ${{ inputs.tests }}
+          ONLY: ${{ inputs.only }}
+          ROOTS: ${{ inputs.roots }}
+          OUT: ${{ github.workspace }}/mutation-out
+          CACHE: ${{ github.workspace }}/mutation-cache/results.json
+        run: commons/test-server-common/tools/mutation/mpl_mutation.sh
+
+      - name: Save the mutant results
+        if: always() && steps.reused.outputs.cache-hit != 'true' && hashFiles('mutation-cache/results.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          key: ${{ env.RESULTS_NAME }}-cache-${{ github.run_id }}-${{ github.run_attempt }}
+          path: mutation-cache
+
+      - name: Save the Cargo registry and build directories
+        if: always() && steps.reused.outputs.cache-hit != 'true' && inputs.language == 'rust-dafny'
+        uses: actions/cache/save@v4
+        with:
+          key: ${{ env.RESULTS_NAME }}-cargo-${{ runner.os }}-${{ hashFiles('library/test-server/mpl/rust-dafny-v1-server/Cargo.lock') }}-${{ github.run_id }}
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            library/test-server/mpl/rust-dafny-v1-server/target
+            mutation-out/work/target
+
+      # A test that failed in the coverage pass may pass next time, so this saves only the results of a clean pass.
+      - name: Record which run computed the results
+        id: computed
+        if: steps.reused.outputs.cache-hit != 'true' && hashFiles('mutation-out/coverage/tests-failed') == ''
+        run: echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > mutation-out/computed-by
+
+      - name: Save the results for a later run with the same inputs
+        if: steps.computed.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          key: ${{ steps.run-key.outputs.key }}
+          path: |
+            mutation-out/results.json
+            mutation-out/computed-by
+
+      - name: Upload the mutation results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.RESULTS_NAME }}
+          path: mutation-out/results.json
+          if-no-files-found: error
+
+      - name: Upload the logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mutation-logs-${{ inputs.library }}-${{ inputs.language }}-${{ inputs.component }}
+          path: |
+            mutation-out/logs
+            mutation-out/work/server-results.jsonl.server.*.log
+          if-no-files-found: ignore
