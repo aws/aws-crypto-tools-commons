@@ -221,6 +221,7 @@ jobs:
           SHA: ${{ github.sha }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           HEAD_REF: ${{ github.head_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           EVENT_BODY: ${{ github.event.pull_request.body }}
           INPUT_COMMONS_REF: ${{ inputs.commons-ref }}
           INPUT_LANGUAGE_REPOSITORY: ${{ inputs.language-repository }}
@@ -356,7 +357,10 @@ jobs:
             url=$(field "$1" url); ref=$(field "$1" ref)
             # Outside the checkout, so its GITHUB_TOKEN auth header (scoped to
             # this repo) does not replace the private-repo PAT.
-            sha=$(cd "$RUNNER_TEMP" && git ls-remote "$url" "refs/heads/$ref" | cut -f1) || sha=""
+            # A Test-Server-Override ref is already a commit.
+            if [[ $ref =~ ^[0-9a-f]{40}$ ]]; then sha=$ref; else
+              sha=$(cd "$RUNNER_TEMP" && git ls-remote "$url" "refs/heads/$ref" | cut -f1) || sha=""
+            fi
             echo "${sha:-unresolved-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}}"
           }
           # emit <name> <language> <key> <paths...>: a checkout build gets its own key.
@@ -1006,7 +1010,10 @@ jobs:
               '.entries[] | select(.language==$l) | .serverLocation.ref' "$config")
             # Outside the checkout, so its GITHUB_TOKEN auth header (scoped to
             # this repo) does not replace the private-repo PAT.
-            tip=$(cd "$RUNNER_TEMP" && git ls-remote "$url" "refs/heads/$ref" | cut -f1) || tip=""
+            # A Test-Server-Override ref is already a commit.
+            if [[ $ref =~ ^[0-9a-f]{40}$ ]]; then tip=$ref; else
+              tip=$(cd "$RUNNER_TEMP" && git ls-remote "$url" "refs/heads/$ref" | cut -f1) || tip=""
+            fi
             if [ -z "$tip" ]; then
               echo "::warning::could not resolve $url @ $ref — the $name sources cache misses this run"
               tip="unresolved-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"

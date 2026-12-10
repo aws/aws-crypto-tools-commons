@@ -7,6 +7,10 @@ const assert = require("node:assert");
 const C = require("../checks.js");
 const L = require("./lines.js");
 
+// The words of some HTML, without its tags. It strips again until nothing changes, so a tag inside
+// another tag can't come back together.
+const wordsOf = html => { let s = html, was; do { was = s; s = s.replace(/<[^>]+>/g, ""); } while (s !== was); return s; };
+
 const jsonl = [
   { test: "a.b.AwsKmsKeyringTest#the KMS client must be provided rust-v1", source: "test-server", status: "passed", files: { "mpl/src/k.rs": [1, 2] } },
   { test: "a.b.RawAesKeyringTest#wraps a key rust-v1", source: "test-server", status: "failed", files: { "mpl/src/k.rs": [2], "mpl/src/o.rs": [5] } },
@@ -48,8 +52,8 @@ test("every row of a line's column has words", () => {
     fuzz: { none: "no per-case data for fuzz runs yet" }, findings: [], blame: [] };
   const rows = L.rows(c, 2, state);
   assert.deepStrictEqual(rows.map(r => r[0]), ["This PR", "Test server tests", "Local tests", "Fuzz cases", "Mutants", "Duvet", "Proofs", "Times run", "Branch sides", "PR finding", "Last change"]);
-  for (const [label, v] of rows) assert.ok(v.replace(/<[^>]+>/g, "").trim(), `${label} has words`);
-  const text = Object.fromEntries(rows.map(([k, v]) => [k, v.replace(/<[^>]+>/g, "")]));
+  for (const [label, v] of rows) assert.ok(wordsOf(v).trim(), `${label} has words`);
+  const text = Object.fromEntries(rows.map(([k, v]) => [k, wordsOf(v)]));
   assert.match(text["Test server tests"], /^2 test server tests/);
   assert.strictEqual(text["Fuzz cases"], "no data");
   assert.strictEqual(text["Times run"], "test server 7 times");
@@ -60,14 +64,14 @@ test("every row of a line's column has words", () => {
   // coverage rows go away for a file coverage has no data for.
   const empty = L.rows({ ...c, onPr: false, proofs: false, cov: null }, 9, { ...state, server: { none: "no test server run to read" } });
   assert.deepStrictEqual(empty.map(r => r[0]), ["Test server tests", "Local tests", "Fuzz cases", "Mutants", "Duvet", "Last change"]);
-  for (const [label, v] of empty) assert.ok(v.replace(/<[^>]+>/g, "").trim(), `${label} has words`);
+  for (const [label, v] of empty) assert.ok(wordsOf(v).trim(), `${label} has words`);
 });
 
 test("a line marked from its branch sides says the per-test data can't name its tests", () => {
   const impl = C.implementationOf("MPL", "rust");
   const marks = new Map([[5, { server: true, local: false, run: true, br: [1, 2], fromSides: { server: 417, local: 0 }, notes: [], mutants: [], allMutants: [] }]]);
   const c = { file: "mpl/src/k.rs", impl, marks, cov: { server: new Map([[2, 7]]), local: new Map() }, onPr: false };
-  const text = Object.fromEntries(L.rows(c, 5, { server: L.indexJsonl(jsonl), local: L.indexJsonl("") }).map(([k, v]) => [k, v.replace(/<[^>]+>/g, "")]));
+  const text = Object.fromEntries(L.rows(c, 5, { server: L.indexJsonl(jsonl), local: L.indexJsonl("") }).map(([k, v]) => [k, wordsOf(v)]));
   assert.strictEqual(text["Test server tests"], "ran it; which tests is unknown");
   assert.strictEqual(text["Local tests"], "unknown");
   assert.strictEqual(text["Times run"], "its branch sides: test server 417 times");
@@ -108,7 +112,7 @@ test("a link's data-go- attributes are the params of the page it opens", () => {
 });
 
 // ---------- a file's or folder's cell ----------
-const text = html => html.replace(/<[^>]+>/g, "");
+const text = wordsOf;
 const entry = (f, server, local, more = {}) => ({ f, cov: { server: new Map(server), local: new Map(local), branchLines: new Map(more.br || []) },
   allMutants: more.mutants || [], notes: more.notes || [], reach: more.reach || [], proof: more.proof || null });
 

@@ -345,7 +345,7 @@ function rows(c, n, state = {}) {
   // A check whose All checks cell for this code says not set up, or doesn't apply, gets no row.
   const off = id => {
     if (!c.data || !C.summaries || !C.summaries[C.ROW[id].summary]) return false;
-    return ["none", "na", "empty"].includes(C.cellOf(C.summaries, c.data, c.impl.lib, c.impl.lang, C.ROW[id]).state);
+    return ["none", "unread", "na", "empty"].includes(C.cellOf(C.summaries, c.data, c.impl.lib, c.impl.lang, C.ROW[id]).state);
   };
   if (product) out.push(["Test server tests", testsHtml(state.server, c, n, "test server test", serverTest, unknown(m.server), { keep: t => t.source !== "fuzz" }),
     go("test-servers", lib, "Open Test servers")]);

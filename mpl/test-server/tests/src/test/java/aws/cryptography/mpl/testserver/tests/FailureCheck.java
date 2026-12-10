@@ -1,8 +1,8 @@
 package aws.cryptography.mpl.testserver.tests;
 
-import static org.junit.jupiter.api.Assertions.assertThrows;
-
+import aws.cryptography.mpl.testserver.client.model.LibraryCrash;
 import aws.cryptography.mpl.testserver.client.model.MPLClientError;
+import aws.cryptography.testserver.tests.CrashCheck;
 import aws.cryptography.testserver.tests.ExpectedError;
 import aws.cryptography.testserver.tests.KnownBugGate;
 import org.junit.jupiter.api.function.Executable;
@@ -35,14 +35,14 @@ final class FailureCheck {
         this.failure = failure;
     }
 
-    /** Run {@code call} on {@code mpl}, and check that the MPL rejects it with any error. */
+    /** Run {@code call} on {@code mpl}, and check that the MPL rejects it with any error, without crashing. */
     static FailureCheck run(Mpl mpl, Executable call) {
         return run(mpl, call, null);
     }
 
     /**
      * Run {@code call} on {@code mpl}, and check that the MPL rejects it with {@code expected}.
-     * When {@code expected} is null, any MPL error passes.
+     * When {@code expected} is null, any MPL error passes. A crash never passes.
      */
     static FailureCheck run(Mpl mpl, Executable call, ExpectedError expected) {
         // A failure kept from an earlier check is thrown here, so this check cannot catch it.
@@ -50,7 +50,7 @@ final class FailureCheck {
         MPLClientError error = null;
         AssertionError failure = null;
         try {
-            error = assertThrows(MPLClientError.class, call);
+            error = CrashCheck.assertFails(MPLClientError.class, LibraryCrash.class, call);
             if (expected != null) {
                 MplErrors.expectError(mpl.languageServer(), error).matches(expected);
             }

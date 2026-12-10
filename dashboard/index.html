@@ -205,6 +205,16 @@
                             </button>
                         </li>
                         <li>
+                            <button class="nav-item" data-section="components">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                    <rect x="3" y="4" width="18" height="4"/>
+                                    <rect x="3" y="10" width="18" height="4"/>
+                                    <rect x="3" y="16" width="18" height="4"/>
+                                </svg>
+                                Components
+                            </button>
+                        </li>
+                        <li>
                             <button class="nav-item" data-section="api-types">
                                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                                     <polyline points="16 18 22 12 16 6"/>
@@ -593,6 +603,10 @@
                     <iframe id="examplesFrame" class="check-frame" title="Examples"></iframe>
                 </div>
 
+                <div class="section" id="componentsSection" style="display: none;">
+                    <iframe id="componentsFrame" class="check-frame" title="Components"></iframe>
+                </div>
+
                 <div class="section" id="apiTypesSection" style="display: none;">
                     <iframe id="apiTypesFrame" class="check-frame" title="API types"></iframe>
                 </div>
@@ -647,6 +661,7 @@
                                         <div class="form-help">
                                             <p>Enter a GitHub personal access token to increase API rate limits. The token is stored in your browser's local storage and persists across sessions.</p>
                                             <p><strong>Required permissions:</strong> No specific scopes needed for public repositories.</p>
+                                            <p>To post suggestions from the Smithy conformance reasons, the token must be able to write pull requests.</p>
                                         </div>
                                     </div>
 

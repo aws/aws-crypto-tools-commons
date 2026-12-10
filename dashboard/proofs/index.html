@@ -73,12 +73,13 @@
 </main>
 <script src="../test-servers/loader.js"></script>
 <script src="../checks.js"></script>
+<script src="../howto.js" data-page="proofs"></script>
 <script src="../summaries/proofs.js"></script>
 <script src="compare.js"></script>
 <script>
 // Shows docs/verification-status.json from aws-crypto-tools-rust, written by `cargo xtask verification-status`.
-// The page is All checks' Proofs row, one layer down. The grid is that row, with All checks' columns: Verus
-// checks native Rust only, so the other languages' cells say doesn't apply, as they do there.
+// The page is All checks' Proofs row, one layer down. The grid is that row, with All checks' columns. Verus
+// checks native Rust; code built from Dafny shows its Dafny verification run (otherBody).
 // Checks.IMPLEMENTATIONS names each library's crate as proofs. ../summaries/proofs.js reads the file and
 // makes the cells, the same cells All checks shows.
 // A cell, or the Library box set to a library and the Language box to rust, shows that crate under the grid:
@@ -98,8 +99,8 @@ const RUST = Checks.REPO_RUST, FILE = "docs/verification-status.json";
 const P = Checks.summaries.proofs;
 const V = ProofsCompare;
 const ROW = Checks.ROW.proofs;
-// The libraries with a crate Verus checks.
-const LIBS = Checks.IMPLEMENTATIONS.filter(i => i.proofs).map(i => i.lib);
+// The libraries with a Proofs row: a crate Verus checks, or code Dafny verifies.
+const LIBS = [...new Set(Checks.IMPLEMENTATIONS.filter(i => Checks.applies(ROW, i)).map(i => i.lib))];
 const crateOfLib = lib => Checks.implementationOf(lib, "rust")?.proofs || null;
 // Each mark of a claim as a cell, and what it means.
 const MARK_CELL = {
@@ -264,7 +265,8 @@ function render() {
   const lib = detailLib();
   const main = document.querySelector("main");
   if (!lib) {
-    $("head").innerHTML = $("body").innerHTML = "";
+    $("head").innerHTML = "";
+    $("body").innerHTML = otherBody();
     $("filters").hidden = true;
     main.classList.remove("open");
     return;
@@ -292,7 +294,7 @@ function gridArea() {
   if (!libs.length) {
     const none = !Checks.gridOf(scope || null, ui.lib, ui.lang).libs.length;
     return errors + `<div class="note">${none ? (ui.source ? "This PR changes none of the libraries' code." : "No code of this library in this language.")
-      : "Proofs check native Rust only."}</div>`;
+      : "Nothing proves this library's code."}</div>`;
   }
   const blocks = libs.map(lib => ({ lib, rows: [{
     label: ROW.name, lines: ROW.lines, attrs: `data-pick-lib="${escHtml(lib)}"`,
@@ -300,6 +302,19 @@ function gridArea() {
       src.mains[lib] && { proofs: src.mains[lib] }, lib, lang, ROW, scope, null, parent || "main") })),
   }] }));
   return errors + Checks.gridHtml({ langs, lang: ui.lang, named: libs.length > 1 || !ui.lib, blocks });
+}
+
+// What shows under the grid for a picked cell that Verus doesn't check: for code built from Dafny, the CI
+// run that verifies it; for code whose repository runs proofs the dashboard doesn't read, that workflow.
+function otherBody() {
+  if (!ui.lib || !ui.lang || !shownLibs().includes(ui.lib)) return "";
+  const impl = Checks.implementationOf(ui.lib, ui.lang);
+  if (!impl || !impl.dafny || !impl.proofsCi) return Checks.unreadNoteHtml(ui.lib, ui.lang, ROW.id);
+  const d = src.sums[ui.lib] && (src.sums[ui.lib].dafny || {})[ui.lang];
+  if (d === undefined) return `<div class="note"><i class="spin"></i>Reading the Dafny verification run…</div>`;
+  if (!d || d.error) return "";
+  return `<div class="note">${d.state === "fail" ? "Dafny verification of this code failed in" : "Dafny proves this code in"} <a href="${escHtml(d.run.url)}" target="_blank">${escHtml(d.run.file)} ↗</a>`
+    + `${typeof ago === "function" ? ` ${escHtml(ago(d.run.at))}` : ""}. ${escHtml(P.DAFNY_NOTE)}</div>`;
 }
 
 function detailBody(lib) {

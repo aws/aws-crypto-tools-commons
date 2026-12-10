@@ -39,35 +39,54 @@ const LIBRARY = Object.fromEntries(LIBRARIES.map(l => [l.name, l]));
 //   proofs       the crate in docs/verification-status.json (Verus checks native Rust only)
 // A check whose key is missing does not apply to that code. A key with no artifact applies, but has
 // nothing to read yet.
-const dafnyLangs = (lib, repo, prefix, langs) => langs.map(lang => ({ lib, lang, repo, dafny: true,
-  coverage: [`local-coverage-${prefix}-${lang}`], mutation: [], reach: [], duvet: SPEC_REPORT }));
+// A <row>Ci field (duvetCi, linesCi, branchesCi, fuzzCi, proofsCi) names the workflow file in the code's
+// repository that runs that row's check. For code built from Dafny, proofsCi is the workflow whose runs on
+// the default branch verify the Dafny code, and proofsJob matches the names of its verification jobs; the
+// Proofs row reads them. Every other <row>Ci is a check the dashboard doesn't read, so its cell says
+// "not shown yet" (unreadCell).
+// Duvet test reach needs the line of Dafny that each generated line came from. Dafny writes that only for each function.
+const DAFNY_REACH = "Dafny's generated code names the line of Dafny of each function, not of each line, so a test's lines can't be matched to the Dafny lines its annotations cite.";
+const dafnyLangs = (lib, repo, prefix, langs, more = {}) => langs.map(lang => ({ lib, lang, repo, dafny: true,
+  coverage: [`local-coverage-${prefix}-${lang}`], mutation: [], reach: [], reachWhy: DAFNY_REACH, duvet: SPEC_REPORT, ...more }));
 const IMPLEMENTATIONS = [
-  { lib: "ESDK", lang: "c", repo: "aws/aws-encryption-sdk-c", coverage: ["local-coverage-c"], mutation: [], reach: [] },
-  { lib: "ESDK", lang: "java", repo: "aws/aws-encryption-sdk-java", coverage: ["local-coverage-esdk"], mutation: [], reach: [] },
-  { lib: "ESDK", lang: "javascript", repo: "aws/aws-encryption-sdk-javascript", coverage: ["local-coverage-node", "local-coverage-browser"], mutation: [], reach: [] },
-  { lib: "ESDK", lang: "python", repo: "aws/aws-encryption-sdk-python", coverage: ["local-coverage-esdk", "local-coverage-esdk-mpl"], mutation: [], reach: [] },
+  { lib: "ESDK", lang: "c", repo: "aws/aws-encryption-sdk-c", coverage: ["local-coverage-c"], mutation: [], reach: [],
+    duvetCi: "codebuild.yml", proofsCi: "proof_ci.yml" },
+  { lib: "ESDK", lang: "java", repo: "aws/aws-encryption-sdk-java", coverage: ["local-coverage-esdk"], mutation: [], reach: [],
+    duvetCi: "ci.yml", branchesCi: "ci.yml" },
+  { lib: "ESDK", lang: "javascript", repo: "aws/aws-encryption-sdk-javascript", coverage: ["local-coverage-node", "local-coverage-browser"], mutation: [], reach: [],
+    duvetCi: "shared-ci.yml", linesCi: "shared-ci.yml" },
+  { lib: "ESDK", lang: "python", repo: "aws/aws-encryption-sdk-python", coverage: ["local-coverage-esdk", "local-coverage-esdk-mpl"], mutation: [], reach: [],
+    duvetCi: "ci_codebuild_batch.yml" },
   { lib: "ESDK", lang: "rust", repo: REPO_RUST, dirs: ["esdk/"], not: ["esdk/shims/"], coverage: ["local-coverage-esdk"],
     mutation: ["mutation-results-esdk"], duvet: "esdk-duvet-report", duvetDir: "esdk", reach: ["duvet-test-reach-esdk-rust"],
-    perTest: ["per-test-coverage-esdk"], conformance: ["smithy-conformance-esdk"], proofs: "esdk" },
+    perTest: ["per-test-coverage-esdk"], conformance: ["smithy-conformance-esdk"], proofs: "esdk", linesCi: "library_rust_coverage_report.yml" },
   { lib: "ESDK", lang: "rust-cpp", repo: REPO_RUST, dirs: ["esdk/shims/aws-esdk-cpp/"], coverage: ["local-coverage-cpp-shim"], mutation: [],
     duvet: "aws-esdk-cpp-duvet-report", duvetDir: "esdk/shims/aws-esdk-cpp", duvetSpecs: ["shim"], reach: [],
-    conformance: ["smithy-conformance-esdk-shims-aws-esdk-cpp"] },
-  ...dafnyLangs("ESDK", REPO_ESDK, "esdk", ["go", "net", "rust-dafny"]),
+    conformance: ["smithy-conformance-esdk-shims-aws-esdk-cpp"], linesCi: "library_cpp_coverage_report.yml" },
+  ...dafnyLangs("ESDK", REPO_ESDK, "esdk", ["go", "net", "rust-dafny"], { proofsCi: "daily_ci.yml", proofsJob: "verification \\(AwsEncryptionSDK," }),
   { lib: "MPL", lang: "java-native", repo: "aws/aws-crypto-tools-java", dirs: ["mpl/"], coverage: ["local-coverage-mpl"],
     mutation: ["mutation-results-mpl"], duvet: "mpl-duvet-report", duvetDir: "mpl", reach: ["duvet-test-reach-mpl-java"],
     perTest: ["per-test-coverage-mpl"], conformance: [] },
   { lib: "MPL", lang: "rust", repo: REPO_RUST, dirs: ["mpl/"], coverage: ["local-coverage-mpl"], mutation: ["mutation-results-mpl"],
     duvet: "mpl-duvet-report", duvetDir: "mpl", reach: ["duvet-test-reach-mpl-rust"],
-    perTest: ["per-test-coverage-mpl"], conformance: ["smithy-conformance-mpl"], proofs: "mpl" },
-  ...dafnyLangs("MPL", REPO_MPL, "mpl", ["go", "java", "net", "python", "rust-dafny"]),
-  ...dafnyLangs("DB-ESDK", REPO_DBESDK, "dbesdk", ["java", "net", "rust"]),
+    perTest: ["per-test-coverage-mpl"], conformance: ["smithy-conformance-mpl"], proofs: "mpl", linesCi: "library_rust_coverage_report.yml" },
+  // The MPL's push CI fails at startup, so its Daily CI is the one that verifies main.
+  // The MPL's mutation testing runs one component at a time.
+  ...dafnyLangs("MPL", REPO_MPL, "mpl", ["go", "java", "net", "python", "rust-dafny"],
+    { proofsCi: "daily_ci.yml", proofsJob: "verification \\(AwsCryptographicMaterialProviders,", fuzzCi: "daily_ci.yml" })
+    .map(i => ["java", "rust-dafny", "go", "python", "net"].includes(i.lang)
+      ? { ...i, mutation: ["aws-kms-keyring", "raw-aes-keyring"].map(c => `mutation-results-mpl-${i.lang}-${c}`) } : i),
+  ...dafnyLangs("DB-ESDK", REPO_DBESDK, "dbesdk", ["java", "net", "rust"], { proofsCi: "push.yml", proofsJob: "-ci-verification / verification \\(" }),
   { lib: "Primitives", lang: "rust", repo: REPO_RUST, dirs: ["prim/"], coverage: ["local-coverage-prim"], mutation: ["mutation-results-prim"],
-    reach: [], conformance: ["smithy-conformance-prim"], proofs: "prim" },
-  ...dafnyLangs("Primitives", REPO_MPL, "primitives", ["go", "java", "net", "python", "rust-dafny"]).map(i => ({ ...i, duvet: undefined })),
+    reach: [], conformance: ["smithy-conformance-prim"], proofs: "prim", linesCi: "library_rust_coverage_report.yml" },
+  ...dafnyLangs("Primitives", REPO_MPL, "primitives", ["go", "java", "net", "python", "rust-dafny"],
+    { proofsCi: "daily_ci.yml", proofsJob: "verification \\(AwsCryptographyPrimitives," }).map(i => ({ ...i, duvet: undefined })),
   { lib: "S3EC", lang: "go", repo: "aws/amazon-s3-encryption-client-go", coverage: [], mutation: [], reach: [] },
-  { lib: "S3EC", lang: "java", repo: "aws/amazon-s3-encryption-client-java", coverage: [], mutation: [], reach: [] },
+  { lib: "S3EC", lang: "java", repo: "aws/amazon-s3-encryption-client-java", coverage: [], mutation: [], reach: [],
+    linesCi: "build.yml", branchesCi: "build.yml" },
   { lib: "S3EC", lang: "net", repo: "aws/amazon-s3-encryption-client-dotnet", coverage: [], mutation: [], reach: [] },
-  { lib: "S3EC", lang: "python", repo: "aws/amazon-s3-encryption-client-python", coverage: [], mutation: [], reach: [] },
+  { lib: "S3EC", lang: "python", repo: "aws/amazon-s3-encryption-client-python", coverage: [], mutation: [], reach: [],
+    duvetCi: "duvet.yml", linesCi: "python-integ.yml" },
 ].sort((a, b) => a.lang.localeCompare(b.lang));
 
 // One library's code, by language.
@@ -103,9 +122,10 @@ function libraryBox(select, onChange, only = null) {
 
 // ---------- only what a PR touches, or everything ----------
 // With a PR in the PR box, every page shows only what the PR touches, or everything on the PR's branch.
-// The pick holds for every page in this tab, so a cell opens its page the same way.
+// The pick holds for every page in this tab, so a cell opens its page the same way. A link can pick
+// everything with ?all=1.
 const ALL_KEY = "checksAll";
-const readAll = () => sessionStorage.getItem(ALL_KEY) === "1";
+const readAll = () => new URLSearchParams(location.search).get("all") === "1" || sessionStorage.getItem(ALL_KEY) === "1";
 const writeAll = all => all ? sessionStorage.setItem(ALL_KEY, "1") : sessionStorage.removeItem(ALL_KEY);
 // The two buttons that switch it, under the CI line. none, when given, says why this page has nothing
 // more to show, like a check that ran on the PR's changed lines only; then the second button is off.
@@ -213,14 +233,19 @@ function dragWidth(handle, target, { key, min = 120, max = Infinity, from = "rig
 // A cell is {state, text, sub, f, title}. state is one of:
 //   pass  all of it passes          part  some of it (f is the share, 0 to 1)   zero  none of it yet
 //   fail  something failed          warn  nothing failed, but a known bug skips some of it
-//   blue  an exception               none  not set up: no results on this branch
-//   na    does not apply             load  still loading       err  could not be read
+//   blue  an exception              review  a person must read it, like a difference a PR documents
+//   deferred  a difference tracked to fix later, which doesn't fail the check
+//   gen   made from the Smithy model, so it matches by construction
+//   unread  a CI job checks it, but the dashboard doesn't read its results (unreadCell)
+//   none  nothing checks it         na  the check can't apply to it
+//   load  still loading             err  could not be read
 //   empty this library has no code in this language
 //   ci    no results yet, because CI on the PR is still running (whileCi)
 const STATE_NAMES = { pass: "all good", part: "partly", zero: "none yet", fail: "failed", warn: "known bugs", blue: "exception",
-  none: "not set up", na: "doesn't apply", empty: "no code", load: "loading", err: "couldn't read", ci: "CI running" };
+  review: "to review", deferred: "deferred, passes", gen: "generated", unread: "not shown yet",
+  none: "no check", na: "doesn't apply", empty: "no code", load: "loading", err: "couldn't read", ci: "CI running" };
 // These states say the same words in every cell, so no cell of the grid is blank.
-const STATE_TEXT = { none: "not set up", na: "doesn't apply", empty: "no code", ci: "CI running" };
+const STATE_TEXT = { none: "no check", unread: "not shown yet", na: "doesn't apply", empty: "no code", ci: "CI running" };
 // attrs goes on the <td>; a cell with sel set gets the outline of the cell the reader clicked.
 function cellHtml(c, attrs = "") {
   c = c || { state: "empty" };
@@ -236,7 +261,7 @@ function cellHtml(c, attrs = "") {
 // One line naming the states the cells on screen are in, in a fixed order. While every cell loads the
 // line is empty, but it keeps its height, so the page under it doesn't move when the names arrive.
 function legendHtml(states) {
-  const order = ["pass", "part", "zero", "warn", "fail", "blue", "ci", "none", "na", "empty", "err"];
+  const order = ["pass", "part", "zero", "gen", "review", "warn", "fail", "blue", "deferred", "ci", "unread", "none", "na", "empty", "err"];
   const shown = order.filter(s => states.has(s));
   return `<div class="legend">${shown.map(s => `<span><i class="v-${s}"${s === "part" ? ' style="--f:.5"' : ""}></i>${STATE_NAMES[s]}</span>`).join("")}</div>`;
 }
@@ -255,13 +280,13 @@ function shareCell(n, of, title = "") {
 const ROWS = [
   { id: "tests", name: "Test servers", summary: "tests", page: "test-servers", lines: 2 },
   { id: "fuzz", name: "Fuzz", summary: "fuzz", page: "fuzz", lines: 2 },
-  { id: "duvet", name: "Duvet", summary: "duvet", page: "duvet" },
+  { id: "duvet", name: "Duvet", summary: "duvet", page: "duvet", lines: 2 },
   { id: "reach", name: "Duvet test reach", summary: "duvet", page: "duvet-test-reach" },
   { id: "lines", name: "Line coverage", summary: "coverage", page: "line-coverage" },
   { id: "branches", name: "Branch coverage", summary: "coverage", page: "branch-coverage" },
   { id: "mutants", name: "Mutation testing", summary: "mutation", page: "mutation" },
   { id: "proofs", name: "Proofs", summary: "proofs", page: "proofs", lines: 2 },
-  { id: "conformance", name: "Smithy conformance", summary: "conformance", page: "smithy-conformance" },
+  { id: "conformance", name: "Smithy conformance", summary: "conformance", page: "smithy-conformance", lines: 2 },
   { id: "examples", name: "Examples", summary: "examples", page: "examples" },
 ];
 const ROW = Object.fromEntries(ROWS.map(r => [r.id, r]));
@@ -270,13 +295,14 @@ const ROW = Object.fromEntries(ROWS.map(r => [r.id, r]));
 const EXAMPLE_LIBRARIES = new Set(["ESDK", "MPL"]);
 const SUMMARIES = [...new Set(ROWS.map(r => r.summary))];
 
-// Whether a row can apply to one implementation: Proofs only to code Verus checks, Smithy conformance only
-// to code built from a Smithy model by hand, Duvet only to a library with a spec, and Examples only to a
-// library that examples/catalog.json lists keyrings of.
+// Whether a row shows for one implementation: Proofs for code Verus or Dafny checks, Smithy conformance for
+// code checked against a Smithy model or generated from one, Duvet only for a library with a spec, and
+// Examples only for a library that examples/catalog.json lists keyrings of. A library's block shows a row
+// when it shows for some of its code; the rest of its code says "no check" there.
 function applies(row, impl) {
-  if (row.id === "proofs") return impl.proofs !== undefined;
+  if (row.id === "proofs") return impl.proofs !== undefined || !!impl.proofsCi;
   if (row.id === "examples") return EXAMPLE_LIBRARIES.has(impl.lib);
-  if (row.id === "conformance") return impl.conformance !== undefined;
+  if (row.id === "conformance") return impl.conformance !== undefined || !!impl.dafny;
   if (row.id === "duvet" || row.id === "reach") return (impl.duvetSpecs || LIBRARY[impl.lib].specs).length > 0;
   return true;
 }
@@ -286,10 +312,29 @@ const rowsOf = (lib, langs = null) => ROWS.filter(row => implementationsOf(lib).
 
 // One row's cell. datas maps a summary id to what it read for the library (undefined before it starts).
 function cellOf(summaries, datas, lib, lang, row) {
-  if (!implementationOf(lib, lang)) return { state: "empty" };
+  const impl = implementationOf(lib, lang);
+  if (!impl) return { state: "empty" };
   const data = datas[row.summary];
   if (data === undefined) return { state: "load", text: "" };
-  return summaries[row.summary].cells(data, lang)[row.id] || { state: "load", text: "" };
+  return unreadCell(summaries[row.summary].cells(data, lang)[row.id] || { state: "load", text: "" }, impl, row.id);
+}
+
+// A workflow file of a repository, on GitHub.
+const workflowUrl = (repo, file) => `https://github.com/${repo}/blob/HEAD/.github/workflows/${file}`;
+// The workflow that runs a row's check on one implementation's code, when the dashboard doesn't read its
+// results (IMPLEMENTATIONS' <row>Ci fields): {file, url}, or null. Dafny proofs are read, so they have none.
+function unreadOf(impl, row) {
+  const file = impl && impl[row + "Ci"];
+  if (!file || (row === "proofs" && impl.dafny)) return null;
+  return { file, url: workflowUrl(impl.repo, file) };
+}
+// A cell with no results, of code whose repository runs the check in a workflow the dashboard doesn't read,
+// says "not shown yet" and names the workflow.
+function unreadCell(cell, impl, row) {
+  const w = unreadOf(impl, row);
+  if (!w || !cell || (cell.state !== "none" && cell.state !== "na")) return cell;
+  return { state: "unread", text: "", url: w.url,
+    title: `${w.file} in ${impl.repo.split("/")[1]} runs this check. The dashboard doesn't read its results yet.` };
 }
 
 // One row's cell for a PR, against its parent's: cellOf for the PR, put next to the parent's cell with
@@ -380,6 +425,12 @@ const detailHeadHtml = (lib, lang, sources = []) => {
   return (picked ? "" : `<h2 class="detail-head">${escHtml(lib)} · ${escHtml(lang)}</h2>`)
     + (sources.length ? `<div class="note">${sources.join(" · ")}</div>` : "");
 };
+// What a check page shows for code whose check runs in a workflow the dashboard doesn't read: one line
+// naming the workflow, with a link. "" for other code.
+function unreadNoteHtml(lib, lang, row) {
+  const impl = implementationOf(lib, lang), w = unreadOf(impl, row);
+  return w ? `<div class="note"><a href="${escHtml(w.url)}" target="_blank">${escHtml(w.file)} ↗</a> in ${escHtml(impl.repo.split("/")[1])} runs this check. The dashboard doesn't read its results yet.</div>` : "";
+}
 // A link to one commit, as repository@sha7.
 const commitHtml = (repo, sha) =>
   `<a href="https://github.com/${escHtml(repo)}/commit/${escHtml(sha)}" target="_blank">${escHtml(repo.split("/")[1])}@${escHtml(String(sha).slice(0, 7))}</a>`;
@@ -592,7 +643,7 @@ const matters = (row, key, scope) => !scope || scope.changed.has(key) || (ACROSS
 // parent to compare, stay as they are.
 // A PR's coverage, mutation and test reach count only its changed lines, and main's count all of them, so
 // those rows have nothing to compare.
-const SAME = new Set(["pass", "part", "zero", "warn", "fail", "blue"]);
+const SAME = new Set(["pass", "part", "zero", "warn", "fail", "blue", "review", "deferred", "gen", "unread"]);
 const COMPARED = new Set(["tests", "fuzz", "duvet", "conformance", "proofs"]);
 // parent is the parent's label, like "#179", or parentOf's answer, whose title, when it fell back to main,
 // goes in the cell's tooltip.
@@ -708,8 +759,9 @@ const Checks = { REPO_RUST, REPO_ESDK, REPO_MPL, REPO_DBESDK, SPEC_REPORT, LIBRA
   implementationOf, ownsFile, readLibrary, writeLibrary, libraryBox, readAll, writeAll, allToggleHtml, pickAll, LANGUAGES, readLanguage, writeLanguage, languageBox, gridOf,
   addedLines, prFiles: prFileList, prChanges, isLibraryCode, scopeFor, prScope, parentOf, labelOf, matters, versusMain, openCheck, dragWidth, STATE_NAMES, cellHtml, legendHtml, pctText, shareCell, fmt, plural, countsText,
   ROWS, ROW, SUMMARIES, EXAMPLE_LIBRARIES, applies, rowsOf, cellOf, prCellOf, prRowsOf, gridHtml, gridClicks, detailHeadHtml, commitHtml, runHtml,
+  workflowUrl, unreadOf, unreadCell, unreadNoteHtml,
   COMMONS_REPO, parsePR, sourceHtml, fromHtml, overridesOf, prsFor, ciOf, ciLine, ciFor, CI_WORKFLOW, ciDone, ciWaitFor, whileCi,
-  defaultBranch, artifactOnMain, artifactsOnCommit, artifactFor, summaries };
+  defaultBranch, pages, artifactOnMain, artifactsOnCommit, artifactFor, summaries };
 if (typeof module !== "undefined") module.exports = Checks;
 else window.Checks = Checks;
 })();

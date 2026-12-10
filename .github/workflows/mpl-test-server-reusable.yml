@@ -175,6 +175,7 @@ jobs:
           SHA: ${{ github.sha }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           HEAD_REF: ${{ github.head_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           EVENT_BODY: ${{ github.event.pull_request.body }}
           INPUT_COMMONS_REF: ${{ inputs.commons-ref }}
           INPUT_LANGUAGE_REPOSITORY: ${{ inputs.language-repository }}
@@ -298,7 +299,10 @@ jobs:
             url=$(field "$1" url); ref=$(field "$1" ref)
             # Outside the checkout, so its GITHUB_TOKEN auth header (scoped to
             # this repo) does not replace the private-repo PAT.
-            sha=$(cd "$RUNNER_TEMP" && git ls-remote "$url" "refs/heads/$ref" | cut -f1) || sha=""
+            # A Test-Server-Override ref is already a commit.
+            if [[ $ref =~ ^[0-9a-f]{40}$ ]]; then sha=$ref; else
+              sha=$(cd "$RUNNER_TEMP" && git ls-remote "$url" "refs/heads/$ref" | cut -f1) || sha=""
+            fi
             echo "${sha:-unresolved-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}}"
           }
           # emit <name> <language> <key suffix> <paths...>: a checkout build gets
@@ -315,6 +319,7 @@ jobs:
           rust=$(server_dir rust); rustdafny=$(server_dir rust-dafny)
           net=$(server_dir net); go=$(server_dir go)
           java_project="$mpl/$(dirname "$(dirname "$(library_path java)")")"
+          java_library="$mpl/$(library_path java)"
           python_library="$mpl/$(library_path python)"
           m2=$HOME/.m2/repository/software/amazon/cryptography
           emit rust rust "-branch-coverage" \
@@ -331,8 +336,10 @@ jobs:
             "$go/.mpl-build-stamp"
           # The transpiled library and its dependencies installed in the local
           # Maven repository, plus its stamp; the java server itself builds in the test job.
+          # Line coverage maps the library's classes to the transpiled sources, so they come too.
           emit java java "-dafny$DAFNY_VERSION" \
             "$m2" \
+            "$java_library/src/main/dafny-generated" \
             "$java_project/.java-library-build-stamp"
           # The venv (editable installs of the transpiled library and the
           # server, plus its stamp) and the transpiled library source.

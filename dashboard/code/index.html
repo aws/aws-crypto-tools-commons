@@ -32,6 +32,7 @@
 
 <script src="../test-servers/loader.js"></script>
 <script src="../checks.js"></script>
+<script src="../howto.js" data-page="code"></script>
 <script src="../summaries/tests.js"></script>
 <script src="../summaries/fuzz.js"></script>
 <script src="../summaries/coverage.js"></script>
@@ -190,7 +191,7 @@ function cellCtx(impl) {
 // The tree's columns: those that can apply to the code, less a check that is not set up or doesn't
 // apply to it, which would say so in every row. The grid above already says it once.
 const shownColumns = (impl, ctx) => T.columnsOf(impl, ctx.cov).filter(c => !SAYS_NOTHING.has((ctx.whole[c.row] || {}).state));
-const SAYS_NOTHING = new Set(["none", "na", "empty"]);
+const SAYS_NOTHING = new Set(["none", "unread", "na", "empty"]);
 
 // The tree of the library's files, without the test server's own code.
 function treeOf(impl, got, ctx) {

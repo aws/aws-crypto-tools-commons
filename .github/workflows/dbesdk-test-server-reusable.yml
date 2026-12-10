@@ -210,7 +210,10 @@ jobs:
             url=$(field "$1" url); ref=$(field "$1" ref)
             # Outside the checkout, so its GITHUB_TOKEN auth header (scoped to
             # this repo) is not sent to the other repository.
-            sha=$(cd "$RUNNER_TEMP" && git ls-remote "$url" "refs/heads/$ref" | cut -f1) || sha=""
+            # A Test-Server-Override ref is already a commit.
+            if [[ $ref =~ ^[0-9a-f]{40}$ ]]; then sha=$ref; else
+              sha=$(cd "$RUNNER_TEMP" && git ls-remote "$url" "refs/heads/$ref" | cut -f1) || sha=""
+            fi
             echo "${sha:-unresolved-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}}"
           }
           # emit <name> <language> <key> <paths...>: a checkout build gets its own key.
