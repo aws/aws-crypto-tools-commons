@@ -14,6 +14,10 @@
 #
 # With `component` and `files`, every event mutates all of those files and only
 # reports, and the results are mutation-results-<crate>-<component>.
+#
+# The whole run's results are saved in the GitHub Actions cache, named by everything they
+# depend on (run_key.sh). A run whose inputs all match an earlier run reuses those results
+# and sets up and builds nothing.
 
 name: Rust mutation testing
 
@@ -154,6 +158,39 @@ jobs:
             echo "MUTATE=true" >> "$GITHUB_ENV"
           fi
 
+      - name: Name this run's results by everything they depend on
+        id: run-key
+        if: env.MUTATE == 'true'
+        env:
+          INPUTS: ${{ toJSON(inputs) }}
+        run: |
+          # The runner label can hold the run's number, and the workspace path can change
+          # between runs. Neither changes the results.
+          inputs=$(jq -cS 'del(.runner)' <<< "$INPUTS")
+          args=${MUTATION_ARGS:-}
+          key=$(commons/test-server-common/tools/mutation/run_key.sh rust commons \
+            commons/.github/workflows/mutation-rust-reusable.yml "$inputs" "${args//$GITHUB_WORKSPACE/}" "$RUNNER_OS")
+          echo "key=$RESULTS_NAME-run-$key" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the results of an earlier run with the same inputs
+        id: reused
+        if: env.MUTATE == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          key: ${{ steps.run-key.outputs.key }}
+          path: |
+            results/results.json
+            results/computed-by
+
+      # MUTATE=reused skips every step below that sets up, builds or runs.
+      - name: Use the earlier run's results
+        if: steps.reused.outputs.cache-hit == 'true'
+        run: |
+          python3 commons/test-server-common/tools/mutation/results.py reuse results/results.json \
+            --commit "$GITHUB_SHA" --run "$(cat results/computed-by)"
+          echo "Reused the results of $(cat results/computed-by), whose inputs were the same." | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "MUTATE=reused" >> "$GITHUB_ENV"
+
       - name: Record that there is nothing to mutate
         if: env.MUTATE == 'false'
         env:
@@ -219,7 +256,8 @@ jobs:
         run: |
           # A failed Test (for example one that needs AWS) only drops out of the plan.
           make -C "commons/${{ inputs.product }}/test-server" orchestrate TESTS="$TESTS" \
-            ORCHESTRATE_ARGS="languages=rust workingTreeOverlay.aws-crypto-tools-rust=$RUST" || echo "some Tests failed"
+            ORCHESTRATE_ARGS="languages=rust workingTreeOverlay.aws-crypto-tools-rust=$RUST" \
+            || { echo "some Tests failed"; echo "COVERAGE_TESTS_FAILED=true" >> "$GITHUB_ENV"; }
           python3 commons/test-server-common/tools/per_test_coverage.py build \
             "$TESTSERVER_COVERAGE_DIR" coverage/out/test-server
 
@@ -232,7 +270,8 @@ jobs:
           PER_TEST_REPOSITORY: ${{ github.repository }}
           PER_TEST_ROOT: ${{ github.workspace }}/rust
         run: |
-          cargo llvm-cov nextest --workspace --no-report --no-fail-fast || echo "some tests failed"
+          cargo llvm-cov nextest --workspace --no-report --no-fail-fast \
+            || { echo "some tests failed"; echo "COVERAGE_TESTS_FAILED=true" >> "$GITHUB_ENV"; }
           python3 "$GITHUB_WORKSPACE/commons/test-server-common/tools/per_test_coverage.py" build \
             "$PER_TEST_COVERAGE_DIR" "$GITHUB_WORKSPACE/coverage/out/local"
 
@@ -265,6 +304,21 @@ jobs:
         with:
           path: mutation-cache.json
           key: ${{ env.RESULTS_NAME }}-${{ github.run_id }}
+
+      # A test that failed in the coverage pass may pass next time, so this saves only the results of a clean pass.
+      - name: Record which run computed the results
+        id: computed
+        if: env.MUTATE == 'true' && env.COVERAGE_TESTS_FAILED != 'true'
+        run: echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > results/computed-by
+
+      - name: Save the results for a later run with the same inputs
+        if: steps.computed.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          key: ${{ steps.run-key.outputs.key }}
+          path: |
+            results/results.json
+            results/computed-by
 
       - name: Upload the mutation results
         if: always()
