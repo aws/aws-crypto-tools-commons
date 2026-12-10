@@ -145,10 +145,6 @@ class ItemEncryptionRuntimeValidationTests {
         DBESDKTestServerClient client = DbeTestServerClients.forEndpoint(target.endpoint());
         // At the limit: a 65535-byte (single-byte-char) attribute name encrypts.
         encryptWithNamedAttribute(client, "a".repeat(65535));
-        //= specification/dynamodb-encryption-client/ddb-item-conversion.md#convert-structured-data-to-ddb-item
-        //= type=test
-        //= reason=an attribute name over 65535 bytes is not a valid DynamoDB AttributeName, so encrypt rejects it
-        //# MUST NOT have any `Key` strings that are invalid DynamoDB AttributeNames, that is, with more than 65535 characters.
         assertThrows(DBESDKTestServerException.class,
             () -> encryptWithNamedAttribute(client, "a".repeat(65536)),
             "a 65536-byte attribute name must be rejected on " + target);

@@ -73,9 +73,6 @@ class ItemEncryptionConfigurationValidationTests {
         actions.put(PK, CryptoAction.ENCRYPT_AND_SIGN); // illegal under v1
         actions.put(SECRET, CryptoAction.ENCRYPT_AND_SIGN);
         actions.put(PUBLIC, CryptoAction.SIGN_ONLY);
-        //= specification/dynamodb-encryption-client/ddb-table-encryption-config.md#key-action
-        //= type=test
-        //# otherwise, the key action MUST be [SIGN_ONLY](../structured-encryption/structures.md#signonly).
         assertRejectsCreateClient(target, actions, List.of(),
             "v1 schema with PK=ENCRYPT_AND_SIGN must be rejected — v1 requires PK=SIGN_ONLY");
     }
@@ -94,10 +91,6 @@ class ItemEncryptionConfigurationValidationTests {
         actions.put(PK, CryptoAction.SIGN_ONLY); // illegal under v2
         actions.put(SECRET, CryptoAction.ENCRYPT_AND_SIGN);
         actions.put(PUBLIC, CryptoAction.SIGN_AND_INCLUDE_IN_ENCRYPTION_CONTEXT); // triggers v2
-        //= specification/dynamodb-encryption-client/ddb-table-encryption-config.md#key-action
-        //= type=test
-        //# if the [configuration version](#configuration-version) is 2, then
-        //# the key action MUST be [SIGN_AND_INCLUDE_IN_ENCRYPTION_CONTEXT](../structured-encryption/structures.md#contextandsign);
         assertRejectsCreateClient(target, actions, List.of(),
             "v2 schema with PK=SIGN_ONLY must be rejected — v2 requires "
                 + "PK=SIGN_AND_INCLUDE_IN_ENCRYPTION_CONTEXT");
@@ -115,11 +108,6 @@ class ItemEncryptionConfigurationValidationTests {
         actions.put(PK, CryptoAction.DO_NOTHING); // illegal for primary key
         actions.put(SECRET, CryptoAction.ENCRYPT_AND_SIGN);
         actions.put(PUBLIC, CryptoAction.SIGN_ONLY);
-        //= specification/dynamodb-encryption-client/ddb-table-encryption-config.md#key-action
-        //= type=test
-        //# if the [configuration version](#configuration-version) is 2, then
-        //# the key action MUST be [SIGN_AND_INCLUDE_IN_ENCRYPTION_CONTEXT](../structured-encryption/structures.md#contextandsign);
-        //# otherwise, the key action MUST be [SIGN_ONLY](../structured-encryption/structures.md#signonly).
         assertRejectsCreateClient(target, actions, List.of(PK),
             "schema with PK=DO_NOTHING must be rejected — primary key can't be unsigned");
     }
@@ -136,10 +124,6 @@ class ItemEncryptionConfigurationValidationTests {
         // PK deliberately omitted
         actions.put(SECRET, CryptoAction.ENCRYPT_AND_SIGN);
         actions.put(PUBLIC, CryptoAction.SIGN_ONLY);
-        //= specification/dynamodb-encryption-client/ddb-table-encryption-config.md#attribute-actions
-        //= type=test
-        //# The [Key Action](#key-action)
-        //# MUST be configured to the partition attribute and, if present, sort attribute.
         assertRejectsCreateClient(target, actions, List.of(),
             "schema missing the declared partition key attribute must be rejected");
     }
@@ -161,9 +145,6 @@ class ItemEncryptionConfigurationValidationTests {
         actions.put(SORT, CryptoAction.ENCRYPT_AND_SIGN); // illegal: v1 sort must be SIGN_ONLY
         actions.put(SECRET, CryptoAction.ENCRYPT_AND_SIGN);
         actions.put(PUBLIC, CryptoAction.SIGN_ONLY);
-        //= specification/dynamodb-encryption-client/ddb-table-encryption-config.md#key-action
-        //= type=test
-        //# otherwise, the key action MUST be [SIGN_ONLY](../structured-encryption/structures.md#signonly).
         assertRejectsCreateClientWithSortKey(target, actions,
             "v1 schema with sort key=ENCRYPT_AND_SIGN must be rejected — v1 requires sort=SIGN_ONLY");
     }
@@ -182,10 +163,6 @@ class ItemEncryptionConfigurationValidationTests {
         actions.put(PK, CryptoAction.SIGN_AND_INCLUDE_IN_ENCRYPTION_CONTEXT); // triggers v2
         actions.put(SORT, CryptoAction.SIGN_ONLY); // illegal: v2 sort must be SIGN_AND_INCLUDE
         actions.put(SECRET, CryptoAction.ENCRYPT_AND_SIGN);
-        //= specification/dynamodb-encryption-client/ddb-table-encryption-config.md#key-action
-        //= type=test
-        //# if the [configuration version](#configuration-version) is 2, then
-        //# the key action MUST be [SIGN_AND_INCLUDE_IN_ENCRYPTION_CONTEXT](../structured-encryption/structures.md#contextandsign);
         assertRejectsCreateClientWithSortKey(target, actions,
             "v2 schema with sort key=SIGN_ONLY must be rejected — v2 requires "
                 + "sort=SIGN_AND_INCLUDE_IN_ENCRYPTION_CONTEXT");

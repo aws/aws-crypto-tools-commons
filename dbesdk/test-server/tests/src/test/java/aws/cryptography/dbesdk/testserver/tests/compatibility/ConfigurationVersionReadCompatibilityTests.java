@@ -73,10 +73,6 @@ class ConfigurationVersionReadCompatibilityTests {
             .clientId(decryptClientId)
             .encryptedItem(item)
             .build());
-        //= specification/dynamodb-encryption-client/decrypt-item.md#dynamodb-item-base-context
-        //= type=test
-        //= reason=the reader reconstructs the base context from the item's header version byte, so the plaintext is recovered regardless of the reader's own configuration version
-        //# If the Version Number is 1, the base context MUST be the [version 1](./encrypt-item.md#dynamodb-item-base-context-version-1) context.
         assertPlaintextPreserved(label, decrypted, pair);
     }
 
@@ -117,13 +113,6 @@ class ConfigurationVersionReadCompatibilityTests {
         allSignOnly.put(PK, CryptoAction.SIGN_ONLY);
         allSignOnly.put(SECRET, CryptoAction.SIGN_ONLY);
         allSignOnly.put(PUBLIC, CryptoAction.SIGN_ONLY);
-        //= specification/structured-encryption/structures.md#do-not-encrypt
-        //= type=test
-        //= reason=every attribute is SIGN_ONLY (DO_NOT_ENCRYPT); round-trip returns each value unchanged
-        //# DO_NOT_ENCRYPT signifies that the [Terminal Data](#terminal-data)
-        //# MUST have an equal [Terminal Value](#terminal-value) and
-        //# [Terminal Type Id](#terminal-type-id) as the the Terminal Data
-        //# in the same location in the resulting encrypted [Structured Data](#structured-data).
         assertReadCompat(pair, "v1 all-SIGN_ONLY", allSignOnly, allSignOnly);
     }
 }

@@ -86,9 +86,6 @@ class ItemIntegrityRejectionTests {
         TestContext ctx = contextFor(pair);
         byte[] header = headerBytes(ctx);
         header[0] = (byte) 0xFF;
-        //= specification/structured-encryption/header.md#format-version
-        //= type=test
-        //# The Version MUST be `0x01` or `0x02`.
         assertDecryptFails(ctx, withHeader(ctx, header), "invalid version byte accepted");
     }
 
@@ -99,9 +96,6 @@ class ItemIntegrityRejectionTests {
         TestContext ctx = contextFor(pair);
         byte[] header = headerBytes(ctx);
         header[0] = (byte) (header[0] == 0x01 ? 0x02 : 0x01);
-        //= specification/structured-encryption/decrypt-path-structure.md#parse-the-header
-        //= type=test
-        //# The header field value MUST be [verified](header.md#commitment-verification)
         assertDecryptFails(ctx, withHeader(ctx, header), "flipped-legal version accepted");
     }
 
@@ -112,10 +106,6 @@ class ItemIntegrityRejectionTests {
         TestContext ctx = contextFor(pair);
         byte[] header = headerBytes(ctx);
         header[1] = (byte) 0xFF;
-        //= specification/structured-encryption/header.md#format-flavor
-        //= type=test
-        //# The algorithm suite indicated by the flavor MUST be a
-        //# [DBE supported algorithm suite](../../submodules/MaterialProviders/aws-encryption-sdk-specification/framework/algorithm-suites.md#supported-algorithm-suites-enum).
         assertDecryptFails(ctx, withHeader(ctx, header), "invalid flavor byte accepted");
     }
 
@@ -126,9 +116,6 @@ class ItemIntegrityRejectionTests {
         TestContext ctx = contextFor(pair);
         byte[] header = headerBytes(ctx);
         header[16] ^= (byte) 0xFF;
-        //= specification/structured-encryption/decrypt-path-structure.md#parse-the-header
-        //= type=test
-        //# The header field value MUST be [verified](header.md#commitment-verification)
         assertDecryptFails(ctx, withHeader(ctx, header), "message ID byte flip accepted");
     }
 
@@ -139,9 +126,6 @@ class ItemIntegrityRejectionTests {
         TestContext ctx = contextFor(pair);
         byte[] header = headerBytes(ctx);
         header[34] ^= (byte) 0xFF;
-        //= specification/structured-encryption/decrypt-path-structure.md#parse-the-header
-        //= type=test
-        //# The header field value MUST be [verified](header.md#commitment-verification)
         assertDecryptFails(ctx, withHeader(ctx, header), "encrypt legend length flip accepted");
     }
 
@@ -152,9 +136,6 @@ class ItemIntegrityRejectionTests {
         TestContext ctx = contextFor(pair);
         byte[] header = headerBytes(ctx);
         header[36] ^= (byte) 0xFF;
-        //= specification/structured-encryption/decrypt-path-structure.md#parse-the-header
-        //= type=test
-        //# The header field value MUST be [verified](header.md#commitment-verification)
         assertDecryptFails(ctx, withHeader(ctx, header), "encrypt legend byte flip accepted");
     }
 
@@ -165,9 +146,6 @@ class ItemIntegrityRejectionTests {
         TestContext ctx = contextFor(pair);
         byte[] header = headerBytes(ctx);
         header[36] = (header[36] == (byte) 0x73) ? (byte) 0x65 : (byte) 0x73;
-        //= specification/structured-encryption/decrypt-path-structure.md#parse-the-header
-        //= type=test
-        //# The header field value MUST be [verified](header.md#commitment-verification)
         assertDecryptFails(ctx, withHeader(ctx, header), "swapped-valid legend action accepted");
     }
 
@@ -180,9 +158,6 @@ class ItemIntegrityRejectionTests {
         int legendLen = ((header[34] & 0xFF) << 8) | (header[35] & 0xFF);
         int ecCountOffset = 36 + legendLen;
         header[ecCountOffset] ^= (byte) 0x7F;
-        //= specification/structured-encryption/decrypt-path-structure.md#parse-the-header
-        //= type=test
-        //# The header field value MUST be [verified](header.md#commitment-verification)
         assertDecryptFails(ctx, withHeader(ctx, header), "EC count flip accepted");
     }
 
@@ -211,9 +186,6 @@ class ItemIntegrityRejectionTests {
         // position inside real EC data, not the count metadata or a length prefix.
         int firstKeyByteOffset = keyLenOffset + 2;
         header[firstKeyByteOffset] ^= (byte) 0xFF;
-        //= specification/structured-encryption/decrypt-path-structure.md#parse-the-header
-        //= type=test
-        //# The header field value MUST be [verified](header.md#commitment-verification)
         assertDecryptFails(ctx, withHeader(ctx, header), "EC entry key byte flip accepted");
     }
 
@@ -224,9 +196,6 @@ class ItemIntegrityRejectionTests {
         TestContext ctx = contextFor(pair);
         byte[] header = headerBytes(ctx);
         header[edkCountOffset(header)] = 0x00;
-        //= specification/structured-encryption/header.md#encrypted-data-key-count
-        //= type=test
-        //# This value MUST be greater than 0.
         assertDecryptFails(ctx, withHeader(ctx, header), "EDK count = 0 accepted");
     }
 
@@ -237,9 +206,6 @@ class ItemIntegrityRejectionTests {
         TestContext ctx = contextFor(pair);
         byte[] header = headerBytes(ctx);
         header[firstEdkFieldOffsets(header)[0]] ^= (byte) 0xFF;
-        //= specification/structured-encryption/decrypt-path-structure.md#parse-the-header
-        //= type=test
-        //# The header field value MUST be [verified](header.md#commitment-verification)
         assertDecryptFails(ctx, withHeader(ctx, header), "EDK Key Provider ID flip accepted");
     }
 
@@ -250,9 +216,6 @@ class ItemIntegrityRejectionTests {
         TestContext ctx = contextFor(pair);
         byte[] header = headerBytes(ctx);
         header[firstEdkFieldOffsets(header)[1]] ^= (byte) 0xFF;
-        //= specification/structured-encryption/decrypt-path-structure.md#parse-the-header
-        //= type=test
-        //# The header field value MUST be [verified](header.md#commitment-verification)
         assertDecryptFails(ctx, withHeader(ctx, header), "EDK Key Provider Information flip accepted");
     }
 
@@ -263,9 +226,6 @@ class ItemIntegrityRejectionTests {
         TestContext ctx = contextFor(pair);
         byte[] header = headerBytes(ctx);
         header[firstEdkFieldOffsets(header)[2]] ^= (byte) 0xFF;
-        //= specification/structured-encryption/decrypt-path-structure.md#parse-the-header
-        //= type=test
-        //# The header field value MUST be [verified](header.md#commitment-verification)
         assertDecryptFails(ctx, withHeader(ctx, header), "EDK ciphertext flip accepted");
     }
 
@@ -276,9 +236,6 @@ class ItemIntegrityRejectionTests {
         TestContext ctx = contextFor(pair);
         byte[] header = headerBytes(ctx);
         header[header.length - 1] ^= (byte) 0xFF;
-        //= specification/structured-encryption/decrypt-path-structure.md#parse-the-header
-        //= type=test
-        //# The header field value MUST be [verified](header.md#commitment-verification)
         assertDecryptFails(ctx, withHeader(ctx, header), "header commitment flip accepted");
     }
 
@@ -292,10 +249,6 @@ class ItemIntegrityRejectionTests {
         TestContext ctx = contextFor(pair);
         byte[] footer = footerBytes(ctx);
         footer[10] ^= (byte) 0xFF;
-        //= specification/structured-encryption/footer.md#recipient-tag-verification
-        //= type=test
-        //# Verification MUST fail unless at least one of the [Recipient Tags](#recipient-tags)
-        //# matches a calculated recipient tag using the provided symmetricSigningKey.
         assertDecryptFails(ctx, withFooter(ctx, footer), "recipient tag flip accepted");
     }
 
@@ -305,10 +258,6 @@ class ItemIntegrityRejectionTests {
         TestContext ctx = contextFor(pair);
         byte[] footer = footerBytes(ctx);
         for (int i = 0; i < footer.length; i++) footer[i] = 0;
-        //= specification/structured-encryption/footer.md#recipient-tag-verification
-        //= type=test
-        //# Verification MUST fail unless at least one of the [Recipient Tags](#recipient-tags)
-        //# matches a calculated recipient tag using the provided symmetricSigningKey.
         assertDecryptFails(ctx, withFooter(ctx, footer), "zeroed recipient tag accepted");
     }
 
@@ -319,10 +268,6 @@ class ItemIntegrityRejectionTests {
         byte[] footer = footerBytes(ctx);
         byte[] trunc = new byte[footer.length - 1];
         System.arraycopy(footer, 0, trunc, 0, trunc.length);
-        //= specification/structured-encryption/footer.md#recipient-tag-verification
-        //= type=test
-        //# Verification MUST fail unless at least one of the [Recipient Tags](#recipient-tags)
-        //# matches a calculated recipient tag using the provided symmetricSigningKey.
         assertDecryptFails(ctx, withFooter(ctx, trunc), "single-byte truncated tag accepted");
     }
 
@@ -345,12 +290,6 @@ class ItemIntegrityRejectionTests {
         byte[] header = bytesOf(item.get(HEAD));
         byte[] footer = bytesOf(item.get(FOOT));
 
-        //= specification/structured-encryption/footer.md#signature
-        //= type=test
-        //# The signature MUST be included in the footer if the flavor
-        //# in the [header](./header.md#format-flavor) is 0x01
-        //# and MUST NOT be included in the footer if the flavor
-        //# in the [header](./header.md#format-flavor) is 0x00.
         assertEquals(0x00, header[1] & 0xFF,
             "the SYMSIG (non-signing) suite must set header flavor 0x00 (" + pair + ")");
         int edkCount = DbeTestHelpers.parseHeaderEdkCount(header);
@@ -410,9 +349,6 @@ class ItemIntegrityRejectionTests {
     @MethodSource("testPairs")
     void emptyFooter(TargetPair pair) {
         TestContext ctx = contextFor(pair);
-        //= specification/structured-encryption/decrypt-path-structure.md#verify-signatures
-        //= type=test
-        //# The footer field value MUST be [verified](footer.md#footer-verification).
         assertDecryptFails(ctx, withFooter(ctx, new byte[0]), "empty footer accepted");
     }
 
@@ -424,10 +360,6 @@ class ItemIntegrityRejectionTests {
         byte[] extended = new byte[footer.length + 1];
         System.arraycopy(footer, 0, extended, 0, footer.length);
         extended[footer.length] = (byte) 0xAA;
-        //= specification/structured-encryption/footer.md#recipient-tag-verification
-        //= type=test
-        //# Verification MUST fail unless at least one of the [Recipient Tags](#recipient-tags)
-        //# matches a calculated recipient tag using the provided symmetricSigningKey.
         assertDecryptFails(ctx, withFooter(ctx, extended), "trailing byte accepted");
     }
 
@@ -443,10 +375,6 @@ class ItemIntegrityRejectionTests {
         byte[] bytes = bytesOf(item.get(SECRET));
         bytes[5] ^= (byte) 0xFF;
         item.put(SECRET, AttributeValue.builder().b(ByteBuffer.wrap(bytes)).build());
-        //= specification/structured-encryption/footer.md#recipient-tag-verification
-        //= type=test
-        //# Verification MUST fail unless at least one of the [Recipient Tags](#recipient-tags)
-        //# matches a calculated recipient tag using the provided symmetricSigningKey.
         assertDecryptFails(ctx, item, "encrypted ciphertext byte flip accepted");
     }
 
@@ -456,10 +384,6 @@ class ItemIntegrityRejectionTests {
         TestContext ctx = contextFor(pair);
         Map<String, AttributeValue> item = copy(ctx.encryptedItem());
         item.put(PUBLIC, AttributeValue.builder().s(item.get(PUBLIC).getS() + "!").build());
-        //= specification/structured-encryption/footer.md#recipient-tag-verification
-        //= type=test
-        //# Verification MUST fail unless at least one of the [Recipient Tags](#recipient-tags)
-        //# matches a calculated recipient tag using the provided symmetricSigningKey.
         assertDecryptFails(ctx, item, "sign-only plaintext mutation accepted");
     }
 
@@ -469,10 +393,6 @@ class ItemIntegrityRejectionTests {
         TestContext ctx = contextFor(pair);
         Map<String, AttributeValue> item = copy(ctx.encryptedItem());
         item.remove(PUBLIC);
-        //= specification/structured-encryption/footer.md#recipient-tag-verification
-        //= type=test
-        //# Verification MUST fail unless at least one of the [Recipient Tags](#recipient-tags)
-        //# matches a calculated recipient tag using the provided symmetricSigningKey.
         assertDecryptFails(ctx, item, "missing signed attribute accepted");
     }
 
@@ -482,10 +402,6 @@ class ItemIntegrityRejectionTests {
         TestContext ctx = contextFor(pair);
         Map<String, AttributeValue> item = copy(ctx.encryptedItem());
         item.put("intruder", AttributeValue.builder().s("added").build());
-        //= specification/structured-encryption/footer.md#recipient-tag-verification
-        //= type=test
-        //# Verification MUST fail unless at least one of the [Recipient Tags](#recipient-tags)
-        //# matches a calculated recipient tag using the provided symmetricSigningKey.
         assertDecryptFails(ctx, item, "extra signed attribute accepted");
     }
 
@@ -496,10 +412,6 @@ class ItemIntegrityRejectionTests {
         Map<String, AttributeValue> item = copy(ctx.encryptedItem());
         AttributeValue value = item.remove(PUBLIC);
         item.put("public_renamed", value);
-        //= specification/structured-encryption/footer.md#recipient-tag-verification
-        //= type=test
-        //# Verification MUST fail unless at least one of the [Recipient Tags](#recipient-tags)
-        //# matches a calculated recipient tag using the provided symmetricSigningKey.
         assertDecryptFails(ctx, item, "renamed attribute accepted");
     }
 
@@ -512,10 +424,6 @@ class ItemIntegrityRejectionTests {
         String pub = item.get(PUBLIC).getS();
         item.put(PK, AttributeValue.builder().s(pub).build());
         item.put(PUBLIC, AttributeValue.builder().s(pk).build());
-        //= specification/structured-encryption/footer.md#recipient-tag-verification
-        //= type=test
-        //# Verification MUST fail unless at least one of the [Recipient Tags](#recipient-tags)
-        //# matches a calculated recipient tag using the provided symmetricSigningKey.
         assertDecryptFails(ctx, item, "swapped sign-only attribute values accepted");
     }
 
@@ -528,10 +436,6 @@ class ItemIntegrityRejectionTests {
         bytes[0] ^= (byte) 0xFF;
         bytes[1] ^= (byte) 0xFF;
         item.put(SECRET, AttributeValue.builder().b(ByteBuffer.wrap(bytes)).build());
-        //= specification/structured-encryption/footer.md#recipient-tag-verification
-        //= type=test
-        //# Verification MUST fail unless at least one of the [Recipient Tags](#recipient-tags)
-        //# matches a calculated recipient tag using the provided symmetricSigningKey.
         assertDecryptFails(ctx, item, "TypeID mutation accepted");
     }
 
@@ -541,10 +445,6 @@ class ItemIntegrityRejectionTests {
         TestContext ctx = contextFor(pair);
         Map<String, AttributeValue> item = copy(ctx.encryptedItem());
         item.put(PK, AttributeValue.builder().s("intruder-pk").build());
-        //= specification/structured-encryption/footer.md#recipient-tag-verification
-        //= type=test
-        //# Verification MUST fail unless at least one of the [Recipient Tags](#recipient-tags)
-        //# matches a calculated recipient tag using the provided symmetricSigningKey.
         assertDecryptFails(ctx, item, "partition key mutation accepted");
     }
 
@@ -554,10 +454,6 @@ class ItemIntegrityRejectionTests {
         TestContext ctx = contextFor(pair);
         Map<String, AttributeValue> item = copy(ctx.encryptedItem());
         item.put(SECRET, AttributeValue.builder().s("hunter2").build());
-        //= specification/structured-encryption/footer.md#recipient-tag-verification
-        //= type=test
-        //# Verification MUST fail unless at least one of the [Recipient Tags](#recipient-tags)
-        //# matches a calculated recipient tag using the provided symmetricSigningKey.
         assertDecryptFails(ctx, item, "encrypted-to-plaintext swap accepted");
     }
 
@@ -572,10 +468,6 @@ class ItemIntegrityRejectionTests {
         Map<String, AttributeValue> other = encryptOther(ctx);
         Map<String, AttributeValue> item = copy(other);
         item.put(HEAD, ctx.encryptedItem().get(HEAD));
-        //= specification/structured-encryption/footer.md#recipient-tag-verification
-        //= type=test
-        //# Verification MUST fail unless at least one of the [Recipient Tags](#recipient-tags)
-        //# matches a calculated recipient tag using the provided symmetricSigningKey.
         assertDecryptFails(ctx, item, "cross-record header splice accepted");
     }
 
@@ -586,10 +478,6 @@ class ItemIntegrityRejectionTests {
         Map<String, AttributeValue> other = encryptOther(ctx);
         Map<String, AttributeValue> item = copy(other);
         item.put(FOOT, ctx.encryptedItem().get(FOOT));
-        //= specification/structured-encryption/footer.md#recipient-tag-verification
-        //= type=test
-        //# Verification MUST fail unless at least one of the [Recipient Tags](#recipient-tags)
-        //# matches a calculated recipient tag using the provided symmetricSigningKey.
         assertDecryptFails(ctx, item, "cross-record footer splice accepted");
     }
 
@@ -601,10 +489,6 @@ class ItemIntegrityRejectionTests {
         Map<String, AttributeValue> item = copy(other);
         item.put(HEAD, ctx.encryptedItem().get(HEAD));
         item.put(FOOT, ctx.encryptedItem().get(FOOT));
-        //= specification/structured-encryption/footer.md#recipient-tag-verification
-        //= type=test
-        //# Verification MUST fail unless at least one of the [Recipient Tags](#recipient-tags)
-        //# matches a calculated recipient tag using the provided symmetricSigningKey.
         assertDecryptFails(ctx, item, "cross-record head+foot splice accepted");
     }
 
@@ -615,10 +499,6 @@ class ItemIntegrityRejectionTests {
         Map<String, AttributeValue> other = encryptOther(ctx);
         Map<String, AttributeValue> item = copy(ctx.encryptedItem());
         item.put(SECRET, other.get(SECRET));
-        //= specification/structured-encryption/footer.md#recipient-tag-verification
-        //= type=test
-        //# Verification MUST fail unless at least one of the [Recipient Tags](#recipient-tags)
-        //# matches a calculated recipient tag using the provided symmetricSigningKey.
         assertDecryptFails(ctx, item, "cross-record encrypted attribute accepted");
     }
 
@@ -636,10 +516,6 @@ class ItemIntegrityRejectionTests {
         Map<String, AttributeValue> item = copy(ctx.encryptedItem());
         item.put(HEAD, encForOtherTable.get(HEAD));
         item.put(FOOT, encForOtherTable.get(FOOT));
-        //= specification/structured-encryption/footer.md#recipient-tag-verification
-        //= type=test
-        //# Verification MUST fail unless at least one of the [Recipient Tags](#recipient-tags)
-        //# matches a calculated recipient tag using the provided symmetricSigningKey.
         assertDecryptFails(ctx, item, "cross-table splice accepted");
     }
 
@@ -654,9 +530,6 @@ class ItemIntegrityRejectionTests {
         byte[] header = headerBytes(ctx);
         byte[] trunc = new byte[header.length - 33];
         System.arraycopy(header, 0, trunc, 0, trunc.length);
-        //= specification/structured-encryption/decrypt-path-structure.md#parse-the-header
-        //= type=test
-        //# The header field value MUST be [verified](header.md#commitment-verification)
         assertDecryptFails(ctx, withHeader(ctx, trunc), "mid-header truncation accepted");
     }
 
@@ -667,9 +540,6 @@ class ItemIntegrityRejectionTests {
         byte[] header = headerBytes(ctx);
         byte[] trunc = new byte[header.length - 32];
         System.arraycopy(header, 0, trunc, 0, trunc.length);
-        //= specification/structured-encryption/decrypt-path-structure.md#parse-the-header
-        //= type=test
-        //# The header field value MUST be [verified](header.md#commitment-verification)
         assertDecryptFails(ctx, withHeader(ctx, trunc), "commitment-stripped header accepted");
     }
 
@@ -679,9 +549,6 @@ class ItemIntegrityRejectionTests {
         TestContext ctx = contextFor(pair);
         Map<String, AttributeValue> item = copy(ctx.encryptedItem());
         item.remove(HEAD);
-        //= specification/structured-encryption/decrypt-path-structure.md#parse-the-header
-        //= type=test
-        //# The header field value MUST be [verified](header.md#commitment-verification)
         assertDecryptFails(ctx, item, "missing aws_dbe_head accepted");
     }
 
@@ -690,9 +557,6 @@ class ItemIntegrityRejectionTests {
     void headerTruncatedToSingleByte(TargetPair pair) {
         TestContext ctx = contextFor(pair);
         byte[] trunc = new byte[] { headerBytes(ctx)[0] };
-        //= specification/structured-encryption/decrypt-path-structure.md#parse-the-header
-        //= type=test
-        //# The header field value MUST be [verified](header.md#commitment-verification)
         assertDecryptFails(ctx, withHeader(ctx, trunc), "1-byte header accepted");
     }
 
@@ -704,9 +568,6 @@ class ItemIntegrityRejectionTests {
         byte[] extended = new byte[header.length + 16];
         System.arraycopy(header, 0, extended, 0, header.length);
         for (int i = header.length; i < extended.length; i++) extended[i] = (byte) 0xCC;
-        //= specification/structured-encryption/decrypt-path-structure.md#parse-the-header
-        //= type=test
-        //# The header field value MUST be [verified](header.md#commitment-verification)
         assertDecryptFails(ctx, withHeader(ctx, extended), "trailing-byte header accepted");
     }
 
@@ -716,9 +577,6 @@ class ItemIntegrityRejectionTests {
         TestContext ctx = contextFor(pair);
         byte[] footer = footerBytes(ctx);
         byte[] trunc = new byte[] { footer[0] };
-        //= specification/structured-encryption/decrypt-path-structure.md#verify-signatures
-        //= type=test
-        //# The footer field value MUST be [verified](footer.md#footer-verification).
         assertDecryptFails(ctx, withFooter(ctx, trunc), "1-byte footer accepted");
     }
 
@@ -728,9 +586,6 @@ class ItemIntegrityRejectionTests {
         TestContext ctx = contextFor(pair);
         Map<String, AttributeValue> item = copy(ctx.encryptedItem());
         item.remove(FOOT);
-        //= specification/structured-encryption/decrypt-path-structure.md#verify-signatures
-        //= type=test
-        //# A footer field MUST exist with the name `aws_dbe_foot`
         assertDecryptFails(ctx, item, "missing aws_dbe_foot accepted");
     }
 
@@ -741,9 +596,6 @@ class ItemIntegrityRejectionTests {
         Map<String, AttributeValue> item = copy(ctx.encryptedItem());
         item.remove(HEAD);
         item.remove(FOOT);
-        //= specification/structured-encryption/decrypt-path-structure.md#parse-the-header
-        //= type=test
-        //# The header field value MUST be [verified](header.md#commitment-verification)
         assertDecryptFails(ctx, item, "missing head+foot accepted");
     }
 
@@ -767,10 +619,6 @@ class ItemIntegrityRejectionTests {
         reduced.put(SECRET, CryptoAction.ENCRYPT_AND_SIGN);
         String otherClientId = newKmsClient(
             ctx.decryptClient(), TABLE, PK, reduced, List.of(PUBLIC));
-        //= specification/structured-encryption/footer.md#recipient-tag-verification
-        //= type=test
-        //# Verification MUST fail unless at least one of the [Recipient Tags](#recipient-tags)
-        //# matches a calculated recipient tag using the provided symmetricSigningKey.
         assertDecryptFails(ctx.decryptClient(), otherClientId, ctx.encryptedItem(),
             "signed→unsigned attribute promotion accepted");
     }
@@ -781,10 +629,6 @@ class ItemIntegrityRejectionTests {
         TestContext ctx = contextFor(pair);
         String otherClientId = newKmsClient(
             ctx.decryptClient(), TABLE, PUBLIC, standardActions(), List.of());
-        //= specification/structured-encryption/footer.md#recipient-tag-verification
-        //= type=test
-        //# Verification MUST fail unless at least one of the [Recipient Tags](#recipient-tags)
-        //# matches a calculated recipient tag using the provided symmetricSigningKey.
         assertDecryptFails(ctx.decryptClient(), otherClientId, ctx.encryptedItem(),
             "different partitionKeyName accepted");
     }
@@ -795,10 +639,6 @@ class ItemIntegrityRejectionTests {
         TestContext ctx = contextFor(pair);
         String otherClientId = newKmsClient(
             ctx.decryptClient(), "different-table-name", PK, standardActions(), List.of());
-        //= specification/structured-encryption/footer.md#recipient-tag-verification
-        //= type=test
-        //# Verification MUST fail unless at least one of the [Recipient Tags](#recipient-tags)
-        //# matches a calculated recipient tag using the provided symmetricSigningKey.
         assertDecryptFails(ctx.decryptClient(), otherClientId, ctx.encryptedItem(),
             "different logicalTableName accepted");
     }
