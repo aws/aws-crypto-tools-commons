@@ -101,6 +101,7 @@ jobs:
           SHA: ${{ github.sha }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           HEAD_REF: ${{ github.head_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           EVENT_BODY: ${{ github.event.pull_request.body }}
           INPUT_COMMONS_REF: ${{ inputs.commons-ref }}
           GH_TOKEN: ${{ github.token }}
