@@ -47,6 +47,7 @@
 #   SKIP_COVERAGE=1  reuse the last coverage pass in OUT, even if something changed
 #   SKIP_MUTATION=1  reuse OUT/results.json and only group it by REASONS
 # Without AWS credentials, the tests that call real KMS fail and are left out of the mutation run.
+# A test that fails in the coverage pass leaves OUT/coverage/tests-failed behind.
 set -euo pipefail
 
 COMMONS=$(cd "$(dirname "$0")/../../.." && pwd)
@@ -128,7 +129,8 @@ else
   TESTSERVER_COVERAGE_DIR=$COVERAGE TESTSERVER_PER_TEST_COVERAGE=1 TESTSERVER_READY_TIMEOUT_SECONDS=1800 \
     make -C "$COMMONS/mpl/test-server" orchestrate MPL_JAVA_REPO="$MPL_REPO" TESTS="$TEST_CLASS" \
       ORCHESTRATE_ARGS="languages=$LANGUAGE workingTreeLanguages=$LANGUAGE" > "$OUT/logs/coverage-pass.log" 2>&1 \
-    || { log "some tests failed; the end of $OUT/logs/coverage-pass.log:"; tail -n 60 "$OUT/logs/coverage-pass.log"; }
+    || { log "some tests failed; the end of $OUT/logs/coverage-pass.log:"; tail -n 60 "$OUT/logs/coverage-pass.log"
+         mkdir -p "$OUT/coverage" && touch "$OUT/coverage/tests-failed"; }
   if [ "$LANGUAGE" = rust-dafny ]; then
     # llvm-cov reads only the generated file, which halves the time.
     python3 "$TOOLS_DIR/per_test_coverage.py" build "$COVERAGE" "$OUT/coverage/out" --files <(echo "$GENERATED")

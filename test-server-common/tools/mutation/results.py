@@ -9,6 +9,9 @@ Usage:
   results.py check <results.json> [--fail]
       Prints the counts and every survivor and not-covered mutant (also to $GITHUB_STEP_SUMMARY).
       With --fail, exits 1 if a mutant survived or sits on a line that no test runs.
+  results.py reuse <results.json> --commit <sha> --run <url>
+      Marks saved results as this run's: the summary's commit becomes <sha>, and
+      "reused_from" names the run and commit that computed them.
 
 results.json, written by mutate.py for Rust and by the <tool>.py converters for the other languages:
   {"summary": {
@@ -19,6 +22,7 @@ results.json, written by mutate.py for Rust and by the <tool>.py converters for 
      "mutants": <count>, "statuses": {"<status>": <count>},
      "seconds": <wall time>, "phases": {"<step>": <seconds>},
      "scope_lines": {"<file>": [<line>, ...]},   # optional: the lines of the functions that were mutated
+     "reused_from": {"run": "<url>", "commit": "<sha>"},   # optional: an earlier run with the same inputs computed these
      ...},
    "mutants": [{"id", "file", "line", "kind", "description", "function", "source_line",
                 "status", "killed_by"}, ...]}
@@ -103,6 +107,14 @@ def check(path, fail):
     return 0
 
 
+def reuse(data, commit, run):
+    """`data` from an earlier run, marked as this run's results."""
+    summary = data["summary"]
+    summary["reused_from"] = {"run": run, "commit": summary.get("commit")}
+    summary["commit"] = commit
+    return data
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
@@ -114,10 +126,20 @@ def main():
     checked = commands.add_parser("check")
     checked.add_argument("results")
     checked.add_argument("--fail", action="store_true")
+    reused = commands.add_parser("reuse")
+    reused.add_argument("results")
+    reused.add_argument("--commit", required=True)
+    reused.add_argument("--run", required=True)
     args = parser.parse_args()
     if args.command == "changed-lines":
         with open(args.out, "w") as f:
             json.dump(changed_lines(args.repo, args.base, args.glob or ["*"]), f)
+        return 0
+    if args.command == "reuse":
+        with open(args.results) as f:
+            data = reuse(json.load(f), args.commit, args.run)
+        with open(args.results, "w") as f:
+            json.dump(data, f)
         return 0
     return check(args.results, args.fail)
 
