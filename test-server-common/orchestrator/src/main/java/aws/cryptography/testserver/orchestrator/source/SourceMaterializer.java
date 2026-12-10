@@ -22,7 +22,9 @@ import java.util.concurrent.TimeUnit;
  *       {@code (url, ref)} pair — components sharing coordinates share the
  *       clone (Requirement 3.3). A pre-existing scratch directory whose
  *       {@code HEAD} equals the live remote tip of the ref is reused in place;
- *       otherwise it is wiped and cloned fresh.</li>
+ *       otherwise it is wiped and cloned fresh. A ref that is a full commit
+ *       hash is fetched at exactly that commit, so a branch that moves during
+ *       a run cannot change what later jobs build.</li>
  *   <li>{@link SourcePlan.WorkingTree}: the already-present tree is used in
  *       place — nothing is cloned (Requirements 3.4, 4.2).</li>
  *   <li>Every component: the plan's path must exist under the clone or
@@ -176,12 +178,26 @@ public final class SourceMaterializer implements Materializer {
                 + target + ": " + e.getMessage());
         }
 
-        GitResult clone = git(scratchDirectory,
-            "clone", "--depth", "1", "--single-branch", "--branch", key.ref(),
-            key.url(), target.toString());
-        if (clone.failed()) {
-            return CloneResult.failure("git clone failed for " + key.url()
-                + " at branch " + key.ref() + ": " + clone.describeFailure());
+        if (isCommit(key.ref())) {
+            // git clone --branch takes only branch and tag names, so a commit is fetched into an empty repository.
+            for (String[] args : List.of(
+                    new String[] {"init", "-q", target.toString()},
+                    new String[] {"-C", target.toString(), "fetch", "-q", "--depth", "1", key.url(), key.ref()},
+                    new String[] {"-C", target.toString(), "checkout", "-q", "--detach", "FETCH_HEAD"})) {
+                GitResult step = git(scratchDirectory, args);
+                if (step.failed()) {
+                    return CloneResult.failure("git " + String.join(" ", args) + " failed for "
+                        + key.url() + " at commit " + key.ref() + ": " + step.describeFailure());
+                }
+            }
+        } else {
+            GitResult clone = git(scratchDirectory,
+                "clone", "--depth", "1", "--single-branch", "--branch", key.ref(),
+                key.url(), target.toString());
+            if (clone.failed()) {
+                return CloneResult.failure("git clone failed for " + key.url()
+                    + " at branch " + key.ref() + ": " + clone.describeFailure());
+            }
         }
 
         GitResult head = git(target, "rev-parse", "HEAD");
@@ -208,6 +224,9 @@ public final class SourceMaterializer implements Materializer {
         if (head.failed()) {
             return null;
         }
+        if (isCommit(key.ref())) {
+            return key.ref().equals(head.output().trim()) ? CloneResult.success(target, key.ref()) : null;
+        }
         GitResult remote = git(target, "ls-remote", key.url(), "refs/heads/" + key.ref());
         if (remote.failed()) {
             return null;
@@ -217,6 +236,11 @@ public final class SourceMaterializer implements Materializer {
             return null;
         }
         return CloneResult.success(target, tip);
+    }
+
+    /** Whether {@code ref} is a full commit hash rather than a branch name. */
+    static boolean isCommit(String ref) {
+        return ref.matches("[0-9a-f]{40}");
     }
 
     /**

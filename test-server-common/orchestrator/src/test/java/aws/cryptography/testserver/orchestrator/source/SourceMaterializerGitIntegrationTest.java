@@ -74,6 +74,35 @@ class SourceMaterializerGitIntegrationTest {
             "the resolved directory holds the branch's content, not main's");
     }
 
+    @Test
+    @DisplayName("cloning at a commit hash gets that commit even after its branch moves on")
+    void cloneAtCommitStaysAtThatCommit() throws Exception {
+        Path repo = initRepo(fixtures.resolve("upstream"));
+        commitFile(repo, "dbesdk/test-server/server/marker.txt", "pinned content", "pinned commit");
+        String pinned = gitOutput(repo, "rev-parse", "HEAD");
+        commitFile(repo, "dbesdk/test-server/server/marker.txt", "later content", "later commit");
+
+        var plan = new ResolvedComponentPlan(
+            ComponentId.server("java"),
+            new SourcePlan.Clone(fileUrl(repo), pinned, "dbesdk/test-server/server"),
+            ResolutionReason.CONFIGURATION_ENTRY);
+
+        var materializer = new SourceMaterializer(scratch);
+        var first = assertInstanceOf(MaterializedSources.Success.class,
+            materializer.materialize(List.of(plan)).outcomes().get(0));
+        assertEquals(pinned, first.commit());
+        assertEquals("pinned content",
+            Files.readString(first.directory().resolve("marker.txt")).trim());
+
+        // A second run reuses the clone instead of fetching again.
+        Path buildOutput = first.directory().resolve("build-output.txt");
+        Files.writeString(buildOutput, "built");
+        var second = assertInstanceOf(MaterializedSources.Success.class,
+            materializer.materialize(List.of(plan)).outcomes().get(0));
+        assertEquals(pinned, second.commit());
+        assertTrue(Files.isRegularFile(buildOutput));
+    }
+
     // ------------------------------------------------------------------
     // (b) Nonexistent branch → Failure naming url + branch
     // ------------------------------------------------------------------

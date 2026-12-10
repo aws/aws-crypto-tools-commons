@@ -18,18 +18,18 @@
 # Usage:
 #   resolve-test-server-refs.sh resolve
 #     Writes commons_ref, language_repository, language_ref and
-#     language_branches ("<owner>/<repo> <branch>" lines) to $GITHUB_OUTPUT.
+#     language_branches ("<owner>/<repo> <commit>" lines) to $GITHUB_OUTPUT.
 #     Environment:
 #       REPOSITORY, SHA        github.repository, github.sha
 #       PR_NUMBER, EVENT_BODY  the pull request's number and description, if any
-#       HEAD_REF               github.head_ref
+#       HEAD_REF, HEAD_SHA     github.head_ref and the pull request's head commit
 #       GITHUB_EVENT_NAME, GITHUB_REF_NAME   set by Actions; a manual run on a pull request's
 #                              branch finds that pull request
 #       INPUT_COMMONS_REF, INPUT_LANGUAGE_REPOSITORY, INPUT_LANGUAGE_REF
 #       GH_TOKEN               reads this repository's pull request
 #   resolve-test-server-refs.sh apply
 #     Points every server-config.json entry of each repository in
-#     LANGUAGE_BRANCHES at its branch. Run from the commons checkout.
+#     LANGUAGE_BRANCHES at its commit. Run from the commons checkout.
 set -euo pipefail
 
 COMMONS=aws/aws-crypto-tools-commons
@@ -52,7 +52,7 @@ resolve() {
     fi
   fi
 
-  local dep_commons="" branches="" line repo number remote sha heads branch items
+  local dep_commons="" branches="" line repo number remote sha items
   # The lines of the last fenced code block.
   body=$(awk '/^[[:space:]]*```/ { if (fenced) { last = block; fenced = 0 } else { block = ""; fenced = 1 } next }
               fenced { block = block $0 "\n" }
@@ -91,26 +91,20 @@ resolve() {
       dep_commons=$sha
       continue
     fi
-    # The servers clone by branch name. A token that cannot read pull requests
-    # falls back to the branch at the head commit.
-    branch=$(gh api "repos/$repo/pulls/$number" --jq 'select(.head.repo.full_name == .base.repo.full_name) | .head.ref' 2>/dev/null) || branch=""
-    if [ -z "$branch" ]; then
-      heads=$(cd "${RUNNER_TEMP:-/tmp}" && git ls-remote --heads "$remote")
-      branch=$(awk -v s="$sha" '$1 == s { sub("refs/heads/", "", $2); print $2; exit }' <<< "$heads")
-    fi
-    if [ -z "$branch" ]; then
-      echo "::error::Test-Server-Override: $repo#$number: no branch in $repo is at its head commit $sha (pull requests from forks are not supported)."
-      exit 1
-    fi
-    echo "Test-Server-Override: $repo#$number -> $branch ($sha)"
-    branches+="$repo $branch"$'\n'
+    # The servers fetch this commit, so a later push to the pull request
+    # cannot change what this run's later jobs build.
+    echo "Test-Server-Override: $repo#$number -> $sha"
+    branches+="$repo $sha"$'\n'
   done
 
   # The pull request's own repository runs every server it hosts from the
   # pull request's branch, not only the ones built from the checkout.
-  if [ "$REPOSITORY" != "$COMMONS" ] && [ -n "${HEAD_REF:-}" ] &&
-     [ -n "$(cd "${RUNNER_TEMP:-/tmp}" && git ls-remote --heads "https://github.com/$REPOSITORY.git" "$HEAD_REF")" ]; then
-    branches+="$REPOSITORY $HEAD_REF"$'\n'
+  # Its commit is read once here, so every job builds the same commit.
+  if [ "$REPOSITORY" != "$COMMONS" ] && [ -n "${HEAD_REF:-}" ]; then
+    sha=${HEAD_SHA:-$(cd "${RUNNER_TEMP:-/tmp}" && git ls-remote "https://github.com/$REPOSITORY.git" "refs/heads/$HEAD_REF" | cut -f1)}
+    if [ -n "$sha" ]; then
+      branches+="$REPOSITORY $sha"$'\n'
+    fi
   fi
 
   local commons_ref language_repository language_ref
@@ -118,6 +112,16 @@ resolve() {
     commons_ref=$SHA
   else
     commons_ref=${dep_commons:-${INPUT_COMMONS_REF:-main}}
+    # Every job checks out this commit, so a push to the commons branch during the run changes nothing.
+    if ! [[ $commons_ref =~ ^[0-9a-f]{40}$ ]]; then
+      sha=$(cd "${RUNNER_TEMP:-/tmp}" && git ls-remote "https://github.com/$COMMONS.git" "refs/heads/$commons_ref" | cut -f1)
+      if [ -z "$sha" ]; then
+        echo "::error::$COMMONS has no branch $commons_ref."
+        exit 1
+      fi
+      echo "commons $commons_ref -> $sha"
+      commons_ref=$sha
+    fi
   fi
   language_repository=${INPUT_LANGUAGE_REPOSITORY:-}
   if [ -z "$language_repository" ] && [ "$REPOSITORY" != "$COMMONS" ]; then
