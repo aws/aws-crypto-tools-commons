@@ -152,6 +152,9 @@ def annotation_stacks(raw_lines, rel_path):
     stacks, current, block = [], None, None
     for number, raw in enumerate(raw_lines, 1):
         s = raw.strip()
+        if s.startswith("//#") and block is None:
+            # A quote whose //= line is commented out (`// //=`) cites nothing, as duvet reads it.
+            continue
         if s.startswith(("//=", "//#")):
             if current is None:
                 current = [number, number, []]
@@ -163,8 +166,6 @@ def annotation_stacks(raw_lines, rel_path):
                 else:
                     block = Annotation(rel_path, number, body)
                     current[2].append(block)
-            elif block is None:
-                raise SystemExit(f"{rel_path}:{number}: //# line with no //= target above it")
             else:
                 block.quote.append(s[3:])
             block.end = current[1] = number
