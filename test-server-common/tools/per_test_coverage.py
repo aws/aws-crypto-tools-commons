@@ -18,7 +18,8 @@ Usage:
       Prints every test that ran the line.
 
 The raw files come from the test server's PerTestCoverage listener, or from
-run-test. Either way <coverage dir> holds tests.jsonl (one line per test with
+run-test. The tools are llvm (Rust), jacoco (Java), coverage.py (Python),
+gocover (Go) and dotnet-coverage (.NET). Either way <coverage dir> holds tests.jsonl (one line per test with
 its file number) and <language>/meta.json beside <language>/tests/.
 
 Each line of <language>.jsonl is one test run:
@@ -85,6 +86,49 @@ def jacoco_lines(meta, directory, executions):
     return lines_hit(coverage_report.relative_to_root(lcov, meta))
 
 
+def coverage_py_lines(meta, directory, data_file):
+    """Lines hit in one test's coverage.py data file."""
+    with tempfile.TemporaryDirectory() as scratch:
+        lcov_path = os.path.join(scratch, "test.lcov")
+        subprocess.run([meta["python"], "-m", "coverage", "lcov", "--rcfile=" + os.path.join(directory, "coveragerc"),
+                        "--data-file=" + data_file, "-o", lcov_path], check=True, capture_output=True,
+                       cwd=meta["library"])
+        with open(lcov_path) as f:
+            lcov = f.read()
+    return lines_hit(coverage_report.relative_to_root(lcov, meta))
+
+
+def gocover_lines(meta, counters):
+    """Lines hit in one test's Go counters directory."""
+    with tempfile.TemporaryDirectory() as scratch:
+        profile = os.path.join(scratch, "test.txt")
+        subprocess.run(["go", "tool", "covdata", "textfmt", "-i=" + counters, "-o", profile],
+                       check=True, capture_output=True)
+        with open(profile) as f:
+            lcov = coverage_report.go_profile_to_lcov(f.read(), meta["modules"])
+    return lines_hit(coverage_report.relative_to_root(lcov, meta))
+
+
+def dotnet_lines(meta, data_file):
+    """Lines hit in one test's dotnet-coverage snapshot."""
+    with tempfile.TemporaryDirectory() as scratch:
+        xml_path = os.path.join(scratch, "test.cobertura.xml")
+        subprocess.run([meta["dotnet_coverage"], "merge", data_file, "--output", xml_path,
+                        "--output-format", "cobertura"], check=True, capture_output=True)
+        lcov = coverage_report.cobertura_to_lcov(xml_path)
+    return lines_hit(coverage_report.relative_to_root(lcov, meta))
+
+
+# The suffix of each tool's per-test files, after "<file>.<target label>".
+SUFFIXES = {
+    "llvm": ".profraw",
+    "jacoco": ".exec",
+    "coverage.py": ".coverage",
+    "gocover": ".gocover",
+    "dotnet-coverage": ".coverage",
+}
+
+
 def build(coverage_dir, out_dir, only_files=None):
     index_path = os.path.join(coverage_dir, "tests.jsonl")
     if not os.path.exists(index_path):
@@ -97,9 +141,9 @@ def build(coverage_dir, out_dir, only_files=None):
         directory = os.path.dirname(meta_path)
         with open(meta_path) as f:
             meta = json.load(f)
-        if meta["tool"] not in ("llvm", "jacoco"):
+        if meta["tool"] not in SUFFIXES:
             continue
-        # A server built without the per-test dump (the Dafny-generated Rust servers) wrote no test files.
+        # A server built without the per-test dump wrote no test files.
         if not glob.glob(os.path.join(directory, "tests", "*")):
             print("::notice::%s gave no per-test coverage" % meta["language"])
             continue
@@ -107,13 +151,26 @@ def build(coverage_dir, out_dir, only_files=None):
         def convert(test):
             files = {}
             if test["status"] != "skipped":
-                if meta["tool"] == "llvm":
-                    raw = glob.glob(os.path.join(directory, "tests", test["file"] + ".*.profraw"))
+                raw = glob.glob(os.path.join(directory, "tests", test["file"] + ".*" + SUFFIXES[meta["tool"]]))
+                if not raw:
+                    files = {}
+                elif meta["tool"] == "llvm":
                     objects = [test["object"]] if test.get("object") else meta["objects"]
-                    files = llvm_lines(meta, raw, objects, only_files) if raw else {}
+                    files = llvm_lines(meta, raw, objects, only_files)
+                elif meta["tool"] == "jacoco":
+                    files = jacoco_lines(meta, directory, raw)
                 else:
-                    raw = glob.glob(os.path.join(directory, "tests", test["file"] + ".*.exec"))
-                    files = jacoco_lines(meta, directory, raw) if raw else {}
+                    # Two targets of one language each wrote a file; a line either one ran counts.
+                    files = {}
+                    for path in raw:
+                        if meta["tool"] == "coverage.py":
+                            hit = coverage_py_lines(meta, directory, path)
+                        elif meta["tool"] == "gocover":
+                            hit = gocover_lines(meta, path)
+                        else:
+                            hit = dotnet_lines(meta, path)
+                        for name, lines in hit.items():
+                            files[name] = sorted(set(files.get(name, [])) | set(lines))
                 if only_files is not None:
                     files = {path: hits for path, hits in files.items() if path in only_files}
             record = {

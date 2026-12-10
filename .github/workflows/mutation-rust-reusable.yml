@@ -11,6 +11,9 @@
 # Any other event mutates the whole crate and only reports.
 # It uploads mutation-results-<crate> (results.json) for the dashboard's
 # Mutation testing page.
+#
+# With `component` and `files`, every event mutates all of those files and only
+# reports, and the results are mutation-results-<crate>-<component>.
 
 name: Rust mutation testing
 
@@ -39,6 +42,18 @@ on:
         default: main
       aws-role-arn:
         description: Role for the Tests that read DynamoDB and KMS. Those Tests fail without it and are left out.
+        type: string
+        default: ""
+      component:
+        description: The component the files are, for example aws-kms-keyring. It names the results.
+        type: string
+        default: ""
+      files:
+        description: Comma-separated files, relative to the repository, to mutate whole on every event.
+        type: string
+        default: ""
+      tests:
+        description: Run only these commons Tests, a JUnit filter such as AwsKmsKeyringTest.
         type: string
         default: ""
 
@@ -77,6 +92,7 @@ jobs:
           SHA: ${{ github.sha }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           HEAD_REF: ${{ github.head_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           EVENT_BODY: ${{ github.event.pull_request.body }}
           INPUT_COMMONS_REF: ${{ inputs.commons-ref }}
           GH_TOKEN: ${{ github.token }}
@@ -88,12 +104,43 @@ jobs:
           ref: ${{ steps.refs.outputs.commons_ref }}
           path: commons
 
+      - name: Name the results after the crate
+        if: inputs.component == ''
+        env:
+          CRATE: ${{ inputs.crate }}
+        run: echo "RESULTS_NAME=mutation-results-$CRATE" >> "$GITHUB_ENV"
+
+      - name: Name the results after the component
+        if: inputs.component != ''
+        env:
+          CRATE: ${{ inputs.crate }}
+          COMPONENT: ${{ inputs.component }}
+        run: echo "RESULTS_NAME=mutation-results-$CRATE-$COMPONENT" >> "$GITHUB_ENV"
+
       - name: Mutate the whole crate
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && inputs.files == ''
         run: echo "MUTATE=true" >> "$GITHUB_ENV"
 
+      - name: Mutate every line of the component's files
+        if: inputs.files != ''
+        env:
+          FILES: ${{ inputs.files }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          files = [f for f in os.environ["FILES"].split(",") if f]
+          scope = {}
+          for name in files:
+              with open(os.path.join("rust", name)) as f:
+                  scope[name] = list(range(1, 1 + sum(1 for _ in f)))
+          with open("component-scope.json", "w") as out:
+              json.dump(scope, out)
+          PY
+          echo "MUTATION_ARGS=--scope $GITHUB_WORKSPACE/component-scope.json" >> "$GITHUB_ENV"
+          echo "MUTATE=true" >> "$GITHUB_ENV"
+
       - name: Mutate only the crate lines this pull request changes
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && inputs.files == ''
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           CRATE: ${{ inputs.crate }}
@@ -168,9 +215,10 @@ jobs:
           RUSTFLAGS: -C instrument-coverage -Z coverage-options=branch --cfg testserver_coverage
           CARGO_TARGET_DIR: ${{ github.workspace }}/target-coverage
           GRADLE_OPTS: -Dorg.gradle.daemon=false
+          TESTS: ${{ inputs.tests }}
         run: |
           # A failed Test (for example one that needs AWS) only drops out of the plan.
-          make -C "commons/${{ inputs.product }}/test-server" orchestrate \
+          make -C "commons/${{ inputs.product }}/test-server" orchestrate TESTS="$TESTS" \
             ORCHESTRATE_ARGS="languages=rust workingTreeOverlay.aws-crypto-tools-rust=$RUST" || echo "some Tests failed"
           python3 commons/test-server-common/tools/per_test_coverage.py build \
             "$TESTSERVER_COVERAGE_DIR" coverage/out/test-server
@@ -193,8 +241,8 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: mutation-cache.json
-          key: mutation-${{ inputs.crate }}-${{ github.run_id }}
-          restore-keys: mutation-${{ inputs.crate }}-
+          key: ${{ env.RESULTS_NAME }}-${{ github.run_id }}
+          restore-keys: ${{ env.RESULTS_NAME }}-
 
       - name: Run the mutants
         if: env.MUTATE == 'true'
@@ -216,12 +264,12 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: mutation-cache.json
-          key: mutation-${{ inputs.crate }}-${{ github.run_id }}
+          key: ${{ env.RESULTS_NAME }}-${{ github.run_id }}
 
       - name: Upload the mutation results
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: mutation-results-${{ inputs.crate }}
+          name: ${{ env.RESULTS_NAME }}
           path: results/results.json
           if-no-files-found: error

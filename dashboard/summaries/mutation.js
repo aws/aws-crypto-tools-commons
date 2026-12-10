@@ -92,7 +92,25 @@ function cells(data, lang) {
 const WORDS = { killed: "caught", timed_out: "caught", survived: "survive", unviable: "unviable", not_covered: "not covered" };
 const word = status => WORDS[status] || String(status).replace(/_/g, " ");
 
-const summary = { load, cells, tally, scopeOf, word };
+// The not caught mutants of one results.json, grouped by the reason that no test catches them, or null
+// when the run has no reasons. test-server-common/tools/mutation/reasons.py adds a "reason" to each
+// mutant that the component's reasons file lists, and the file's reasons and stale entries to the results.
+// none: the not caught mutants with no reason. stale: entries whose mutant is now caught, or gone.
+// sort "count" puts the reasons with the most mutants first; "reason" sorts them by title.
+const NOT_CAUGHT = new Set(["survived", "not_covered"]);
+function byReason(results, sort = "count") {
+  const r = results && results.reasons;
+  if (!r) return null;
+  const notCaught = (results.mutants || []).filter(m => NOT_CAUGHT.has(m.status));
+  const groups = (r.list || []).map(x => ({ ...x, mutants: notCaught.filter(m => m.reason === x.title) }));
+  groups.sort(sort === "reason" ? (a, b) => a.title.localeCompare(b.title)
+    : (a, b) => b.mutants.length - a.mutants.length || a.title.localeCompare(b.title));
+  const known = new Set(groups.map(g => g.title));
+  return { name: r.name || r.component || "", notCaught: notCaught.length, groups,
+    none: notCaught.filter(m => !known.has(m.reason)), stale: r.stale || [] };
+}
+
+const summary = { load, cells, tally, scopeOf, word, byReason };
 if (typeof module !== "undefined") module.exports = summary;
 else Checks.summaries.mutation = summary;
 })();

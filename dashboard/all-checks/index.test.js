@@ -29,6 +29,7 @@ async function open(cells, query = "", replies = {}) {
   // checks.js puts its names on window, which is a plain object here.
   const code = read("../test-servers/loader.js") + "\n" + read("../checks.js") + "\nconst Checks = window.Checks;\n" + SUMMARY_STUB(cells)
     + "\n" + read("../code/tree.js") + "\n" + read("../code/pane.js")
+    + "\n" + read("../conformance/suggest.js") + "\nconst Suggest = window.Suggest;\n"
     + "\n" + read("side.js") + "\nconst Side = window.Side;\n" + inline;
   new Function("window", "document", "fetch", "location", "localStorage", "sessionStorage", "history", "requestAnimationFrame", code)(
     win, { getElementById: el }, fetch, { search: query, origin: "http://x" }, storage(), storage(), { replaceState() {} }, f => setTimeout(f, 0));
@@ -48,8 +49,8 @@ test("the grid shows each summary's cell, and no row for a check that applies to
   assert.match(body, /<span class="cell v-pass">1,294 passed<\/span>/);
   assert.match(body, /<span class="cell v-fail">3 failed<\/span>/);
   assert.match(body, />Proofs</);
-  const db = await open({ rust: { tests: { state: "pass", text: "9 passed" }, proofs: na } }, "?lib=DB-ESDK");
-  assert.doesNotMatch(db.els.body.innerHTML, />Proofs</);
+  const s3 = await open({ go: { tests: { state: "pass", text: "9 passed" }, proofs: na } }, "?lib=S3EC");
+  assert.doesNotMatch(s3.els.body.innerHTML, />Proofs</);
 });
 
 test("a click on a cell opens that check's page for its library and language", async () => {

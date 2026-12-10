@@ -26,8 +26,9 @@ use smithy.protocols#rpcv2Cbor
 ///
 /// Errors travel as the rpcv2Cbor body `{"__type": <shape id>, "message": ...}`
 /// with HTTP 400, where <shape id> is exactly
-/// `aws.cryptography.mpl.testserver#GenericServerError` or
-/// `aws.cryptography.mpl.testserver#MPLClientError`.
+/// `aws.cryptography.mpl.testserver#GenericServerError`,
+/// `aws.cryptography.mpl.testserver#MPLClientError` or
+/// `aws.cryptography.mpl.testserver#LibraryCrash`.
 @rpcv2Cbor
 service MPLTestServer {
     version: "2026-09-28"
@@ -50,6 +51,7 @@ service MPLTestServer {
     errors: [
         GenericServerError
         MPLClientError
+        LibraryCrash
     ]
 }
 
@@ -744,6 +746,16 @@ list BlobList {
 /// wrong-kind handle). Never used for a failure the MPL raised.
 @error("client")
 structure GenericServerError {
+    @required
+    message: String
+}
+
+/// The MPL threw something that is not one of its own errors, such as a
+/// NullPointerException. A server that can't tell the two apart sends
+/// MPLClientError instead. Tests fail on this error.
+@error("server")
+structure LibraryCrash {
+    /// The type and message of what the MPL threw.
     @required
     message: String
 }

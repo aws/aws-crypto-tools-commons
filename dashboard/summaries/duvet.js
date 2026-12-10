@@ -155,7 +155,7 @@ function columnsOf(lib) {
     out.push({ key: dafny ? impl.repo + "|dafny" : impl.lang, label: dafny ? "dafny" : impl.lang, langs: [impl.lang],
       repo: impl.repo, dir: impl.duvetDir || "", folders: foldersOf(impl), artifact: impl.duvet || null,
       state: impl.duvet ? "load" : "none", why: "", reachNames: impl.reach || null,
-      reach: impl.reach === undefined ? null : { state: impl.reach.length ? "load" : "none" } });
+      reach: impl.reach === undefined ? null : { state: impl.reach.length ? "load" : "none", why: impl.reachWhy || "" } });
   }
   return out;
 }
@@ -260,8 +260,12 @@ function cells(data, lang) {
   if (!impl) return { duvet: { state: "empty" }, reach: { state: "empty" } };
   const col = (data.columns || []).find(c => c.langs.includes(lang));
   if (!col) return { duvet: cell.na(), reach: cell.na() };
-  return { duvet: duvetCell(col), reach: reachCell(col, !!data.source) };
+  return { duvet: fromDafny(duvetCell(col), col), reach: reachCell(col, !!data.source) };
 }
+// Code built from Dafny shows the Dafny code's report, which doesn't cover its hand-written parts.
+const DAFNY_NOTE = "From the Dafny code's duvet report. It doesn't cover this language's hand-written parts, like its AWS SDK calls.";
+const fromDafny = (c, col) => !col.key.endsWith("|dafny") || !["pass", "part", "zero", "fail"].includes(c.state) ? c
+  : { ...c, sub: "from Dafny", title: `${c.title ? c.title + "\n" : ""}${DAFNY_NOTE}` };
 
 const summary = { load, cells, parseReport, state, isDone, lint, count, duvetCell, reachCell, columnsOf, REACH_BAD };
 if (typeof module !== "undefined") module.exports = summary;

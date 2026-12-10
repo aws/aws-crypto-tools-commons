@@ -141,6 +141,25 @@ final class MockKms implements AutoCloseable {
             "KeyMaterialId", KEY_MATERIAL_ID)));
     }
 
+    /** The next GenerateDataKey call returns {@link #DATA_KEY} under {@code keyId}, with no CiphertextBlob. */
+    void nextGenerateDataKeyReturnsNoCiphertextFor(String keyId) {
+        add(GENERATE_DATA_KEY, Reply.success(keyId, Map.of(
+            "Plaintext", base64(DATA_KEY),
+            "KeyMaterialId", KEY_MATERIAL_ID)));
+    }
+
+    /**
+     * The next GenerateDataKey call returns {@link #DATA_KEY} and {@link #CIPHERTEXT} under {@code keyId},
+     * plus a CiphertextForRecipient. KMS sends that field only for a request that names a recipient.
+     */
+    void nextGenerateDataKeyReturnsCiphertextForRecipientFor(String keyId) {
+        add(GENERATE_DATA_KEY, Reply.success(keyId, Map.of(
+            "Plaintext", base64(DATA_KEY),
+            "CiphertextBlob", base64(CIPHERTEXT),
+            "CiphertextForRecipient", base64(CIPHERTEXT),
+            "KeyMaterialId", KEY_MATERIAL_ID)));
+    }
+
     /** The next GenerateDataKey call fails with the KMS error {@code errorCode}, such as NotFoundException. */
     void nextGenerateDataKeyFailsWith(String errorCode) {
         add(GENERATE_DATA_KEY, Reply.error(errorCode));
@@ -156,6 +175,11 @@ final class MockKms implements AutoCloseable {
         add(ENCRYPT, Reply.success(keyId, Map.of(
             "CiphertextBlob", base64(ciphertext),
             "EncryptionAlgorithm", "SYMMETRIC_DEFAULT")));
+    }
+
+    /** The next Encrypt call returns a reply under {@code keyId} with no CiphertextBlob. */
+    void nextEncryptReturnsNoCiphertextFor(String keyId) {
+        add(ENCRYPT, Reply.success(keyId, Map.of("EncryptionAlgorithm", "SYMMETRIC_DEFAULT")));
     }
 
     /** The next Encrypt call fails with the KMS error {@code errorCode}. */
