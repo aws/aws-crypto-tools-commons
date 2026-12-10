@@ -121,6 +121,16 @@ class RegionTest(unittest.TestCase):
 """
         self.assertEqual((8, 8), region(source, 3))
 
+    def test_a_quote_under_a_commented_out_target_is_not_an_annotation(self):
+        source = """fn f() {
+    // //= spec/a.md#s
+    // //= type=implication
+    //# A MUST b.
+    let x = 1;
+}
+"""
+        self.assertEqual([], reach.annotation_stacks(source.splitlines(), "x.rs"))
+
     def test_commas_in_type_arguments_and_strings_end_nothing(self):
         source = """fn f() {
     //= spec/a.md#s
