@@ -132,9 +132,6 @@ class GetNumberOfQueriesTests {
         DBESDKTestServerClient client = DbeTestServerClients.forEndpoint(target.endpoint());
         // Beacon over 5 partitions (maximum 6): a query touching it needs 5 sub-queries.
         String clientId = newBeaconTransformsClient(client, 5, 6);
-        //= specification/dynamodb-encryption-client/ddb-get-number-of-queries.md#input
-        //= type=test
-        //# This operation MUST return the number of queries necessary.
         assertEquals(5, numberOfQueries(client, clientId),
             "a 5-partition beacon query must report 5 sub-queries on " + target);
     }
@@ -180,9 +177,6 @@ class GetNumberOfQueriesTests {
                 StandardBeacon.builder().name("std4").length(24).numberOfPartitions(5).build()))
             .maximumNumberOfPartitions(16)
             .build(), actions);
-        //= specification/dynamodb-encryption-client/ddb-get-number-of-queries.md#behavior
-        //= type=test
-        //# The calculated value is the least common multiple of the number of partitions for each of the beacons involved.
         assertEquals(15, count(client, lcmClient, cond, values),
             "two beacons over 3 and 5 partitions must yield LCM(3,5)=15 on " + target);
 

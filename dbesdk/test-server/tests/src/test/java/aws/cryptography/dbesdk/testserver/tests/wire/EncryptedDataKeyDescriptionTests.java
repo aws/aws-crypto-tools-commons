@@ -91,9 +91,6 @@ class EncryptedDataKeyDescriptionTests {
         assertEquals(1, descriptions.size(),
             "one description per EDK expected for a single-keyring item on " + target);
         EncryptedDataKeyDescription only = descriptions.get(0);
-        //= specification/dynamodb-encryption-client/ddb-get-encrypted-data-key-description.md#behavior
-        //= type=test
-        //# For every Data Key in Data Keys, the operation MUST attempt to extract a description of the Data Key.
         assertEquals("aws-kms", only.getKeyProviderId(),
             "an AWS-KMS EDK must report keyProviderId=aws-kms on " + target);
         assertEquals(resolveKmsKeyArn(), only.getKeyProviderInfo(),
@@ -137,9 +134,6 @@ class EncryptedDataKeyDescriptionTests {
         // assertion is on their common supertype — the mechanism is "rejected".
         Map<String, AttributeValue> headerless = new LinkedHashMap<>();
         headerless.put(PK, AttributeValue.builder().s("no-header").build());
-        //= specification/dynamodb-encryption-client/ddb-get-encrypted-data-key-description.md#behavior
-        //= type=test
-        //# If the input is an encrypted DynamoDB item, it MUST attempt to extract "aws_dbe_head" attribute from the DynamoDB item to get the binary header.
         assertThrows(DBESDKTestServerException.class, () -> client.getEncryptedDataKeyDescription(
             GetEncryptedDataKeyDescriptionInput.builder()
                 .input(EncryptedDataKeyDescriptionSource.builder().item(headerless).build())
@@ -335,9 +329,6 @@ class EncryptedDataKeyDescriptionTests {
         String clientId =
             client.createClient(CreateClientInput.builder().config(config).build()).getClientId();
         List<EncryptedDataKeyDescription> descriptions = describeEncryptedHeader(client, clientId);
-        //= specification/dynamodb-encryption-client/ddb-get-encrypted-data-key-description.md#behavior
-        //= type=test
-        //# For every Data Key in Data Keys, the operation MUST attempt to extract a description of the Data Key.
         // A generator (aws-kms) + one child (aws-kms-rsa) produce two EDKs in that
         // order; assert the ordered list (one description per EDK, in EDK order),
         // not merely set membership.
@@ -374,9 +365,6 @@ class EncryptedDataKeyDescriptionTests {
         // Dafny DynamoDbGetEncryptedDataKeyDescriptionTest TestDDBItemInputAwsKmsHDataKeyCase:
         // the item union arm extracts the header from aws_dbe_head and reports the
         // hierarchy branch-key fields.
-        //= specification/dynamodb-encryption-client/ddb-get-encrypted-data-key-description.md#behavior
-        //= type=test
-        //# For every Data Key in Data Keys, the operation MUST attempt to extract a description of the Data Key.
         List<EncryptedDataKeyDescription> descriptions = describeEncryptedItem(client, clientId);
         assertEquals(1, descriptions.size(),
             "one description per EDK expected for a hierarchical item on " + target);
@@ -404,9 +392,6 @@ class EncryptedDataKeyDescriptionTests {
         String clientId =
             client.createClient(CreateClientInput.builder().config(config).build()).getClientId();
         // Dafny DynamoDbGetEncryptedDataKeyDescriptionTest TestDDBItemInputAwsKmsRsaDataKeyCase.
-        //= specification/dynamodb-encryption-client/ddb-get-encrypted-data-key-description.md#behavior
-        //= type=test
-        //# For every Data Key in Data Keys, the operation MUST attempt to extract a description of the Data Key.
         List<EncryptedDataKeyDescription> descriptions = describeEncryptedItem(client, clientId);
         assertEquals(1, descriptions.size(),
             "one description per EDK expected for an AWS-KMS-RSA item on " + target);
@@ -438,9 +423,6 @@ class EncryptedDataKeyDescriptionTests {
             client.createClient(CreateClientInput.builder().config(config).build()).getClientId();
         // Dafny DynamoDbGetEncryptedDataKeyDescriptionTest TestDDBItemInputMultiDataKeyCase:
         // the item arm yields one description per EDK in EDK order.
-        //= specification/dynamodb-encryption-client/ddb-get-encrypted-data-key-description.md#behavior
-        //= type=test
-        //# For every Data Key in Data Keys, the operation MUST attempt to extract a description of the Data Key.
         List<EncryptedDataKeyDescription> descriptions = describeEncryptedItem(client, clientId);
         assertEquals(2, descriptions.size(),
             "a two-keyring item must yield two EDK descriptions on " + target);
@@ -501,9 +483,6 @@ class EncryptedDataKeyDescriptionTests {
         assertEquals(1, descriptions.size(),
             "one description per EDK expected for a raw-RSA item on " + target);
         EncryptedDataKeyDescription only = descriptions.get(0);
-        //= specification/dynamodb-encryption-client/ddb-get-encrypted-data-key-description.md#behavior
-        //= type=test
-        //# If the Data Key does not belong to AWS Cryptographic Materials Provider Keyring, the operation will only return keyProviderId.
         assertEquals("raw-rsa", only.getKeyProviderId(),
             "a raw-RSA EDK must report keyProviderId=raw-rsa on " + target);
         // Optional-field behavior: unlike an AWS-KMS EDK (whose keyProviderInfo is
