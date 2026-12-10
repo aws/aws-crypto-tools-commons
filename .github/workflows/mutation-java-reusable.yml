@@ -18,6 +18,8 @@
 #   - the Dafny library build, named by a hash of the library's source (source_key.sh)
 #   - the Dafny and smithy-dafny install, named by their versions; only a library build uses it
 #   - each mutant's result (mutate_java.py --cache), restored from the newest earlier run
+#   - the whole run's results, named by everything they depend on (run_key.sh). A run whose
+#     inputs all match an earlier run reuses those results and sets up and builds nothing.
 
 name: Java test server mutation testing
 
@@ -161,6 +163,37 @@ jobs:
           else
             echo "MUTATE=true" >> "$GITHUB_ENV"
           fi
+
+      - name: Name this run's results by everything they depend on
+        id: run-key
+        if: env.MUTATE == 'true'
+        env:
+          INPUTS: ${{ toJSON(inputs) }}
+        run: |
+          # The runner label can hold the run's number, which doesn't change the results.
+          inputs=$(jq -cS 'del(.runner)' <<< "$INPUTS")
+          key=$(commons/test-server-common/tools/mutation/run_key.sh library commons \
+            commons/.github/workflows/mutation-java-reusable.yml "$inputs" "${MUTATION_ARGS:-}" "$DAFNY_VERSION" "$RUNNER_OS")
+          echo "key=$RESULTS_NAME-run-$key" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the results of an earlier run with the same inputs
+        id: reused
+        if: env.MUTATE == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          key: ${{ steps.run-key.outputs.key }}
+          path: |
+            results/results.json
+            results/computed-by
+
+      # MUTATE=reused skips every step below that sets up, builds or runs.
+      - name: Use the earlier run's results
+        if: steps.reused.outputs.cache-hit == 'true'
+        run: |
+          python3 commons/test-server-common/tools/mutation/results.py reuse results/results.json \
+            --commit "$GITHUB_SHA" --run "$(cat results/computed-by)"
+          echo "Reused the results of $(cat results/computed-by), whose inputs were the same." | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "MUTATE=reused" >> "$GITHUB_ENV"
 
       - name: Record that there is nothing to mutate
         if: env.MUTATE == 'false'
@@ -345,7 +378,7 @@ jobs:
           # A failed Test (for example one that needs AWS) only drops out of the plan.
           make -C "commons/$PRODUCT/test-server" orchestrate TESTS="$TESTS" \
             ORCHESTRATE_ARGS="languages=java workingTreeOverlay.$repository=$LIBRARY workingTreeLanguages=java" \
-            || echo "some Tests failed"
+            || { echo "some Tests failed"; echo "COVERAGE_TESTS_FAILED=true" >> "$GITHUB_ENV"; }
           python3 commons/test-server-common/tools/per_test_coverage.py build \
             "$TESTSERVER_COVERAGE_DIR" coverage/out
 
@@ -417,6 +450,21 @@ jobs:
         run: |
           python3 commons/test-server-common/tools/mutation/reasons.py results/results.json "commons/$REASONS" \
             --out results/results.json
+
+      # A test that failed in the coverage pass may pass next time, so this saves only the results of a clean pass.
+      - name: Record which run computed the results
+        id: computed
+        if: env.MUTATE == 'true' && env.COVERAGE_TESTS_FAILED != 'true'
+        run: echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > results/computed-by
+
+      - name: Save the results for a later run with the same inputs
+        if: steps.computed.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          key: ${{ steps.run-key.outputs.key }}
+          path: |
+            results/results.json
+            results/computed-by
 
       - name: Upload the mutation results
         if: always()
