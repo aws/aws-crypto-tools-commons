@@ -960,20 +960,6 @@ public class AwsKmsKeyringTest implements KeyringTestDefaults, KeyringContract {
         KeyringContract.super.rejectsDecryptionMaterialsThatHaveADataKey(mpl);
     }
 
-    /**
-     * The KeyringContract test shows that OnDecrypt can decrypt this keyring's own EDKs.
-     * It then runs OnDecrypt on {@link #edksThatDontMatch}, which must fail.
-     */
-    @Override
-    @KeyringTest
-    public void failsWhenNoEdkMatches(Mpl mpl) {
-        //= spec/framework/aws-kms/aws-kms-keyring.md#ondecrypt
-        //= type=test
-        //# If OnDecrypt fails to successfully decrypt any [encrypted data key](../structures.md#encrypted-data-key),
-        //# then it MUST yield an error that includes all the collected errors.
-        KeyringContract.super.failsWhenNoEdkMatches(mpl);
-    }
-
     // -----------------------------------------------------------------------
     // OnDecrypt
     // -----------------------------------------------------------------------
