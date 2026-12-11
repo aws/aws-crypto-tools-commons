@@ -21,6 +21,8 @@ import static aws.cryptography.mpl.testserver.tests.Materials.dataKeyOfLength;
 import static aws.cryptography.mpl.testserver.tests.Materials.materialsWithDataKey;
 import static aws.cryptography.mpl.testserver.tests.Materials.withProviderInfo;
 import static aws.cryptography.mpl.testserver.tests.MplErrors.INVALID_CONFIGURATION_ERROR;
+import static aws.cryptography.mpl.testserver.tests.MplErrors.INVALID_MATERIALS_ERROR;
+import static aws.cryptography.mpl.testserver.tests.MplErrors.NO_MATCHING_DATA_KEY_ERROR;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import aws.cryptography.mpl.testserver.client.model.AlgorithmSuiteId;
@@ -80,6 +82,20 @@ public class AwsKmsKeyringTest implements KeyringTestDefaults, KeyringContract {
 
     private static final Map<String, String> ENCRYPTION_CONTEXT = Map.of("purpose", "aws-kms-keyring-test");
     private static final Map<String, String> EMPTY_ENCRYPTION_CONTEXT = Map.of();
+
+    /** An EDK stores its provider info length in 2 bytes, so the provider info holds at most 65535 bytes. */
+    private static final int MAX_PROVIDER_INFO_LENGTH = 65535;
+    /** A key ARN of exactly {@link #MAX_PROVIDER_INFO_LENGTH} bytes. */
+    private static final String LONGEST_KEY_ARN = keyArnOfLength(MAX_PROVIDER_INFO_LENGTH);
+    /** A key ARN one byte longer than an EDK's provider info can hold. */
+    private static final String TOO_LONG_KEY_ARN = keyArnOfLength(MAX_PROVIDER_INFO_LENGTH + 1);
+
+    /** The most bytes that AWS KMS Encrypt accepts as plaintext. */
+    private static final int MAX_KMS_PLAINTEXT_LENGTH = 4096;
+    /** A signing key or verification key for materials whose algorithm suite does not sign. */
+    private static final byte[] SIGNATURE_KEY = bytes(48, 6);
+    /** Provider info that is not UTF-8: 0xFF never appears in UTF-8. */
+    private static final byte[] NON_UTF8_PROVIDER_INFO = {(byte) 0xFF, (byte) 0xFE};
 
     @Override
     public AlgorithmSuiteId algorithmSuite() {
@@ -504,6 +520,49 @@ public class AwsKmsKeyringTest implements KeyringTestDefaults, KeyringContract {
             .unlessKnownBug("aws-kms-keyring-accepts-reply-key-id-that-is-not-a-key-arn");
     }
 
+    /** The KMS model lets a reply leave out KeyId, so a keyring must check that it is there. */
+    @KeyringTest(feature = "aws-kms", name = "the GenerateDataKey reply must have a KeyId {0}")
+    void generateDataKeyReplyMustHaveKeyId(Mpl mpl, MockKms mockKms) {
+        Keyring keyring = mpl.awsKmsKeyring()
+            .kmsKeyId(KMS_KEY_ARN)
+            .kmsClient(mockKms.client())
+            .create();
+
+        //= spec/framework/aws-kms/aws-kms-keyring.md#onencrypt
+        //= type=test
+        //# The Generate Data Key response’s `KeyId` MUST be [a valid AWS KMS key ARN](aws-kms-key-arn.md#a-valid-aws-kms-arn).
+
+        // Generate Data Key response `KeyId` is a valid AWS KMS key ARN: succeeds
+        mockKms.nextGenerateDataKeyReturnsDataKeyFor(KMS_KEY_ARN);
+        keyring.onEncrypt(mpl.newEncryptionMaterials());
+
+        // Generate Data Key response has no `KeyId`: fails
+        mockKms.nextGenerateDataKeyReturnsNoKeyId();
+        keyring.onEncryptFailsWith(mpl.newEncryptionMaterials(), REJECTED_KMS_REPLY_ERROR);
+    }
+
+    /** The KMS model lets a reply leave out Plaintext, so a keyring must check that it is there. */
+    @KeyringTest(feature = "aws-kms", name = "the GenerateDataKey reply must have a Plaintext {0}")
+    void generateDataKeyReplyMustHavePlaintext(Mpl mpl, MockKms mockKms) {
+        Keyring keyring = mpl.awsKmsKeyring()
+            .kmsKeyId(KMS_KEY_ARN)
+            .kmsClient(mockKms.client())
+            .create();
+
+        //= spec/framework/aws-kms/aws-kms-keyring.md#onencrypt
+        //= type=test
+        //# If the Generate Data Key call succeeds, OnEncrypt MUST verify that the response `Plaintext` length matches
+        //# the specification of the [algorithm suite](../algorithm-suites.md)'s Key Derivation Input Length field.
+
+        // Generate Data Key response `Plaintext` length matches: succeeds
+        mockKms.nextGenerateDataKeyReturnsDataKeyFor(KMS_KEY_ARN);
+        keyring.onEncrypt(mpl.newEncryptionMaterials());
+
+        // Generate Data Key response has no `Plaintext`: fails
+        mockKms.nextGenerateDataKeyReturnsNoPlaintextFor(KMS_KEY_ARN);
+        keyring.onEncryptFailsWith(mpl.newEncryptionMaterials(), REJECTED_KMS_REPLY_ERROR);
+    }
+
     static List<Example<Integer>> invalidCiphertextLengths() {
         return KmsFixtures.invalidCiphertextLengths();
     }
@@ -563,6 +622,50 @@ public class AwsKmsKeyringTest implements KeyringTestDefaults, KeyringContract {
         // Generate Data Key response has a `CiphertextForRecipient`: fails
         mockKms.nextGenerateDataKeyReturnsCiphertextForRecipientFor(KMS_KEY_ARN);
         keyring.onEncryptFailsWith(mpl.newEncryptionMaterials(), REJECTED_KMS_REPLY_ERROR);
+    }
+
+    /**
+     * No spec rule asks for this check. Every reference makes it, so the test keeps them the same.
+     * The EDK's provider info is the reply KeyId, and an EDK holds at most 65535 bytes of provider info.
+     */
+    @KeyringTest(feature = "aws-kms", name = "the GenerateDataKey reply KeyId must fit in an EDK's provider info {0}")
+    void generateDataKeyReplyKeyIdMustFitProviderInfo(Mpl mpl, MockKms mockKms) {
+        Keyring keyring = mpl.awsKmsKeyring()
+            .kmsKeyId(KMS_KEY_ARN)
+            .kmsClient(mockKms.client())
+            .create();
+
+        // Generate Data Key response `KeyId` is 65535 bytes: succeeds
+        mockKms.nextGenerateDataKeyReturnsDataKeyFor(LONGEST_KEY_ARN);
+        EncryptionMaterials encrypted = keyring.onEncrypt(mpl.newEncryptionMaterials());
+        assertThat(encrypted.getEncryptedDataKeys().get(0)).hasProviderInfo(LONGEST_KEY_ARN);
+
+        // Generate Data Key response `KeyId` is 65536 bytes: fails
+        mockKms.nextGenerateDataKeyReturnsDataKeyFor(TOO_LONG_KEY_ARN);
+        keyring.onEncryptFailsWith(mpl.newEncryptionMaterials(), REJECTED_KMS_REPLY_ERROR);
+    }
+
+    /**
+     * No spec rule asks the keyring to check the materials it is given.
+     * Every reference rejects them when it adds the data key, so the test keeps them the same.
+     */
+    @KeyringTest(feature = "aws-kms", name = "OnEncrypt rejects a signing key that the suite does not use {0}")
+    void onEncryptRejectsSigningKeyForSuiteThatDoesNotSign(Mpl mpl, MockKms mockKms) {
+        Keyring keyring = mpl.awsKmsKeyring()
+            .kmsKeyId(KMS_KEY_ARN)
+            .kmsClient(mockKms.client())
+            .create();
+
+        // algorithm suite does not contain an asymmetric signing algorithm, signing key not present: succeeds
+        mockKms.nextGenerateDataKeyReturnsDataKeyFor(KMS_KEY_ARN);
+        keyring.onEncrypt(mpl.newEncryptionMaterials());
+
+        // algorithm suite does not contain an asymmetric signing algorithm, signing key present: fails
+        mockKms.nextGenerateDataKeyReturnsDataKeyFor(KMS_KEY_ARN);
+        EncryptionMaterials withSigningKey = mpl.newEncryptionMaterials().toBuilder()
+            .signingKey(ByteBuffer.wrap(SIGNATURE_KEY))
+            .build();
+        keyring.onEncryptFailsWith(withSigningKey, INVALID_MATERIALS_ERROR);
     }
 
     // -----------------------------------------------------------------------
@@ -711,6 +814,27 @@ public class AwsKmsKeyringTest implements KeyringTestDefaults, KeyringContract {
             .unlessKnownBug("aws-kms-keyring-accepts-reply-key-id-that-is-not-a-key-arn");
     }
 
+    /** The KMS model lets a reply leave out KeyId, so a keyring must check that it is there. */
+    @KeyringTest(feature = "aws-kms", name = "the Encrypt reply must have a KeyId {0}")
+    void encryptReplyMustHaveKeyId(Mpl mpl, MockKms mockKms) {
+        Keyring keyring = mpl.awsKmsKeyring()
+            .kmsKeyId(KMS_KEY_ARN)
+            .kmsClient(mockKms.client())
+            .create();
+
+        //= spec/framework/aws-kms/aws-kms-keyring.md#onencrypt
+        //= type=test
+        //# If the Encrypt call succeeds the response’s `KeyId` MUST be [A valid AWS KMS key ARN](aws-kms-key-arn.md#a-valid-aws-kms-arn).
+
+        // Encrypt response `KeyId` is a valid AWS KMS key ARN: succeeds
+        mockKms.nextEncryptReturnsCiphertextFor(KMS_KEY_ARN);
+        keyring.onEncrypt(materialsWithExistingDataKey(mpl));
+
+        // Encrypt response has no `KeyId`: fails
+        mockKms.nextEncryptReturnsNoKeyId();
+        keyring.onEncryptFailsWith(materialsWithExistingDataKey(mpl), REJECTED_KMS_REPLY_ERROR);
+    }
+
     /** No spec rule asks for this check. Every reference makes it, so the test keeps them the same. */
     @KeyringTest(feature = "aws-kms", name = "the Encrypt reply must have a CiphertextBlob {0}")
     void encryptReplyMustHaveCiphertext(Mpl mpl, MockKms mockKms) {
@@ -728,6 +852,58 @@ public class AwsKmsKeyringTest implements KeyringTestDefaults, KeyringContract {
         keyring.onEncryptFailsWith(
             materialsWithExistingDataKey(mpl),
             REJECTED_KMS_REPLY_ERROR);
+    }
+
+    /**
+     * No spec rule asks for this check. Every reference makes it, so the test keeps them the same.
+     * The EDK's provider info is the reply KeyId, and an EDK holds at most 65535 bytes of provider info.
+     */
+    @KeyringTest(feature = "aws-kms", name = "the Encrypt reply KeyId must fit in an EDK's provider info {0}")
+    void encryptReplyKeyIdMustFitProviderInfo(Mpl mpl, MockKms mockKms) {
+        Keyring keyring = mpl.awsKmsKeyring()
+            .kmsKeyId(KMS_KEY_ARN)
+            .kmsClient(mockKms.client())
+            .create();
+
+        // Encrypt response `KeyId` is 65535 bytes: succeeds
+        mockKms.nextEncryptReturnsCiphertextFor(LONGEST_KEY_ARN);
+        EncryptionMaterials encrypted = keyring.onEncrypt(materialsWithExistingDataKey(mpl));
+        assertThat(encrypted.getEncryptedDataKeys().get(0)).hasProviderInfo(LONGEST_KEY_ARN);
+
+        // Encrypt response `KeyId` is 65536 bytes: fails
+        mockKms.nextEncryptReturnsCiphertextFor(TOO_LONG_KEY_ARN);
+        keyring.onEncryptFailsWith(materialsWithExistingDataKey(mpl), REJECTED_KMS_REPLY_ERROR);
+    }
+
+    /**
+     * No spec rule asks the keyring to check the materials it is given.
+     * Every reference rejects them, so the test keeps them the same.
+     * A data key one byte short reaches KMS Encrypt, and the keyring rejects it when it adds the EDK.
+     * A data key longer than KMS Encrypt accepts is rejected before the call.
+     * MockKms has an Encrypt reply for each, so a keyring that skipped the check would succeed.
+     */
+    @KeyringTest(feature = "aws-kms", name = "OnEncrypt rejects a data key that does not fit the suite {0}")
+    void onEncryptRejectsDataKeyThatDoesNotFitSuite(Mpl mpl, MockKms mockKms) {
+        Keyring keyring = mpl.awsKmsKeyring()
+            .kmsKeyId(KMS_KEY_ARN)
+            .kmsClient(mockKms.client())
+            .create();
+
+        // plaintext data key fits the algorithm suite: succeeds
+        mockKms.nextEncryptReturnsCiphertextFor(KMS_KEY_ARN);
+        keyring.onEncrypt(materialsWithExistingDataKey(mpl));
+
+        // plaintext data key is one byte short of the algorithm suite: fails
+        mockKms.nextEncryptReturnsCiphertextFor(KMS_KEY_ARN);
+        keyring.onEncryptFailsWith(
+            materialsWithDataKey(mpl.newEncryptionMaterials(), dataKeyOfLength(DATA_KEY_LENGTH - 1)),
+            INVALID_MATERIALS_ERROR);
+
+        // plaintext data key is longer than AWS KMS Encrypt accepts: fails
+        mockKms.nextEncryptReturnsCiphertextFor(KMS_KEY_ARN);
+        keyring.onEncryptFailsWith(
+            materialsWithDataKey(mpl.newEncryptionMaterials(), dataKeyOfLength(MAX_KMS_PLAINTEXT_LENGTH + 1)),
+            INVALID_MATERIALS_ERROR);
     }
 
     // -----------------------------------------------------------------------
@@ -990,6 +1166,34 @@ public class AwsKmsKeyringTest implements KeyringTestDefaults, KeyringContract {
 
         // first encrypted data key's provider ID does not match "aws-kms", second's does: succeeds
         assertOnlyMatchingEdkSentToKms(mpl, mockKms, other);
+    }
+
+    /**
+     * An EDK for another provider, with provider info that is not UTF-8.
+     * The keyring must skip it, so OnDecrypt fails only because no EDK matches.
+     * MockKms has a Decrypt reply ready, so a keyring that sent the EDK to KMS would decrypt it.
+     */
+    @KeyringTest(
+        feature = "aws-kms",
+        name = "the provider ID must match aws-kms, even when the provider info is not UTF-8 {0}")
+    void providerIdMustMatchAwsKmsWhenProviderInfoIsNotUtf8(Mpl mpl, MockKms mockKms) {
+        EncryptedDataKey other = withProviderInfo(
+            edk(1).toBuilder().keyProviderId("raw-aes").build(), NON_UTF8_PROVIDER_INFO);
+
+        //= spec/framework/aws-kms/aws-kms-keyring.md#ondecrypt
+        //= type=test
+        //# - Its provider ID MUST exactly match the value “aws-kms”.
+
+        // first encrypted data key's provider ID does not match "aws-kms", second's does: succeeds
+        assertOnlyMatchingEdkSentToKms(mpl, mockKms, other);
+
+        // provider ID does not match "aws-kms": fails
+        Keyring keyring = mpl.awsKmsKeyring()
+            .kmsKeyId(KMS_KEY_ARN)
+            .kmsClient(mockKms.client())
+            .create();
+        mockKms.nextDecryptReturnsDataKeyFor(KMS_KEY_ARN);
+        keyring.onDecryptFailsWith(mpl.newDecryptionMaterials(), List.of(other), NO_MATCHING_DATA_KEY_ERROR);
     }
 
     static List<Example<String>> otherProviderInfos() {
@@ -1284,6 +1488,49 @@ public class AwsKmsKeyringTest implements KeyringTestDefaults, KeyringContract {
         keyring.onDecryptFailsWith(mpl.newDecryptionMaterials(), List.of(edk(1)), REJECTED_KMS_REPLY_ERROR);
     }
 
+    /** The KMS model lets a reply leave out KeyId, so a keyring must check that it is there. */
+    @KeyringTest(feature = "aws-kms", name = "the Decrypt reply must have a KeyId {0}")
+    void decryptReplyMustHaveKeyId(Mpl mpl, MockKms mockKms) {
+        Keyring keyring = mpl.awsKmsKeyring()
+            .kmsKeyId(KMS_KEY_ARN)
+            .kmsClient(mockKms.client())
+            .create();
+
+        //= spec/framework/aws-kms/aws-kms-keyring.md#ondecrypt
+        //= type=test
+        //# - The `KeyId` field in the response MUST equal the configured AWS KMS key identifier.
+
+        // Decrypt response `KeyId` equals: succeeds
+        mockKms.nextDecryptReturnsDataKeyFor(KMS_KEY_ARN);
+        keyring.onDecrypt(mpl.newDecryptionMaterials(), List.of(edk(1)));
+
+        // Decrypt response has no `KeyId`: fails
+        mockKms.nextDecryptReturnsNoKeyId();
+        keyring.onDecryptFailsWith(mpl.newDecryptionMaterials(), List.of(edk(1)), REJECTED_KMS_REPLY_ERROR);
+    }
+
+    /** The KMS model lets a reply leave out Plaintext, so a keyring must check that it is there. */
+    @KeyringTest(feature = "aws-kms", name = "the Decrypt reply must have a Plaintext {0}")
+    void decryptReplyMustHavePlaintext(Mpl mpl, MockKms mockKms) {
+        Keyring keyring = mpl.awsKmsKeyring()
+            .kmsKeyId(KMS_KEY_ARN)
+            .kmsClient(mockKms.client())
+            .create();
+
+        //= spec/framework/aws-kms/aws-kms-keyring.md#ondecrypt
+        //= type=test
+        //# - The length of the response’s `Plaintext` MUST equal the [key derivation input length](../algorithm-suites.md#key-derivation-input-length)
+        //# specified by the [algorithm suite](../algorithm-suites.md) included in the input [decryption materials](../structures.md#decryption-materials).
+
+        // Decrypt response `Plaintext` length equals: succeeds
+        mockKms.nextDecryptReturnsDataKeyFor(KMS_KEY_ARN);
+        keyring.onDecrypt(mpl.newDecryptionMaterials(), List.of(edk(1)));
+
+        // Decrypt response has no `Plaintext`: fails
+        mockKms.nextDecryptReturnsNoPlaintextFor(KMS_KEY_ARN);
+        keyring.onDecryptFailsWith(mpl.newDecryptionMaterials(), List.of(edk(1)), REJECTED_KMS_REPLY_ERROR);
+    }
+
     @KeyringTest(
         feature = "aws-kms",
         name = "the Decrypt reply plaintext length must match the suite {0}")
@@ -1315,6 +1562,29 @@ public class AwsKmsKeyringTest implements KeyringTestDefaults, KeyringContract {
         // Decrypt response `Plaintext` length does not equal: fails
         mockKms.nextDecryptReturns(KMS_KEY_ARN, halfLengthPlaintext);
         keyring.onDecryptFailsWith(mpl.newDecryptionMaterials(), List.of(edk(1)), REJECTED_KMS_REPLY_ERROR);
+    }
+
+    /**
+     * No spec rule asks the keyring to check the materials it is given.
+     * Every reference rejects them when it adds the data key, so the test keeps them the same.
+     */
+    @KeyringTest(feature = "aws-kms", name = "OnDecrypt rejects a verification key that the suite does not use {0}")
+    void onDecryptRejectsVerificationKeyForSuiteThatDoesNotSign(Mpl mpl, MockKms mockKms) {
+        Keyring keyring = mpl.awsKmsKeyring()
+            .kmsKeyId(KMS_KEY_ARN)
+            .kmsClient(mockKms.client())
+            .create();
+
+        // no verification key: succeeds
+        mockKms.nextDecryptReturnsDataKeyFor(KMS_KEY_ARN);
+        keyring.onDecrypt(mpl.newDecryptionMaterials(), List.of(edk(1)));
+
+        // verification key does not fit the algorithm suite: fails
+        mockKms.nextDecryptReturnsDataKeyFor(KMS_KEY_ARN);
+        DecryptionMaterials withVerificationKey = mpl.newDecryptionMaterials().toBuilder()
+            .verificationKey(ByteBuffer.wrap(SIGNATURE_KEY))
+            .build();
+        keyring.onDecryptFailsWith(withVerificationKey, List.of(edk(1)), INVALID_MATERIALS_ERROR);
     }
 
     @KeyringTest(
@@ -1376,5 +1646,11 @@ public class AwsKmsKeyringTest implements KeyringTestDefaults, KeyringContract {
     /** A KMS client that calls real KMS in {@code region}. */
     private static KmsClientConfig realKms(String region) {
         return KmsClientConfig.builder().region(region).build();
+    }
+
+    /** A key ARN for KMS_KEY_ARN's account and Region, with a key ID that makes it {@code length} bytes. */
+    private static String keyArnOfLength(int length) {
+        String prefix = KMS_KEY_ARN.substring(0, KMS_KEY_ARN.indexOf("key/") + "key/".length());
+        return prefix + "a".repeat(length - prefix.length());
     }
 }
