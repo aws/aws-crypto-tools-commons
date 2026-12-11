@@ -13,11 +13,11 @@ Usage:
   pr_findings.py post <findings.json> [--off <kind>]... [--dry-run]
       Puts each finding that sits on a line of the diff on that line, as a review comment from the
       token's account. A finding that changed has its comment edited. A comment whose finding is gone
-      gets a "Fixed" line, and its thread is resolved. A token without contents: write cannot resolve
-      a thread, so then the comment is hidden as resolved. A comment is marked fixed only when the run
-      read its check's results for that comment's project. A comment of a kind turned off with --off,
-      or of a check this script no longer has, is hidden as outdated. Each review that posted comments
-      gets its summary line set to the newest counts and dashboard link.
+      is deleted, but only when the run read its check's results for that comment's project. A comment
+      of a kind turned off with --off, or of a check this script no longer has, is deleted too. A
+      comment that someone replied to is not deleted, so the reply still reads in place: it gets a
+      "Fixed" line and its thread is resolved, or hidden when the token cannot resolve threads. Each
+      review that posted comments gets its summary line set to the newest counts and dashboard link.
   pr_findings.py line <owner/repo#N> <file>:<line> [--run <id>]...
       Prints everything CI found on one line, changed or not.
 
@@ -1712,24 +1712,29 @@ def plan(data, comments, threads, off=(), login="github-actions[bot]", reviews=(
     comments: the PR's review comments; threads: {first comment id: {"id", "resolved", "comment", "hidden"}},
     where comment is the first comment's node id and hidden says that comment is hidden; login: the account
     that posts, whose comments with a marker are the ones to keep up to date; reviews: the PR's reviews.
-    Returns {"create": [finding], "update": [(comment id, body)], "close": [thread], "reopen": [thread],
-    "hide": [thread], "summary": <the body of a new review>, "summaries": [(review id, body)]}.
+    Returns {"create": [finding], "update": [(comment id, body)], "delete": [comment id], "close": [thread],
+    "reopen": [thread], "hide": [thread], "summary": <the body of a new review>, "summaries": [(review id, body)]}.
     """
     wanted = {f["key"]: f for f in data["findings"] if f["file"] and f["kind"] not in off}
     ours = [c for c in comments if not c.get("in_reply_to_id") and marker_of(c.get("body"))
             and (c.get("user") or {}).get("login") == login]
+    # The comments that another account replied to.
+    answered = {c["in_reply_to_id"] for c in comments
+                if c.get("in_reply_to_id") and (c.get("user") or {}).get("login") != login}
     summary = summary_body(data, off)
     # A review's body is the summary of the run that posted it; its counts and link go stale.
     summaries = [(r["id"], summary) for r in reviews if (r.get("user") or {}).get("login") == login
                  and SUMMARY.match(r.get("body") or "") and r["body"] != summary]
-    actions = {"create": [], "update": [], "close": [], "reopen": [], "hide": [], "summary": summary,
-               "summaries": summaries}
+    actions = {"create": [], "update": [], "delete": [], "close": [], "reopen": [], "hide": [],
+               "summary": summary, "summaries": summaries}
     seen = set()
     for c in sorted(ours, key=lambda c: c["id"], reverse=True):
         marker, thread = marker_of(c["body"]), threads.get(c["id"])
         if marker.get("kind") in off or marker.get("check", "lines") not in CHECKS:
             # A kind turned off, or a check this script no longer has: its comment goes, but nothing was fixed.
-            if thread and not thread["hidden"]:
+            if c["id"] not in answered:
+                actions["delete"].append(c["id"])
+            elif thread and not thread["hidden"]:
                 actions["hide"].append(thread)
             continue
         f = wanted.get(marker["key"])
@@ -1745,15 +1750,20 @@ def plan(data, comments, threads, off=(), login="github-actions[bot]", reviews=(
             if thread and (thread["resolved"] or thread["hidden"]):
                 actions["reopen"].append(thread)
             continue
+        # An earlier run already hid this comment or marked it fixed.
+        closed = (thread and thread["hidden"]) or FIXED.search(c["body"])
+        # A finding is also missing when the run did not read its check's results, and that is no fix.
+        if not f and not closed and not read_here(data, marker.get("check"), c.get("path")):
+            continue
+        # The finding is gone, moved, or has a newer comment.
+        if c["id"] not in answered:
+            actions["delete"].append(c["id"])
+            continue
+        # A comment someone replied to stays, so the reply still reads in place.
         if not thread or thread["resolved"] or thread["hidden"]:
             continue
-        if not f:
-            # A finding is also missing when the run did not read its check's results, and that is no fix.
-            if not read_here(data, marker.get("check"), c.get("path")):
-                continue
-            if not FIXED.search(c["body"]):
-                actions["update"].append((c["id"], c["body"] + f"\n\n✓ Fixed in `{data['head'][:7]}`."))
-        # The finding is gone, moved, or has a newer comment.
+        if not f and not FIXED.search(c["body"]):
+            actions["update"].append((c["id"], c["body"] + f"\n\n✓ Fixed in `{data['head'][:7]}`."))
         actions["close"].append(thread)
     actions["create"] = [f for key, f in wanted.items() if key not in seen]
     return actions
@@ -1802,8 +1812,9 @@ def post(args):
     threads = threads_of(gh, repo, n)
     reviews = gh.pages(f"repos/{repo}/pulls/{n}/reviews")
     actions = plan(data, comments, threads, off=set(args.off), login=args.login, reviews=reviews)
-    print(f"create {len(actions['create'])}, edit {len(actions['update'])}, close {len(actions['close'])}, "
-          f"reopen {len(actions['reopen'])}, hide {len(actions['hide'])}, summaries {len(actions['summaries'])}")
+    print(f"create {len(actions['create'])}, edit {len(actions['update'])}, delete {len(actions['delete'])}, "
+          f"close {len(actions['close'])}, reopen {len(actions['reopen'])}, hide {len(actions['hide'])}, "
+          f"summaries {len(actions['summaries'])}")
     if args.dry_run:
         for f in actions["create"]:
             print(f"--- would comment on {f['file']}:{f['line']} ({f['side']})\n{comment_body(f)}\n")
@@ -1836,6 +1847,13 @@ def apply(gh, data, actions):
             gh.request("PATCH", f"repos/{repo}/pulls/comments/{cid}", {"body": body})
         for rid, body in actions["summaries"]:
             gh.request("PUT", f"repos/{repo}/pulls/{n}/reviews/{rid}", {"body": body})
+        for cid in actions.get("delete", []):
+            try:
+                gh.request("DELETE", f"repos/{repo}/pulls/comments/{cid}")
+            except RuntimeError as e:
+                # Two runs on the same PR can both delete a comment; the second gets a 404.
+                if "GitHub 404 " not in str(e):
+                    raise
     except RuntimeError as e:
         # A pull request from a fork gets a read-only token, so its comments stay in the findings artifact.
         if refused(e):

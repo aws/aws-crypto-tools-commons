@@ -704,20 +704,28 @@ class Plan(unittest.TestCase):
         self.assertNotIn(self.line["key"], [f["key"] for f in plan["create"]])
         self.assertEqual(plan["update"], [(1, pf.comment_body(self.line))])
 
-    def test_a_comment_whose_finding_is_gone_is_marked_fixed_and_its_thread_closed(self):
+    def test_a_comment_whose_finding_is_gone_is_deleted(self):
         plan = pf.plan(self.data, [comment("gone")], {1: thread()})
-        self.assertEqual(plan["close"], [thread()])
-        self.assertTrue(plan["update"][0][1].endswith("\n\n✓ Fixed in `aaaaaaa`."))
+        self.assertEqual((plan["delete"], plan["close"], plan["update"]), ([1], [], []))
 
-    def test_a_gone_finding_is_not_called_fixed_when_the_run_did_not_read_its_check_for_that_project(self):
+    def test_a_gone_finding_is_not_deleted_when_the_run_did_not_read_its_check_for_that_project(self):
         data = findings_data(github({"zip:1": RuntimeError("GitHub 500 for GET .../zip: Failed to generate URL")}))
         plan = pf.plan(data, [comment("gone", line=4, kind="mutant-survived", check="mutation")], {1: thread()})
-        self.assertEqual((plan["close"], plan["update"]), ([], []))
+        self.assertEqual((plan["delete"], plan["close"], plan["update"]), ([], [], []))
 
-    def test_a_fixed_comment_that_is_already_hidden_is_left_alone(self):
-        body = comment("gone")["body"] + "\n\n✓ Fixed in `aaaaaaa`."
-        plan = pf.plan(self.data, [comment("gone", body=body)], {1: thread(hidden=True)})
-        self.assertEqual((plan["close"], plan["update"]), ([], []))
+    def test_a_comment_an_earlier_run_hid_or_marked_fixed_is_deleted_even_when_its_check_was_not_read(self):
+        data = findings_data(github({"zip:1": RuntimeError("GitHub 500 for GET .../zip: Failed to generate URL")}))
+        fixed = comment("gone", line=4, kind="mutant-survived", check="mutation")
+        fixed = {**fixed, "body": fixed["body"] + "\n\n✓ Fixed in `aaaaaaa`."}
+        self.assertEqual(pf.plan(data, [fixed], {1: thread()})["delete"], [1])
+        hidden = comment("gone", line=4, kind="mutant-survived", check="mutation")
+        self.assertEqual(pf.plan(data, [hidden], {1: thread(hidden=True)})["delete"], [1])
+
+    def test_a_comment_someone_replied_to_is_marked_fixed_and_closed_instead_of_deleted(self):
+        reply = {"id": 9, "in_reply_to_id": 1, "user": {"login": "someone"}, "body": "why?"}
+        plan = pf.plan(self.data, [comment("gone"), reply], {1: thread()})
+        self.assertEqual((plan["delete"], plan["close"]), ([], [thread()]))
+        self.assertTrue(plan["update"][0][1].endswith("\n\n✓ Fixed in `aaaaaaa`."))
 
     def test_a_finding_that_comes_back_reopens_its_thread_and_shows_its_hidden_comment(self):
         for closed in (thread(resolved=True), thread(hidden=True)):
@@ -729,25 +737,25 @@ class Plan(unittest.TestCase):
         data = {**self.data, "findings": [f]}
         again = {**comment(f["key"]), "start_line": 5, "line": 7}
         plan = pf.plan(data, [again], {1: thread()})
-        self.assertEqual((plan["create"], plan["close"]), ([], []))
+        self.assertEqual((plan["create"], plan["delete"]), ([], []))
         plan = pf.plan(data, [comment(f["key"])], {1: thread()})
-        self.assertEqual(([x["key"] for x in plan["create"]], plan["close"]), ([f["key"]], [thread()]))
+        self.assertEqual(([x["key"] for x in plan["create"]], plan["delete"]), ([f["key"]], [1]))
 
-    def test_a_finding_that_moved_lines_gets_a_new_comment_and_the_old_thread_is_closed(self):
+    def test_a_finding_that_moved_lines_gets_a_new_comment_and_the_old_one_is_deleted(self):
         plan = pf.plan(self.data, [comment(self.line["key"], line=3)], {1: thread()})
         self.assertIn(self.line["key"], [f["key"] for f in plan["create"]])
-        self.assertEqual(plan["close"], [thread()])
+        self.assertEqual(plan["delete"], [1])
 
     def test_another_accounts_comments_are_left_alone(self):
         plan = pf.plan(self.data, [comment("gone", login="someone")], {1: thread()})
-        self.assertEqual((plan["close"], plan["update"], plan["hide"]), ([], [], []))
+        self.assertEqual((plan["delete"], plan["close"], plan["update"], plan["hide"]), ([], [], [], []))
 
-    def test_a_comment_of_a_kind_turned_off_or_of_a_check_no_longer_made_is_hidden_and_not_called_fixed(self):
+    def test_a_comment_of_a_kind_turned_off_or_of_a_check_no_longer_made_is_deleted_and_not_called_fixed(self):
         comments = [comment(self.line["key"]), comment("old", cid=2, kind="cheat-duvet-implication", check="cheat")]
         two = {1: thread(), 2: {**thread(), "id": "T2", "comment": "C2"}}
         plan = pf.plan(self.data, comments, two, off={"line-not-run"})
-        self.assertEqual(sorted(t["id"] for t in plan["hide"]), ["T1", "T2"])
-        self.assertEqual((plan["close"], plan["update"]), ([], []))
+        self.assertEqual(sorted(plan["delete"]), [1, 2])
+        self.assertEqual((plan["hide"], plan["close"], plan["update"]), ([], [], []))
         self.assertNotIn(self.line["key"], [f["key"] for f in plan["create"]])
 
 
@@ -808,6 +816,19 @@ class Apply(unittest.TestCase):
         self.assertEqual((method, path), ("POST", f"repos/{REPO}/pulls/7/reviews"))
         posted = body["comments"][0]
         self.assertEqual((posted["start_line"], posted["start_side"], posted["line"]), (9, "RIGHT", 11))
+
+    def test_a_comment_to_delete_is_deleted_and_one_already_gone_is_skipped(self):
+        class Gone(Recorder):
+            def request(self, method, path, body=None):
+                super().request(method, path, body)
+                if path.endswith("/2"):
+                    raise RuntimeError(f"GitHub 404 for {method} {path}: Not Found")
+
+        gh = Gone()
+        pf.apply(gh, {"repository": REPO, "pr": 7}, {"create": [], "update": [], "delete": [1, 2], "close": [],
+                                                      "reopen": [], "hide": [], "summaries": []})
+        self.assertEqual(gh.sent, [("DELETE", f"repos/{REPO}/pulls/comments/1", None),
+                                   ("DELETE", f"repos/{REPO}/pulls/comments/2", None)])
 
     def test_a_comment_to_hide_is_hidden_as_outdated(self):
         gh = Recorder()
