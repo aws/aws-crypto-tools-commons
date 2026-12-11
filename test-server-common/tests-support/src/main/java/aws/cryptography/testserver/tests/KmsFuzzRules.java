@@ -112,18 +112,22 @@ public final class KmsFuzzRules {
         };
     }
 
-    /** A random KeyId that is not any form of KMS identifier: a raw resource of an unknown type, or a cut ARN. */
+    /**
+     * A random KeyId that is not any form of KMS identifier:
+     * a raw resource of an unknown type, a cut ARN, or an ARN that does not start with "arn".
+     */
     public static Function<Random, Example<String>> garbageReplyKeyIds(String keyArn) {
         return random -> {
-            String keyId;
-            if (random.nextBoolean()) {
+            String keyId = switch (random.nextInt(3)) {
                 // The "x" start keeps the type from being key or alias.
-                keyId = "x" + lowercaseWord(random) + "/" + lowercaseWord(random);
-            } else {
-                // A valid ARN has 6 parts. 2 to 5 parts keep the "arn:" start and drop the resource.
-                String[] parts = keyArn.split(":", 6);
-                keyId = String.join(":", List.of(parts).subList(0, 2 + random.nextInt(4)));
-            }
+                case 0 -> "x" + lowercaseWord(random) + "/" + lowercaseWord(random);
+                case 1 -> {
+                    // A valid ARN has 6 parts. 2 to 5 parts keep the "arn:" start and drop the resource.
+                    String[] parts = keyArn.split(":", 6);
+                    yield String.join(":", List.of(parts).subList(0, 2 + random.nextInt(4)));
+                }
+                default -> notArnStart(keyArn, random);
+            };
             return new Example<>(keyId, keyId);
         };
     }
@@ -168,9 +172,12 @@ public final class KmsFuzzRules {
         };
     }
 
-    /** Random provider info that is not a KMS ARN: bytes that are not UTF-8, a word, or a raw key ID. */
-    public static Function<Random, Example<byte[]>> nonArnProviderInfos() {
-        return random -> switch (random.nextInt(3)) {
+    /**
+     * Random provider info that is not a KMS ARN:
+     * bytes that are not UTF-8, a word, a raw key ID, or {@code keyArn} with another start than "arn".
+     */
+    public static Function<Random, Example<byte[]>> nonArnProviderInfos(String keyArn) {
+        return random -> switch (random.nextInt(4)) {
             case 0 -> {
                 // 0xFF never appears in UTF-8.
                 byte[] bytes = new byte[1 + random.nextInt(8)];
@@ -184,9 +191,18 @@ public final class KmsFuzzRules {
                 String word = lowercaseWord(random);
                 yield new Example<>(word, word.getBytes(StandardCharsets.UTF_8));
             }
-            default -> new Example<>("random raw key id",
+            case 2 -> new Example<>("random raw key id",
                 uuid(random).getBytes(StandardCharsets.UTF_8));
+            default -> {
+                String info = notArnStart(keyArn, random);
+                yield new Example<>(info, info.getBytes(StandardCharsets.UTF_8));
+            }
         };
+    }
+
+    /** {@code keyArn} with a random word that starts with "x" in place of its "arn" start. */
+    private static String notArnStart(String keyArn, Random random) {
+        return "x" + lowercaseWord(random) + keyArn.substring("arn".length());
     }
 
     /** A random data key length from 1 to twice {@code dataKeyLength}, other than {@code dataKeyLength}. */
