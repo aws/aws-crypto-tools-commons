@@ -128,7 +128,8 @@ public final class KmsFixtures {
         String fivePartArn = "arn:aws:kms:" + arn.region() + ":" + arn.account();
         List<Example<String>> examples = new ArrayList<>(List.of(
             new Example<>("foo/bar", "foo/bar"),
-            new Example<>(fivePartArn, fivePartArn)));
+            new Example<>(fivePartArn, fivePartArn),
+            new Example<>("ARN that starts with foo", notArnStart(keyArn))));
         examples.addAll(fuzz.examples("garbageReplyKeyIds", KmsFuzzRules.garbageReplyKeyIds(keyArn)));
         return examples;
     }
@@ -187,8 +188,9 @@ public final class KmsFixtures {
         List<Example<byte[]>> examples = new ArrayList<>(List.of(
             new Example<>("non-UTF-8 bytes", new byte[] {(byte) 0xFF, (byte) 0xFE}),
             new Example<>("not-an-arn", "not-an-arn".getBytes(StandardCharsets.UTF_8)),
-            new Example<>("raw key id", arn.keyId().getBytes(StandardCharsets.UTF_8))));
-        examples.addAll(fuzz.examples("nonArnProviderInfos", KmsFuzzRules.nonArnProviderInfos()));
+            new Example<>("raw key id", arn.keyId().getBytes(StandardCharsets.UTF_8)),
+            new Example<>("ARN that starts with foo", notArnStart(keyArn).getBytes(StandardCharsets.UTF_8))));
+        examples.addAll(fuzz.examples("nonArnProviderInfos", KmsFuzzRules.nonArnProviderInfos(keyArn)));
         return examples;
     }
 
@@ -216,6 +218,11 @@ public final class KmsFixtures {
             new Example<>(String.valueOf(MAX_CIPHERTEXT_LENGTH + 1), MAX_CIPHERTEXT_LENGTH + 1)));
         examples.addAll(fuzz.examples("invalidCiphertextLengths", KmsFuzzRules.invalidCiphertextLengths()));
         return examples;
+    }
+
+    /** {@code keyArn} with {@code foo} in place of its {@code arn} start, so it has every ARN part but the first. */
+    static String notArnStart(String keyArn) {
+        return "foo" + keyArn.substring("arn".length());
     }
 
     /** {@code count} different tokens of {@code length} characters each. */

@@ -104,6 +104,11 @@ final class MockKms implements AutoCloseable {
             return new Reply(200, body);
         }
 
+        /** A 200 body with no KeyId, which the KMS model allows. */
+        static Reply successWithoutKeyId(Map<String, Object> fields) {
+            return new Reply(200, new LinkedHashMap<>(fields));
+        }
+
         /** Never a 5xx, which SDKs retry. */
         static Reply error(String type) {
             return new Reply(400, Map.of("__type", type, "message", "MockKms scripted " + type));
@@ -149,6 +154,21 @@ final class MockKms implements AutoCloseable {
             "KeyMaterialId", KEY_MATERIAL_ID)));
     }
 
+    /** The next GenerateDataKey call returns {@link #DATA_KEY} and {@link #CIPHERTEXT}, with no KeyId. */
+    void nextGenerateDataKeyReturnsNoKeyId() {
+        add(GENERATE_DATA_KEY, Reply.successWithoutKeyId(Map.of(
+            "Plaintext", base64(DATA_KEY),
+            "CiphertextBlob", base64(CIPHERTEXT),
+            "KeyMaterialId", KEY_MATERIAL_ID)));
+    }
+
+    /** The next GenerateDataKey call returns {@link #CIPHERTEXT} under {@code keyId}, with no Plaintext. */
+    void nextGenerateDataKeyReturnsNoPlaintextFor(String keyId) {
+        add(GENERATE_DATA_KEY, Reply.success(keyId, Map.of(
+            "CiphertextBlob", base64(CIPHERTEXT),
+            "KeyMaterialId", KEY_MATERIAL_ID)));
+    }
+
     /**
      * The next GenerateDataKey call returns {@link #DATA_KEY} and {@link #CIPHERTEXT} under {@code keyId},
      * plus a CiphertextForRecipient. KMS sends that field only for a request that names a recipient.
@@ -183,6 +203,13 @@ final class MockKms implements AutoCloseable {
         add(ENCRYPT, Reply.success(keyId, Map.of("EncryptionAlgorithm", "SYMMETRIC_DEFAULT")));
     }
 
+    /** The next Encrypt call returns {@link #CIPHERTEXT}, with no KeyId. */
+    void nextEncryptReturnsNoKeyId() {
+        add(ENCRYPT, Reply.successWithoutKeyId(Map.of(
+            "CiphertextBlob", base64(CIPHERTEXT),
+            "EncryptionAlgorithm", "SYMMETRIC_DEFAULT")));
+    }
+
     /** The next Encrypt call fails with the KMS error {@code errorCode}. */
     void nextEncryptFailsWith(String errorCode) {
         add(ENCRYPT, Reply.error(errorCode));
@@ -197,6 +224,21 @@ final class MockKms implements AutoCloseable {
     void nextDecryptReturns(String keyId, byte[] plaintext) {
         add(DECRYPT, Reply.success(keyId, Map.of(
             "Plaintext", base64(plaintext),
+            "EncryptionAlgorithm", "SYMMETRIC_DEFAULT",
+            "KeyMaterialId", KEY_MATERIAL_ID)));
+    }
+
+    /** The next Decrypt call returns {@link #DATA_KEY}, with no KeyId. */
+    void nextDecryptReturnsNoKeyId() {
+        add(DECRYPT, Reply.successWithoutKeyId(Map.of(
+            "Plaintext", base64(DATA_KEY),
+            "EncryptionAlgorithm", "SYMMETRIC_DEFAULT",
+            "KeyMaterialId", KEY_MATERIAL_ID)));
+    }
+
+    /** The next Decrypt call returns a reply under {@code keyId} with no Plaintext. */
+    void nextDecryptReturnsNoPlaintextFor(String keyId) {
+        add(DECRYPT, Reply.success(keyId, Map.of(
             "EncryptionAlgorithm", "SYMMETRIC_DEFAULT",
             "KeyMaterialId", KEY_MATERIAL_ID)));
     }
