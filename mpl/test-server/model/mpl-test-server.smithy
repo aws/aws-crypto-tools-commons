@@ -14,8 +14,8 @@ use smithy.protocols#rpcv2Cbor
 ///
 /// Scope is the MPL surface every configured Language_Server implements: the
 /// Raw AES keyring, the AWS KMS keyring, the AWS KMS Hierarchical keyring
-/// with its key store and materials cache, a static test keyring, and the
-/// Default CMM, over ESDK algorithm suites only.
+/// with its key store and materials cache, the multi-keyring, a static test
+/// keyring, and the Default CMM, over ESDK algorithm suites only.
 /// Keyrings, CMMs, and suite formats a server does not implement are not
 /// modeled.
 ///
@@ -36,6 +36,7 @@ service MPLTestServer {
         CreateRawAesKeyring
         CreateStaticKeyring
         CreateAwsKmsKeyring
+        CreateMultiKeyring
         CreateKeyStoreClient
         CreateCryptographicMaterialsCache
         CreateAwsKmsHierarchicalKeyring
@@ -79,6 +80,14 @@ operation CreateStaticKeyring {
 operation CreateAwsKmsKeyring {
     input: CreateAwsKmsKeyringRequest
     output: CreateAwsKmsKeyringResponse
+    errors: [GenericServerError, MPLClientError]
+}
+
+/// Construct and register a multi-keyring over previously-registered
+/// keyrings, returning its handle.
+operation CreateMultiKeyring {
+    input: CreateMultiKeyringRequest
+    output: CreateMultiKeyringResponse
     errors: [GenericServerError, MPLClientError]
 }
 
@@ -294,6 +303,34 @@ structure CreateAwsKmsKeyringResponse {
 
 list GrantTokenList {
     member: String
+}
+
+// ===========================================================================
+// CreateMultiKeyring shapes
+// ===========================================================================
+
+/// The server passes the keyrings to the MPL unchanged. A missing generator
+/// and an absent or empty childKeyrings reach the MPL as missing, so the
+/// MPL's own validation answers with MPLClientError.
+@input
+structure CreateMultiKeyringRequest {
+    /// Handle of a previously-registered keyring that makes the data key.
+    generator: ResourceId
+
+    /// Handles of previously-registered keyrings that wrap the data key, in
+    /// the order the multi-keyring calls them.
+    childKeyrings: ResourceIdList
+}
+
+@output
+structure CreateMultiKeyringResponse {
+    /// Handle referencing the registered keyring for subsequent operations.
+    @required
+    keyringId: ResourceId
+}
+
+list ResourceIdList {
+    member: ResourceId
 }
 
 // ===========================================================================
