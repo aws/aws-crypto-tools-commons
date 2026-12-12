@@ -31,6 +31,62 @@
               "note": "Runs only when the check on line 107 fails."
             },
             {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/AwsKmsKeyring.java",
+              "line": 124,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "OnEncrypt_k",
+              "note": "EdkWrapping already rejects invalid encryption materials before KMS is called, so adding the data key here never fails."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/AwsKmsKeyring.java",
+              "line": 126,
+              "change": "replaced return value with null for AwsKmsKeyring_Compile/AwsKmsKeyring::OnEncrypt_k",
+              "method": "OnEncrypt_k",
+              "note": "Runs only when the check on line 124 fails."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/AwsKmsKeyring.java",
+              "line": 135,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "OnEncrypt_k",
+              "note": "EdkWrapping already rejects invalid encryption materials before KMS is called, so adding the encrypted data key here never fails."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/AwsKmsKeyring.java",
+              "line": 137,
+              "change": "replaced return value with null for AwsKmsKeyring_Compile/AwsKmsKeyring::OnEncrypt_k",
+              "method": "OnEncrypt_k",
+              "note": "Runs only when the check on line 135 fails."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/DecryptSingleEncryptedDataKey.java",
+              "line": 70,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "Invoke",
+              "note": "EdkWrapping already rejects invalid decryption materials before KMS is called, so adding the data key here never fails."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/DecryptSingleEncryptedDataKey.java",
+              "line": 72,
+              "change": "replaced return value with null for AwsKmsKeyring_Compile/DecryptSingleEncryptedDataKey::Invoke",
+              "method": "Invoke",
+              "note": "Runs only when the check on line 70 fails."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsWrapKeyMaterial.java",
+              "line": 62,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "Invoke",
+              "note": "EdkWrapping already checks that the data key fits the algorithm suite, so it is always a length KMS Encrypt accepts."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsWrapKeyMaterial.java",
+              "line": 64,
+              "change": "replaced return value with null for AwsKmsKeyring_Compile/KmsWrapKeyMaterial::Invoke",
+              "method": "Invoke",
+              "note": "Runs only when the check on line 62 fails."
+            },
+            {
               "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/OnDecryptEncryptedDataKeyFilter.java",
               "line": 56,
               "change": "removed conditional - replaced equality check with false",
@@ -272,34 +328,6 @@
           "mutants": [
             {
               "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/AwsKmsKeyring.java",
-              "line": 124,
-              "change": "removed conditional - replaced equality check with false",
-              "method": "OnEncrypt_k",
-              "note": "Materials with a signing key the suite does not use still fail, when the keyring reads the failed result."
-            },
-            {
-              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/AwsKmsKeyring.java",
-              "line": 126,
-              "change": "replaced return value with null for AwsKmsKeyring_Compile/AwsKmsKeyring::OnEncrypt_k",
-              "method": "OnEncrypt_k",
-              "note": "Runs only when the check on line 124 fails."
-            },
-            {
-              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/AwsKmsKeyring.java",
-              "line": 135,
-              "change": "removed conditional - replaced equality check with false",
-              "method": "OnEncrypt_k",
-              "note": "A data key that does not fit the suite still fails, when the keyring reads the failed result."
-            },
-            {
-              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/AwsKmsKeyring.java",
-              "line": 137,
-              "change": "replaced return value with null for AwsKmsKeyring_Compile/AwsKmsKeyring::OnEncrypt_k",
-              "method": "OnEncrypt_k",
-              "note": "Runs only when the check on line 135 fails."
-            },
-            {
-              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/AwsKmsKeyring.java",
               "line": 156,
               "change": "removed conditional - replaced equality check with false",
               "method": "OnDecrypt_k",
@@ -324,34 +352,6 @@
               "line": 180,
               "change": "removed conditional - replaced equality check with false",
               "method": "OnDecrypt_k"
-            },
-            {
-              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/DecryptSingleEncryptedDataKey.java",
-              "line": 70,
-              "change": "removed conditional - replaced equality check with false",
-              "method": "Invoke",
-              "note": "Materials with a verification key the suite does not use still fail, when the keyring reads the failed result."
-            },
-            {
-              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/DecryptSingleEncryptedDataKey.java",
-              "line": 72,
-              "change": "replaced return value with null for AwsKmsKeyring_Compile/DecryptSingleEncryptedDataKey::Invoke",
-              "method": "Invoke",
-              "note": "Runs only when the check on line 70 fails."
-            },
-            {
-              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsWrapKeyMaterial.java",
-              "line": 62,
-              "change": "removed conditional - replaced equality check with false",
-              "method": "Invoke",
-              "note": "A data key longer than KMS Encrypt accepts still fails, when the keyring adds the encrypted data key."
-            },
-            {
-              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsWrapKeyMaterial.java",
-              "line": 64,
-              "change": "replaced return value with null for AwsKmsKeyring_Compile/KmsWrapKeyMaterial::Invoke",
-              "method": "Invoke",
-              "note": "Runs only when the check on line 62 fails."
             },
             {
               "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/OnDecryptEncryptedDataKeyFilter.java",
@@ -405,10 +405,38 @@
             },
             {
               "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 62395,
+              "change": "replace the condition with false",
+              "method": "_OnEncrypt_k",
+              "note": "EdkWrapping already rejects invalid encryption materials before KMS is called, so adding the data key here never fails."
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 62409,
+              "change": "replace the condition with false",
+              "method": "_OnEncrypt_k",
+              "note": "EdkWrapping already rejects invalid encryption materials before KMS is called, so adding the encrypted data key here never fails."
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
               "line": 62556,
               "change": "replace the condition with false",
               "method": "Invoke",
               "note": "The check above already rejects provider info that is not UTF-8, so decoding it can't fail."
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 62654,
+              "change": "replace the condition with false",
+              "method": "Invoke",
+              "note": "EdkWrapping already rejects invalid decryption materials before KMS is called, so adding the data key here never fails."
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 63147,
+              "change": "replace the condition with false",
+              "method": "Invoke",
+              "note": "EdkWrapping already checks that the data key fits the algorithm suite, so it is always a length KMS Encrypt accepts."
             },
             {
               "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
@@ -549,20 +577,6 @@
           "mutants": [
             {
               "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
-              "line": 62395,
-              "change": "replace the condition with false",
-              "method": "_OnEncrypt_k",
-              "note": "Materials with a signing key the suite does not use still fail, when the keyring reads the failed result."
-            },
-            {
-              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
-              "line": 62409,
-              "change": "replace the condition with false",
-              "method": "_OnEncrypt_k",
-              "note": "A data key that does not fit the suite still fails, when the keyring reads the failed result."
-            },
-            {
-              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
               "line": 62432,
               "change": "replace the condition with false",
               "method": "_OnDecrypt_k",
@@ -588,20 +602,6 @@
               "change": "replace the condition with false",
               "method": "Invoke",
               "note": "Provider info that is not UTF-8 still fails when the next check decodes it."
-            },
-            {
-              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
-              "line": 62654,
-              "change": "replace the condition with false",
-              "method": "Invoke",
-              "note": "Materials with a verification key the suite does not use still fail, when the keyring reads the failed result."
-            },
-            {
-              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
-              "line": 63147,
-              "change": "replace the condition with false",
-              "method": "Invoke",
-              "note": "A data key longer than KMS Encrypt accepts still fails, when the keyring adds the encrypted data key."
             },
             {
               "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
@@ -648,10 +648,38 @@
             },
             {
               "file": "releases/go/mpl/AwsKmsKeyring/AwsKmsKeyring.go",
+              "line": 340,
+              "change": "replace the condition with false",
+              "method": "OnEncrypt_k",
+              "note": "EdkWrapping already rejects invalid encryption materials before KMS is called, so adding the data key here never fails."
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsKeyring/AwsKmsKeyring.go",
+              "line": 353,
+              "change": "replace the condition with false",
+              "method": "OnEncrypt_k",
+              "note": "EdkWrapping already rejects invalid encryption materials before KMS is called, so adding the encrypted data key here never fails."
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsKeyring/AwsKmsKeyring.go",
               "line": 557,
               "change": "replace the condition with false",
               "method": "Invoke",
               "note": "The check above already rejects provider info that is not UTF-8, so decoding it can't fail."
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsKeyring/AwsKmsKeyring.go",
+              "line": 688,
+              "change": "replace the condition with false",
+              "method": "Invoke",
+              "note": "EdkWrapping already rejects invalid decryption materials before KMS is called, so adding the data key here never fails."
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsKeyring/AwsKmsKeyring.go",
+              "line": 1318,
+              "change": "replace the condition with false",
+              "method": "Invoke",
+              "note": "EdkWrapping already checks that the data key fits the algorithm suite, so it is always a length KMS Encrypt accepts."
             },
             {
               "file": "releases/go/mpl/AwsKmsUtils/AwsKmsUtils.go",
@@ -792,20 +820,6 @@
           "mutants": [
             {
               "file": "releases/go/mpl/AwsKmsKeyring/AwsKmsKeyring.go",
-              "line": 340,
-              "change": "replace the condition with false",
-              "method": "OnEncrypt_k",
-              "note": "Materials with a signing key the suite does not use still fail, when the keyring reads the failed result."
-            },
-            {
-              "file": "releases/go/mpl/AwsKmsKeyring/AwsKmsKeyring.go",
-              "line": 353,
-              "change": "replace the condition with false",
-              "method": "OnEncrypt_k",
-              "note": "A data key that does not fit the suite still fails, when the keyring reads the failed result."
-            },
-            {
-              "file": "releases/go/mpl/AwsKmsKeyring/AwsKmsKeyring.go",
               "line": 379,
               "change": "replace the condition with false",
               "method": "OnDecrypt_k",
@@ -831,20 +845,6 @@
               "change": "replace the condition with false",
               "method": "Invoke",
               "note": "Provider info that is not UTF-8 still fails when the next check decodes it."
-            },
-            {
-              "file": "releases/go/mpl/AwsKmsKeyring/AwsKmsKeyring.go",
-              "line": 688,
-              "change": "replace the condition with false",
-              "method": "Invoke",
-              "note": "Materials with a verification key the suite does not use still fail, when the keyring reads the failed result."
-            },
-            {
-              "file": "releases/go/mpl/AwsKmsKeyring/AwsKmsKeyring.go",
-              "line": 1318,
-              "change": "replace the condition with false",
-              "method": "Invoke",
-              "note": "A data key longer than KMS Encrypt accepts still fails, when the keyring adds the encrypted data key."
             },
             {
               "file": "releases/go/mpl/AwsKmsUtils/AwsKmsUtils.go",
@@ -891,10 +891,38 @@
             },
             {
               "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsKeyring.py",
+              "line": 188,
+              "change": "replace the condition with false",
+              "method": "OnEncrypt_k",
+              "note": "EdkWrapping already rejects invalid encryption materials before KMS is called, so adding the data key here never fails."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsKeyring.py",
+              "line": 198,
+              "change": "replace the condition with false",
+              "method": "OnEncrypt_k",
+              "note": "EdkWrapping already rejects invalid encryption materials before KMS is called, so adding the encrypted data key here never fails."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsKeyring.py",
               "line": 301,
               "change": "replace the condition with false",
               "method": "Invoke",
               "note": "The check above already rejects provider info that is not UTF-8, so decoding it can't fail."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsKeyring.py",
+              "line": 356,
+              "change": "replace the condition with false",
+              "method": "Invoke",
+              "note": "EdkWrapping already rejects invalid decryption materials before KMS is called, so adding the data key here never fails."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsKeyring.py",
+              "line": 588,
+              "change": "replace the condition with false",
+              "method": "Invoke",
+              "note": "EdkWrapping already checks that the data key fits the algorithm suite, so it is always a length KMS Encrypt accepts."
             },
             {
               "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsUtils.py",
@@ -1035,20 +1063,6 @@
           "mutants": [
             {
               "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsKeyring.py",
-              "line": 188,
-              "change": "replace the condition with false",
-              "method": "OnEncrypt_k",
-              "note": "Materials with a signing key the suite does not use still fail, when the keyring reads the failed result."
-            },
-            {
-              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsKeyring.py",
-              "line": 198,
-              "change": "replace the condition with false",
-              "method": "OnEncrypt_k",
-              "note": "A data key that does not fit the suite still fails, when the keyring reads the failed result."
-            },
-            {
-              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsKeyring.py",
               "line": 215,
               "change": "replace the condition with false",
               "method": "OnDecrypt_k",
@@ -1074,20 +1088,6 @@
               "change": "replace the condition with false",
               "method": "Invoke",
               "note": "Provider info that is not UTF-8 still fails when the next check decodes it."
-            },
-            {
-              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsKeyring.py",
-              "line": 356,
-              "change": "replace the condition with false",
-              "method": "Invoke",
-              "note": "Materials with a verification key the suite does not use still fail, when the keyring reads the failed result."
-            },
-            {
-              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsKeyring.py",
-              "line": 588,
-              "change": "replace the condition with false",
-              "method": "Invoke",
-              "note": "A data key longer than KMS Encrypt accepts still fails, when the keyring adds the encrypted data key."
             },
             {
               "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsUtils.py",
@@ -1141,10 +1141,38 @@
             },
             {
               "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 29298,
+              "change": "replace the condition with false",
+              "method": "OnEncrypt_k",
+              "note": "EdkWrapping already rejects invalid encryption materials before KMS is called, so adding the data key here never fails."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 29309,
+              "change": "replace the condition with false",
+              "method": "OnEncrypt_k",
+              "note": "EdkWrapping already rejects invalid encryption materials before KMS is called, so adding the encrypted data key here never fails."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
               "line": 29426,
               "change": "replace the condition with false",
               "method": "Invoke",
               "note": "The check above already rejects provider info that is not UTF-8, so decoding it can't fail."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 29485,
+              "change": "replace the condition with false",
+              "method": "Invoke",
+              "note": "EdkWrapping already rejects invalid decryption materials before KMS is called, so adding the data key here never fails."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 29795,
+              "change": "replace the condition with false",
+              "method": "Invoke",
+              "note": "EdkWrapping already checks that the data key fits the algorithm suite, so it is always a length KMS Encrypt accepts."
             }
           ]
         },
@@ -1285,20 +1313,6 @@
             },
             {
               "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
-              "line": 29298,
-              "change": "replace the condition with false",
-              "method": "OnEncrypt_k",
-              "note": "Materials with a signing key the suite does not use still fail, when the keyring reads the failed result."
-            },
-            {
-              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
-              "line": 29309,
-              "change": "replace the condition with false",
-              "method": "OnEncrypt_k",
-              "note": "A data key that does not fit the suite still fails, when the keyring reads the failed result."
-            },
-            {
-              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
               "line": 29329,
               "change": "replace the condition with false",
               "method": "OnDecrypt_k",
@@ -1324,20 +1338,6 @@
               "change": "replace the condition with false",
               "method": "Invoke",
               "note": "Provider info that is not UTF-8 still fails when the next check decodes it."
-            },
-            {
-              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
-              "line": 29485,
-              "change": "replace the condition with false",
-              "method": "Invoke",
-              "note": "Materials with a verification key the suite does not use still fail, when the keyring reads the failed result."
-            },
-            {
-              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
-              "line": 29795,
-              "change": "replace the condition with false",
-              "method": "Invoke",
-              "note": "A data key longer than KMS Encrypt accepts still fails, when the keyring adds the encrypted data key."
             }
           ]
         },
