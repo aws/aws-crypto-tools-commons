@@ -1,0 +1,1359 @@
+{
+  "component": "aws-kms-keyring",
+  "name": "AWS KMS keyring",
+  "library": "mpl",
+  "languages": {
+    "java": {
+      "reasons": [
+        {
+          "title": "An earlier check already makes sure this passes",
+          "why": "Earlier code, or a Dafny proof, rules out the failure that this check looks for, so breaking the check changes nothing.",
+          "mutants": [
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/AwsArn.java",
+              "line": 100,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "Valid",
+              "note": "ParseAwsKmsArn already checks each part of the ARN before Valid runs."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/AwsKmsKeyring.java",
+              "line": 107,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "OnEncrypt_k",
+              "note": "The reply KeyId comes from the AWS SDK's JSON decoding, which only gives valid Unicode, so encoding it as UTF-8 can't fail."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/AwsKmsKeyring.java",
+              "line": 109,
+              "change": "replaced return value with null for AwsKmsKeyring_Compile/AwsKmsKeyring::OnEncrypt_k",
+              "method": "OnEncrypt_k",
+              "note": "Runs only when the check on line 107 fails."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/AwsKmsKeyring.java",
+              "line": 124,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "OnEncrypt_k",
+              "note": "EdkWrapping already rejects invalid encryption materials before KMS is called, so adding the data key here never fails."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/AwsKmsKeyring.java",
+              "line": 126,
+              "change": "replaced return value with null for AwsKmsKeyring_Compile/AwsKmsKeyring::OnEncrypt_k",
+              "method": "OnEncrypt_k",
+              "note": "Runs only when the check on line 124 fails."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/AwsKmsKeyring.java",
+              "line": 135,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "OnEncrypt_k",
+              "note": "EdkWrapping already rejects invalid encryption materials before KMS is called, so adding the encrypted data key here never fails."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/AwsKmsKeyring.java",
+              "line": 137,
+              "change": "replaced return value with null for AwsKmsKeyring_Compile/AwsKmsKeyring::OnEncrypt_k",
+              "method": "OnEncrypt_k",
+              "note": "Runs only when the check on line 135 fails."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/DecryptSingleEncryptedDataKey.java",
+              "line": 70,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "Invoke",
+              "note": "EdkWrapping already rejects invalid decryption materials before KMS is called, so adding the data key here never fails."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/DecryptSingleEncryptedDataKey.java",
+              "line": 72,
+              "change": "replaced return value with null for AwsKmsKeyring_Compile/DecryptSingleEncryptedDataKey::Invoke",
+              "method": "Invoke",
+              "note": "Runs only when the check on line 70 fails."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsWrapKeyMaterial.java",
+              "line": 62,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "Invoke",
+              "note": "EdkWrapping already checks that the data key fits the algorithm suite, so it is always a length KMS Encrypt accepts."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsWrapKeyMaterial.java",
+              "line": 64,
+              "change": "replaced return value with null for AwsKmsKeyring_Compile/KmsWrapKeyMaterial::Invoke",
+              "method": "Invoke",
+              "note": "Runs only when the check on line 62 fails."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/OnDecryptEncryptedDataKeyFilter.java",
+              "line": 56,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "Invoke",
+              "note": "Line 50 already rejects provider info that is not UTF-8, so decoding it can't fail."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/OnDecryptEncryptedDataKeyFilter.java",
+              "line": 58,
+              "change": "replaced return value with null for AwsKmsKeyring_Compile/OnDecryptEncryptedDataKeyFilter::Invoke",
+              "method": "Invoke",
+              "note": "Runs only when the check on line 56 fails."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java",
+              "line": 104,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "ValidateKmsKeyId",
+              "note": "Line 95 already rejects an empty key ID."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java",
+              "line": 115,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "GetValidGrantTokens",
+              "note": "The count check `!= -1` is true with or without the change."
+            }
+          ]
+        },
+        {
+          "title": "Decoded encryption context keys are always unique",
+          "why": "UTF-8 decoding never turns two different byte strings into the same string, so this check never fails.",
+          "mutants": [
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java",
+              "line": 48,
+              "change": "replaced Boolean return with True for AwsKmsUtils_Compile/__default::lambda$StringifyEncryptionContext$6",
+              "method": "lambda$StringifyEncryptionContext$6"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java",
+              "line": 51,
+              "change": "replaced boolean return with true for AwsKmsUtils_Compile/__default::lambda$null$5",
+              "method": "lambda$null$5"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java",
+              "line": 54,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "lambda$null$4"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java",
+              "line": 54,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "lambda$null$4"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java",
+              "line": 54,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "lambda$null$4"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java",
+              "line": 54,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "lambda$null$4"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java",
+              "line": 54,
+              "change": "replaced boolean return with true for AwsKmsUtils_Compile/__default::lambda$null$4",
+              "method": "lambda$null$4"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java",
+              "line": 57,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "StringifyEncryptionContext"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java",
+              "line": 58,
+              "change": "replaced return value with null for AwsKmsUtils_Compile/__default::StringifyEncryptionContext",
+              "method": "StringifyEncryptionContext",
+              "note": "Runs only when the check on line 57 fails."
+            }
+          ]
+        },
+        {
+          "title": "Same result either way",
+          "why": "Skipping the shortcut for an empty encryption context still returns an empty map.",
+          "mutants": [
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java",
+              "line": 25,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "StringifyEncryptionContext"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java",
+              "line": 25,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "StringifyEncryptionContext"
+            }
+          ]
+        },
+        {
+          "title": "No path reaches this line",
+          "why": "Every branch above this line returns.",
+          "mutants": [
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/AwsKmsKeyring.java",
+              "line": 145,
+              "change": "replaced return value with null for AwsKmsKeyring_Compile/AwsKmsKeyring::OnEncrypt_k",
+              "method": "OnEncrypt_k"
+            }
+          ]
+        },
+        {
+          "title": "Encryption context is always valid UTF-8",
+          "why": "The MPL's encryption context type is map<Utf8Bytes, Utf8Bytes>, and Utf8Bytes is ValidUTF8Bytes, so decoding it never fails.",
+          "mutants": [
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/AwsKmsKeyring.java",
+              "line": 73,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "OnEncrypt_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/AwsKmsKeyring.java",
+              "line": 75,
+              "change": "replaced return value with null for AwsKmsKeyring_Compile/AwsKmsKeyring::OnEncrypt_k",
+              "method": "OnEncrypt_k",
+              "note": "Runs only when the check on line 73 fails."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsGenerateAndWrapKeyMaterial.java",
+              "line": 54,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "Invoke"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsGenerateAndWrapKeyMaterial.java",
+              "line": 56,
+              "change": "replaced return value with null for AwsKmsKeyring_Compile/KmsGenerateAndWrapKeyMaterial::Invoke",
+              "method": "Invoke",
+              "note": "Runs only when the check on line 54 fails."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsUnwrapKeyMaterial.java",
+              "line": 58,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "Invoke"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsUnwrapKeyMaterial.java",
+              "line": 60,
+              "change": "replaced return value with null for AwsKmsKeyring_Compile/KmsUnwrapKeyMaterial::Invoke",
+              "method": "Invoke",
+              "note": "Runs only when the check on line 58 fails."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsWrapKeyMaterial.java",
+              "line": 54,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "Invoke"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/KmsWrapKeyMaterial.java",
+              "line": 56,
+              "change": "replaced return value with null for AwsKmsKeyring_Compile/KmsWrapKeyMaterial::Invoke",
+              "method": "Invoke",
+              "note": "Runs only when the check on line 54 fails."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java",
+              "line": 41,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "StringifyEncryptionContext"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java",
+              "line": 41,
+              "change": "replaced Boolean return with False for AwsKmsUtils_Compile/__default::lambda$StringifyEncryptionContext$3",
+              "method": "lambda$StringifyEncryptionContext$3"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java",
+              "line": 44,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "lambda$null$2"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java",
+              "line": 44,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "lambda$null$2"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java",
+              "line": 46,
+              "change": "replaced return value with null for AwsKmsUtils_Compile/__default::StringifyEncryptionContext",
+              "method": "StringifyEncryptionContext",
+              "note": "Runs only when the check on line 44 fails."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java",
+              "line": 78,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "StringifyEncryptionContextPair"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java",
+              "line": 79,
+              "change": "replaced return value with null for AwsKmsUtils_Compile/__default::StringifyEncryptionContextPair",
+              "method": "StringifyEncryptionContextPair",
+              "note": "Runs only when the check on line 78 fails."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java",
+              "line": 83,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "StringifyEncryptionContextPair"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java",
+              "line": 84,
+              "change": "replaced return value with null for AwsKmsUtils_Compile/__default::StringifyEncryptionContextPair",
+              "method": "StringifyEncryptionContextPair",
+              "note": "Runs only when the check on line 83 fails."
+            }
+          ]
+        },
+        {
+          "title": "The call still fails, with a different error",
+          "why": "The tests check that the call fails, not which error it returns.",
+          "mutants": [
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/AwsKmsKeyring.java",
+              "line": 156,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "OnDecrypt_k",
+              "note": "With a data key already in the materials, OnDecrypt still fails when it adds the new data key."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/AwsKmsKeyring.java",
+              "line": 162,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "OnDecrypt_k",
+              "note": "For a keyring made with an alias or a raw key ID, OnDecrypt still fails later, because no encrypted data key or KMS reply can match it."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/AwsKmsKeyring.java",
+              "line": 180,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "OnDecrypt_k",
+              "note": "With no encrypted data key to try, OnDecrypt still fails, with \"unable to decrypt\"."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/AwsKmsKeyring.java",
+              "line": 180,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "OnDecrypt_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/OnDecryptEncryptedDataKeyFilter.java",
+              "line": 50,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "Invoke",
+              "note": "Provider info that is not UTF-8 still fails when line 55 decodes it."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java",
+              "line": 18,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "OkForDecrypt",
+              "note": "For a keyring made with an alias ARN, OnDecrypt still fails later, because no encrypted data key or KMS reply can match it."
+            }
+          ]
+        },
+        {
+          "title": "No algorithm suite with symmetric signing",
+          "why": "This drops the symmetric signing key, and the test server model has no algorithm suite that uses symmetric signing.",
+          "mutants": [
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/AwsKmsKeyring.java",
+              "line": 100,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "OnEncrypt_k"
+            }
+          ]
+        }
+      ]
+    },
+    "rust-dafny": {
+      "reasons": [
+        {
+          "title": "An earlier check already makes sure this passes",
+          "why": "Earlier code, or a Dafny proof, rules out the failure that this check looks for, so breaking the check changes nothing.",
+          "mutants": [
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 56858,
+              "change": "replace < with <=",
+              "method": "Valid",
+              "note": "ParseAwsKmsArn already checks each part of the ARN before Valid runs."
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 62376,
+              "change": "replace the condition with false",
+              "method": "_OnEncrypt_k",
+              "note": "The reply KeyId comes from the AWS SDK's JSON decoding, which only gives valid Unicode, so encoding it as UTF-8 can't fail."
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 62395,
+              "change": "replace the condition with false",
+              "method": "_OnEncrypt_k",
+              "note": "EdkWrapping already rejects invalid encryption materials before KMS is called, so adding the data key here never fails."
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 62409,
+              "change": "replace the condition with false",
+              "method": "_OnEncrypt_k",
+              "note": "EdkWrapping already rejects invalid encryption materials before KMS is called, so adding the encrypted data key here never fails."
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 62556,
+              "change": "replace the condition with false",
+              "method": "Invoke",
+              "note": "The check above already rejects provider info that is not UTF-8, so decoding it can't fail."
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 62654,
+              "change": "replace the condition with false",
+              "method": "Invoke",
+              "note": "EdkWrapping already rejects invalid decryption materials before KMS is called, so adding the data key here never fails."
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 63147,
+              "change": "replace the condition with false",
+              "method": "Invoke",
+              "note": "EdkWrapping already checks that the data key fits the algorithm suite, so it is always a length KMS Encrypt accepts."
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 65301,
+              "change": "replace < with <=",
+              "method": "ValidateKmsKeyId",
+              "note": "ParseAwsKmsIdentifier already rejects an empty key ID."
+            }
+          ]
+        },
+        {
+          "title": "Encryption context is always valid UTF-8",
+          "why": "The MPL's encryption context type is map<Utf8Bytes, Utf8Bytes>, and Utf8Bytes is ValidUTF8Bytes, so decoding it never fails.",
+          "mutants": [
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 62345,
+              "change": "replace the condition with false",
+              "method": "_OnEncrypt_k"
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 62871,
+              "change": "replace the condition with false",
+              "method": "Invoke"
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 62993,
+              "change": "replace the condition with false",
+              "method": "Invoke"
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 63139,
+              "change": "replace the condition with false",
+              "method": "Invoke"
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 65196,
+              "change": "replace the condition with true",
+              "method": "StringifyEncryptionContext",
+              "note": "Every key of the encryption context is valid UTF-8, so the filter keeps every key."
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 65208,
+              "change": "replace the condition with false",
+              "method": "StringifyEncryptionContext"
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 65264,
+              "change": "replace the condition with false",
+              "method": "StringifyEncryptionContextPair"
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 65269,
+              "change": "replace the condition with false",
+              "method": "StringifyEncryptionContextPair"
+            }
+          ]
+        },
+        {
+          "title": "Decoded encryption context keys are always unique",
+          "why": "UTF-8 decoding never turns two different byte strings into the same string, so this check never fails.",
+          "mutants": [
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 65230,
+              "change": "replace && with ||",
+              "method": "StringifyEncryptionContext"
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 65230,
+              "change": "delete !",
+              "method": "StringifyEncryptionContext"
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 65230,
+              "change": "replace != with ==",
+              "method": "StringifyEncryptionContext"
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 65235,
+              "change": "replace the condition with false",
+              "method": "StringifyEncryptionContext"
+            }
+          ]
+        },
+        {
+          "title": "Same result either way",
+          "why": "Skipping the shortcut for an empty encryption context still returns an empty map.",
+          "mutants": [
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 65185,
+              "change": "replace the condition with false",
+              "method": "StringifyEncryptionContext"
+            }
+          ]
+        },
+        {
+          "title": "This check is always true where it runs",
+          "why": "Dafny writes some checks into the generated code that are always true where they run, so breaking them changes nothing.",
+          "mutants": [
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 62407,
+              "change": "replace the condition with true",
+              "method": "_OnEncrypt_k",
+              "note": "The wrap output is either GenerateAndWrap or WrapOnly, so in this else branch it is always WrapOnly."
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 65200,
+              "change": "replace the condition with true",
+              "method": "StringifyEncryptionContext",
+              "note": "Each key comes from the map's own keys, so it is always in them."
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 65249,
+              "change": "replace the condition with true",
+              "method": "StringifyEncryptionContext",
+              "note": "Each value comes from the map's own values, so it is always in them."
+            }
+          ]
+        },
+        {
+          "title": "The call still fails, with a different error",
+          "why": "The tests check that the call fails, not which error it returns.",
+          "mutants": [
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 62432,
+              "change": "replace the condition with false",
+              "method": "_OnDecrypt_k",
+              "note": "With a data key already in the materials, OnDecrypt still fails when it adds the new data key."
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 62437,
+              "change": "replace the condition with false",
+              "method": "_OnDecrypt_k",
+              "note": "For a keyring made with an alias or a raw key ID, OnDecrypt still fails later, because no encrypted data key or KMS reply can match it."
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 62453,
+              "change": "replace the condition with false",
+              "method": "_OnDecrypt_k",
+              "note": "With no encrypted data key to try, OnDecrypt still fails, with \"unable to decrypt\"."
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 62547,
+              "change": "replace the condition with false",
+              "method": "Invoke",
+              "note": "Provider info that is not UTF-8 still fails when the next check decodes it."
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 65172,
+              "change": "replace the condition with false",
+              "method": "OkForDecrypt",
+              "note": "For a keyring made with an alias ARN, OnDecrypt still fails later, because no encrypted data key or KMS reply can match it."
+            }
+          ]
+        },
+        {
+          "title": "No algorithm suite with symmetric signing",
+          "why": "This drops the symmetric signing key, and the test server model has no algorithm suite that uses symmetric signing.",
+          "mutants": [
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 62368,
+              "change": "replace the condition with false",
+              "method": "_OnEncrypt_k"
+            }
+          ]
+        }
+      ]
+    },
+    "go": {
+      "reasons": [
+        {
+          "title": "An earlier check already makes sure this passes",
+          "why": "Earlier code, or a Dafny proof, rules out the failure that this check looks for, so breaking the check changes nothing.",
+          "mutants": [
+            {
+              "file": "releases/go/mpl/AwsArnParsing/AwsArnParsing.go",
+              "line": 647,
+              "change": "replace < with <=",
+              "method": "Valid",
+              "note": "ParseAwsKmsArn already checks each part of the ARN before Valid runs."
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsKeyring/AwsKmsKeyring.go",
+              "line": 319,
+              "change": "replace the condition with false",
+              "method": "OnEncrypt_k",
+              "note": "The reply KeyId comes from the AWS SDK's JSON decoding, which only gives valid Unicode, so encoding it as UTF-8 can't fail."
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsKeyring/AwsKmsKeyring.go",
+              "line": 340,
+              "change": "replace the condition with false",
+              "method": "OnEncrypt_k",
+              "note": "EdkWrapping already rejects invalid encryption materials before KMS is called, so adding the data key here never fails."
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsKeyring/AwsKmsKeyring.go",
+              "line": 353,
+              "change": "replace the condition with false",
+              "method": "OnEncrypt_k",
+              "note": "EdkWrapping already rejects invalid encryption materials before KMS is called, so adding the encrypted data key here never fails."
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsKeyring/AwsKmsKeyring.go",
+              "line": 557,
+              "change": "replace the condition with false",
+              "method": "Invoke",
+              "note": "The check above already rejects provider info that is not UTF-8, so decoding it can't fail."
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsKeyring/AwsKmsKeyring.go",
+              "line": 688,
+              "change": "replace the condition with false",
+              "method": "Invoke",
+              "note": "EdkWrapping already rejects invalid decryption materials before KMS is called, so adding the data key here never fails."
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsKeyring/AwsKmsKeyring.go",
+              "line": 1318,
+              "change": "replace the condition with false",
+              "method": "Invoke",
+              "note": "EdkWrapping already checks that the data key fits the algorithm suite, so it is always a length KMS Encrypt accepts."
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsUtils/AwsKmsUtils.go",
+              "line": 277,
+              "change": "replace < with <=",
+              "method": "ValidateKmsKeyId",
+              "note": "ParseAwsKmsIdentifier already rejects an empty key ID."
+            }
+          ]
+        },
+        {
+          "title": "Encryption context is always valid UTF-8",
+          "why": "The MPL's encryption context type is map<Utf8Bytes, Utf8Bytes>, and Utf8Bytes is ValidUTF8Bytes, so decoding it never fails.",
+          "mutants": [
+            {
+              "file": "releases/go/mpl/AwsKmsKeyring/AwsKmsKeyring.go",
+              "line": 270,
+              "change": "replace the condition with false",
+              "method": "OnEncrypt_k"
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsKeyring/AwsKmsKeyring.go",
+              "line": 1005,
+              "change": "replace the condition with false",
+              "method": "Invoke"
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsKeyring/AwsKmsKeyring.go",
+              "line": 1146,
+              "change": "replace the condition with false",
+              "method": "Invoke"
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsKeyring/AwsKmsKeyring.go",
+              "line": 1308,
+              "change": "replace the condition with false",
+              "method": "Invoke"
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsUtils/AwsKmsUtils.go",
+              "line": 181,
+              "change": "replace the condition with true",
+              "method": "StringifyEncryptionContext",
+              "note": "Every key of the encryption context is valid UTF-8, so the filter keeps every key."
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsUtils/AwsKmsUtils.go",
+              "line": 190,
+              "change": "replace the condition with false",
+              "method": "StringifyEncryptionContext"
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsUtils/AwsKmsUtils.go",
+              "line": 237,
+              "change": "replace the condition with false",
+              "method": "StringifyEncryptionContextPair"
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsUtils/AwsKmsUtils.go",
+              "line": 248,
+              "change": "replace the condition with false",
+              "method": "StringifyEncryptionContextPair"
+            }
+          ]
+        },
+        {
+          "title": "Decoded encryption context keys are always unique",
+          "why": "UTF-8 decoding never turns two different byte strings into the same string, so this check never fails.",
+          "mutants": [
+            {
+              "file": "releases/go/mpl/AwsKmsUtils/AwsKmsUtils.go",
+              "line": 203,
+              "change": "replace && with ||",
+              "method": "StringifyEncryptionContext"
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsUtils/AwsKmsUtils.go",
+              "line": 203,
+              "change": "delete !",
+              "method": "StringifyEncryptionContext"
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsUtils/AwsKmsUtils.go",
+              "line": 203,
+              "change": "delete !",
+              "method": "StringifyEncryptionContext"
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsUtils/AwsKmsUtils.go",
+              "line": 207,
+              "change": "replace the condition with false",
+              "method": "StringifyEncryptionContext"
+            }
+          ]
+        },
+        {
+          "title": "Same result either way",
+          "why": "Skipping the shortcut for an empty encryption context still returns an empty map.",
+          "mutants": [
+            {
+              "file": "releases/go/mpl/AwsKmsUtils/AwsKmsUtils.go",
+              "line": 168,
+              "change": "replace the condition with false",
+              "method": "StringifyEncryptionContext"
+            }
+          ]
+        },
+        {
+          "title": "This check is always true where it runs",
+          "why": "Dafny writes some checks into the generated code that are always true where they run, so breaking them changes nothing.",
+          "mutants": [
+            {
+              "file": "releases/go/mpl/AwsKmsKeyring/AwsKmsKeyring.go",
+              "line": 349,
+              "change": "replace the condition with true",
+              "method": "OnEncrypt_k",
+              "note": "The wrap output is either GenerateAndWrap or WrapOnly, so in this else branch it is always WrapOnly."
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsUtils/AwsKmsUtils.go",
+              "line": 182,
+              "change": "replace the condition with true",
+              "method": "StringifyEncryptionContext",
+              "note": "Each key comes from the map's own keys, so it is always in them."
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsUtils/AwsKmsUtils.go",
+              "line": 220,
+              "change": "replace the condition with true",
+              "method": "StringifyEncryptionContext",
+              "note": "Each value comes from the map's own values, so it is always in them."
+            }
+          ]
+        },
+        {
+          "title": "The call still fails, with a different error",
+          "why": "The tests check that the call fails, not which error it returns.",
+          "mutants": [
+            {
+              "file": "releases/go/mpl/AwsKmsKeyring/AwsKmsKeyring.go",
+              "line": 379,
+              "change": "replace the condition with false",
+              "method": "OnDecrypt_k",
+              "note": "With a data key already in the materials, OnDecrypt still fails when it adds the new data key."
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsKeyring/AwsKmsKeyring.go",
+              "line": 386,
+              "change": "replace the condition with false",
+              "method": "OnDecrypt_k",
+              "note": "For a keyring made with an alias or a raw key ID, OnDecrypt still fails later, because no encrypted data key or KMS reply can match it."
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsKeyring/AwsKmsKeyring.go",
+              "line": 409,
+              "change": "replace the condition with false",
+              "method": "OnDecrypt_k",
+              "note": "With no encrypted data key to try, OnDecrypt still fails, with \"unable to decrypt\"."
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsKeyring/AwsKmsKeyring.go",
+              "line": 546,
+              "change": "replace the condition with false",
+              "method": "Invoke",
+              "note": "Provider info that is not UTF-8 still fails when the next check decodes it."
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsUtils/AwsKmsUtils.go",
+              "line": 161,
+              "change": "replace the condition with false",
+              "method": "OkForDecrypt",
+              "note": "For a keyring made with an alias ARN, OnDecrypt still fails later, because no encrypted data key or KMS reply can match it."
+            }
+          ]
+        },
+        {
+          "title": "No algorithm suite with symmetric signing",
+          "why": "This drops the symmetric signing key, and the test server model has no algorithm suite that uses symmetric signing.",
+          "mutants": [
+            {
+              "file": "releases/go/mpl/AwsKmsKeyring/AwsKmsKeyring.go",
+              "line": 307,
+              "change": "replace the condition with false",
+              "method": "OnEncrypt_k"
+            }
+          ]
+        }
+      ]
+    },
+    "python": {
+      "reasons": [
+        {
+          "title": "An earlier check already makes sure this passes",
+          "why": "Earlier code, or a Dafny proof, rules out the failure that this check looks for, so breaking the check changes nothing.",
+          "mutants": [
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsArnParsing.py",
+              "line": 312,
+              "change": "replace < with <=",
+              "method": "Valid",
+              "note": "ParseAwsKmsArn already checks each part of the ARN before Valid runs."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsKeyring.py",
+              "line": 173,
+              "change": "replace the condition with false",
+              "method": "OnEncrypt_k",
+              "note": "The reply KeyId comes from the AWS SDK's JSON decoding, which only gives valid Unicode, so encoding it as UTF-8 can't fail."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsKeyring.py",
+              "line": 188,
+              "change": "replace the condition with false",
+              "method": "OnEncrypt_k",
+              "note": "EdkWrapping already rejects invalid encryption materials before KMS is called, so adding the data key here never fails."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsKeyring.py",
+              "line": 198,
+              "change": "replace the condition with false",
+              "method": "OnEncrypt_k",
+              "note": "EdkWrapping already rejects invalid encryption materials before KMS is called, so adding the encrypted data key here never fails."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsKeyring.py",
+              "line": 301,
+              "change": "replace the condition with false",
+              "method": "Invoke",
+              "note": "The check above already rejects provider info that is not UTF-8, so decoding it can't fail."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsKeyring.py",
+              "line": 356,
+              "change": "replace the condition with false",
+              "method": "Invoke",
+              "note": "EdkWrapping already rejects invalid decryption materials before KMS is called, so adding the data key here never fails."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsKeyring.py",
+              "line": 588,
+              "change": "replace the condition with false",
+              "method": "Invoke",
+              "note": "EdkWrapping already checks that the data key fits the algorithm suite, so it is always a length KMS Encrypt accepts."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsUtils.py",
+              "line": 167,
+              "change": "replace < with <=",
+              "method": "ValidateKmsKeyId",
+              "note": "ParseAwsKmsIdentifier already rejects an empty key ID."
+            }
+          ]
+        },
+        {
+          "title": "Encryption context is always valid UTF-8",
+          "why": "The MPL's encryption context type is map<Utf8Bytes, Utf8Bytes>, and Utf8Bytes is ValidUTF8Bytes, so decoding it never fails.",
+          "mutants": [
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsKeyring.py",
+              "line": 142,
+              "change": "replace the condition with false",
+              "method": "OnEncrypt_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsKeyring.py",
+              "line": 442,
+              "change": "replace the condition with false",
+              "method": "Invoke"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsKeyring.py",
+              "line": 504,
+              "change": "replace the condition with false",
+              "method": "Invoke"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsKeyring.py",
+              "line": 581,
+              "change": "replace the condition with false",
+              "method": "Invoke"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsUtils.py",
+              "line": 106,
+              "change": "replace the condition with true",
+              "method": "StringifyEncryptionContext",
+              "note": "Every key of the encryption context is valid UTF-8, so the filter keeps every key."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsUtils.py",
+              "line": 112,
+              "change": "replace the condition with false",
+              "method": "StringifyEncryptionContext"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsUtils.py",
+              "line": 141,
+              "change": "replace the condition with false",
+              "method": "StringifyEncryptionContextPair"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsUtils.py",
+              "line": 146,
+              "change": "replace the condition with false",
+              "method": "StringifyEncryptionContextPair"
+            }
+          ]
+        },
+        {
+          "title": "Decoded encryption context keys are always unique",
+          "why": "UTF-8 decoding never turns two different byte strings into the same string, so this check never fails.",
+          "mutants": [
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsUtils.py",
+              "line": 118,
+              "change": "replace and with or",
+              "method": "StringifyEncryptionContext"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsUtils.py",
+              "line": 118,
+              "change": "delete not",
+              "method": "StringifyEncryptionContext"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsUtils.py",
+              "line": 118,
+              "change": "replace != with ==",
+              "method": "StringifyEncryptionContext"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsUtils.py",
+              "line": 124,
+              "change": "replace the condition with false",
+              "method": "StringifyEncryptionContext"
+            }
+          ]
+        },
+        {
+          "title": "Same result either way",
+          "why": "Skipping the shortcut for an empty encryption context still returns an empty map.",
+          "mutants": [
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsUtils.py",
+              "line": 98,
+              "change": "replace the condition with false",
+              "method": "StringifyEncryptionContext"
+            }
+          ]
+        },
+        {
+          "title": "This check is always true where it runs",
+          "why": "Dafny writes some checks into the generated code that are always true where they run, so breaking them changes nothing.",
+          "mutants": [
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsKeyring.py",
+              "line": 195,
+              "change": "replace the condition with true",
+              "method": "OnEncrypt_k",
+              "note": "The wrap output is either GenerateAndWrap or WrapOnly, so in this else branch it is always WrapOnly."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsUtils.py",
+              "line": 107,
+              "change": "replace the condition with true",
+              "method": "StringifyEncryptionContext",
+              "note": "Each key comes from the map's own keys, so it is always in them."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsUtils.py",
+              "line": 132,
+              "change": "replace the condition with true",
+              "method": "StringifyEncryptionContext",
+              "note": "Each value comes from the map's own values, so it is always in them."
+            }
+          ]
+        },
+        {
+          "title": "The call still fails, with a different error",
+          "why": "The tests check that the call fails, not which error it returns.",
+          "mutants": [
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsKeyring.py",
+              "line": 215,
+              "change": "replace the condition with false",
+              "method": "OnDecrypt_k",
+              "note": "With a data key already in the materials, OnDecrypt still fails when it adds the new data key."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsKeyring.py",
+              "line": 220,
+              "change": "replace the condition with false",
+              "method": "OnDecrypt_k",
+              "note": "For a keyring made with an alias or a raw key ID, OnDecrypt still fails later, because no encrypted data key or KMS reply can match it."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsKeyring.py",
+              "line": 236,
+              "change": "replace the condition with false",
+              "method": "OnDecrypt_k",
+              "note": "With no encrypted data key to try, OnDecrypt still fails, with \"unable to decrypt\"."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsKeyring.py",
+              "line": 296,
+              "change": "replace the condition with false",
+              "method": "Invoke",
+              "note": "Provider info that is not UTF-8 still fails when the next check decodes it."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsUtils.py",
+              "line": 87,
+              "change": "replace the condition with false",
+              "method": "OkForDecrypt",
+              "note": "For a keyring made with an alias ARN, OnDecrypt still fails later, because no encrypted data key or KMS reply can match it."
+            }
+          ]
+        },
+        {
+          "title": "No algorithm suite with symmetric signing",
+          "why": "This drops the symmetric signing key, and the test server model has no algorithm suite that uses symmetric signing.",
+          "mutants": [
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsKeyring.py",
+              "line": 167,
+              "change": "replace the condition with false",
+              "method": "OnEncrypt_k"
+            }
+          ]
+        }
+      ]
+    },
+    "net": {
+      "reasons": [
+        {
+          "title": "An earlier check already makes sure this passes",
+          "why": "Earlier code, or a Dafny proof, rules out the failure that this check looks for, so breaking the check changes nothing.",
+          "mutants": [
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 22450,
+              "change": "replace < with <=",
+              "method": "Valid",
+              "note": "ParseAwsKmsArn already checks each part of the ARN before Valid runs."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 22820,
+              "change": "replace < with <=",
+              "method": "ValidateKmsKeyId",
+              "note": "ParseAwsKmsIdentifier already rejects an empty key ID."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 29281,
+              "change": "replace the condition with false",
+              "method": "OnEncrypt_k",
+              "note": "The reply KeyId comes from the AWS SDK's JSON decoding, which only gives valid Unicode, so encoding it as UTF-8 can't fail."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 29298,
+              "change": "replace the condition with false",
+              "method": "OnEncrypt_k",
+              "note": "EdkWrapping already rejects invalid encryption materials before KMS is called, so adding the data key here never fails."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 29309,
+              "change": "replace the condition with false",
+              "method": "OnEncrypt_k",
+              "note": "EdkWrapping already rejects invalid encryption materials before KMS is called, so adding the encrypted data key here never fails."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 29426,
+              "change": "replace the condition with false",
+              "method": "Invoke",
+              "note": "The check above already rejects provider info that is not UTF-8, so decoding it can't fail."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 29485,
+              "change": "replace the condition with false",
+              "method": "Invoke",
+              "note": "EdkWrapping already rejects invalid decryption materials before KMS is called, so adding the data key here never fails."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 29795,
+              "change": "replace the condition with false",
+              "method": "Invoke",
+              "note": "EdkWrapping already checks that the data key fits the algorithm suite, so it is always a length KMS Encrypt accepts."
+            }
+          ]
+        },
+        {
+          "title": "Encryption context is always valid UTF-8",
+          "why": "The MPL's encryption context type is map<Utf8Bytes, Utf8Bytes>, and Utf8Bytes is ValidUTF8Bytes, so decoding it never fails.",
+          "mutants": [
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 22753,
+              "change": "replace the condition with true",
+              "method": "StringifyEncryptionContext",
+              "note": "Every key of the encryption context is valid UTF-8, so the filter keeps every key."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 22761,
+              "change": "replace the condition with false",
+              "method": "StringifyEncryptionContext"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 22794,
+              "change": "replace the condition with false",
+              "method": "StringifyEncryptionContextPair"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 22799,
+              "change": "replace the condition with false",
+              "method": "StringifyEncryptionContextPair"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 29247,
+              "change": "replace the condition with false",
+              "method": "OnEncrypt_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 29635,
+              "change": "replace the condition with false",
+              "method": "Invoke"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 29702,
+              "change": "replace the condition with false",
+              "method": "Invoke"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 29787,
+              "change": "replace the condition with false",
+              "method": "Invoke"
+            }
+          ]
+        },
+        {
+          "title": "Decoded encryption context keys are always unique",
+          "why": "UTF-8 decoding never turns two different byte strings into the same string, so this check never fails.",
+          "mutants": [
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 22771,
+              "change": "replace && with ||",
+              "method": "StringifyEncryptionContext"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 22771,
+              "change": "delete !",
+              "method": "StringifyEncryptionContext"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 22771,
+              "change": "delete !",
+              "method": "StringifyEncryptionContext"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 22774,
+              "change": "replace the condition with false",
+              "method": "StringifyEncryptionContext"
+            }
+          ]
+        },
+        {
+          "title": "Same result either way",
+          "why": "Skipping the shortcut for an empty encryption context still returns an empty map.",
+          "mutants": [
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 22746,
+              "change": "replace the condition with false",
+              "method": "StringifyEncryptionContext"
+            }
+          ]
+        },
+        {
+          "title": "This check is always true where it runs",
+          "why": "Dafny writes some checks into the generated code that are always true where they run, so breaking them changes nothing.",
+          "mutants": [
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 22754,
+              "change": "replace the condition with true",
+              "method": "StringifyEncryptionContext",
+              "note": "Each key comes from the map's own keys, so it is always in them."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 22781,
+              "change": "replace the condition with true",
+              "method": "StringifyEncryptionContext",
+              "note": "Each value comes from the map's own values, so it is always in them."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 29306,
+              "change": "replace the condition with true",
+              "method": "OnEncrypt_k",
+              "note": "The wrap output is either GenerateAndWrap or WrapOnly, so in this else branch it is always WrapOnly."
+            }
+          ]
+        },
+        {
+          "title": "The call still fails, with a different error",
+          "why": "The tests check that the call fails, not which error it returns.",
+          "mutants": [
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 22739,
+              "change": "replace the condition with false",
+              "method": "OkForDecrypt",
+              "note": "For a keyring made with an alias ARN, OnDecrypt still fails later, because no encrypted data key or KMS reply can match it."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 29329,
+              "change": "replace the condition with false",
+              "method": "OnDecrypt_k",
+              "note": "With a data key already in the materials, OnDecrypt still fails when it adds the new data key."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 29335,
+              "change": "replace the condition with false",
+              "method": "OnDecrypt_k",
+              "note": "For a keyring made with an alias or a raw key ID, OnDecrypt still fails later, because no encrypted data key or KMS reply can match it."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 29353,
+              "change": "replace the condition with false",
+              "method": "OnDecrypt_k",
+              "note": "With no encrypted data key to try, OnDecrypt still fails, with \"unable to decrypt\"."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 29420,
+              "change": "replace the condition with false",
+              "method": "Invoke",
+              "note": "Provider info that is not UTF-8 still fails when the next check decodes it."
+            }
+          ]
+        },
+        {
+          "title": "No algorithm suite with symmetric signing",
+          "why": "This drops the symmetric signing key, and the test server model has no algorithm suite that uses symmetric signing.",
+          "mutants": [
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 29274,
+              "change": "replace the condition with false",
+              "method": "OnEncrypt_k"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
