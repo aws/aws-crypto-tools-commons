@@ -211,7 +211,7 @@ class JavaLaunchPlanTest {
         Path project = Files.createDirectories(tempDir.resolve("repo/AwsCryptographyPrimitives"));
         Path library = Files.createDirectories(project.resolve("runtimes/java"));
         // Were the transpile to run, this target would leave a marker behind.
-        Files.writeString(project.resolve("Makefile"), "build_java:\n\ttouch transpiled\n");
+        Files.writeString(project.resolve("Makefile"), "transpile_java:\n\ttouch transpiled\n");
         String commit = "0123456789abcdef0123456789abcdef01234567";
         Files.writeString(project.resolve("." + JavaLaunchPlan.DAFNY_LIBRARY_STAMP + "-build-stamp"), commit);
         Path server = Files.createDirectories(tempDir.resolve("repo/test-server/java-v1-server"));
