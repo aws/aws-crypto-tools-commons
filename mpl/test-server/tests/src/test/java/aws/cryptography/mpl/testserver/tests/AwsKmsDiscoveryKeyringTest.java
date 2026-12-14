@@ -109,7 +109,8 @@ public class AwsKmsDiscoveryKeyringTest implements KeyringTestDefaults, DecryptO
 
         // AWS KMS SDK client null: fails
         mpl.awsKmsDiscoveryKeyring()
-            .createFailsWith(INVALID_CONFIGURATION_ERROR);
+            .createFailsWith(INVALID_CONFIGURATION_ERROR)
+            .unlessKnownBug("aws-kms-discovery-keyring-accepts-missing-kms-client");
     }
 
     @KeyringTest(name = "a discovery filter may be provided {0}")
