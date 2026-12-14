@@ -3,6 +3,7 @@ package aws.cryptography.mpl.testserver.tests;
 import aws.cryptography.mpl.testserver.client.client.MPLTestServerClient;
 import aws.cryptography.mpl.testserver.client.model.AesWrappingAlg;
 import aws.cryptography.mpl.testserver.client.model.AlgorithmSuiteId;
+import aws.cryptography.mpl.testserver.client.model.CreateAwsKmsDiscoveryKeyringInput;
 import aws.cryptography.mpl.testserver.client.model.CreateAwsKmsHierarchicalKeyringInput;
 import aws.cryptography.mpl.testserver.client.model.CreateAwsKmsKeyringInput;
 import aws.cryptography.mpl.testserver.client.model.CreateCryptographicMaterialsCacheInput;
@@ -11,6 +12,7 @@ import aws.cryptography.mpl.testserver.client.model.CreateKeyStoreClientInput;
 import aws.cryptography.mpl.testserver.client.model.CreateRawAesKeyringInput;
 import aws.cryptography.mpl.testserver.client.model.CreateStaticKeyringInput;
 import aws.cryptography.mpl.testserver.client.model.DecryptionMaterials;
+import aws.cryptography.mpl.testserver.client.model.DiscoveryFilter;
 import aws.cryptography.mpl.testserver.client.model.EncryptionMaterials;
 import aws.cryptography.mpl.testserver.client.model.KmsClientConfig;
 import aws.cryptography.mpl.testserver.client.model.KmsConfiguration;
@@ -67,6 +69,12 @@ final class Mpl {
     AwsKmsKeyringBuilder awsKmsKeyring() {
         throwUnresolvedFailure();
         return new AwsKmsKeyringBuilder();
+    }
+
+    /** Start building an AWS KMS discovery keyring. */
+    AwsKmsDiscoveryKeyringBuilder awsKmsDiscoveryKeyring() {
+        throwUnresolvedFailure();
+        return new AwsKmsDiscoveryKeyringBuilder();
     }
 
     /**
@@ -175,6 +183,71 @@ final class Mpl {
             CreateAwsKmsKeyringInput request = input.build();
             return FailureCheck.run(Mpl.this, () -> MplTestServerClients.withRetry(() ->
                 testServer.createAwsKmsKeyring(request)), expected);
+        }
+    }
+
+    /**
+     * The settings of an AWS KMS discovery keyring. {@link #create()} sends them to the MPL.
+     * A setting that the test does not set reaches the MPL as missing.
+     * Setting the partition or the account IDs gives the keyring a discovery filter.
+     */
+    final class AwsKmsDiscoveryKeyringBuilder {
+        private final CreateAwsKmsDiscoveryKeyringInput.Builder input = CreateAwsKmsDiscoveryKeyringInput.builder();
+        /** Null until the test sets the partition or the account IDs. */
+        private DiscoveryFilter.Builder discoveryFilter;
+
+        private AwsKmsDiscoveryKeyringBuilder() {
+        }
+
+        /** How the test server builds the keyring's KMS client, such as {@link MockKms#client()}. */
+        AwsKmsDiscoveryKeyringBuilder kmsClient(KmsClientConfig kmsClient) {
+            input.kmsClient(kmsClient);
+            return this;
+        }
+
+        /** The discovery filter's AWS partition, such as "aws". */
+        AwsKmsDiscoveryKeyringBuilder discoveryFilterPartition(String partition) {
+            discoveryFilter().partition(partition);
+            return this;
+        }
+
+        /** The discovery filter's AWS accounts. */
+        AwsKmsDiscoveryKeyringBuilder discoveryFilterAccountIds(List<String> accountIds) {
+            discoveryFilter().accountIds(accountIds);
+            return this;
+        }
+
+        AwsKmsDiscoveryKeyringBuilder grantTokens(List<String> grantTokens) {
+            input.grantTokens(grantTokens);
+            return this;
+        }
+
+        /** Create the keyring, which must succeed. */
+        Keyring create() {
+            CreateAwsKmsDiscoveryKeyringInput request = build();
+            return new Keyring(Mpl.this, MplTestServerClients.withRetry(() ->
+                testServer().createAwsKmsDiscoveryKeyring(request)).getKeyringId());
+        }
+
+        /** Create the keyring, which must fail with {@code expected}. */
+        FailureCheck createFailsWith(ExpectedError expected) {
+            CreateAwsKmsDiscoveryKeyringInput request = build();
+            return FailureCheck.run(Mpl.this, () -> MplTestServerClients.withRetry(() ->
+                testServer.createAwsKmsDiscoveryKeyring(request)), expected);
+        }
+
+        private DiscoveryFilter.Builder discoveryFilter() {
+            if (discoveryFilter == null) {
+                discoveryFilter = DiscoveryFilter.builder();
+            }
+            return discoveryFilter;
+        }
+
+        private CreateAwsKmsDiscoveryKeyringInput build() {
+            if (discoveryFilter != null) {
+                input.discoveryFilter(discoveryFilter.build());
+            }
+            return input.build();
         }
     }
 
