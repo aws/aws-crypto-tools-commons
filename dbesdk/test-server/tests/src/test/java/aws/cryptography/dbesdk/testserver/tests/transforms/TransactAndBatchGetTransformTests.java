@@ -109,10 +109,6 @@ class TransactAndBatchGetTransformTests {
                 .build()).getTransformedOutput();
         assertNotNull(transformed.getResponses(),
             "TransactGetItemsOutputTransform must return responses on " + pair);
-        //= specification/dynamodb-encryption-client/ddb-sdk-integration.md#decrypt-after-transactgetitems
-        //= type=test
-        //# Each of these items on the original response MUST be replaced
-        //# with a value that is equivalent to the resulting item.
         assertEquals(plaintext.get(SECRET).getS(),
             transformed.getResponses().get(0).getItem().get(SECRET).getS(),
             "an unconfigured-table TransactGetItems output must keep its plaintext item on " + pair);
