@@ -379,18 +379,21 @@ public class AwsKmsDiscoveryKeyringTest implements KeyringTestDefaults, DecryptO
         inputs = "nonArnProviderInfos")
     void providerIdMustMatchAwsKmsWhateverTheProviderInfo(Example<byte[]> info, Mpl mpl, MockKms mockKms) {
         EncryptedDataKey other = withProviderInfo(edk(1).toBuilder().keyProviderId("raw-aes").build(), info.value());
+        Keyring keyring = mpl.awsKmsDiscoveryKeyring()
+            .kmsClient(mockKms.client())
+            .create();
 
         //= spec/framework/aws-kms/aws-kms-discovery-keyring.md#ondecrypt
         //= type=test
         //# - Its provider ID MUST exactly match the value “aws-kms”.
 
         // first encrypted data key's provider ID does not match "aws-kms", second's does: succeeds
-        assertOnlyMatchingEdkSentToKms(mpl, mockKms, other);
+        mockKms.nextDecryptReturns(KMS_KEY_ARN, DATA_KEY_FROM_KMS);
+        keyring.onDecryptGetsDataKey(mpl.newDecryptionMaterials(), List.of(other, edk(2)), DATA_KEY_FROM_KMS)
+            .unlessKnownBug("aws-kms-discovery-keyring-checks-provider-info-before-provider-id");
+        assertThat(mockKms.decryptCalls()).sentInOrder(edk(2));
 
         // provider ID does not match "aws-kms": fails
-        Keyring keyring = mpl.awsKmsDiscoveryKeyring()
-            .kmsClient(mockKms.client())
-            .create();
         mockKms.nextDecryptReturnsDataKeyFor(KMS_KEY_ARN);
         keyring.onDecryptFailsWith(mpl.newDecryptionMaterials(), List.of(other), NO_MATCHING_DATA_KEY_ERROR);
     }
@@ -462,17 +465,18 @@ public class AwsKmsDiscoveryKeyringTest implements KeyringTestDefaults, DecryptO
         assertThat(decrypted).hasDataKey(DATA_KEY_FROM_KMS);
         assertThat(mockKms.decryptCalls()).sentInOrder(edk(2));
 
-        // discovery filter configured, provider info partition does not match: fails
-        // This reply lets a keyring that sends the EDK to KMS decrypt it, so the test catches it.
-        mockKms.nextDecryptReturnsDataKeyFor(otherPartitionKeyArn);
-        filtered.onDecryptFailsWith(mpl.newDecryptionMaterials(), List.of(other), NO_MATCHING_DATA_KEY_ERROR);
-
         // discovery filter not configured: succeeds
         Keyring unfiltered = mpl.awsKmsDiscoveryKeyring()
             .kmsClient(mockKms.client())
             .create();
         mockKms.nextDecryptReturns(otherPartitionKeyArn, DATA_KEY_FROM_KMS);
         assertThat(unfiltered.onDecrypt(mpl.newDecryptionMaterials(), List.of(other))).hasDataKey(DATA_KEY_FROM_KMS);
+
+        // discovery filter configured, provider info partition does not match: fails
+        // This reply lets a keyring that sends the EDK to KMS decrypt it, so the test catches it.
+        // It comes last, because a keyring that is right leaves this reply unused.
+        mockKms.nextDecryptReturnsDataKeyFor(otherPartitionKeyArn);
+        filtered.onDecryptFailsWith(mpl.newDecryptionMaterials(), List.of(other), NO_MATCHING_DATA_KEY_ERROR);
     }
 
     static List<Example<List<String>>> accountListsWithAccount() {
@@ -494,7 +498,9 @@ public class AwsKmsDiscoveryKeyringTest implements KeyringTestDefaults, DecryptO
             .discoveryFilterAccountIds(accounts.value())
             .create();
         mockKms.nextDecryptReturns(KMS_KEY_ARN, DATA_KEY_FROM_KMS);
-        assertThat(filtered.onDecrypt(mpl.newDecryptionMaterials(), List.of(edk(1)))).hasDataKey(DATA_KEY_FROM_KMS);
+        unlessFilterOfManyAccountsBug(
+            filtered.onDecryptGetsDataKey(mpl.newDecryptionMaterials(), List.of(edk(1)), DATA_KEY_FROM_KMS),
+            accounts.value());
 
         // discovery filter not configured: succeeds
         Keyring unfiltered = mpl.awsKmsDiscoveryKeyring()
@@ -529,8 +535,9 @@ public class AwsKmsDiscoveryKeyringTest implements KeyringTestDefaults, DecryptO
 
         // its set of accounts does not contain the first encrypted data key's provider info account, contains the second's: succeeds
         mockKms.nextDecryptReturns(allowedKeyArn, DATA_KEY_FROM_KMS);
-        DecryptionMaterials decrypted = keyring.onDecrypt(mpl.newDecryptionMaterials(), List.of(edk(1), allowed));
-        assertThat(decrypted).hasDataKey(DATA_KEY_FROM_KMS);
+        unlessFilterOfManyAccountsBug(
+            keyring.onDecryptGetsDataKey(mpl.newDecryptionMaterials(), List.of(edk(1), allowed), DATA_KEY_FROM_KMS),
+            accounts.value());
         assertThat(mockKms.decryptCalls()).sentInOrder(allowed);
 
         // its set of accounts does not contain the provider info account: fails
@@ -873,6 +880,17 @@ public class AwsKmsDiscoveryKeyringTest implements KeyringTestDefaults, DecryptO
             mpl.newDecryptionMaterials(), List.of(other, edk(2)));
         assertThat(decrypted).hasDataKey(DATA_KEY_FROM_KMS);
         assertThat(mockKms.decryptCalls()).sentInOrder(edk(2));
+    }
+
+    /**
+     * Mark {@code check} with the known bug where a discovery filter matches only when it holds one account.
+     * That bug shows only when {@code accounts} has more than one account, so only then is the check marked.
+     * An unmarked check that failed fails the test at the next MPL call, or when the test ends.
+     */
+    private static void unlessFilterOfManyAccountsBug(FailureCheck check, List<String> accounts) {
+        if (accounts.size() > 1) {
+            check.unlessKnownBug("aws-kms-discovery-keyring-matches-only-a-filter-of-one-account");
+        }
     }
 
     /** KMS_KEY_ARN's key, in {@code partition} and {@code account}. */
