@@ -89,8 +89,17 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Check out the Java repo's default branch
+        if: github.event_name != 'pull_request'
+        uses: actions/checkout@v4
+        with:
+          repository: aws/aws-crypto-tools-java
+          path: .types-java
+          persist-credentials: false
+
       # A pull request's Test-Server-Override line can name an aws-crypto-tools-java pull request to read.
       - name: Resolve the Test-Server-Override lines
+        if: github.event_name == 'pull_request'
         id: refs
         env:
           REPOSITORY: ${{ github.repository }}
@@ -101,13 +110,16 @@ jobs:
         run: .github/scripts/resolve-test-server-refs.sh resolve
 
       - name: Pick the Java commit
+        if: github.event_name == 'pull_request'
         id: java
         env:
           BRANCHES: ${{ steps.refs.outputs.language_branches }}
         run: echo "ref=$(awk '$1 == "aws/aws-crypto-tools-java" { print $2 }' <<< "$BRANCHES")" >> "$GITHUB_OUTPUT"
 
-      # The Java repo's default branch, or the pull request that a Test-Server-Override line names.
-      - uses: actions/checkout@v4
+      # With no Test-Server-Override line, the ref is empty and this is the default branch too.
+      - name: Check out the Java pull request
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@v4
         with:
           repository: aws/aws-crypto-tools-java
           ref: ${{ steps.java.outputs.ref }}
