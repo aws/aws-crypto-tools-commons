@@ -101,11 +101,11 @@ if [ -n "$CACHE" ]; then mkdir -p "$(dirname "$CACHE")"; fi
 log() { echo "[mpl_mutation $LANGUAGE] $*"; }
 
 # The Rust coverage build needs a nightly compiler for branch coverage (RustLaunchPlan.COVERAGE_RUSTFLAGS).
-# JDK 21 runs the orchestrator and the Tests.
+# JDK 21 runs the orchestrator and the Tests: JAVA_HOME, else one jdk_home finds, else the java on PATH.
 export RUSTUP_TOOLCHAIN=${RUSTUP_TOOLCHAIN:-nightly-2026-10-26}
 export PATH=$HOME/.cargo/bin:$PATH
-if command -v mise > /dev/null && [ -z "${JAVA_HOME:-}" ]; then
-  JAVA_HOME=$(mise where "java@temurin-21.0.13+9.0.LTS")
+. "$TOOLS_DIR/mutation/jdk.sh"
+if [ -z "${JAVA_HOME:-}" ] && JAVA_HOME=$(jdk_home 21); then
   export JAVA_HOME PATH=$JAVA_HOME/bin:$PATH
 fi
 export GRADLE_OPTS=-Dorg.gradle.daemon=false
