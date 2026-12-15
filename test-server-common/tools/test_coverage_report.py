@@ -57,6 +57,18 @@ class FillBranchLinesTest(unittest.TestCase):
         self.assertEqual(lcov, report.fill_branch_lines(lcov))
 
 
+class RunDataTest(unittest.TestCase):
+
+    def test_per_test_files_count_with_the_runs_own_files(self):
+        directory = Path(tempfile.mkdtemp())
+        (directory / "tests").mkdir()
+        for name in ("run.profraw", "tests/0.rust-v1.profraw", "tests/1.rust-v1.profraw", "tests/0.rust-v1.log"):
+            (directory / name).write_text("")
+        self.assertEqual([str(directory / "run.profraw"), str(directory / "tests" / "0.rust-v1.profraw"),
+                          str(directory / "tests" / "1.rust-v1.profraw")],
+                         report.run_data(str(directory), "*.profraw"))
+
+
 class RelativeToRootTest(unittest.TestCase):
 
     def test_repo_reached_through_a_symlink_keeps_its_files(self):
