@@ -65,13 +65,14 @@ const ui = { lib: Checks.readLibrary(), lang: Checks.readLanguage(), source: rea
 // repository: Checks.prChanges' Map, null when the tree shows every file, undefined while it is read. sha
 // is the commit whose files the code pane shows. allFiles is every file path of that commit, undefined
 // while it is read, and null when it couldn't be.
-let datas = {}, mains = {}, parent = null, loadKey = null, scope = null, scopeError = null, changes = null, sha = null, allFiles;
+// fulls[lib][summary id]: what a summary read on main, for "All code", as on All checks.
+let datas = {}, mains = {}, fulls = {}, parent = null, loadKey = null, scope = null, scopeError = null, changes = null, sha = null, allFiles;
 
 async function load() {
   const key = ui.lib + "|" + ui.lang + "|" + ui.source;
   if (key === loadKey) return draw();
   loadKey = key;
-  datas = {}; mains = {}; parent = null;
+  datas = {}; mains = {}; fulls = {}; parent = null;
   scope = ui.source ? undefined : null;
   scopeError = null;
   changes = undefined; sha = null; allFiles = undefined;
@@ -87,6 +88,7 @@ async function load() {
   for (const lib of grid().libs) {
     datas[lib] = {};
     mains[lib] = {};
+    fulls[lib] = scope && parent.source ? {} : mains[lib];
     for (const id of Checks.SUMMARIES) {
       const update = data => { if (loadKey === key) { datas[lib][id] = data; later(); } };
       Checks.summaries[id].load(lib, ui.source, update).then(update, e => update({ error: e.message || String(e) }));
@@ -94,6 +96,9 @@ async function load() {
       if (!scope) continue;
       const main = data => { if (loadKey === key) { mains[lib][id] = data; later(); } };
       Checks.summaries[id].load(lib, parent.source, main).then(main, () => {});
+      if (!parent.source || !Checks.summaries[id].wholeRun) continue;
+      const full = data => { if (loadKey === key) { fulls[lib][id] = data; later(); } };
+      Checks.summaries[id].load(lib, "", full).then(full, () => {});
     }
   }
   const impl = picked();
@@ -163,7 +168,8 @@ function gridHtml() {
     const { rows, hidden } = Checks.prRowsOf(lib, langs, ui.all ? null : scope);
     const out = rows.map(row => ({
       label: row.name, lines: scope ? 2 : row.lines, attrs: `data-open="${row.page}" data-lib="${escHtml(lib)}"`,
-      cells: langs.map(lang => ({ cell: Checks.prCellOf(Checks.summaries, datas[lib] || {}, mains[lib], lib, lang, row, scope, null, parent || "main"), attrs: `data-open="${row.page}"` })),
+      cells: langs.map(lang => ({ cell: Checks.prCellOf(Checks.summaries, datas[lib] || {}, mains[lib], lib, lang, row, scope, null,
+        parent || "main", { all: ui.all, fulls: fulls[lib] }), attrs: `data-open="${row.page}"` })),
     }));
     if (hidden) out.push({ fold: `▸ ${Checks.plural(hidden, "more check")}: ${changesLib(lib) ? "this PR doesn't touch what they check"
       : `this PR changes no ${lib} code, so only its test servers and fuzz matter`}`, attrs: `data-toggle="all"` });

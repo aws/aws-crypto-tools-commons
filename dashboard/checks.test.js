@@ -117,6 +117,25 @@ test("a PR's cell of code it doesn't change is faded; one it changes is put next
   assert.strictEqual(C.prCellOf(summaries, pr, main, "MPL", "rust", row, null).sub, undefined);
 });
 
+test("with All code, a PR's coverage counts every line, against its parent's, and a run of changed lines only shows main's", () => {
+  const coverage = require("./summaries/coverage.js");
+  // One file of 4 lines, 3 run; the PR changed one line, which no test runs.
+  const covOf = run => ({ language: "rust", repository: "aws/aws-crypto-tools-rust", commit: "abc", server: new Map(),
+    files: [{ f: "mpl/src/a.rs", total: 4, b: run, s: run, l: 0, bt: 0, bb: 0, bs: 0, bl: 0 }],
+    changedFiles: [{ f: "mpl/src/a.rs", total: 1, b: 0, s: 0, l: 0, bt: 0, bb: 0, bs: 0, bl: 0 }] });
+  const summaries = { coverage, mutation: { cells: (d, lang) => ({ mutants: { state: "pass", text: d.t } }), wholeRun: d => d.whole } };
+  const pr = { coverage: { lib: "MPL", covs: [covOf(3)] }, mutation: { t: "all caught", whole: false } };
+  const parent = { coverage: { lib: "MPL", covs: [covOf(2)] }, mutation: { t: "all caught", whole: false } };
+  const main = { mutation: { t: "90%", whole: true } };
+  const cell = (row, all) => C.prCellOf(summaries, pr, parent, "MPL", "rust", C.ROW[row], SCOPE, null, { label: "#179" }, { all, fulls: main });
+  assert.strictEqual(cell("lines", false).text, "0%");
+  assert.strictEqual(cell("lines", true).text, "75%");
+  assert.strictEqual(cell("lines", true).sub, "#179: 50%");
+  assert.strictEqual(cell("mutants", false).text, "all caught");
+  assert.strictEqual(cell("mutants", true).text, "90%");
+  assert.strictEqual(cell("mutants", true).sub, "on main");
+});
+
 test("a PR stacked on another PR is compared with that PR, in that PR's name", () => {
   const pass = { state: "pass", text: "9 passed" };
   const same = C.versusMain(pass, { ...pass }, C.ROW.tests, "#179");

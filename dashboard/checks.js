@@ -343,13 +343,31 @@ function unreadCell(cell, impl, row) {
 // compares the two itself. A cell of code that the check doesn't matter for, in this PR, is faded. scope
 // is prScope's, or null on main. wait is ciWaitFor's answer: a cell with no results says "CI running"
 // until the PR's CI is done.
-function prCellOf(summaries, datas, mains, lib, lang, row, scope, wait = null, label = "main") {
-  const cell = whileCi(cellOf(summaries, datas, lib, lang, row), implementationOf(lib, lang), wait);
+// all is the "All code" pick: every cell counts all the code, not only what the PR changes. Coverage
+// counts every line of the PR's own run (everyLine). A summary with wholeRun(data, lang, rowId) says
+// whether the PR has a run of the whole library; when it has none, like a mutation run of only the
+// changed lines, the cell is main's run, from fulls (what the summaries read on main).
+function prCellOf(summaries, datas, mains, lib, lang, row, scope, wait = null, label = "main", { all = false, fulls = null } = {}) {
+  const s = summaries[row.summary];
+  const fromMain = !!(scope && all && s && s.wholeRun && s.wholeRun(datas[row.summary], lang, row.id) === false);
+  if (scope && all) { datas = everyLine(datas); mains = everyLine(mains); }
+  const cell = fromMain ? mainRunCell(summaries, fulls, lib, lang, row)
+    : whileCi(cellOf(summaries, datas, lib, lang, row), implementationOf(lib, lang), wait);
   if (!scope || cell.state === "empty") return cell;
   if (!matters(row, lib + "|" + lang, scope)) return { ...cell, same: true, title: `${cell.title ? cell.title + "\n" : ""}this PR doesn't change this code` };
-  const s = summaries[row.summary];
+  if (fromMain) return cell;
   if (s && s.vsParent && cell.state !== "load") return s.vsParent(cell, datas[row.summary], mains && mains[row.summary], lang, label);
-  return versusMain(cell, mains && cellOf(summaries, mains, lib, lang, row), row, label);
+  return versusMain(cell, mains && cellOf(summaries, mains, lib, lang, row), row, label, all);
+}
+// The summaries' data with coverage counting every line, not only the PR's changed lines.
+const everyLine = datas => datas && datas.coverage && datas.coverage.covs
+  ? { ...datas, coverage: { ...datas.coverage, covs: datas.coverage.covs.map(c => ({ ...c, changedFiles: null })) } }
+  : datas;
+// main's cell of a check that the PR has no whole-library run of, with "on main" under it.
+function mainRunCell(summaries, fulls, lib, lang, row) {
+  const cell = fulls ? cellOf(summaries, fulls, lib, lang, row) : { state: "load", text: "" };
+  if (!SAME.has(cell.state)) return cell;
+  return { ...cell, sub: "on main", title: `${cell.title ? cell.title + "\n" : ""}main's run: this PR has no run of the whole library` };
 }
 
 // The rows of a library's block for a PR: the rows that matter for some of the languages shown, and
@@ -642,13 +660,16 @@ const matters = (row, key, scope) => !scope || scope.changed.has(key) || (ACROSS
 // has too is faded and says so; one that differs says what the parent had. Cells still loading, or with no
 // parent to compare, stay as they are.
 // A PR's coverage, mutation and test reach count only its changed lines, and main's count all of them, so
-// those rows have nothing to compare.
+// those rows have nothing to compare. With "All code" (all), coverage counts every line on both sides, so
+// it is compared too.
 const SAME = new Set(["pass", "part", "zero", "warn", "fail", "blue", "review", "deferred", "gen", "unread"]);
 const COMPARED = new Set(["tests", "fuzz", "duvet", "conformance", "proofs"]);
+const EVERY_LINE = new Set(["lines", "branches"]);
 // parent is the parent's label, like "#179", or parentOf's answer, whose title, when it fell back to main,
 // goes in the cell's tooltip.
-function versusMain(cell, main, row, parent = "main") {
-  if (!main || !COMPARED.has(row.id) || !SAME.has(cell.state) || !SAME.has(main.state)) return cell;
+function versusMain(cell, main, row, parent = "main", all = false) {
+  const compared = COMPARED.has(row.id) || (all && EVERY_LINE.has(row.id));
+  if (!main || !compared || !SAME.has(cell.state) || !SAME.has(main.state)) return cell;
   const label = typeof parent === "string" ? parent : parent.label, why = typeof parent === "string" ? "" : parent.title || "";
   const title = t => `${cell.title ? cell.title + "\n" : ""}${t}${why ? "\n" + why : ""}`;
   if (cell.state === main.state && (cell.sub || "") === (main.sub || "") && (cell.state !== "part" || cell.text === main.text))
@@ -758,7 +779,7 @@ const summaries = new Proxy({}, {
 const Checks = { REPO_RUST, REPO_ESDK, REPO_MPL, REPO_DBESDK, SPEC_REPORT, LIBRARIES, LIBRARY, IMPLEMENTATIONS, implementationsOf,
   implementationOf, ownsFile, readLibrary, writeLibrary, libraryBox, readAll, writeAll, allToggleHtml, pickAll, LANGUAGES, readLanguage, writeLanguage, languageBox, gridOf,
   addedLines, prFiles: prFileList, prChanges, isLibraryCode, scopeFor, prScope, parentOf, labelOf, matters, versusMain, openCheck, dragWidth, STATE_NAMES, cellHtml, legendHtml, pctText, shareCell, fmt, plural, countsText,
-  ROWS, ROW, SUMMARIES, EXAMPLE_LIBRARIES, applies, rowsOf, cellOf, prCellOf, prRowsOf, gridHtml, gridClicks, detailHeadHtml, commitHtml, runHtml,
+  ROWS, ROW, SUMMARIES, EXAMPLE_LIBRARIES, applies, rowsOf, cellOf, prCellOf, everyLine, prRowsOf, gridHtml, gridClicks, detailHeadHtml, commitHtml, runHtml,
   workflowUrl, unreadOf, unreadCell, unreadNoteHtml,
   COMMONS_REPO, parsePR, sourceHtml, fromHtml, overridesOf, prsFor, ciOf, ciLine, ciFor, CI_WORKFLOW, ciDone, ciWaitFor, whileCi,
   defaultBranch, pages, artifactOnMain, artifactsOnCommit, artifactFor, summaries };
