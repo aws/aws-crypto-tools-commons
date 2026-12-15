@@ -192,6 +192,31 @@ class SourceMaterializerGitIntegrationTest {
     }
 
     @Test
+    @DisplayName("a build stamp the launch plans wrote leaves the working tree clean")
+    void buildStampIsNotDirt() throws Exception {
+        Path repo = initRepo(fixtures.resolve("worktree"));
+        commitFile(repo, "esdk/lib.txt", "library", "initial commit");
+        Files.writeString(repo.resolve("esdk/.esdk-build-stamp"), "a commit");
+        Files.writeString(repo.resolve(".esdk-transpile-build-stamp"), "a commit");
+
+        var plan = new ResolvedComponentPlan(
+            ComponentId.library("java"),
+            new SourcePlan.WorkingTree(repo, "esdk"),
+            ResolutionReason.WORKING_TREE);
+        MaterializedSources sources =
+            new SourceMaterializer(scratch).materialize(List.of(plan));
+        var success = assertInstanceOf(MaterializedSources.Success.class,
+            sources.outcomes().get(0));
+        assertEquals(Boolean.FALSE, success.dirty(), "build stamps are not changes to the tree");
+
+        // Any other new file is.
+        Files.writeString(repo.resolve("esdk/new.txt"), "a new file");
+        sources = new SourceMaterializer(scratch).materialize(List.of(plan));
+        success = assertInstanceOf(MaterializedSources.Success.class, sources.outcomes().get(0));
+        assertEquals(Boolean.TRUE, success.dirty(), "a new file is a change to the tree");
+    }
+
+    @Test
     @DisplayName("an uncommitted modification flips the working tree to dirty=true (Req 5.7)")
     void uncommittedModificationIsDetectedAsDirty() throws Exception {
         Path repo = initRepo(fixtures.resolve("worktree"));

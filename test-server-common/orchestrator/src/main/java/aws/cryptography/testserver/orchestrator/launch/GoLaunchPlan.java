@@ -176,15 +176,18 @@ public final class GoLaunchPlan implements Launcher {
 
         // 2. Build: go build -o esdk-test-server . in the server directory.
         //    Skipped when the stamp shows this commit's binary is already built.
-        BuildStamp stamp = new BuildStamp(serverDir, product);
         Optional<Path> libraryDir = sources.directoryOf(ComponentId.library(language));
         Map<String, String> modules = coverageModules(serverDir, libraryDir);
         Optional<Path> coverage = Coverage.start(entry, sources, "gocover", Map.of("modules", modules));
+        // A -cover build goes to the work directory with its own stamp, so a plain run and a
+        // coverage run each keep their own binary instead of building over the other's.
+        Path binaryDir = coverage.isPresent() ? workDirectory.toAbsolutePath().normalize() : serverDir;
+        BuildStamp stamp = new BuildStamp(serverDir, coverage.isPresent() ? product + "-coverage" : product);
         List<String> build = coverage.isPresent()
-            ? coverageBuildCommand(go, serverBinaryName, modules.keySet())
+            ? coverageBuildCommand(go, binaryDir.resolve(serverBinaryName).toString(), modules.keySet())
             : buildCommand(go, serverBinaryName);
         if (!stamp.upToDate(resolved.commit(), resolved.dirty(),
-                List.of(serverDir.resolve(serverBinaryName)))) {
+                List.of(binaryDir.resolve(serverBinaryName)))) {
             if (dafnyProject.isPresent()) {
                 transpile(language, dafnyProject.get(), resolved.dirty());
             }
@@ -192,9 +195,9 @@ public final class GoLaunchPlan implements Launcher {
             stamp.write(language, resolved.commit(), resolved.dirty());
         }
 
-        // 3. Launch: <server>/esdk-test-server <port> from the server directory,
+        // 3. Launch: <binary dir>/esdk-test-server <port> from the server directory,
         //    via the shared probe/spawn/readiness/teardown.
-        ProcessBuilder process = new ProcessBuilder(serverCommand(serverDir, entry.port(), serverBinaryName));
+        ProcessBuilder process = new ProcessBuilder(serverCommand(binaryDir, entry.port(), serverBinaryName));
         process.directory(serverDir.toFile());
         process.redirectErrorStream(true);
         process.redirectOutput(workDirectory.resolve(SERVER_LOG_NAME).toFile());
