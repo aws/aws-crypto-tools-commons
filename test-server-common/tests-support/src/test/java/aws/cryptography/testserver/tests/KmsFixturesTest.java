@@ -84,6 +84,20 @@ class KmsFixturesTest {
         }
     }
 
+    @Test
+    void everyDiscoveryFilterInputFollowsTheRuleItsListClaims() {
+        Fuzz fuzz = new Fuzz(500, 42, null);
+        for (Example<List<String>> accounts : KmsFixtures.accountListsWithAccount(KEY_ARN, fuzz)) {
+            assertTrue(accounts.value().contains("111122223333"), accounts.name());
+        }
+        for (Example<List<String>> accounts : KmsFixtures.accountListsWithoutAccount(KEY_ARN, fuzz)) {
+            assertTrue(!accounts.value().isEmpty() && !accounts.value().contains("111122223333"), accounts.name());
+        }
+        for (Example<String> partition : KmsFixtures.otherPartitions(KEY_ARN, fuzz)) {
+            assertTrue(!partition.value().isEmpty() && !partition.value().equals("aws"), partition.name());
+        }
+    }
+
     /** The rules in aws-kms-key-arn.md, written out again here so the lists are checked against them. */
     private static boolean isValidKmsIdentifier(String identifier) {
         if (identifier.isEmpty() || identifier.length() > 2048
