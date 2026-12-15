@@ -54,6 +54,9 @@ import org.junit.jupiter.api.AfterEach;
 public class AwsKmsDiscoveryKeyringTest implements KeyringTestDefaults, DecryptOnlyKeyringContract {
 
     private static final String PROVIDER_ID = "aws-kms";
+    private static final String HIERARCHY_PROVIDER_ID = "aws-kms-hierarchy";
+    /** Too short for an aws-kms-hierarchy EDK, whose ciphertext starts with a salt, an IV and a branch key version. */
+    private static final byte[] TOO_SHORT_HIERARCHY_CIPHERTEXT = new byte[1];
     private static final String PARTITION = "aws";
     private static final List<String> GRANT_TOKENS = List.of("grant-token-a", "grant-token-b");
 
@@ -364,6 +367,36 @@ public class AwsKmsDiscoveryKeyringTest implements KeyringTestDefaults, DecryptO
 
         // first encrypted data key's provider ID does not match "aws-kms", second's does: succeeds
         assertOnlyMatchingEdkSentToKms(mpl, mockKms, other);
+    }
+
+    /**
+     * An aws-kms-hierarchy EDK whose ciphertext is too short to be a hierarchy EDK.
+     * With no aws-kms EDK beside it, the reference fails while it writes the error that no EDK matched.
+     * That error differs from the usual one, so the failing side checks only that OnDecrypt fails.
+     */
+    @KeyringTest(name = "the provider ID must match aws-kms, not aws-kms-hierarchy {0}")
+    void providerIdMustMatchAwsKmsNotHierarchy(Mpl mpl, MockKms mockKms) {
+        EncryptedDataKey hierarchy = edk(1).toBuilder()
+            .keyProviderId(HIERARCHY_PROVIDER_ID)
+            .ciphertext(ByteBuffer.wrap(TOO_SHORT_HIERARCHY_CIPHERTEXT))
+            .build();
+        Keyring keyring = mpl.awsKmsDiscoveryKeyring()
+            .kmsClient(mockKms.client())
+            .create();
+
+        //= spec/framework/aws-kms/aws-kms-discovery-keyring.md#ondecrypt
+        //= type=test
+        //# - Its provider ID MUST exactly match the value “aws-kms”.
+
+        // first encrypted data key's provider ID does not match "aws-kms", second's does: succeeds
+        mockKms.nextDecryptReturns(KMS_KEY_ARN, DATA_KEY_FROM_KMS);
+        keyring.onDecryptGetsDataKey(mpl.newDecryptionMaterials(), List.of(hierarchy, edk(2)), DATA_KEY_FROM_KMS);
+        assertThat(mockKms.decryptCalls()).sentInOrder(edk(2));
+
+        // provider ID does not match "aws-kms": fails
+        // This reply lets a keyring that sends the EDK to KMS decrypt it, so the test catches it.
+        mockKms.nextDecryptReturnsDataKeyFor(KMS_KEY_ARN);
+        keyring.onDecryptFails(mpl.newDecryptionMaterials(), List.of(hierarchy));
     }
 
     static List<Example<byte[]>> nonArnProviderInfos() {
@@ -793,7 +826,7 @@ public class AwsKmsDiscoveryKeyringTest implements KeyringTestDefaults, DecryptO
 
     /**
      * No spec rule asks the keyring to check the materials it is given.
-     * The reference rejects them when it adds the data key, so the test keeps every language the same.
+     * The reference rejects them before it tries any EDK, so the test keeps every language the same.
      */
     @KeyringTest(name = "OnDecrypt rejects a verification key that the suite does not use {0}")
     void onDecryptRejectsVerificationKeyForSuiteThatDoesNotSign(Mpl mpl, MockKms mockKms) {

@@ -36,6 +36,20 @@
               "change": "removed conditional - replaced equality check with false",
               "method": "Invoke",
               "note": "The UTF-8 decode right after it fails on the same provider info."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsDiscoveryKeyring_Compile/AwsKmsDiscoveryKeyring.java",
+              "line": 112,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "OnDecrypt_k",
+              "note": "With only a too-short aws-kms-hierarchy EDK, OnDecrypt still fails when the error message fails."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsDiscoveryKeyring_Compile/AwsKmsDiscoveryKeyring.java",
+              "line": 114,
+              "change": "replaced return value with null for AwsKmsDiscoveryKeyring_Compile/AwsKmsDiscoveryKeyring::OnDecrypt_k",
+              "method": "OnDecrypt_k",
+              "note": "Runs only when the check on line 112 fails; OnDecrypt then still fails on the null result."
             }
           ]
         },
@@ -68,20 +82,6 @@
               "change": "replaced return value with null for AwsKmsDiscoveryKeyring_Compile/AwsKmsDiscoveryKeyring::OnDecrypt_k",
               "method": "OnDecrypt_k",
               "note": "Runs only when the check on line 103 fails."
-            },
-            {
-              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsDiscoveryKeyring_Compile/AwsKmsDiscoveryKeyring.java",
-              "line": 112,
-              "change": "removed conditional - replaced equality check with false",
-              "method": "OnDecrypt_k",
-              "note": "The filter already fails on any EDK whose provider info is not UTF-8, the only thing that makes this error message fail."
-            },
-            {
-              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsDiscoveryKeyring_Compile/AwsKmsDiscoveryKeyring.java",
-              "line": 114,
-              "change": "replaced return value with null for AwsKmsDiscoveryKeyring_Compile/AwsKmsDiscoveryKeyring::OnDecrypt_k",
-              "method": "OnDecrypt_k",
-              "note": "Runs only when the check on line 112 fails."
             },
             {
               "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsDiscoveryKeyring_Compile/AwsKmsEncryptedDataKeyDecryptor.java",
@@ -197,6 +197,13 @@
               "change": "replace the condition with false",
               "method": "AwsKmsEncryptedDataKeyFilter.Invoke",
               "note": "The UTF-8 decode right after it fails on the same provider info."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 29944,
+              "change": "replace the condition with false",
+              "method": "AwsKmsDiscoveryKeyring.OnDecrypt_k",
+              "note": "With only a too-short aws-kms-hierarchy EDK, OnDecrypt still fails when the error message fails."
             }
           ]
         },
@@ -210,13 +217,6 @@
               "change": "replace the condition with false",
               "method": "AwsKmsDiscoveryKeyring.OnDecrypt_k",
               "note": "The filter passes only EDKs whose provider ID, UTF-8 and ARN the transformer accepts."
-            },
-            {
-              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
-              "line": 29944,
-              "change": "replace the condition with false",
-              "method": "AwsKmsDiscoveryKeyring.OnDecrypt_k",
-              "note": "The filter already fails on any EDK whose provider info is not UTF-8, the only thing that makes this error message fail."
             },
             {
               "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
@@ -290,6 +290,13 @@
               "change": "replace the condition with false",
               "method": "AwsKmsEncryptedDataKeyFilter.Invoke",
               "note": "The UTF-8 decode right after it fails on the same provider info."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsDiscoveryKeyring.py",
+              "line": 196,
+              "change": "replace the condition with false",
+              "method": "AwsKmsDiscoveryKeyring.OnDecrypt_k",
+              "note": "With only a too-short aws-kms-hierarchy EDK, OnDecrypt still fails when the error message fails."
             }
           ]
         },
@@ -303,13 +310,6 @@
               "change": "replace the condition with false",
               "method": "AwsKmsDiscoveryKeyring.OnDecrypt_k",
               "note": "The filter passes only EDKs whose provider ID, UTF-8 and ARN the transformer accepts."
-            },
-            {
-              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsDiscoveryKeyring.py",
-              "line": 196,
-              "change": "replace the condition with false",
-              "method": "AwsKmsDiscoveryKeyring.OnDecrypt_k",
-              "note": "The filter already fails on any EDK whose provider info is not UTF-8, the only thing that makes this error message fail."
             },
             {
               "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsDiscoveryKeyring.py",
@@ -383,6 +383,13 @@
               "change": "replace the condition with false",
               "method": "releases/go/mpl/AwsKmsDiscoveryKeyring.AwsKmsEncryptedDataKeyFilter.Invoke",
               "note": "The UTF-8 decode right after it fails on the same provider info."
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsDiscoveryKeyring/AwsKmsDiscoveryKeyring.go",
+              "line": 377,
+              "change": "replace the condition with false",
+              "method": "releases/go/mpl/AwsKmsDiscoveryKeyring.AwsKmsDiscoveryKeyring.OnDecrypt_k",
+              "note": "With only a too-short aws-kms-hierarchy EDK, OnDecrypt still fails when the error message fails."
             }
           ]
         },
@@ -396,13 +403,6 @@
               "change": "replace the condition with false",
               "method": "releases/go/mpl/AwsKmsDiscoveryKeyring.AwsKmsDiscoveryKeyring.OnDecrypt_k",
               "note": "The filter passes only EDKs whose provider ID, UTF-8 and ARN the transformer accepts."
-            },
-            {
-              "file": "releases/go/mpl/AwsKmsDiscoveryKeyring/AwsKmsDiscoveryKeyring.go",
-              "line": 377,
-              "change": "replace the condition with false",
-              "method": "releases/go/mpl/AwsKmsDiscoveryKeyring.AwsKmsDiscoveryKeyring.OnDecrypt_k",
-              "note": "The filter already fails on any EDK whose provider info is not UTF-8, the only thing that makes this error message fail."
             },
             {
               "file": "releases/go/mpl/AwsKmsDiscoveryKeyring/AwsKmsDiscoveryKeyring.go",
@@ -476,6 +476,13 @@
               "change": "replace the condition with false",
               "method": "Invoke",
               "note": "The UTF-8 decode right after it fails on the same provider info."
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 59551,
+              "change": "replace the condition with false",
+              "method": "_OnDecrypt_k",
+              "note": "With only a too-short aws-kms-hierarchy EDK, OnDecrypt still fails when the error message fails."
             }
           ]
         },
@@ -507,13 +514,6 @@
               "change": "replace the condition with false",
               "method": "_OnDecrypt_k",
               "note": "The filter passes only EDKs whose provider ID, UTF-8 and ARN the transformer accepts."
-            },
-            {
-              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
-              "line": 59551,
-              "change": "replace the condition with false",
-              "method": "_OnDecrypt_k",
-              "note": "The filter already fails on any EDK whose provider info is not UTF-8, the only thing that makes this error message fail."
             },
             {
               "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
