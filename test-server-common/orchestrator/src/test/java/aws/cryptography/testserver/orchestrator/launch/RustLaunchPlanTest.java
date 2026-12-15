@@ -50,13 +50,6 @@ class RustLaunchPlanTest {
     }
 
     @Test
-    @DisplayName("a coverage build has its own target directory inside the plain one")
-    void coverageTargetDirectory(@TempDir Path server) {
-        assertEquals(RustLaunchPlan.targetDirectory(server).resolve("coverage"),
-            RustLaunchPlan.coverageTargetDirectory(server));
-    }
-
-    @Test
     @DisplayName("a coverage build writes its build-time profiles to the work directory, not into the repository")
     void coverageBuildProfilesGoToTheWorkDirectory(@TempDir Path workDirectory) {
         assertEquals(Map.of(), RustLaunchPlan.buildEnvironment(false, workDirectory));

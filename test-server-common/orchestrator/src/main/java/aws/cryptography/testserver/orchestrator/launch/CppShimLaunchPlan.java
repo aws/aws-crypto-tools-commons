@@ -148,17 +148,14 @@ public final class CppShimLaunchPlan implements Launcher {
             shimLibrary.toAbsolutePath().normalize().toString(),
             binary.toAbsolutePath().normalize().toString())));
         Map<String, String> buildEnvironment = RustLaunchPlan.buildEnvironment(coverage.isPresent(), workDirectory);
-        // Stamp the build mode too, so a binary built without coverage is built again for a coverage run.
-        String built = resolved.commit() == null ? null
-            : resolved.commit() + (coverage.isPresent() ? " RUSTFLAGS=" + RustLaunchPlan.COVERAGE_RUSTFLAGS : "");
-        if (!stamp.upToDate(built, resolved.dirty(), List.of(binary, shimLibrary))) {
+        if (!stamp.upToDate(resolved.commit(), resolved.dirty(), List.of(binary, shimLibrary))) {
             runBuildStep(language, "cargo build --release (aws-esdk-cpp shim)",
                 buildCommand(cargo), shimDir, true, buildEnvironment);
 
             // 3. Build the server.
             runBuildStep(language, "cargo build --release", buildCommand(cargo), serverDir, false,
                 buildEnvironment);
-            stamp.write(language, built, resolved.dirty());
+            stamp.write(language, resolved.commit(), resolved.dirty());
         }
 
         // 4. Launch: <server>/target/release/esdk-cpp-test-server <port> via the
