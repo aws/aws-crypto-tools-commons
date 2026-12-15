@@ -550,6 +550,20 @@ def run_server_tests(args, jobs, binary, server_cwd, tests_jvm, results_path, cl
     return merged
 
 
+# A pair test's name ends with its two targets, such as "go-v1->rust-v1".
+PAIR_NAME = re.compile(r"\S+-v\d+->\S+-v\d+$")
+
+
+def server_test_id(record):
+    """The JUnit id to run against the mutated server for one per-test record.
+
+    The mutated run has only the target language, so a pair test has only its self pair there,
+    and its invocation numbers differ from the full run's. A pair test runs as its whole template."""
+    if PAIR_NAME.search(record["test"]):
+        return re.sub(r"/\[test-template-invocation:#\d+\]$", "", record["junit_id"])
+    return record["junit_id"]
+
+
 def system_properties(tests_jvm, url, language="rust"):
     """The Tests JVM's testserver.* properties, with only the `language` target, pointed at the mutated server."""
     properties = dict(tests_jvm["system_properties"])
@@ -779,7 +793,7 @@ def main():
     for mutant, tests, _ in to_run:
         if stop_early and local[mutant["id"]]["status"] != "survived":
             continue
-        server_tests = [record["junit_id"] for record in tests if record["source"] == "test-server"]
+        server_tests = list(dict.fromkeys(server_test_id(record) for record in tests if record["source"] == "test-server"))
         if server_tests:
             jobs.append((mutant["id"], server_tests))
     with clock.phase("run test server tests"):
