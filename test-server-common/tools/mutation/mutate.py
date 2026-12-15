@@ -487,39 +487,43 @@ def run_server_tests(args, jobs, binary, server_cwd, tests_jvm, results_path, cl
         one_at_a_time = args.relaunch or args.new_jvm
         server = Server(binary, server_cwd, "%s.server.%d.log" % (results_path, index), env)
         server.start()
-        while remaining:
-            # A mutant can crash the server, such as with a stack overflow. The test that was running
-            # then failed, so that mutant is killed, and the rest get a new server.
-            if server.process.poll() is not None:
-                log("server %d exited with %s; starting it again" % (index, server.process.returncode))
-                server.start()
-            batch = remaining[:1] if one_at_a_time else remaining
-            plan = {
-                "servers": [server.url],
-                "system_properties": system_properties(tests_jvm, server.url, args.target_language),
-                "timeout_seconds": SERVER_TIMEOUT_SECONDS,
-                "stop_at_first_kill": not args.no_stop,
-                "mutants": [{"id": mutant_id, "tests": tests} for mutant_id, tests in batch],
-            }
-            plan_path = "%s.plan.%d.json" % (results_path, index)
-            with open(plan_path, "w") as f:
-                json.dump(plan, f)
-            exit_code = subprocess.run(["java", "-cp", tests_jvm["class_path"],
-                                        "aws.cryptography.testserver.tests.MutantRunner", plan_path, out]).returncode
-            before = len(results)
-            with open(out) as f:
-                for text in f:
-                    record = json.loads(text)
-                    results[record["id"]] = record
-            if len(results) == before:
-                raise RuntimeError("MutantRunner exited %d without a result; see its output" % exit_code)
-            remaining = [job for job in remaining if job[0] not in results]
-            # A timed-out mutant may have left the server looping, so it gets a fresh one.
-            if args.relaunch or exit_code == 3:
-                server.stop()
-                if remaining:
+        # A failed shard still stops its server; a server left running outlives mutate.py.
+        try:
+            while remaining:
+                # A mutant can crash the server, such as with a stack overflow. The test that was running
+                # then failed, so that mutant is killed, and the rest get a new server.
+                if server.process.poll() is not None:
+                    log("server %d exited with %s; starting it again" % (index, server.process.returncode))
                     server.start()
-        server.stop()
+                batch = remaining[:1] if one_at_a_time else remaining
+                plan = {
+                    "servers": [server.url],
+                    "system_properties": system_properties(tests_jvm, server.url, args.target_language),
+                    "timeout_seconds": SERVER_TIMEOUT_SECONDS,
+                    "stop_at_first_kill": not args.no_stop,
+                    "mutants": [{"id": mutant_id, "tests": tests} for mutant_id, tests in batch],
+                }
+                plan_path = "%s.plan.%d.json" % (results_path, index)
+                with open(plan_path, "w") as f:
+                    json.dump(plan, f)
+                exit_code = subprocess.run(["java", "-cp", tests_jvm["class_path"],
+                                            "aws.cryptography.testserver.tests.MutantRunner", plan_path,
+                                            out]).returncode
+                before = len(results)
+                with open(out) as f:
+                    for text in f:
+                        record = json.loads(text)
+                        results[record["id"]] = record
+                if len(results) == before:
+                    raise RuntimeError("MutantRunner exited %d without a result; see its output" % exit_code)
+                remaining = [job for job in remaining if job[0] not in results]
+                # A timed-out mutant may have left the server looping, so it gets a fresh one.
+                if args.relaunch or exit_code == 3:
+                    server.stop()
+                    if remaining:
+                        server.start()
+        finally:
+            server.stop()
         return results
 
     def run_shards(jobs, results_path):

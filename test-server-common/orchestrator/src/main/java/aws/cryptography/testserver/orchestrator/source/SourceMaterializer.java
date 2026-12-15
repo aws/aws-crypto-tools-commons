@@ -311,7 +311,10 @@ public final class SourceMaterializer implements Materializer {
             return TreeResult.failure("git rev-parse --abbrev-ref HEAD failed in working tree "
                 + root + ": " + branch.describeFailure());
         }
-        GitResult status = git(root, "status", "--porcelain");
+        // The launch plans write a .<name>-build-stamp file next to each build. Those files
+        // aren't changes to the tree: counting them would make every run after a build
+        // dirty, so every server would build again.
+        GitResult status = git(root, "status", "--porcelain", "--", ".", ":(exclude,glob)**/.*-build-stamp");
         if (status.failed()) {
             return TreeResult.failure("git status --porcelain failed in working tree "
                 + root + ": " + status.describeFailure());

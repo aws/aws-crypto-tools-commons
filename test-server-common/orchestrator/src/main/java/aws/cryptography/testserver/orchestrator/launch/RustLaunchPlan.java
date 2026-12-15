@@ -8,6 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -86,6 +87,22 @@ public final class RustLaunchPlan implements Launcher {
      */
     static final String COVERAGE_RUSTFLAGS =
         "-C instrument-coverage -Z coverage-options=branch --cfg testserver_coverage";
+
+    /**
+     * The environment of a cargo build: none, or for a coverage run the coverage flags.
+     *
+     * <p>Those flags instrument the build scripts and proc-macros too, and each writes a
+     * profile when it exits, by default into the crate it ran in. A new file there makes
+     * the repository look changed, so every server builds again on the next run. So their
+     * profiles go to {@code workDirectory}, which is not part of any repository.
+     */
+    static Map<String, String> buildEnvironment(boolean coverage, Path workDirectory) {
+        if (!coverage) {
+            return Map.of();
+        }
+        return Map.of("RUSTFLAGS", COVERAGE_RUSTFLAGS,
+            "LLVM_PROFILE_FILE", workDirectory.resolve("build-profiles").resolve("%p-%m.profraw").toString());
+    }
 
     private static final String SERVER_LOG_NAME = "rust-server.log";
 
@@ -178,25 +195,29 @@ public final class RustLaunchPlan implements Launcher {
 
         // 2. Build: cargo build --release in the server directory.
         //    Skipped when the stamp shows this commit's binary is already built.
-        BuildStamp stamp = new BuildStamp(serverDir, product);
-        Path binary = targetDirectory(serverDir).resolve("release").resolve(serverBinaryName);
-        Optional<Path> coverage = Coverage.start(entry, sources, "llvm",
-            Map.of("objects", List.of(binary.toAbsolutePath().normalize().toString())));
-        // Stamp the RUSTFLAGS too, so a binary built without coverage is rebuilt for a coverage run.
-        String built = resolved.commit() == null ? null
-            : resolved.commit() + (coverage.isPresent() ? " RUSTFLAGS=" + COVERAGE_RUSTFLAGS : "");
-        if (!stamp.upToDate(built, resolved.dirty(), List.of(binary))) {
+        //    A coverage build has its own target directory and stamp, so a plain run and a
+        //    coverage run each keep their own binary instead of building over the other's.
+        Path coverageTarget = coverageTargetDirectory(serverDir);
+        Optional<Path> coverage = Coverage.start(entry, sources, "llvm", Map.of("objects", List.of(
+            coverageTarget.resolve("release").resolve(serverBinaryName).toAbsolutePath().normalize().toString())));
+        Path target = coverage.isPresent() ? coverageTarget : targetDirectory(serverDir);
+        Path binary = target.resolve("release").resolve(serverBinaryName);
+        BuildStamp stamp = new BuildStamp(serverDir, coverage.isPresent() ? product + "-coverage" : product);
+        if (!stamp.upToDate(resolved.commit(), resolved.dirty(), List.of(binary))) {
             if (dafnyProject.isPresent()) {
                 transpile(language, dafnyProject.get(), resolved.dirty());
             }
-            runBuildStep(language, "cargo build --release", buildCommand(cargo), serverDir,
-                coverage.isPresent() ? Map.of("RUSTFLAGS", COVERAGE_RUSTFLAGS) : Map.of());
-            stamp.write(language, built, resolved.dirty());
+            Map<String, String> environment = new HashMap<>(buildEnvironment(coverage.isPresent(), workDirectory));
+            if (coverage.isPresent()) {
+                environment.put("CARGO_TARGET_DIR", coverageTarget.toAbsolutePath().normalize().toString());
+            }
+            runBuildStep(language, "cargo build --release", buildCommand(cargo), serverDir, environment);
+            stamp.write(language, resolved.commit(), resolved.dirty());
         }
 
-        // 3. Launch: <server>/target/release/esdk-test-server <port> from the
+        // 3. Launch: <target>/release/esdk-test-server <port> from the
         //    server directory, via the shared probe/spawn/readiness/teardown.
-        ProcessBuilder server = new ProcessBuilder(serverCommand(serverDir, entry.port(), serverBinaryName));
+        ProcessBuilder server = new ProcessBuilder(List.of(binary.toString(), String.valueOf(entry.port())));
         server.directory(serverDir.toFile());
         server.redirectErrorStream(true);
         server.redirectOutput(workDirectory.resolve(SERVER_LOG_NAME).toFile());
@@ -257,12 +278,6 @@ public final class RustLaunchPlan implements Launcher {
         return List.of(cargo, "build", "--release");
     }
 
-    /** {@code <target>/release/esdk-test-server <port>}. */
-    static List<String> serverCommand(Path serverDir, int port, String serverBinaryName) {
-        Path binary = targetDirectory(serverDir).resolve("release").resolve(serverBinaryName);
-        return List.of(binary.toString(), String.valueOf(port));
-    }
-
     /**
      * The cargo target directory: {@code CARGO_TARGET_DIR} when set in the
      * environment (an absolute value is used as-is; a relative one is resolved
@@ -276,6 +291,11 @@ public final class RustLaunchPlan implements Launcher {
             return serverDir.resolve(configured);
         }
         return serverDir.resolve(DEFAULT_TARGET_DIR);
+    }
+
+    /** The cargo target directory of a coverage build: {@code coverage} inside the plain one. */
+    static Path coverageTargetDirectory(Path serverDir) {
+        return targetDirectory(serverDir).resolve("coverage");
     }
 
     // ------------------------------------------------------------------
