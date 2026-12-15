@@ -44,3 +44,6 @@ jobs:
 
       - name: duvet tools
         run: python3 -m unittest discover -s test-server-common/tools -v
+
+      - name: mutation tools
+        run: python3 -m unittest discover -s test-server-common/tools/mutation -v
