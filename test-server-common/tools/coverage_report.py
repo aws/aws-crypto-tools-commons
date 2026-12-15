@@ -378,7 +378,10 @@ def relative_to_root(lcov, meta):
         if line.startswith("SF:"):
             path = line[3:].strip()
             if not os.path.isabs(path):
-                path = os.path.normpath(os.path.join(meta.get("library", root), path))
+                path = os.path.join(meta.get("library", root), path)
+            # root is resolved, so resolve the path too: a repo reached through a symlink, such as
+            # /home -> /local/home, names its files by the unresolved path.
+            path = os.path.realpath(path)
             keep = False
             if path.startswith(markers[0]):
                 line, keep = "SF:" + path[len(markers[0]):] + "\n", True

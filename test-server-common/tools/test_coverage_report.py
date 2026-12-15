@@ -57,5 +57,17 @@ class FillBranchLinesTest(unittest.TestCase):
         self.assertEqual(lcov, report.fill_branch_lines(lcov))
 
 
+class RelativeToRootTest(unittest.TestCase):
+
+    def test_repo_reached_through_a_symlink_keeps_its_files(self):
+        real = Path(tempfile.mkdtemp()).resolve()
+        (real / "src").mkdir()
+        (real / "src" / "A.java").write_text("")
+        link = Path(tempfile.mkdtemp()) / "repo"
+        link.symlink_to(real)
+        lcov = "SF:%s/src/A.java\nDA:3,1\nend_of_record\n" % link
+        self.assertEqual("SF:src/A.java\nDA:3,1\nend_of_record\n", report.relative_to_root(lcov, {"root": str(link)}))
+
+
 if __name__ == "__main__":
     unittest.main()
