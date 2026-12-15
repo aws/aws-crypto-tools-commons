@@ -147,8 +147,7 @@ public final class CppShimLaunchPlan implements Launcher {
         Optional<Path> coverage = Coverage.start(entry, sources, "llvm", Map.of("objects", List.of(
             shimLibrary.toAbsolutePath().normalize().toString(),
             binary.toAbsolutePath().normalize().toString())));
-        Map<String, String> buildEnvironment = coverage.isPresent()
-            ? Map.of("RUSTFLAGS", RustLaunchPlan.COVERAGE_RUSTFLAGS) : Map.of();
+        Map<String, String> buildEnvironment = RustLaunchPlan.buildEnvironment(coverage.isPresent(), workDirectory);
         if (!stamp.upToDate(resolved.commit(), resolved.dirty(), List.of(binary, shimLibrary))) {
             runBuildStep(language, "cargo build --release (aws-esdk-cpp shim)",
                 buildCommand(cargo), shimDir, true, buildEnvironment);

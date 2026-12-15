@@ -87,6 +87,22 @@ public final class RustLaunchPlan implements Launcher {
     static final String COVERAGE_RUSTFLAGS =
         "-C instrument-coverage -Z coverage-options=branch --cfg testserver_coverage";
 
+    /**
+     * The environment of a cargo build: none, or for a coverage run the coverage flags.
+     *
+     * <p>Those flags instrument the build scripts and proc-macros too, and each writes a
+     * profile when it exits, by default into the crate it ran in. A new file there makes
+     * the repository look changed, so every server builds again on the next run. So their
+     * profiles go to {@code workDirectory}, which is not part of any repository.
+     */
+    static Map<String, String> buildEnvironment(boolean coverage, Path workDirectory) {
+        if (!coverage) {
+            return Map.of();
+        }
+        return Map.of("RUSTFLAGS", COVERAGE_RUSTFLAGS,
+            "LLVM_PROFILE_FILE", workDirectory.resolve("build-profiles").resolve("%p-%m.profraw").toString());
+    }
+
     private static final String SERVER_LOG_NAME = "rust-server.log";
 
     /** Cap on the tool output carried in a BUILD failure message. */
@@ -187,7 +203,7 @@ public final class RustLaunchPlan implements Launcher {
                 transpile(language, dafnyProject.get(), resolved.dirty());
             }
             runBuildStep(language, "cargo build --release", buildCommand(cargo), serverDir,
-                coverage.isPresent() ? Map.of("RUSTFLAGS", COVERAGE_RUSTFLAGS) : Map.of());
+                buildEnvironment(coverage.isPresent(), workDirectory));
             stamp.write(language, resolved.commit(), resolved.dirty());
         }
 

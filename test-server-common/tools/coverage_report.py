@@ -44,9 +44,20 @@ def llvm_tools():
 # text whose SF paths are absolute or relative to the build's working tree.
 # relative_to_root() below makes them relative to the library's repository.
 
+def run_data(directory, pattern):
+    """The run's data files that match pattern, then each test's under tests/.
+
+    A per-test run (TESTSERVER_PER_TEST_COVERAGE) saves each test's counts
+    under tests/ and starts the next test from zero, so the run's own files
+    hold only what ran after the last test. Together they hold the whole run.
+    """
+    return (sorted(glob.glob(os.path.join(directory, pattern)))
+            + sorted(glob.glob(os.path.join(directory, "tests", pattern))))
+
+
 def llvm(meta, directory):
     """Rust and anything linking Rust code built with -C instrument-coverage."""
-    profiles = glob.glob(os.path.join(directory, "*.profraw"))
+    profiles = run_data(directory, "*.profraw")
     if not profiles:
         return None
     tools = llvm_tools()
@@ -101,12 +112,12 @@ def jacoco(meta, directory):
     counts. JaCoCo counts a line's covered and missed branches but does not
     say which is which, so the covered ones are listed first.
     """
-    data = os.path.join(directory, "jacoco.exec")
+    data = run_data(directory, "*.exec")
     classes = os.path.join(directory, "classes")
-    if not os.path.exists(data) or not os.path.isdir(classes):
+    if not data or not os.path.isdir(classes):
         return None
     xml_path = os.path.join(directory, "jacoco.xml")
-    run(["java", "-jar", os.environ["TESTSERVER_JACOCO_CLI"], "report", data,
+    run(["java", "-jar", os.environ["TESTSERVER_JACOCO_CLI"], "report", *data,
          "--classfiles", classes, "--xml", xml_path])
     return jacoco_xml_to_lcov(xml_path, meta["sources"])
 
@@ -138,14 +149,18 @@ def coverage_py(meta, directory):
     """Python servers run under coverage.py (PythonLaunchPlan).
 
     Each server process wrote its own .coverage.* data file; the lcov report
-    names files relative to the library directory.
+    names files relative to the library directory. `coverage combine` merges
+    those files into .coverage and deletes them, so a second report reads
+    .coverage.
     """
     directory = os.path.abspath(directory)
-    if not glob.glob(os.path.join(directory, ".coverage.*")):
+    parallel = glob.glob(os.path.join(directory, ".coverage.*"))
+    if not parallel and not os.path.exists(os.path.join(directory, ".coverage")):
         return None
     coverage = [meta["python"], "-m", "coverage"]
     rcfile = "--rcfile=" + os.path.join(directory, "coveragerc")
-    run(coverage + ["combine", rcfile])
+    if parallel:
+        run(coverage + ["combine", rcfile])
     lcov_path = os.path.join(directory, "coverage.lcov")
     run(coverage + ["lcov", rcfile, "-o", lcov_path], cwd=meta["library"])
     with open(lcov_path) as f:
@@ -221,15 +236,17 @@ def gcov(meta, directory):
 def gocover(meta, directory):
     """Go servers built with -cover (GoLaunchPlan).
 
-    The server wrote its counters under gocover/ (GOCOVERDIR) when it exited.
-    covdata turns them into a text profile, which names each file by its
-    import path; meta["modules"] maps each module path to its directory.
+    The server wrote its counters under gocover/ (GOCOVERDIR) when it exited,
+    and a per-test run each test's under tests/<test>.gocover/. covdata turns
+    them into one text profile, which names each file by its import path;
+    meta["modules"] maps each module path to its directory.
     """
-    counters = os.path.join(directory, "gocover")
-    if not glob.glob(os.path.join(counters, "covcounters.*")):
+    counters = [d for d in run_data(directory, "gocover") + run_data(directory, "*.gocover")
+                if glob.glob(os.path.join(d, "covcounters.*"))]
+    if not counters:
         return None
     profile = os.path.join(directory, "gocover.txt")
-    run(["go", "tool", "covdata", "textfmt", "-i=" + counters, "-o", profile])
+    run(["go", "tool", "covdata", "textfmt", "-i=" + ",".join(counters), "-o", profile])
     with open(profile) as f:
         return go_profile_to_lcov(f.read(), meta["modules"])
 
@@ -275,10 +292,11 @@ def go_profile_to_lcov(profile, modules):
 def dotnet_coverage(meta, directory):
     """.NET servers run under dotnet-coverage collect (DotnetLaunchPlan).
 
-    Each server run wrote a .coverage file when it exited; dotnet-coverage
-    merges them into one Cobertura report.
+    Each server run wrote a .coverage file when it exited, and a per-test run
+    one per test under tests/; dotnet-coverage merges them into one Cobertura
+    report.
     """
-    data = sorted(glob.glob(os.path.join(directory, "*.coverage")))
+    data = run_data(directory, "*.coverage")
     if not data:
         return None
     xml_path = os.path.join(directory, "coverage.cobertura.xml")
@@ -378,7 +396,10 @@ def relative_to_root(lcov, meta):
         if line.startswith("SF:"):
             path = line[3:].strip()
             if not os.path.isabs(path):
-                path = os.path.normpath(os.path.join(meta.get("library", root), path))
+                path = os.path.join(meta.get("library", root), path)
+            # root is resolved, so resolve the path too: a repo reached through a symlink, such as
+            # /home -> /local/home, names its files by the unresolved path.
+            path = os.path.realpath(path)
             keep = False
             if path.startswith(markers[0]):
                 line, keep = "SF:" + path[len(markers[0]):] + "\n", True
