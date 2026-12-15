@@ -45,7 +45,7 @@ class GoLaunchPlanTest {
     @Test
     @DisplayName("a coverage build counts the statements of every package of the given modules")
     void coverageBuild() {
-        assertEquals(List.of("go", "build", "-buildvcs=false", "-cover",
+        assertEquals(List.of("go", "build", "-buildvcs=false", "-cover", "-covermode=atomic",
                 "-coverpkg=example.com/lib/...,example.com/server/...", "-o", "esdk-test-server", "."),
             GoLaunchPlan.coverageBuildCommand("go", "esdk-test-server",
                 List.of("example.com/lib", "example.com/server")));

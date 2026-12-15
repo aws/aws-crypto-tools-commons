@@ -176,20 +176,20 @@ public final class GoLaunchPlan implements Launcher {
 
         // 2. Build: go build -o esdk-test-server . in the server directory.
         //    Skipped when the stamp shows this commit's binary is already built.
-        BuildStamp stamp = new BuildStamp(serverDir, product);
         Optional<Path> libraryDir = sources.directoryOf(ComponentId.library(language));
         Map<String, String> modules = coverageModules(serverDir, libraryDir);
         Optional<Path> coverage = Coverage.start(entry, sources, "gocover", Map.of("modules", modules));
+        BuildStamps stamps = BuildStamps.of(serverDir, product, coverage.isPresent());
         List<String> build = coverage.isPresent()
             ? coverageBuildCommand(go, serverBinaryName, modules.keySet())
             : buildCommand(go, serverBinaryName);
-        if (!stamp.upToDate(resolved.commit(), resolved.dirty(),
+        if (!stamps.current().upToDate(resolved.commit(), resolved.dirty(),
                 List.of(serverDir.resolve(serverBinaryName)))) {
             if (dafnyProject.isPresent()) {
                 transpile(language, dafnyProject.get(), resolved.dirty());
             }
             runBuildStep(language, String.join(" ", build), build, serverDir, Map.of());
-            stamp.write(language, resolved.commit(), resolved.dirty());
+            stamps.write(language, resolved.commit(), resolved.dirty());
         }
 
         // 3. Launch: <server>/esdk-test-server <port> from the server directory,
@@ -267,15 +267,16 @@ public final class GoLaunchPlan implements Launcher {
     }
 
     /**
-     * {@code go build -buildvcs=false -cover -coverpkg=<module>/...,... -o
+     * {@code go build -buildvcs=false -cover -covermode=atomic -coverpkg=<module>/...,... -o
      * esdk-test-server .}: counts the statements of every package of
-     * {@code modules}. The server's own module must be one of them, since a
+     * {@code modules}. Atomic counters let the server zero them between tests
+     * for per-test coverage. The server's own module must be one of them, since a
      * binary whose main package is not instrumented writes no counters.
      */
     static List<String> coverageBuildCommand(String go, String serverBinaryName,
             Collection<String> modules) {
         String coverpkg = String.join(",", modules.stream().map(m -> m + "/...").toList());
-        return List.of(go, "build", "-buildvcs=false", "-cover", "-coverpkg=" + coverpkg,
+        return List.of(go, "build", "-buildvcs=false", "-cover", "-covermode=atomic", "-coverpkg=" + coverpkg,
             "-o", serverBinaryName, ".");
     }
 

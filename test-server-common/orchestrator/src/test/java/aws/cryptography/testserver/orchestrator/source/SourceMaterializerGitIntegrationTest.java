@@ -74,6 +74,35 @@ class SourceMaterializerGitIntegrationTest {
             "the resolved directory holds the branch's content, not main's");
     }
 
+    @Test
+    @DisplayName("cloning at a commit hash gets that commit even after its branch moves on")
+    void cloneAtCommitStaysAtThatCommit() throws Exception {
+        Path repo = initRepo(fixtures.resolve("upstream"));
+        commitFile(repo, "dbesdk/test-server/server/marker.txt", "pinned content", "pinned commit");
+        String pinned = gitOutput(repo, "rev-parse", "HEAD");
+        commitFile(repo, "dbesdk/test-server/server/marker.txt", "later content", "later commit");
+
+        var plan = new ResolvedComponentPlan(
+            ComponentId.server("java"),
+            new SourcePlan.Clone(fileUrl(repo), pinned, "dbesdk/test-server/server"),
+            ResolutionReason.CONFIGURATION_ENTRY);
+
+        var materializer = new SourceMaterializer(scratch);
+        var first = assertInstanceOf(MaterializedSources.Success.class,
+            materializer.materialize(List.of(plan)).outcomes().get(0));
+        assertEquals(pinned, first.commit());
+        assertEquals("pinned content",
+            Files.readString(first.directory().resolve("marker.txt")).trim());
+
+        // A second run reuses the clone instead of fetching again.
+        Path buildOutput = first.directory().resolve("build-output.txt");
+        Files.writeString(buildOutput, "built");
+        var second = assertInstanceOf(MaterializedSources.Success.class,
+            materializer.materialize(List.of(plan)).outcomes().get(0));
+        assertEquals(pinned, second.commit());
+        assertTrue(Files.isRegularFile(buildOutput));
+    }
+
     // ------------------------------------------------------------------
     // (b) Nonexistent branch → Failure naming url + branch
     // ------------------------------------------------------------------
@@ -160,6 +189,31 @@ class SourceMaterializerGitIntegrationTest {
             "a freshly committed tree has no uncommitted modifications");
         assertEquals(gitOutput(repo, "rev-parse", "HEAD"), success.commit());
         assertEquals("main", success.reference(), "the checked-out branch is recorded");
+    }
+
+    @Test
+    @DisplayName("a build stamp the launch plans wrote leaves the working tree clean")
+    void buildStampIsNotDirt() throws Exception {
+        Path repo = initRepo(fixtures.resolve("worktree"));
+        commitFile(repo, "esdk/lib.txt", "library", "initial commit");
+        Files.writeString(repo.resolve("esdk/.esdk-build-stamp"), "a commit");
+        Files.writeString(repo.resolve(".esdk-transpile-build-stamp"), "a commit");
+
+        var plan = new ResolvedComponentPlan(
+            ComponentId.library("java"),
+            new SourcePlan.WorkingTree(repo, "esdk"),
+            ResolutionReason.WORKING_TREE);
+        MaterializedSources sources =
+            new SourceMaterializer(scratch).materialize(List.of(plan));
+        var success = assertInstanceOf(MaterializedSources.Success.class,
+            sources.outcomes().get(0));
+        assertEquals(Boolean.FALSE, success.dirty(), "build stamps are not changes to the tree");
+
+        // Any other new file is.
+        Files.writeString(repo.resolve("esdk/new.txt"), "a new file");
+        sources = new SourceMaterializer(scratch).materialize(List.of(plan));
+        success = assertInstanceOf(MaterializedSources.Success.class, sources.outcomes().get(0));
+        assertEquals(Boolean.TRUE, success.dirty(), "a new file is a change to the tree");
     }
 
     @Test

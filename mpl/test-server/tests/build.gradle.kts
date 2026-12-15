@@ -29,6 +29,12 @@ dependencies {
     testImplementation("software.amazon.smithy.java:client-rpcv2-cbor:$smithyJavaVersion")
     testImplementation("software.amazon.smithy.java:client-http:$smithyJavaVersion")
 
+    // --- MockKms: parses the KMS JSON requests it receives -----------------
+    testImplementation("com.fasterxml.jackson.core:jackson-databind:2.17.2")
+
+    // --- MockKmsMatchesRealKmsTest: calls real KMS and MockKms directly ------
+    testImplementation("software.amazon.awssdk:kms:2.59.9")
+
     // --- Test frameworks ----------------------------------------------------
     testImplementation("org.junit.jupiter:junit-jupiter-api:$junitVersion")
     testImplementation("org.junit.jupiter:junit-jupiter-params:$junitVersion")
@@ -42,8 +48,17 @@ tasks.withType<Test>().configureEach {
         "testserver.featureGateLog",
         layout.buildDirectory.file("test-results/feature-gate-log.jsonl").get().asFile.path,
     )
+    // Fuzz writes each random example here when TESTSERVER_FUZZ is set.
+    systemProperty(
+        "testserver.fuzzLog",
+        layout.buildDirectory.file("test-results/fuzz-log.jsonl").get().asFile.path,
+    )
     useJUnitPlatform {
         includeEngines("junit-jupiter")
+        // TESTSERVER_EXCLUDE_TAGS=real-kms leaves out the tests that call real KMS.
+        System.getenv("TESTSERVER_EXCLUDE_TAGS")?.split(",")?.filter { it.isNotBlank() }?.let {
+            excludeTags(*it.toTypedArray())
+        }
     }
     // Pass through the shared runner-emitted runtime configuration
     // (targets/features/featureCatalog/knownBugs/referenceImplementation).

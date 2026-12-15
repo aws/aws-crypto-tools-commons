@@ -1,0 +1,101 @@
+{
+  "about": "Each component, and the code it is in each implementation. A Dafny-built implementation whose mutation results list the lines of the functions they mutated (scope_lines) counts those lines; any other counts the files listed here. feature is the test server feature that tests the component.",
+  "components": [
+    {
+      "id": "aws-kms-keyring",
+      "name": "AWS KMS keyring",
+      "feature": "aws-kms",
+      "spec": "framework/aws-kms/aws-kms-keyring.md",
+      "implementations": [
+        {
+          "lib": "MPL",
+          "lang": "rust",
+          "label": "rust (native)",
+          "files": [
+            "mpl/src/aws_kms/aws_kms_keyring.rs",
+            "mpl/src/aws_kms/user_agent.rs"
+          ],
+          "mutation": [
+            "mutation-results-mpl-aws-kms-keyring"
+          ]
+        },
+        {
+          "lib": "MPL",
+          "lang": "java-native",
+          "label": "java (native)",
+          "missing": "aws-crypto-tools-java has no AWS KMS keyring yet."
+        },
+        {
+          "lib": "MPL",
+          "lang": "go",
+          "files": [
+            "releases/go/mpl/AwsKmsKeyring/",
+            "releases/go/mpl/AwsArnParsing/",
+            "releases/go/mpl/AwsKmsUtils/"
+          ],
+          "mutation": [
+            "mutation-results-mpl-go-aws-kms-keyring"
+          ]
+        },
+        {
+          "lib": "MPL",
+          "lang": "java",
+          "files": [
+            "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/",
+            "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsArnParsing_Compile/",
+            "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/"
+          ],
+          "mutation": [
+            "mutation-results-mpl-java-aws-kms-keyring"
+          ]
+        },
+        {
+          "lib": "MPL",
+          "lang": "net",
+          "unscoped": "The .NET MPL's generated code is one file, ImplementationFromDafny.cs. Its mutation results name the keyring's lines, and none are read yet.",
+          "mutation": [
+            "mutation-results-mpl-net-aws-kms-keyring"
+          ]
+        },
+        {
+          "lib": "MPL",
+          "lang": "python",
+          "files": [
+            "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsKeyring.py",
+            "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsArnParsing.py",
+            "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsUtils.py"
+          ],
+          "mutation": [
+            "mutation-results-mpl-python-aws-kms-keyring"
+          ]
+        },
+        {
+          "lib": "MPL",
+          "lang": "rust-dafny",
+          "mutation": [
+            "mutation-results-mpl-rust-dafny-aws-kms-keyring"
+          ],
+          "unscoped": "The rust-dafny MPL's generated code is one file, implementation_from_dafny.rs. Its mutation results name the keyring's lines, and none are read yet."
+        },
+        {
+          "lib": "ESDK",
+          "lang": "javascript",
+          "files": [
+            "modules/kms-keyring/src/kms_keyring.ts",
+            "modules/kms-keyring/src/arn_parsing.ts",
+            "modules/kms-keyring/src/helpers.ts"
+          ],
+          "noTestServer": "The ESDK for JavaScript has no MPL test server. Its own tests' coverage is shown."
+        },
+        {
+          "lib": "ESDK",
+          "lang": "c",
+          "files": [
+            "aws-encryption-sdk-cpp/source/kms_keyring.cpp"
+          ],
+          "noTestServer": "The ESDK for C has no MPL test server. Its own tests' coverage is shown."
+        }
+      ]
+    }
+  ]
+}

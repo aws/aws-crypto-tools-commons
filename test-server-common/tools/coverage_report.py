@@ -3,13 +3,16 @@
 # SPDX-License-Identifier: Apache-2.0
 """Turn each Language_Server's raw coverage data into lcov for the dashboard.
 
-Usage: coverage_report.py <coverage dir> <out dir>
+Usage:
+  coverage_report.py <coverage dir> <out dir>
+  coverage_report.py --fill-branch-lines <lcov file>
+      Rewrites an LLVM lcov file in place with fill_branch_lines() below.
 
 The orchestrator writes <coverage dir>/<language>/meta.json for each server it
 launched with coverage on (see Coverage.java), and the server writes its raw
 data next to it. For each language this writes:
 
-  <out dir>/<language>.lcov  line coverage, paths relative to the library's repository
+  <out dir>/<language>.lcov  line and branch coverage, paths relative to the library's repository
   <out dir>/<language>.json  {language, repository, commit}
 
 A language whose converter fails or finds no data is reported and skipped;
@@ -19,6 +22,7 @@ coverage never fails the test run.
 import glob
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -40,9 +44,20 @@ def llvm_tools():
 # text whose SF paths are absolute or relative to the build's working tree.
 # relative_to_root() below makes them relative to the library's repository.
 
+def run_data(directory, pattern):
+    """The run's data files that match pattern, then each test's under tests/.
+
+    A per-test run (TESTSERVER_PER_TEST_COVERAGE) saves each test's counts
+    under tests/ and starts the next test from zero, so the run's own files
+    hold only what ran after the last test. Together they hold the whole run.
+    """
+    return (sorted(glob.glob(os.path.join(directory, pattern)))
+            + sorted(glob.glob(os.path.join(directory, "tests", pattern))))
+
+
 def llvm(meta, directory):
     """Rust and anything linking Rust code built with -C instrument-coverage."""
-    profiles = glob.glob(os.path.join(directory, "*.profraw"))
+    profiles = run_data(directory, "*.profraw")
     if not profiles:
         return None
     tools = llvm_tools()
@@ -51,10 +66,41 @@ def llvm(meta, directory):
     objects = [o for o in meta["objects"] if os.path.exists(o)]
     if not objects:
         raise RuntimeError("none of the instrumented objects exist: %s" % meta["objects"])
-    args = [os.path.join(tools, "llvm-cov"), "export", "-format=lcov", "-instr-profile=" + profdata, objects[0]]
+    # Exporting functions crashes llvm-cov 23 on a branch coverage profile,
+    # and the lcov records here use only the lines and branches.
+    args = [os.path.join(tools, "llvm-cov"), "export", "-format=lcov", "-skip-functions",
+            "-instr-profile=" + profdata, objects[0]]
     for extra in objects[1:]:
         args += ["-object", extra]
-    return run(args, capture_output=True, text=True).stdout
+    return fill_branch_lines(run(args, capture_output=True, text=True).stdout)
+
+
+def fill_branch_lines(lcov):
+    """Adds a DA line for each line that has BRDA lines but no DA line.
+
+    rustc writes no line counts inside an `#[async_trait]` method body, only
+    its branch counts (https://github.com/rust-lang/rust/issues/123567). A
+    line with a branch ran as many times as its branch was taken either way,
+    so its DA count is the largest such sum: llvm-cov writes each branch as a
+    pair of BRDA lines, true count then false count. A branch that never ran
+    ("-") counts 0. Lines with no branch in those bodies still have no count.
+    """
+    out, lines, branches = [], set(), {}
+    for line in lcov.splitlines(keepends=True):
+        if line.startswith("SF:"):
+            lines, branches = set(), {}
+        elif line.startswith("DA:"):
+            lines.add(int(line[3:].split(",", 1)[0]))
+        elif line.startswith("BRDA:"):
+            number, _, branch, taken = line[5:].strip().split(",")
+            pairs = branches.setdefault(int(number), {})
+            pair = int(branch) // 2
+            pairs[pair] = pairs.get(pair, 0) + (0 if taken == "-" else int(taken))
+        elif line.startswith("end_of_record"):
+            out.extend("DA:%d,%d\n" % (number, max(pairs.values()))
+                       for number, pairs in sorted(branches.items()) if number not in lines)
+        out.append(line)
+    return "".join(out)
 
 
 def jacoco(meta, directory):
@@ -63,14 +109,15 @@ def jacoco(meta, directory):
     The agent dumped the library classes it saw under classes/, so the report
     reads the exact class files the server ran. A line counts as hit when
     JaCoCo covered at least one of its instructions; JaCoCo keeps no hit
-    counts.
+    counts. JaCoCo counts a line's covered and missed branches but does not
+    say which is which, so the covered ones are listed first.
     """
-    data = os.path.join(directory, "jacoco.exec")
+    data = run_data(directory, "*.exec")
     classes = os.path.join(directory, "classes")
-    if not os.path.exists(data) or not os.path.isdir(classes):
+    if not data or not os.path.isdir(classes):
         return None
     xml_path = os.path.join(directory, "jacoco.xml")
-    run(["java", "-jar", os.environ["TESTSERVER_JACOCO_CLI"], "report", data,
+    run(["java", "-jar", os.environ["TESTSERVER_JACOCO_CLI"], "report", *data,
          "--classfiles", classes, "--xml", xml_path])
     return jacoco_xml_to_lcov(xml_path, meta["sources"])
 
@@ -89,6 +136,11 @@ def jacoco_xml_to_lcov(xml_path, sources):
             out.append("SF:%s\n" % path)
             for line in sourcefile.findall("line"):
                 out.append("DA:%s,%d\n" % (line.get("nr"), 1 if int(line.get("ci")) > 0 else 0))
+            for line in sourcefile.findall("line"):
+                covered, missed = int(line.get("cb", 0)), int(line.get("mb", 0))
+                ran = int(line.get("ci")) > 0
+                taken = [1] * covered + [0 if ran else None] * missed
+                out.extend(brda(int(line.get("nr")), taken))
             out.append("end_of_record\n")
     return "".join(out)
 
@@ -97,14 +149,18 @@ def coverage_py(meta, directory):
     """Python servers run under coverage.py (PythonLaunchPlan).
 
     Each server process wrote its own .coverage.* data file; the lcov report
-    names files relative to the library directory.
+    names files relative to the library directory. `coverage combine` merges
+    those files into .coverage and deletes them, so a second report reads
+    .coverage.
     """
     directory = os.path.abspath(directory)
-    if not glob.glob(os.path.join(directory, ".coverage.*")):
+    parallel = glob.glob(os.path.join(directory, ".coverage.*"))
+    if not parallel and not os.path.exists(os.path.join(directory, ".coverage")):
         return None
     coverage = [meta["python"], "-m", "coverage"]
     rcfile = "--rcfile=" + os.path.join(directory, "coveragerc")
-    run(coverage + ["combine", rcfile])
+    if parallel:
+        run(coverage + ["combine", rcfile])
     lcov_path = os.path.join(directory, "coverage.lcov")
     run(coverage + ["lcov", rcfile, "-o", lcov_path], cwd=meta["library"])
     with open(lcov_path) as f:
@@ -143,10 +199,11 @@ def gcov(meta, directory):
     The server wrote each object's .gcda file under gcda/ followed by the
     object's absolute path (GCOV_PREFIX). gcov reads it beside a copy of the
     object's .gcno file from the build tree. A header's lines are counted in
-    every object that includes it, so their counts are summed.
+    every object that includes it, so their line and branch counts are summed.
     """
     prefix = os.path.join(directory, "gcda")
     counts = {}
+    branches = {}
     # os.walk, not glob: the build tree is test-server/.build, which glob skips.
     found = [os.path.join(parent, name) for parent, _, names in os.walk(prefix)
              for name in names if name.endswith(".gcda")]
@@ -155,7 +212,7 @@ def gcov(meta, directory):
         if not os.path.exists(notes):
             continue
         shutil.copyfile(notes, data[:-len(".gcda")] + ".gcno")
-        out = run(["gcov", "--json-format", "--stdout", data], capture_output=True, text=True,
+        out = run(["gcov", "--branch-probabilities", "--json-format", "--stdout", data], capture_output=True, text=True,
                   cwd=os.path.dirname(data)).stdout
         for line in out.splitlines():
             if not line.startswith("{"):
@@ -164,28 +221,32 @@ def gcov(meta, directory):
             for source in report["files"]:
                 path = os.path.realpath(os.path.join(report["current_working_directory"], source["file"]))
                 hits = counts.setdefault(path, {})
+                taken = branches.setdefault(path, {})
                 for record in source["lines"]:
-                    hits[record["line_number"]] = hits.get(record["line_number"], 0) + record["count"]
-    out = []
-    for path in sorted(counts):
-        out.append("SF:%s\n" % path)
-        out.extend("DA:%d,%d\n" % (number, hits) for number, hits in sorted(counts[path].items()))
-        out.append("end_of_record\n")
-    return "".join(out)
+                    number = record["line_number"]
+                    hits[number] = hits.get(number, 0) + record["count"]
+                    # A throw edge is a C++ exception path, which C code never takes.
+                    edges = [b["count"] for b in record.get("branches", []) if not b.get("throw")]
+                    if edges:
+                        before = taken.get(number, [0] * len(edges))
+                        taken[number] = [a + b for a, b in zip(before, edges)] if len(before) == len(edges) else edges
+    return lines_to_lcov(counts, branches)
 
 
 def gocover(meta, directory):
     """Go servers built with -cover (GoLaunchPlan).
 
-    The server wrote its counters under gocover/ (GOCOVERDIR) when it exited.
-    covdata turns them into a text profile, which names each file by its
-    import path; meta["modules"] maps each module path to its directory.
+    The server wrote its counters under gocover/ (GOCOVERDIR) when it exited,
+    and a per-test run each test's under tests/<test>.gocover/. covdata turns
+    them into one text profile, which names each file by its import path;
+    meta["modules"] maps each module path to its directory.
     """
-    counters = os.path.join(directory, "gocover")
-    if not glob.glob(os.path.join(counters, "covcounters.*")):
+    counters = [d for d in run_data(directory, "gocover") + run_data(directory, "*.gocover")
+                if glob.glob(os.path.join(d, "covcounters.*"))]
+    if not counters:
         return None
     profile = os.path.join(directory, "gocover.txt")
-    run(["go", "tool", "covdata", "textfmt", "-i=" + counters, "-o", profile])
+    run(["go", "tool", "covdata", "textfmt", "-i=" + ",".join(counters), "-o", profile])
     with open(profile) as f:
         return go_profile_to_lcov(f.read(), meta["modules"])
 
@@ -231,10 +292,11 @@ def go_profile_to_lcov(profile, modules):
 def dotnet_coverage(meta, directory):
     """.NET servers run under dotnet-coverage collect (DotnetLaunchPlan).
 
-    Each server run wrote a .coverage file when it exited; dotnet-coverage
-    merges them into one Cobertura report.
+    Each server run wrote a .coverage file when it exited, and a per-test run
+    one per test under tests/; dotnet-coverage merges them into one Cobertura
+    report.
     """
-    data = sorted(glob.glob(os.path.join(directory, "*.coverage")))
+    data = run_data(directory, "*.coverage")
     if not data:
         return None
     xml_path = os.path.join(directory, "coverage.cobertura.xml")
@@ -244,31 +306,53 @@ def dotnet_coverage(meta, directory):
 
 def cobertura_to_lcov(xml_path):
     """lcov from a Cobertura report. A line listed by several classes (a
-    method's compiler-generated classes) keeps the highest count."""
+    method's compiler-generated classes) keeps the highest count.
+
+    A branch line's condition-coverage reads "50% (1/2)": covered of total
+    branches, without saying which, so the covered ones are listed first.
+    """
     import xml.etree.ElementTree as ElementTree
     root = ElementTree.parse(xml_path).getroot()
     bases = [source.text for source in root.iter("source") if source.text]
     counts = {}
+    branches = {}
     for cls in root.iter("class"):
         path = cls.get("filename")
         if not os.path.isabs(path):
             path = next((os.path.join(base, path) for base in bases
                          if os.path.exists(os.path.join(base, path))), path)
         hits = counts.setdefault(path, {})
+        taken = branches.setdefault(path, {})
         for line in cls.iter("line"):
             number = int(line.get("number"))
             hits[number] = max(hits.get(number, 0), int(line.get("hits")))
-    return lines_to_lcov(counts)
+            match = re.search(r"\((\d+)/(\d+)\)", line.get("condition-coverage", ""))
+            if line.get("branch", "").lower() == "true" and match:
+                covered, total = int(match.group(1)), int(match.group(2))
+                if covered >= sum(1 for t in taken.get(number, []) if t):
+                    ran = int(line.get("hits")) > 0
+                    taken[number] = [1] * covered + [0 if ran else None] * (total - covered)
+    return lines_to_lcov(counts, branches)
 
 
-def lines_to_lcov(counts):
-    """lcov from {path: {line number: hits}}."""
+def brda(number, taken):
+    """lcov BRDA lines for one source line's branches, each taken N times or
+    None when the line never ran."""
+    return ["BRDA:%d,0,%d,%s\n" % (number, i, "-" if t is None else t) for i, t in enumerate(taken)]
+
+
+def lines_to_lcov(counts, branches=None):
+    """lcov from {path: {line number: hits}} and {path: {line number: [branch taken counts]}}."""
+    branches = branches or {}
     out = []
     for path in sorted(counts):
         if not counts[path]:
             continue
         out.append("SF:%s\n" % path)
         out.extend("DA:%d,%d\n" % (number, hits) for number, hits in sorted(counts[path].items()))
+        for number, taken in sorted(branches.get(path, {}).items()):
+            ran = counts[path].get(number, 0) > 0
+            out.extend(brda(number, [t if ran else None for t in taken]))
         out.append("end_of_record\n")
     return "".join(out)
 
@@ -312,7 +396,10 @@ def relative_to_root(lcov, meta):
         if line.startswith("SF:"):
             path = line[3:].strip()
             if not os.path.isabs(path):
-                path = os.path.normpath(os.path.join(meta.get("library", root), path))
+                path = os.path.join(meta.get("library", root), path)
+            # root is resolved, so resolve the path too: a repo reached through a symlink, such as
+            # /home -> /local/home, names its files by the unresolved path.
+            path = os.path.realpath(path)
             keep = False
             if path.startswith(markers[0]):
                 line, keep = "SF:" + path[len(markers[0]):] + "\n", True
@@ -326,6 +413,12 @@ def relative_to_root(lcov, meta):
 
 
 def main():
+    if sys.argv[1] == "--fill-branch-lines":
+        with open(sys.argv[2]) as f:
+            lcov = fill_branch_lines(f.read())
+        with open(sys.argv[2], "w") as f:
+            f.write(lcov)
+        return
     coverage_dir, out_dir = sys.argv[1], sys.argv[2]
     os.makedirs(out_dir, exist_ok=True)
     for meta_path in sorted(glob.glob(os.path.join(coverage_dir, "*", "meta.json"))):
