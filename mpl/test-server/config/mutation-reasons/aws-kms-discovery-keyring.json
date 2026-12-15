@@ -523,7 +523,7 @@
       "reasons": [
         {
           "title": "The test server never calls this method",
-          "why": "The server builds the keyring with set_discovery_filter and set_grant_tokens, and never reads its settings back.",
+          "why": "The server builds the keyring and its discovery filter with the set_ methods, and never reads their settings back.",
           "mutants": [
             {
               "file": "mpl/src/aws_kms/aws_kms_discovery_keyring.rs",
@@ -536,6 +536,12 @@
               "line": 231,
               "change": "skip the call to get_or_insert_with",
               "method": "grant_tokens"
+            },
+            {
+              "file": "mpl/src/aws_kms/discovery_filter.rs",
+              "line": 66,
+              "change": "skip the call to get_or_insert_with",
+              "method": "account_ids"
             }
           ]
         }
