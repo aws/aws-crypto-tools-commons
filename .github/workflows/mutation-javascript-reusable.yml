@@ -1,0 +1,185 @@
+# Mutation testing of a JavaScript or TypeScript module with the module's own tests,
+# callable by the JavaScript library repositories.
+#
+# A mutant is a small change to the library, such as `<` turned into `<=`.
+# StrykerJS runs the module's tests with each mutant on.
+# The module's stryker.config.json says which files it mutates and how it runs the tests,
+# and its json reporter must write reports/mutation/mutation.json.
+#
+# A pull request keeps only the mutants on the lines it changes,
+# and the job fails if one of them survives or no test runs its line.
+# Any other event, or `full`, keeps every mutant and only reports.
+# It uploads mutation-results-<library>-javascript-<component> (results.json, from stryker.py)
+# for the dashboard's Mutation testing page.
+
+name: JavaScript mutation testing
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: Runner label.
+        type: string
+        default: ubuntu-latest
+      library:
+        description: esdk, mpl, dbesdk or prim.
+        type: string
+        required: true
+      component:
+        description: The component these mutants belong to, for example aws-kms-keyring. It names the results.
+        type: string
+        required: true
+      directory:
+        description: The module directory that Stryker runs in, relative to the repository.
+        type: string
+        required: true
+      files:
+        description: The files that Stryker mutates, comma-separated and relative to the repository.
+        type: string
+        required: true
+      build:
+        description: The command that builds what the module's tests import, run from the repository root.
+        type: string
+        default: npm run build
+      node-version:
+        description: The Node.js version that runs the tests.
+        type: string
+        default: "22.x"
+      commons-ref:
+        description: The aws-crypto-tools-commons ref whose tools run, unless a Test-Server-Override line names another.
+        type: string
+        default: main
+      full:
+        description: Keep every mutant on a pull request too, and only report.
+        type: boolean
+        default: false
+
+jobs:
+  mutation:
+    name: ${{ inputs.library }} ${{ inputs.component }} JavaScript mutation testing
+    runs-on: ${{ inputs.runner }}
+    permissions:
+      contents: read
+      # The resolve script reads this pull request's Test-Server-Override lines.
+      pull-requests: read
+    env:
+      RESULTS_NAME: mutation-results-${{ inputs.library }}-javascript-${{ inputs.component }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: library
+          fetch-depth: 0
+
+      - name: Check out the resolve script
+        uses: actions/checkout@v6
+        with:
+          repository: aws/aws-crypto-tools-commons
+          ref: ${{ inputs.commons-ref }}
+          sparse-checkout: .github/scripts
+          path: resolve
+
+      - name: Resolve the commons ref, Test-Server-Override lines included
+        id: refs
+        env:
+          REPOSITORY: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          EVENT_BODY: ${{ github.event.pull_request.body }}
+          INPUT_COMMONS_REF: ${{ inputs.commons-ref }}
+          GH_TOKEN: ${{ github.token }}
+        run: resolve/.github/scripts/resolve-test-server-refs.sh resolve
+
+      - uses: actions/checkout@v6
+        with:
+          repository: aws/aws-crypto-tools-commons
+          ref: ${{ steps.refs.outputs.commons_ref }}
+          sparse-checkout: test-server-common/tools/mutation
+          path: commons
+
+      - name: Keep every mutant
+        if: github.event_name != 'pull_request' || inputs.full
+        run: |
+          echo "SCOPE=full" >> "$GITHUB_ENV"
+          echo "MUTATE=true" >> "$GITHUB_ENV"
+
+      - name: Keep only the mutants on the lines this pull request changes
+        if: github.event_name == 'pull_request' && !inputs.full
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          FILES: ${{ inputs.files }}
+        run: |
+          set -euo pipefail
+          lines="$RUNNER_TEMP/lines.json"
+          IFS=, read -ra files <<< "$FILES"
+          globs=()
+          for file in "${files[@]}"; do globs+=(--glob "$file"); done
+          python3 commons/test-server-common/tools/mutation/results.py changed-lines \
+            --repo library --base "$BASE" --out "$lines" "${globs[@]}"
+          echo "SCOPE=changed" >> "$GITHUB_ENV"
+          echo "LINES=$lines" >> "$GITHUB_ENV"
+          if [ "$(jq length "$lines")" = 0 ]; then
+            echo "This pull request changes none of $FILES." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "MUTATE=false" >> "$GITHUB_ENV"
+          else
+            echo "MUTATE=true" >> "$GITHUB_ENV"
+          fi
+
+      - name: Set up Node.js
+        if: env.MUTATE == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ inputs.node-version }}
+          cache: npm
+          cache-dependency-path: library/package-lock.json
+
+      - name: Install dependencies
+        if: env.MUTATE == 'true'
+        working-directory: library
+        run: npm ci
+
+      - name: Build
+        if: env.MUTATE == 'true'
+        working-directory: library
+        env:
+          BUILD: ${{ inputs.build }}
+        run: bash -c "$BUILD"
+
+      - name: Run the mutants
+        if: env.MUTATE == 'true'
+        working-directory: library/${{ inputs.directory }}
+        run: |
+          start=$SECONDS
+          npx stryker run
+          echo "MUTATION_SECONDS=$((SECONDS - start))" >> "$GITHUB_ENV"
+
+      - name: Write the mutation results
+        working-directory: library
+        env:
+          DIRECTORY: ${{ inputs.directory }}
+          LIBRARY_NAME: ${{ inputs.library }}
+        run: |
+          mkdir -p ../results
+          args=()
+          if [ -n "${LINES:-}" ]; then args+=(--lines "$LINES"); fi
+          python3 ../commons/test-server-common/tools/mutation/stryker.py convert \
+            "$DIRECTORY/reports/mutation/mutation.json" --root "$DIRECTORY" --out ../results/results.json \
+            --repository "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --language javascript --library "$LIBRARY_NAME" \
+            --scope "$SCOPE" --seconds "${MUTATION_SECONDS:-0}" "${args[@]}"
+
+      - name: Report the mutants
+        if: env.SCOPE == 'full'
+        run: python3 commons/test-server-common/tools/mutation/results.py check results/results.json
+
+      - name: Fail if a mutant on a changed line is not caught
+        if: env.SCOPE == 'changed'
+        run: python3 commons/test-server-common/tools/mutation/results.py check results/results.json --fail
+
+      - name: Upload the mutation results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.RESULTS_NAME }}
+          path: results/results.json
+          if-no-files-found: error
