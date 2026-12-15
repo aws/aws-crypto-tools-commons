@@ -51,6 +51,17 @@ final class Keyring {
         return out;
     }
 
+    /**
+     * OnDecrypt, which must succeed and return materials with {@code dataKey}.
+     * Unlike {@link #onDecrypt}, it returns a check, so a test can name the known bug that breaks it after it.
+     */
+    FailureCheck onDecryptGetsDataKey(DecryptionMaterials materials, List<EncryptedDataKey> encryptedDataKeys,
+            byte[] dataKey) {
+        return FailureCheck.runExpectingSuccess(mpl, () ->
+            assertArrayEquals(dataKey, bytes(onDecrypt(materials, encryptedDataKeys).getPlaintextDataKey()),
+                "the decryption materials must hold this plaintext data key"));
+    }
+
     /** OnEncrypt, which must fail with any error. */
     FailureCheck onEncryptFails(EncryptionMaterials materials) {
         return onEncryptFailsWith(materials, null);
