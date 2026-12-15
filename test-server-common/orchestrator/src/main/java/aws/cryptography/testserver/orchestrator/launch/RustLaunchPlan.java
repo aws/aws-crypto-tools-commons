@@ -8,7 +8,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -195,24 +194,17 @@ public final class RustLaunchPlan implements Launcher {
 
         // 2. Build: cargo build --release in the server directory.
         //    Skipped when the stamp shows this commit's binary is already built.
-        //    A coverage build has its own target directory and stamp, so a plain run and a
-        //    coverage run each keep their own binary instead of building over the other's.
-        Path coverageTarget = coverageTargetDirectory(serverDir);
-        Optional<Path> coverage = Coverage.start(entry, sources, "llvm", Map.of("objects", List.of(
-            coverageTarget.resolve("release").resolve(serverBinaryName).toAbsolutePath().normalize().toString())));
-        Path target = coverage.isPresent() ? coverageTarget : targetDirectory(serverDir);
-        Path binary = target.resolve("release").resolve(serverBinaryName);
-        BuildStamp stamp = new BuildStamp(serverDir, coverage.isPresent() ? product + "-coverage" : product);
-        if (!stamp.upToDate(resolved.commit(), resolved.dirty(), List.of(binary))) {
+        Path binary = targetDirectory(serverDir).resolve("release").resolve(serverBinaryName);
+        Optional<Path> coverage = Coverage.start(entry, sources, "llvm",
+            Map.of("objects", List.of(binary.toAbsolutePath().normalize().toString())));
+        BuildStamps stamps = BuildStamps.of(serverDir, product, coverage.isPresent());
+        if (!stamps.current().upToDate(resolved.commit(), resolved.dirty(), List.of(binary))) {
             if (dafnyProject.isPresent()) {
                 transpile(language, dafnyProject.get(), resolved.dirty());
             }
-            Map<String, String> environment = new HashMap<>(buildEnvironment(coverage.isPresent(), workDirectory));
-            if (coverage.isPresent()) {
-                environment.put("CARGO_TARGET_DIR", coverageTarget.toAbsolutePath().normalize().toString());
-            }
-            runBuildStep(language, "cargo build --release", buildCommand(cargo), serverDir, environment);
-            stamp.write(language, resolved.commit(), resolved.dirty());
+            runBuildStep(language, "cargo build --release", buildCommand(cargo), serverDir,
+                buildEnvironment(coverage.isPresent(), workDirectory));
+            stamps.write(language, resolved.commit(), resolved.dirty());
         }
 
         // 3. Launch: <target>/release/esdk-test-server <port> from the
@@ -291,11 +283,6 @@ public final class RustLaunchPlan implements Launcher {
             return serverDir.resolve(configured);
         }
         return serverDir.resolve(DEFAULT_TARGET_DIR);
-    }
-
-    /** The cargo target directory of a coverage build: {@code coverage} inside the plain one. */
-    static Path coverageTargetDirectory(Path serverDir) {
-        return targetDirectory(serverDir).resolve("coverage");
     }
 
     // ------------------------------------------------------------------
