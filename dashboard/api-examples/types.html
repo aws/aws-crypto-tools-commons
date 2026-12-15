@@ -115,6 +115,8 @@
 // or when no run has the part, it uses the copy committed next to this page instead.
 //   types-rust.json    api-examples-types.yml: every Rust API and option, and what each held type needs. Rust's
 //                      rows are compiled, and some are run.
+//   types-java.json    api-examples-types.yml: the same for the native Java APIs. They are compiled, and some
+//                      are run, like Rust's.
 //   types-others.json  api-examples-shipped.yml: the same for the released Java, Python, .NET, Go and JS
 //                      libraries, written from their signatures and not compiled.
 //   usage.json         api-examples-usage.yml: how public customer code calls each option.
@@ -123,8 +125,10 @@
 // An option's key is the same in every language: library, API and Smithy member, like mpl|raw-aes-keyring|wrappingKey.
 // A row is {type, calls, code, kind}. calls counts the calls in the code, or is null when no fix was found.
 // A Rust row also has trial (its line in rust_trials.rs), test (its line in rust_runs.rs) and run (what the test found).
+// A native Java row has the same, in java_trials.java and java_runs.java.
 const PARTS = {
   rust: { file: "types-rust.json", workflow: "api-examples-types.yml", artifact: "api-types-rust" },
+  java: { file: "types-java.json", workflow: "api-examples-types.yml", artifact: "api-types-java" },
   others: { file: "types-others.json", workflow: "api-examples-shipped.yml", artifact: "api-types-others" },
   // A pull request runs the customer search with one page per search, so only full runs count.
   usage: { file: "usage.json", workflow: "api-examples-usage.yml", artifact: "api-examples-usage", events: ["schedule", "workflow_dispatch"] },
@@ -135,7 +139,7 @@ const libId = name => (LIBS.find(x => x[0] === name) || [, ""])[1];
 const libName = id => (LIBS.find(x => x[1] === id) || [""])[0];
 const GROUPS = ["Keyrings", "CMMs", "Key stores", "Caches", "Branch key ID suppliers", "Client"];
 // Each language's test server name, which the page shows, and its id in the data files.
-const LANGS = [["rust", "rust"], ["java", "java"], ["python", "python"], ["net", "dotnet"], ["go", "go"], ["javascript", "javascript"]];
+const LANGS = [["rust", "rust"], ["java", "java"], ["java-native", "java-native"], ["python", "python"], ["net", "dotnet"], ["go", "go"], ["javascript", "javascript"]];
 const KINDS = ["bytes", "text", "pairs", "base64 text", "hex text", "file / stream", "map", "list", "number", "Duration",
   "the type itself", "what builds it", "your config", "other"];
 // Rust kinds under the comparison's rows. Optional values have no row, because the other languages take null instead.
@@ -153,33 +157,37 @@ const COMMONS = "https://github.com/" + COMMONS_REPO;
 // CI runs and links come from this branch of commons. Open the page with ?ref=<branch> to use a branch other than main.
 const QUERY = new URLSearchParams(location.search);
 const REF = QUERY.get("ref") || "main";
-const RUST_REPO = "aws/aws-crypto-tools-rust";
+const RUST_REPO = "aws/aws-crypto-tools-rust", JAVA_REPO = "aws/aws-crypto-tools-java";
+// The repo whose pull requests have their own API, for each part that reads it.
+const PR_REPOS = { rust: RUST_REPO, java: JAVA_REPO };
 // SOURCE is the pull request from ?pr=, or else the PR box that every check page shares (loader.js's readSource).
-// Checks.parsePR reads it. PR is the aws-crypto-tools-rust pull request whose API the page shows, at its head
-// commit, from its own CI's api-types-rust artifact. A commons PR shows the Rust PR that its Test-Server-Override
-// line names. Any other PR has no Rust API, so the page shows main and NO_RUST says so in the bar.
+// Checks.parsePR reads it. PRS has, for the rust and java parts, the aws-crypto-tools-rust or aws-crypto-tools-java
+// pull request whose API the page shows, at its head commit, from its own CI's api-types-rust or api-types-java
+// artifact. A commons PR shows the Rust and Java PRs that its Test-Server-Override line names. Any other PR has no
+// Rust or Java API, so the page shows main and NO_API says so in the bar.
 // ?api=mpl|aws-kms-keyring opens one API.
 const SOURCE = (QUERY.get("pr") || readSource()).trim();
-let PR = null, NO_RUST = false;
-async function findRustPr() {
+const PRS = {};
+let NO_API = false;
+async function findPrs() {
   const want = Checks.parsePR(SOURCE);
   if (!want) return;
-  if (want.repo === RUST_REPO) {
-    PR = want;
-    return;
-  }
+  for (const [part, repo] of Object.entries(PR_REPOS)) if (want.repo === repo) PRS[part] = want;
   if (want.repo === COMMONS_REPO && token()) {
     try {
-      const named = (await Checks.prsFor(SOURCE)).find(p => p.repo === RUST_REPO);
-      if (named) PR = { repo: named.repo, n: named.n };
+      const named = await Checks.prsFor(SOURCE);
+      for (const [part, repo] of Object.entries(PR_REPOS)) {
+        const found = named.find(p => p.repo === repo);
+        if (found) PRS[part] = { repo: found.repo, n: found.n };
+      }
     } catch (err) {
       console.warn(`${SOURCE}: ${err.message}`);
     }
   }
-  NO_RUST = !PR;
+  NO_API = !Object.keys(PRS).length;
 }
 const OPEN_API = QUERY.get("api");
-let rust = null, others = null, usage = null, expectations = { rules: {} }, proposals = null;
+let rust = null, java = null, others = null, usage = null, expectations = { rules: {} }, proposals = null;
 const sources = {}, files = {};  // each part's CI run, and the files in its artifact
 let catalog = {}, optionIndex = {};  // library -> APIs, and option key -> {api, option}
 // lib is "" for all libraries. ?lang= opens a language by its test server name, like net.
@@ -245,8 +253,8 @@ async function entryText(buf, e) {
 async function fromCi(part, pr) {
   let repo = COMMONS_REPO, runs;
   if (pr) {
-    repo = PR.repo;
-    const head = (await (await gh(`repos/${repo}/pulls/${PR.n}`)).json()).head.sha;
+    repo = pr.repo;
+    const head = (await (await gh(`repos/${repo}/pulls/${pr.n}`)).json()).head.sha;
     runs = (await (await gh(`repos/${repo}/actions/runs?head_sha=${head}&per_page=50`)).json()).workflow_runs;
   } else {
     runs = (await (await gh(`repos/${COMMONS_REPO}/actions/workflows/${part.workflow}/runs?branch=`
@@ -272,10 +280,11 @@ async function loadPart(name) {
   if (token()) {
     try {
       // A pull request's API, or main's when its CI has not read it yet.
-      const found = (part === PARTS.rust && PR && await fromCi(part, PR)) || await fromCi(part, null);
+      const pr = PRS[name];
+      const found = (pr && await fromCi(part, pr)) || await fromCi(part, null);
       if (found && found.entries[part.file]) {
         sources[name] = { url: found.run.html_url, at: found.run.created_at, number: found.run.run_number,
-          pr: found.run.repository && found.run.repository.full_name === RUST_REPO };
+          pr: !!(pr && found.run.repository && found.run.repository.full_name === pr.repo) };
         files[name] = found.entries;
         return JSON.parse(found.entries[part.file]);
       }
@@ -315,6 +324,15 @@ function buildCatalog() {
       optionIndex[o.key].option.takes.rust = o.takes;
     }
   }
+  for (const a of (java && java.apis) || []) {
+    const entry = apiOf(a);
+    entry.calls["java-native"] = a.call;
+    for (const o of a.options) {
+      const opt = optionOf(entry, o.key, o.key.split("|")[2]);
+      opt.names["java-native"] = o.name;
+      opt.takes["java-native"] = o.takes;
+    }
+  }
   for (const a of (others && others.apis) || []) {
     const entry = apiOf(a);
     for (const o of a.options) {
@@ -334,11 +352,13 @@ const optionName = (key, l) => { const o = optionIndex[key].option; return (l &&
 const proposalOf = key => ((proposals || {}).options || {})[(optionIndex[key] || { option: {} }).option.rustKey];
 const proposalFor = (key, l) => ((proposalOf(key) || {}).languages || {})[l];
 const hasProposal = key => Object.keys((proposalOf(key) || {}).languages || {}).length > 0;
-const rawRows = (key, l) => (l === "rust" ? ((rust || {}).rows || {})[key] : (((others || {}).rows || {})[key] || {})[l]) || [];
+const rawRows = (key, l) => (l === "rust" ? ((rust || {}).rows || {})[key] : l === "java-native" ? ((java || {}).rows || {})[key]
+  : (((others || {}).rows || {})[key] || {})[l]) || [];
 const rowsOf = (key, l) => (proposed.has(key) && proposalFor(key, l) ? proposalFor(key, l).rows : rawRows(key, l));
 const kindOf = (row, l) => l === "rust" ? RUST_KIND[row.kind] : row.kind;
 const takesOf = (key, l) => optionIndex[key].option.takes[l];
-const aboutOf = (l, type) => ((l === "rust" ? (rust || {}).about : ((others || {}).about || {})[l]) || {})[type];
+const aboutOf = (l, type) => ((l === "rust" ? (rust || {}).about : l === "java-native" ? (java || {}).about
+  : ((others || {}).about || {})[l]) || {})[type];
 
 // A rule from expectations.json, checked against one row: ok is false when the row takes a refused kind as is.
 function expected(key, row) {
@@ -600,7 +620,7 @@ const callNames = fix => [...(fix || "").matchAll(/(?<!new )\b([A-Za-z_]\w*)\s*\
 // Why a type sits where it does, in words.
 function levelText(row, l) {
   if (row.calls === null || row.calls === undefined) {
-    return l === "rust" ? "No fix found: none of the fixes the page tries compiles." : "No fix found: no conversion in the list reaches a type it takes.";
+    return COMPILED[l] ? "No fix found: none of the fixes the page tries compiles." : "No fix found: no conversion in the list reaches a type it takes.";
   }
   const fix = row.fix || "";
   if (row.calls === 0) {
@@ -631,13 +651,22 @@ function formatCall(code) {
   return parts.length < 2 ? code : parts[0] + parts.slice(1).map(p => "\n    " + p).join("");
 }
 
+// The languages whose rows CI compiles and runs: the part their data is in, the repo and compiler it names, and
+// the line that ends a test in its runs file.
+const COMPILED = {
+  rust: { part: "rust", data: () => rust, repo: RUST_REPO, commit: d => d.rust_commit, tool: d => `rustc ${d.rustc}`,
+    trials: "rust_trials.rs", runs: "rust_runs.rs", end: "}" },
+  "java-native": { part: "java", data: () => java, repo: JAVA_REPO, commit: d => d.java_commit, tool: d => `javac ${d.javac}`,
+    trials: "java_trials.java", runs: "java_runs.java", end: "  }" },
+};
+
 // The code a CI artifact compiled or ran, for a line of one of its files, or null for the committed copy.
-function artifactCode(file, line, whole) {
-  const text = (files.rust || {})[file];
+function artifactCode(c, file, line, whole) {
+  const text = (files[c.part] || {})[file];
   if (!text) return null;
   const lines = text.split("\n");
   if (!whole) return lines[line - 1];
-  const end = lines.indexOf("}", line - 1);
+  const end = lines.indexOf(c.end, line - 1);
   return lines.slice(line - 1, end + 1).join("\n");
 }
 
@@ -647,29 +676,31 @@ function chipHtml(view) {
   const a = optionIndex[key].api;
   const example = l === "rust" ? ((rust || {}).examples || {})[type] : null;
   const call = row.calls === null || row.calls === undefined ? "// No fix in the list works."
-    : l === "rust" ? formatCall((a.calls.rust || "") + row.code) : row.code;
+    : l === "rust" ? formatCall((a.calls.rust || "") + row.code) : l === "java-native" ? (a.calls[l] || "") + row.code : row.code;
   const have = example ? `// You have:\n${example}\n\n// You write:\n` : `// You have x: ${type}\n`;
   const checks = [];
+  const c = COMPILED[l];
   if (row.proposed) {
     const checked = l === "rust" ? "Compiled against a model of it, not run" : "Not compiled";
     checks.push(`✏️ Proposed: <code>${esc(proposalFor(key, l).signature)}</code>. ${checked}. Today: ${LEVEL[level(row.today)]}.`);
-  } else if (l === "rust") {
-    const run = sources.rust;
+  } else if (c) {
+    const d = c.data(), run = sources[c.part];
     const where = run ? `in <a href="${esc(run.url)}" target="_blank">CI run ${run.number}</a>, ${ago(run.at)}` : "in the committed copy";
     if (row.trial) {
-      const compiled = artifactCode("rust_trials.rs", row.trial);
+      const compiled = artifactCode(c, c.trials, row.trial);
       checks.push(compiled ? `✅ Compiled ${where}. <details><summary>The code</summary><pre>${esc(compiled)}</pre></details>`
-        : `✅ Compiled ${where}. <a href="${blob(rust.files.trials, row.trial)}" target="_blank">See the code it compiled ↗</a>`);
+        : `✅ Compiled ${where}. <a href="${blob(d.files.trials, row.trial)}" target="_blank">See the code it compiled ↗</a>`);
     } else {
       checks.push(`❌ No fix in the list compiled ${where}.`);
     }
     if (row.run) {
-      const test = artifactCode("rust_runs.rs", row.test, true);
+      const test = artifactCode(c, c.runs, row.test, true);
       checks.push(`${esc(runText(row.run))} ${test ? `<details><summary>The test</summary><pre>${esc(test)}</pre></details>`
-        : `<a href="${blob(rust.files.runs, row.test)}" target="_blank">See the test ↗</a>`}`);
+        : `<a href="${blob(d.files.runs, row.test)}" target="_blank">See the test ↗</a>`}`);
     }
-    checks.push(`aws-crypto-tools-rust <a href="https://github.com/aws/aws-crypto-tools-rust/tree/${rust.rust_commit}" target="_blank">`
-      + `${rust.rust_commit.slice(0, 7)}</a>, rustc ${esc(rust.rustc)}. <a href="${workflowLink(PARTS.rust.workflow)}" target="_blank">CI runs it every day ↗</a>`);
+    const commit = c.commit(d);
+    checks.push(`${c.repo.split("/")[1]} <a href="https://github.com/${c.repo}/tree/${commit}" target="_blank">`
+      + `${commit.slice(0, 7)}</a>, ${esc(c.tool(d))}. <a href="${workflowLink(PARTS[c.part].workflow)}" target="_blank">CI runs it every day ↗</a>`);
   } else {
     checks.push("⚙ Written from the release's signature. Not compiled or run.");
   }
@@ -780,13 +811,15 @@ function howHtml() {
     + `<li><b>Rust.</b> <a href="${workflowLink(PARTS.rust.workflow)}" target="_blank">API examples types</a> checks out aws-crypto-tools-rust main. `
     + `${file(t + "rust_api.py")} reads every keyring, CMM, key store, cache and client, and each setter, from rustdoc. `
     + `${file(t + "compile_rust_types.py")} writes one small function for each setter, type and fix, like <code>x.as_bytes()</code>. The Rust compiler says which ones compile, and each cell is the fix with the fewest calls. It runs some of them too. ${from("rust")}</li>`
+    + `<li><b>Native Java.</b> The same workflow checks out aws-crypto-tools-java main. ${file(t + "java_api.py")} reads every keyring, CMM and client, and each setter, from the library's apiSurface task. `
+    + `${file(t + "compile_java_types.py")} writes one small method for each setter, type and fix, and javac says which ones compile. It runs some of them too. ${from("java")}</li>`
     + `<li><b>Other languages.</b> <a href="${workflowLink(PARTS.others.workflow)}" target="_blank">API examples (shipped)</a> reads each released Java, Python, .NET, Go and JS library. `
     + `${file(t + "other_languages.py")} writes each call from its signatures. These are not compiled. ${from("others")}</li>`
     + `<li><b>Customers.</b> <a href="${workflowLink(PARTS.usage.workflow)}" target="_blank">API examples usage</a> searches public GitHub code with ${file("api-examples/usage_search.py")} and keeps every call it finds. ${from("usage")}</li>`
     + `<li><b>Types lists.</b> ${file(t + "rust-types.json")} lists the Rust types that 174 popular crates hand out. ${file(t + "other_languages.py")} lists the other languages' types. People update these by hand.</li>`
     + `<li><b>Rules.</b> A person writes ${file("dashboard/api-examples/expectations.json")}, like "a wrapping key takes no text".</li>`
     + `<li><b>Proposals.</b> The api-signature-proposals skill, an AI agent, writes new signatures. ${file(t + "check_proposals.py")} compiles them. Open the result with Load proposals.</li></ol>`
-    + `<h3>When the library changes</h3><p class="dim">A new keyring or setter on Rust main shows up on the next daily run, with every type. A new release of another language shows up the same way.</p>`
+    + `<h3>When the library changes</h3><p class="dim">A new keyring or setter on Rust or Java main shows up on the next daily run, with every type. A new release of another language shows up the same way.</p>`
     + `<h3>The data</h3><p class="dim" id="notes">${esc(notes())}</p>`;
 }
 
@@ -858,7 +891,7 @@ function showApi(l, id) {
 
 // How each part's data was made, from the parts themselves. The How it's made pane shows it.
 function notes() {
-  const parts = [(rust || {}).note, (others || {}).note];
+  const parts = [(rust || {}).note, (java || {}).note, (others || {}).note];
   if (usage) parts.push(`Customers: GitHub code search on ${usage.generated_at}, ${Object.values(usage.languages).reduce((n, l) => n + l.calls, 0)} calls. `
     + `Skipped: ${usage.search ? usage.search.skipped.join("; ") : "AWS repos and forks"}. ${usage.search ? usage.search.sources : ""}`
     + " Copies of AWS code are listed, but not counted.");
@@ -866,19 +899,20 @@ function notes() {
   return parts.filter(Boolean).join(" ");
 }
 
-// The bar's source line, as on every check page: main or the PR, and the age of the Rust types, linking to
-// the run that made them. The tooltip says where the other languages and the customer code came from.
+// The bar's source line, as on every check page: main or the PR, and the age of the Rust types, or of each
+// PR's types, linking to the run that made them. The tooltip says where the other parts came from.
 function foot() {
-  const prShown = !!(PR && sources.rust && sources.rust.pr);
-  const rust = sources.rust && (!PR || prShown) ? { url: sources.rust.url, at: sources.rust.at } : null;
-  const main = Checks.fromHtml("", sources.rust && { url: sources.rust.url, at: sources.rust.at });
-  // A commons PR names the Rust PR it shows, like "aws-crypto-tools-commons#89 → aws-crypto-tools-rust#179".
-  const via = PR && Checks.parsePR(SOURCE).repo !== RUST_REPO ? `${Checks.sourceHtml(SOURCE)} → ` : "";
-  // A PR with no Rust PR, or whose CI has no API types yet, shows main's.
-  $("from").innerHTML = NO_RUST ? `${Checks.sourceHtml(SOURCE)} has no Rust API; showing ${main}`
-    : PR && !prShown ? `${via}${Checks.sourceHtml(`${PR.repo}#${PR.n}`)} · no API types yet, so ${main}`
-    : via + Checks.fromHtml(PR ? `${PR.repo}#${PR.n}` : "", rust);
-  $("from").title = [["Other languages", "others"], ["Customer code", "usage"]]
+  const run = part => sources[part] && { url: sources[part].url, at: sources[part].at };
+  const shown = Object.entries(PRS);
+  // A commons PR names the Rust or Java PR it shows, like "aws-crypto-tools-commons#89 → aws-crypto-tools-rust#179".
+  const via = shown.length && !Object.values(PR_REPOS).includes(Checks.parsePR(SOURCE).repo) ? `${Checks.sourceHtml(SOURCE)} → ` : "";
+  // A PR with no Rust or Java PR, or whose CI has no API types yet, shows main's.
+  $("from").innerHTML = NO_API ? `${Checks.sourceHtml(SOURCE)} has no Rust or Java API; showing ${Checks.fromHtml("", run("rust"))}`
+    : !shown.length ? Checks.fromHtml("", run("rust"))
+    : via + shown.map(([part, pr]) => sources[part] && sources[part].pr ? Checks.fromHtml(`${pr.repo}#${pr.n}`, run(part))
+      : `${Checks.sourceHtml(`${pr.repo}#${pr.n}`)} · no API types yet, so ${Checks.fromHtml("", run(part))}`).join(" · ");
+  $("from").title = [["Rust", "rust"], ["Native Java", "java"], ["Other languages", "others"], ["Customer code", "usage"]]
+    .filter(([, k]) => !PRS[k] && !(k === "rust" && !shown.length))
     .map(([name, k]) => `${name}: ${sources[k] ? `CI run, ${ago(sources[k].at)}` : "the copy in this branch"}`).join("\n");
 }
 
@@ -1039,12 +1073,14 @@ function useProposals(found) {
   foot();
 }
 
-findRustPr().then(() => Promise.all([loadPart("rust"), loadPart("others"), loadPart("usage"), json("expectations.json")])).then(([r, o, u, x]) => {
+findPrs().then(() => Promise.all([loadPart("rust"), loadPart("others"), loadPart("usage"), json("expectations.json"), loadPart("java")]))
+  .then(([r, o, u, x, j]) => {
   if (!r && !o) {
     $("view").textContent = "Could not load types-rust.json or types-others.json.";
     return;
   }
   rust = r;
+  java = j;
   others = o;
   usage = u;
   if (x) expectations = x;
