@@ -224,61 +224,6 @@ public final class KmsFuzzRules {
         };
     }
 
-    /** 0 to 4 random other accounts, with {@code keyArn}'s account at a random place among them. */
-    public static Function<Random, Example<List<String>>> accountListsWithAccount(String keyArn) {
-        String account = KmsKeyArn.parse(keyArn).account();
-        return random -> {
-            List<String> accounts = otherAccounts(account, random.nextInt(5), random);
-            int at = random.nextInt(accounts.size() + 1);
-            accounts.add(at, account);
-            return new Example<>("the account at " + at + " of " + accounts.size(), accounts);
-        };
-    }
-
-    /** 1 to 5 random accounts, none of them {@code keyArn}'s account. */
-    public static Function<Random, Example<List<String>>> accountListsWithoutAccount(String keyArn) {
-        String account = KmsKeyArn.parse(keyArn).account();
-        return random -> {
-            List<String> accounts = otherAccounts(account, 1 + random.nextInt(5), random);
-            return new Example<>(accounts.size() + " other accounts", accounts);
-        };
-    }
-
-    /** {@code keyArn}'s partition with one letter in upper case, or a random word that starts with "x". */
-    public static Function<Random, Example<String>> otherPartitions(String keyArn) {
-        String partition = KmsKeyArn.parse(keyArn).partition();
-        return random -> {
-            String other;
-            if (random.nextBoolean()) {
-                // The "x" start keeps the word from being the partition.
-                other = "x" + lowercaseWord(random);
-            } else {
-                List<Integer> letters = new ArrayList<>();
-                for (int i = 0; i < partition.length(); i++) {
-                    if (Character.isLowerCase(partition.charAt(i))) {
-                        letters.add(i);
-                    }
-                }
-                int at = letters.get(random.nextInt(letters.size()));
-                other = partition.substring(0, at) + Character.toUpperCase(partition.charAt(at))
-                    + partition.substring(at + 1);
-            }
-            return new Example<>(other, other);
-        };
-    }
-
-    /** {@code count} random 12-digit accounts, none of them {@code account}. */
-    private static List<String> otherAccounts(String account, int count, Random random) {
-        List<String> accounts = new ArrayList<>();
-        while (accounts.size() < count) {
-            String other = String.format(Locale.ROOT, "%012d", Math.floorMod(random.nextLong(), 1_000_000_000_000L));
-            if (!other.equals(account)) {
-                accounts.add(other);
-            }
-        }
-        return accounts;
-    }
-
     /** {@code arn} with one lower-case letter of its key ID in upper case, or a random key ID if it has none. */
     private static String withOneLetterUpperCase(KmsKeyArn arn, Random random) {
         String keyId = arn.keyId();
