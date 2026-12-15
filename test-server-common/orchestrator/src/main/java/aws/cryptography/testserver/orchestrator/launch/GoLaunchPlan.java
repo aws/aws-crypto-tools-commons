@@ -183,13 +183,14 @@ public final class GoLaunchPlan implements Launcher {
         List<String> build = coverage.isPresent()
             ? coverageBuildCommand(go, serverBinaryName, modules.keySet())
             : buildCommand(go, serverBinaryName);
-        if (!stamp.upToDate(resolved.commit(), resolved.dirty(),
-                List.of(serverDir.resolve(serverBinaryName)))) {
+        // Stamp the build command too, so a binary built without -cover is rebuilt for a coverage run.
+        String built = resolved.commit() == null ? null : resolved.commit() + " " + String.join(" ", build);
+        if (!stamp.upToDate(built, resolved.dirty(), List.of(serverDir.resolve(serverBinaryName)))) {
             if (dafnyProject.isPresent()) {
                 transpile(language, dafnyProject.get(), resolved.dirty());
             }
             runBuildStep(language, String.join(" ", build), build, serverDir, Map.of());
-            stamp.write(language, resolved.commit(), resolved.dirty());
+            stamp.write(language, built, resolved.dirty());
         }
 
         // 3. Launch: <server>/esdk-test-server <port> from the server directory,

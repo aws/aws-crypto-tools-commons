@@ -182,13 +182,16 @@ public final class RustLaunchPlan implements Launcher {
         Path binary = targetDirectory(serverDir).resolve("release").resolve(serverBinaryName);
         Optional<Path> coverage = Coverage.start(entry, sources, "llvm",
             Map.of("objects", List.of(binary.toAbsolutePath().normalize().toString())));
-        if (!stamp.upToDate(resolved.commit(), resolved.dirty(), List.of(binary))) {
+        // Stamp the RUSTFLAGS too, so a binary built without coverage is rebuilt for a coverage run.
+        String built = resolved.commit() == null ? null
+            : resolved.commit() + (coverage.isPresent() ? " RUSTFLAGS=" + COVERAGE_RUSTFLAGS : "");
+        if (!stamp.upToDate(built, resolved.dirty(), List.of(binary))) {
             if (dafnyProject.isPresent()) {
                 transpile(language, dafnyProject.get(), resolved.dirty());
             }
             runBuildStep(language, "cargo build --release", buildCommand(cargo), serverDir,
                 coverage.isPresent() ? Map.of("RUSTFLAGS", COVERAGE_RUSTFLAGS) : Map.of());
-            stamp.write(language, resolved.commit(), resolved.dirty());
+            stamp.write(language, built, resolved.dirty());
         }
 
         // 3. Launch: <server>/target/release/esdk-test-server <port> from the

@@ -435,7 +435,8 @@ public class AwsKmsDiscoveryKeyringTest implements KeyringTestDefaults, DecryptO
         keyring.onDecrypt(mpl.newDecryptionMaterials(), List.of(edk(1)));
 
         // provider info resource type is not `key`: fails
-        // This reply lets a keyring that skips the alias EDK decrypt EDK 2, so the test catches it.
+        // These replies let a keyring that skips the alias EDK, or sends it to KMS, decrypt EDK 2, so the test catches it.
+        mockKms.nextDecryptReturnsDataKeyFor(KMS_KEY_ARN);
         mockKms.nextDecryptReturnsDataKeyFor(KMS_KEY_ARN);
         keyring.onDecryptFailsWith(mpl.newDecryptionMaterials(),
             List.of(withProviderInfo(edk(1), ALIAS_ARN.getBytes(StandardCharsets.UTF_8)), edk(2)),
@@ -576,6 +577,23 @@ public class AwsKmsDiscoveryKeyringTest implements KeyringTestDefaults, DecryptO
         // encrypted data key's ciphertext is not 1 to 6144 bytes: fails
         mockKms.nextDecryptReturns(KMS_KEY_ARN, DATA_KEY_FROM_KMS);
         keyring.onDecryptFailsWith(mpl.newDecryptionMaterials(), List.of(badCiphertext), INVALID_CIPHERTEXT_ERROR);
+    }
+
+    /** Key ARNs that pass the filter but are not KMS key identifiers: KMS takes at most 2048 ASCII characters. */
+    static List<Example<String>> keyArnsKmsDoesNotTake() {
+        return List.of(
+            new Example<>("2049 characters", keyArnOfLength(2049)),
+            new Example<>("non-ASCII character", KMS_KEY_ARN.substring(0, KMS_KEY_ARN.length() - 1) + "\u00e9"));
+    }
+
+    /**
+     * No spec rule asks for this check. The reference makes it, so the test keeps every language the same.
+     * MockKms has one reply, so a keyring that sent both EDKs would see its second call fail.
+     */
+    @KeyringTest(name = "the provider info must be a key ARN that KMS takes, not {0} {1}", inputs = "keyArnsKmsDoesNotTake")
+    void providerInfoMustBeKeyArnKmsTakes(Example<String> keyArn, Mpl mpl, MockKms mockKms) {
+        // first encrypted data key's provider info is not a key ARN that KMS takes, second's is: succeeds
+        assertOnlyMatchingEdkSentToKms(mpl, mockKms, edkFor(keyArn.value(), 1));
     }
 
     // -----------------------------------------------------------------------
@@ -897,6 +915,12 @@ public class AwsKmsDiscoveryKeyringTest implements KeyringTestDefaults, DecryptO
     /** KMS_KEY_ARN's key, in {@code partition} and {@code account}. */
     private static String keyArn(String partition, String account) {
         return "arn:" + partition + ":kms:" + REGION + ":" + account + ":key/" + KEY_ID;
+    }
+
+    /** A key ARN in KMS_KEY_ARN's account and Region, with a key ID that makes it {@code length} characters. */
+    private static String keyArnOfLength(int length) {
+        String prefix = "arn:" + PARTITION + ":kms:" + REGION + ":" + ACCOUNT + ":key/";
+        return prefix + "a".repeat(length - prefix.length());
     }
 
     /** A KMS client that calls real KMS in {@code region}. */
