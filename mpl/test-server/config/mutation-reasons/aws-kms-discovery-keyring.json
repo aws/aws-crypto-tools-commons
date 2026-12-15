@@ -518,6 +518,28 @@
           ]
         }
       ]
+    },
+    "rust": {
+      "reasons": [
+        {
+          "title": "The test server never calls this method",
+          "why": "The server builds the keyring with set_discovery_filter and set_grant_tokens, and never reads its settings back.",
+          "mutants": [
+            {
+              "file": "mpl/src/aws_kms/aws_kms_discovery_keyring.rs",
+              "line": 82,
+              "change": "replace the body of discovery_filter with None",
+              "method": "discovery_filter"
+            },
+            {
+              "file": "mpl/src/aws_kms/aws_kms_discovery_keyring.rs",
+              "line": 231,
+              "change": "skip the call to get_or_insert_with",
+              "method": "grant_tokens"
+            }
+          ]
+        }
+      ]
     }
   }
 }

@@ -303,6 +303,7 @@ public class AwsKmsDiscoveryKeyringTest implements KeyringTestDefaults, DecryptO
     /**
      * The DecryptOnlyKeyringContract test shows that OnDecrypt decrypts the EDKs.
      * It then runs OnDecrypt on the same EDKs with materials that already hold a data key, which must fail.
+     * No spec rule says when it fails. The reference fails before it calls KMS, so the test checks that too.
      */
     @Override
     @KeyringTest
@@ -312,6 +313,9 @@ public class AwsKmsDiscoveryKeyringTest implements KeyringTestDefaults, DecryptO
         //# If the [decryption materials](../structures.md#decryption-materials) already contained a valid plaintext data key,
         //# they keyring MUST fail and MUST NOT modify the [decryption materials](../structures.md#decryption-materials).
         DecryptOnlyKeyringContract.super.rejectsDecryptionMaterialsThatHaveADataKey(mpl);
+
+        // decryption materials already contained a valid plaintext data key: no Decrypt call sent
+        assertEquals(1, contractMockKms.decryptCalls().size(), "only the first OnDecrypt sends Decrypt");
     }
 
     // -----------------------------------------------------------------------
@@ -627,6 +631,26 @@ public class AwsKmsDiscoveryKeyringTest implements KeyringTestDefaults, DecryptO
     void providerInfoMustBeKeyArnKmsTakes(Example<String> keyArn, Mpl mpl, MockKms mockKms) {
         // first encrypted data key's provider info is not a key ARN that KMS takes, second's is: succeeds
         assertOnlyMatchingEdkSentToKms(mpl, mockKms, edkFor(keyArn.value(), 1));
+    }
+
+    /** No spec rule asks for this check. The reference makes it, so the test keeps every language the same. */
+    @KeyringTest(name = "the provider info must be a key ARN of at most 2048 characters {0}")
+    void providerInfoMustBeKeyArnOfAtMost2048Characters(Mpl mpl, MockKms mockKms) {
+        Keyring keyring = mpl.awsKmsDiscoveryKeyring()
+            .kmsClient(mockKms.client())
+            .create();
+
+        // encrypted data key's provider info is a key ARN of 2048 characters: succeeds
+        String longestKeyArn = keyArnOfLength(2048);
+        mockKms.nextDecryptReturns(longestKeyArn, DATA_KEY_FROM_KMS);
+        DecryptionMaterials decrypted = keyring.onDecrypt(
+            mpl.newDecryptionMaterials(), List.of(edkFor(longestKeyArn, 1)));
+        assertThat(decrypted).hasDataKey(DATA_KEY_FROM_KMS);
+
+        // encrypted data key's provider info is a key ARN of 2049 characters: fails
+        keyring.onDecryptFailsWith(mpl.newDecryptionMaterials(),
+            List.of(edkFor(keyArnOfLength(2049), 2)), INVALID_PROVIDER_INFO_ERROR);
+        assertEquals(1, mockKms.decryptCalls().size(), "no Decrypt call for the 2049-character key ARN");
     }
 
     // -----------------------------------------------------------------------
