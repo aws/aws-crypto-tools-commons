@@ -17,10 +17,12 @@ on:
     paths:
       - "api-examples/types/**"
       - ".github/workflows/api-examples-types.yml"
+      - ".github/actions/java-types/**"
   pull_request:
     paths:
       - "api-examples/types/**"
       - ".github/workflows/api-examples-types.yml"
+      - ".github/actions/java-types/**"
 
 permissions:
   contents: read
@@ -79,27 +81,36 @@ jobs:
 
   java:
     name: compile and run the native Java rows
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
-    # bash with pipefail, so a step piped to tee still fails.
-    defaults:
-      run:
-        shell: bash
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
 
-      - name: Check out the Java repo's default branch
-        if: github.event_name != 'pull_request'
-        uses: actions/checkout@v4
+      # The Java repo's default branch.
+      - uses: actions/checkout@v4
         with:
           repository: aws/aws-crypto-tools-java
           path: .types-java
           persist-credentials: false
 
-      # A pull request's Test-Server-Override line can name an aws-crypto-tools-java pull request to read.
+      - uses: ./.github/actions/java-types
+        with:
+          java-repo: ${{ github.workspace }}/.types-java
+
+  # A pull request reads the aws-crypto-tools-java pull request that its Test-Server-Override line names,
+  # or the default branch when it names none.
+  java-pr:
+    name: compile and run the native Java rows
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
       - name: Resolve the Test-Server-Override lines
-        if: github.event_name == 'pull_request'
         id: refs
         env:
           REPOSITORY: ${{ github.repository }}
@@ -110,49 +121,18 @@ jobs:
         run: .github/scripts/resolve-test-server-refs.sh resolve
 
       - name: Pick the Java commit
-        if: github.event_name == 'pull_request'
         id: java
         env:
           BRANCHES: ${{ steps.refs.outputs.language_branches }}
         run: echo "ref=$(awk '$1 == "aws/aws-crypto-tools-java" { print $2 }' <<< "$BRANCHES")" >> "$GITHUB_OUTPUT"
 
-      # With no Test-Server-Override line, the ref is empty and this is the default branch too.
-      - name: Check out the Java pull request
-        if: github.event_name == 'pull_request'
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           repository: aws/aws-crypto-tools-java
           ref: ${{ steps.java.outputs.ref }}
           path: .types-java
           persist-credentials: false
 
-      - uses: actions/setup-python@v5
+      - uses: ./.github/actions/java-types
         with:
-          python-version: "3.12"
-
-      # Gradle 8.14 runs on 17. The library builds with 21 and targets 8.
-      - uses: actions/setup-java@v4
-        with:
-          distribution: corretto
-          java-version: |
-            8
-            21
-            17
-
-      - name: Read every native Java API and option
-        working-directory: api-examples/types
-        run: python3 java_api.py --java-repo "$GITHUB_WORKSPACE/.types-java"
-
-      - name: Compile and run the native Java rows
-        working-directory: api-examples/types
-        run: python3 compile_java_types.py --java-repo "$GITHUB_WORKSPACE/.types-java" | tee -a "$GITHUB_STEP_SUMMARY"
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: api-types-java
-          path: |
-            dashboard/api-examples/types-java.json
-            api-examples/types/java-api.json
-            api-examples/types/java_trials.java
-            api-examples/types/java_runs.java
-          if-no-files-found: error
+          java-repo: ${{ github.workspace }}/.types-java
