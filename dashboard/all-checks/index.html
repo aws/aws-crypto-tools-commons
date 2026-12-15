@@ -51,13 +51,16 @@ const ui = { lib: Checks.readLibrary(), lang: Checks.readLanguage(), source: rea
 // into, main or the PR it is stacked on. scope is Checks.prScope's for a PR: undefined while it is read,
 // null on main. wait is Checks.ciWaitFor's answer for a PR, so cells with no results yet say "CI running"
 // until its CI is done.
-let datas = {}, mains = {}, parent = null, loadKey = null, scope = null, scopeError = null, wait = null;
+// fulls[lib][summary id] is what a summary read on main, for "All code": a PR's mutation and test reach
+// runs check only what it changes, so those cells show main's whole-library run. On a PR into main, it
+// is mains.
+let datas = {}, mains = {}, fulls = {}, parent = null, loadKey = null, scope = null, scopeError = null, wait = null;
 
 async function load() {
   const key = ui.lib + "|" + ui.lang + "|" + ui.source;
   if (key === loadKey) return draw();
   loadKey = key;
-  datas = {}; mains = {}; parent = null;
+  datas = {}; mains = {}; fulls = {}; parent = null;
   scope = ui.source ? undefined : null;
   scopeError = null;
   wait = null;
@@ -74,6 +77,7 @@ async function load() {
   for (const lib of grid().libs) {
     datas[lib] = {};
     mains[lib] = {};
+    fulls[lib] = scope && parent.source ? {} : mains[lib];
     for (const id of Checks.SUMMARIES) {
       const update = data => { if (loadKey === key) { datas[lib][id] = data; later(); } };
       Checks.summaries[id].load(lib, ui.source, update).then(update, e => update({ error: e.message || String(e) }));
@@ -81,6 +85,9 @@ async function load() {
       if (!scope) continue;
       const main = data => { if (loadKey === key) { mains[lib][id] = data; later(); } };
       Checks.summaries[id].load(lib, parent.source, main).then(main, () => {});
+      if (!parent.source || !Checks.summaries[id].wholeRun) continue;
+      const full = data => { if (loadKey === key) { fulls[lib][id] = data; later(); } };
+      Checks.summaries[id].load(lib, "", full).then(full, () => {});
     }
   }
   draw();
@@ -123,7 +130,8 @@ function gridHtml() {
     const { rows, hidden } = Checks.prRowsOf(lib, langs, ui.all ? null : scope);
     const out = rows.map(row => ({
       label: row.name, lines: scope ? 2 : row.lines, attrs: `data-open="${row.page}" data-lib="${escHtml(lib)}"`,
-      cells: langs.map(lang => ({ cell: Checks.prCellOf(Checks.summaries, datas[lib] || {}, mains[lib], lib, lang, row, scope, wait, parent || "main"), attrs: `data-open="${row.page}"` })),
+      cells: langs.map(lang => ({ cell: Checks.prCellOf(Checks.summaries, datas[lib] || {}, mains[lib], lib, lang, row, scope, wait,
+        parent || "main", { all: ui.all, fulls: fulls[lib] }), attrs: `data-open="${row.page}"` })),
     }));
     // The fold says why its rows are hidden in its tooltip only.
     const why = () => changes(lib) ? "This PR doesn't touch what they check." : `This PR changes no ${lib} code, so only its test servers and fuzz matter.`;

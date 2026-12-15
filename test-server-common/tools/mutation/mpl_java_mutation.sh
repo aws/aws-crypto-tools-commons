@@ -54,10 +54,25 @@ JACOCO_VERSION=0.8.13
 mkdir -p "$OUT/logs" "$TOOLS"
 log() { echo "[mpl_java_mutation] $*"; }
 
-# dotnet and maven from mise, Dafny as a dotnet tool, JDK 17 for the MPL build, JDK 21 for the rest.
-eval "$(mise env -s bash dotnet@8.0.427 maven@3.9.16)"
-JDK17=$(mise where java@corretto-17.0.21.0.11)
-JDK21=$(mise where "java@temurin-21.0.13+9.0.LTS")
+# dotnet 8 and Maven from mise when it has them, else from PATH. `mise where` first, because
+# `mise env` installs a version it lacks.
+for tool in dotnet@8 maven@3; do
+  if command -v mise > /dev/null && mise where "$tool" > /dev/null 2>&1; then
+    eval "$(mise env -s bash "$tool")"
+  fi
+done
+for tool in dotnet mvn; do
+  command -v "$tool" > /dev/null || { echo "$tool is not on PATH" >&2; exit 2; }
+done
+# JDK 17 for the MPL build, JDK 21 or later for the rest: JDK17 and JAVA_HOME, else jdk_home finds them.
+. "$COMMONS/test-server-common/tools/mutation/jdk.sh"
+JDK17=${JDK17:-$(jdk_home 17)} || { echo "found no JDK 17: set JDK17 to one" >&2; exit 2; }
+if [ "$(java_major "${JAVA_HOME:-}")" -ge 21 ]; then
+  JDK21=$JAVA_HOME
+else
+  JDK21=$(jdk_home 21) || { echo "found no JDK 21: set JAVA_HOME to one" >&2; exit 2; }
+fi
+# Dafny as a dotnet tool.
 if [ ! -x "$TOOLS/dafny-$DAFNY_VERSION/dafny" ]; then
   dotnet tool install --tool-path "$TOOLS/dafny-$DAFNY_VERSION" dafny --version "$DAFNY_VERSION"
 fi

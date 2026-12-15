@@ -50,6 +50,15 @@ class RustLaunchPlanTest {
     }
 
     @Test
+    @DisplayName("a coverage build writes its build-time profiles to the work directory, not into the repository")
+    void coverageBuildProfilesGoToTheWorkDirectory(@TempDir Path workDirectory) {
+        assertEquals(Map.of(), RustLaunchPlan.buildEnvironment(false, workDirectory));
+        assertEquals(Map.of("RUSTFLAGS", RustLaunchPlan.COVERAGE_RUSTFLAGS,
+                "LLVM_PROFILE_FILE", workDirectory.resolve("build-profiles").resolve("%p-%m.profraw").toString()),
+            RustLaunchPlan.buildEnvironment(true, workDirectory));
+    }
+
+    @Test
     @DisplayName("the code generator gets JAVA_HOME only when the codegen JDK is set")
     void codegenJavaHome() {
         assertEquals(Map.of(), DafnyProject.codegenEnvironment(null));
