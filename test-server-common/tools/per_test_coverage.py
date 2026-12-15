@@ -90,9 +90,13 @@ def coverage_py_lines(meta, directory, data_file):
     """Lines hit in one test's coverage.py data file."""
     with tempfile.TemporaryDirectory() as scratch:
         lcov_path = os.path.join(scratch, "test.lcov")
-        subprocess.run([meta["python"], "-m", "coverage", "lcov", "--rcfile=" + os.path.join(directory, "coveragerc"),
-                        "--data-file=" + data_file, "-o", lcov_path], check=True, capture_output=True,
-                       cwd=meta["library"])
+        done = subprocess.run([meta["python"], "-m", "coverage", "lcov", "--rcfile=" + os.path.join(directory, "coveragerc"),
+                               "--data-file=" + data_file, "-o", lcov_path], capture_output=True, text=True,
+                              cwd=meta["library"])
+        # A test that ran no library code leaves an empty data file.
+        if done.returncode != 0 and "No data to report" in done.stdout + done.stderr:
+            return {}
+        done.check_returncode()
         with open(lcov_path) as f:
             lcov = f.read()
     return lines_hit(coverage_report.relative_to_root(lcov, meta))
