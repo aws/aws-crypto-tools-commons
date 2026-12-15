@@ -81,6 +81,7 @@ jobs:
 
   java:
     name: compile and run the native Java rows
+    # On a pull request, api-examples-types-java-pr.yml runs this instead.
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
@@ -92,44 +93,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: aws/aws-crypto-tools-java
-          path: .types-java
-          persist-credentials: false
-
-      - uses: ./.github/actions/java-types
-        with:
-          java-repo: ${{ github.workspace }}/.types-java
-
-  # A pull request reads the aws-crypto-tools-java pull request that its Test-Server-Override line names,
-  # or the default branch when it names none.
-  java-pr:
-    name: compile and run the native Java rows
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-
-      - name: Resolve the Test-Server-Override lines
-        id: refs
-        env:
-          REPOSITORY: ${{ github.repository }}
-          SHA: ${{ github.sha }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          EVENT_BODY: ${{ github.event.pull_request.body }}
-          GH_TOKEN: ${{ github.token }}
-        run: .github/scripts/resolve-test-server-refs.sh resolve
-
-      - name: Pick the Java commit
-        id: java
-        env:
-          BRANCHES: ${{ steps.refs.outputs.language_branches }}
-        run: echo "ref=$(awk '$1 == "aws/aws-crypto-tools-java" { print $2 }' <<< "$BRANCHES")" >> "$GITHUB_OUTPUT"
-
-      - uses: actions/checkout@v4
-        with:
-          repository: aws/aws-crypto-tools-java
-          ref: ${{ steps.java.outputs.ref }}
           path: .types-java
           persist-credentials: false
 
