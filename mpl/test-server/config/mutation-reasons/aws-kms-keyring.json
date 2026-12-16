@@ -117,67 +117,6 @@
           ]
         },
         {
-          "title": "Decoded encryption context keys are always unique",
-          "why": "UTF-8 decoding never turns two different byte strings into the same string, so this check never fails.",
-          "mutants": [
-            {
-              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java",
-              "line": 48,
-              "change": "replaced Boolean return with True for AwsKmsUtils_Compile/__default::lambda$StringifyEncryptionContext$6",
-              "method": "lambda$StringifyEncryptionContext$6"
-            },
-            {
-              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java",
-              "line": 51,
-              "change": "replaced boolean return with true for AwsKmsUtils_Compile/__default::lambda$null$5",
-              "method": "lambda$null$5"
-            },
-            {
-              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java",
-              "line": 54,
-              "change": "removed conditional - replaced equality check with false",
-              "method": "lambda$null$4"
-            },
-            {
-              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java",
-              "line": 54,
-              "change": "removed conditional - replaced equality check with false",
-              "method": "lambda$null$4"
-            },
-            {
-              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java",
-              "line": 54,
-              "change": "removed conditional - replaced equality check with false",
-              "method": "lambda$null$4"
-            },
-            {
-              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java",
-              "line": 54,
-              "change": "removed conditional - replaced equality check with false",
-              "method": "lambda$null$4"
-            },
-            {
-              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java",
-              "line": 54,
-              "change": "replaced boolean return with true for AwsKmsUtils_Compile/__default::lambda$null$4",
-              "method": "lambda$null$4"
-            },
-            {
-              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java",
-              "line": 57,
-              "change": "removed conditional - replaced equality check with false",
-              "method": "StringifyEncryptionContext"
-            },
-            {
-              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java",
-              "line": 58,
-              "change": "replaced return value with null for AwsKmsUtils_Compile/__default::StringifyEncryptionContext",
-              "method": "StringifyEncryptionContext",
-              "note": "Runs only when the check on line 57 fails."
-            }
-          ]
-        },
-        {
           "title": "Same result either way",
           "why": "Skipping the shortcut for an empty encryption context still returns an empty map.",
           "mutants": [
@@ -209,8 +148,71 @@
         },
         {
           "title": "Encryption context is always valid UTF-8",
-          "why": "The MPL's encryption context type is map<Utf8Bytes, Utf8Bytes>, and Utf8Bytes is ValidUTF8Bytes, so decoding it never fails.",
+          "why": "The MPL's encryption context type is map<Utf8Bytes, Utf8Bytes>, and Utf8Bytes is ValidUTF8Bytes, so decoding it never fails and never turns two different keys into the same string.",
           "mutants": [
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java",
+              "line": 48,
+              "change": "replaced Boolean return with True for AwsKmsUtils_Compile/__default::lambda$StringifyEncryptionContext$6",
+              "method": "lambda$StringifyEncryptionContext$6",
+              "note": "Checks that no two keys decode to the same string."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java",
+              "line": 51,
+              "change": "replaced boolean return with true for AwsKmsUtils_Compile/__default::lambda$null$5",
+              "method": "lambda$null$5",
+              "note": "Checks that no two keys decode to the same string."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java",
+              "line": 54,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "lambda$null$4",
+              "note": "Checks that no two keys decode to the same string."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java",
+              "line": 54,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "lambda$null$4",
+              "note": "Checks that no two keys decode to the same string."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java",
+              "line": 54,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "lambda$null$4",
+              "note": "Checks that no two keys decode to the same string."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java",
+              "line": 54,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "lambda$null$4",
+              "note": "Checks that no two keys decode to the same string."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java",
+              "line": 54,
+              "change": "replaced boolean return with true for AwsKmsUtils_Compile/__default::lambda$null$4",
+              "method": "lambda$null$4",
+              "note": "Checks that no two keys decode to the same string."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java",
+              "line": 57,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "StringifyEncryptionContext",
+              "note": "Checks that no two keys decode to the same string."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsUtils_Compile/__default.java",
+              "line": 58,
+              "change": "replaced return value with null for AwsKmsUtils_Compile/__default::StringifyEncryptionContext",
+              "method": "StringifyEncryptionContext",
+              "note": "Runs only when the check on line 57 fails."
+            },
             {
               "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsKeyring_Compile/AwsKmsKeyring.java",
               "line": 73,
@@ -444,12 +446,33 @@
               "change": "replace < with <=",
               "method": "ValidateKmsKeyId",
               "note": "ParseAwsKmsIdentifier already rejects an empty key ID."
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 62407,
+              "change": "replace the condition with true",
+              "method": "_OnEncrypt_k",
+              "note": "The wrap output is either GenerateAndWrap or WrapOnly, so in this else branch it is always WrapOnly."
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 65200,
+              "change": "replace the condition with true",
+              "method": "StringifyEncryptionContext",
+              "note": "Each key comes from the map's own keys, so it is always in them."
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 65249,
+              "change": "replace the condition with true",
+              "method": "StringifyEncryptionContext",
+              "note": "Each value comes from the map's own values, so it is always in them."
             }
           ]
         },
         {
           "title": "Encryption context is always valid UTF-8",
-          "why": "The MPL's encryption context type is map<Utf8Bytes, Utf8Bytes>, and Utf8Bytes is ValidUTF8Bytes, so decoding it never fails.",
+          "why": "The MPL's encryption context type is map<Utf8Bytes, Utf8Bytes>, and Utf8Bytes is ValidUTF8Bytes, so decoding it never fails and never turns two different keys into the same string.",
           "mutants": [
             {
               "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
@@ -499,36 +522,34 @@
               "line": 65269,
               "change": "replace the condition with false",
               "method": "StringifyEncryptionContextPair"
-            }
-          ]
-        },
-        {
-          "title": "Decoded encryption context keys are always unique",
-          "why": "UTF-8 decoding never turns two different byte strings into the same string, so this check never fails.",
-          "mutants": [
+            },
             {
               "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
               "line": 65230,
               "change": "replace && with ||",
-              "method": "StringifyEncryptionContext"
+              "method": "StringifyEncryptionContext",
+              "note": "Checks that no two keys decode to the same string."
             },
             {
               "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
               "line": 65230,
               "change": "delete !",
-              "method": "StringifyEncryptionContext"
+              "method": "StringifyEncryptionContext",
+              "note": "Checks that no two keys decode to the same string."
             },
             {
               "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
               "line": 65230,
               "change": "replace != with ==",
-              "method": "StringifyEncryptionContext"
+              "method": "StringifyEncryptionContext",
+              "note": "Checks that no two keys decode to the same string."
             },
             {
               "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
               "line": 65235,
               "change": "replace the condition with false",
-              "method": "StringifyEncryptionContext"
+              "method": "StringifyEncryptionContext",
+              "note": "Checks that no two keys decode to the same string."
             }
           ]
         },
@@ -541,33 +562,6 @@
               "line": 65185,
               "change": "replace the condition with false",
               "method": "StringifyEncryptionContext"
-            }
-          ]
-        },
-        {
-          "title": "This check is always true where it runs",
-          "why": "Dafny writes some checks into the generated code that are always true where they run, so breaking them changes nothing.",
-          "mutants": [
-            {
-              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
-              "line": 62407,
-              "change": "replace the condition with true",
-              "method": "_OnEncrypt_k",
-              "note": "The wrap output is either GenerateAndWrap or WrapOnly, so in this else branch it is always WrapOnly."
-            },
-            {
-              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
-              "line": 65200,
-              "change": "replace the condition with true",
-              "method": "StringifyEncryptionContext",
-              "note": "Each key comes from the map's own keys, so it is always in them."
-            },
-            {
-              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
-              "line": 65249,
-              "change": "replace the condition with true",
-              "method": "StringifyEncryptionContext",
-              "note": "Each value comes from the map's own values, so it is always in them."
             }
           ]
         },
@@ -687,12 +681,33 @@
               "change": "replace < with <=",
               "method": "ValidateKmsKeyId",
               "note": "ParseAwsKmsIdentifier already rejects an empty key ID."
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsKeyring/AwsKmsKeyring.go",
+              "line": 349,
+              "change": "replace the condition with true",
+              "method": "OnEncrypt_k",
+              "note": "The wrap output is either GenerateAndWrap or WrapOnly, so in this else branch it is always WrapOnly."
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsUtils/AwsKmsUtils.go",
+              "line": 182,
+              "change": "replace the condition with true",
+              "method": "StringifyEncryptionContext",
+              "note": "Each key comes from the map's own keys, so it is always in them."
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsUtils/AwsKmsUtils.go",
+              "line": 220,
+              "change": "replace the condition with true",
+              "method": "StringifyEncryptionContext",
+              "note": "Each value comes from the map's own values, so it is always in them."
             }
           ]
         },
         {
           "title": "Encryption context is always valid UTF-8",
-          "why": "The MPL's encryption context type is map<Utf8Bytes, Utf8Bytes>, and Utf8Bytes is ValidUTF8Bytes, so decoding it never fails.",
+          "why": "The MPL's encryption context type is map<Utf8Bytes, Utf8Bytes>, and Utf8Bytes is ValidUTF8Bytes, so decoding it never fails and never turns two different keys into the same string.",
           "mutants": [
             {
               "file": "releases/go/mpl/AwsKmsKeyring/AwsKmsKeyring.go",
@@ -742,36 +757,34 @@
               "line": 248,
               "change": "replace the condition with false",
               "method": "StringifyEncryptionContextPair"
-            }
-          ]
-        },
-        {
-          "title": "Decoded encryption context keys are always unique",
-          "why": "UTF-8 decoding never turns two different byte strings into the same string, so this check never fails.",
-          "mutants": [
+            },
             {
               "file": "releases/go/mpl/AwsKmsUtils/AwsKmsUtils.go",
               "line": 203,
               "change": "replace && with ||",
-              "method": "StringifyEncryptionContext"
+              "method": "StringifyEncryptionContext",
+              "note": "Checks that no two keys decode to the same string."
             },
             {
               "file": "releases/go/mpl/AwsKmsUtils/AwsKmsUtils.go",
               "line": 203,
               "change": "delete !",
-              "method": "StringifyEncryptionContext"
+              "method": "StringifyEncryptionContext",
+              "note": "Checks that no two keys decode to the same string."
             },
             {
               "file": "releases/go/mpl/AwsKmsUtils/AwsKmsUtils.go",
               "line": 203,
               "change": "delete !",
-              "method": "StringifyEncryptionContext"
+              "method": "StringifyEncryptionContext",
+              "note": "Checks that no two keys decode to the same string."
             },
             {
               "file": "releases/go/mpl/AwsKmsUtils/AwsKmsUtils.go",
               "line": 207,
               "change": "replace the condition with false",
-              "method": "StringifyEncryptionContext"
+              "method": "StringifyEncryptionContext",
+              "note": "Checks that no two keys decode to the same string."
             }
           ]
         },
@@ -784,33 +797,6 @@
               "line": 168,
               "change": "replace the condition with false",
               "method": "StringifyEncryptionContext"
-            }
-          ]
-        },
-        {
-          "title": "This check is always true where it runs",
-          "why": "Dafny writes some checks into the generated code that are always true where they run, so breaking them changes nothing.",
-          "mutants": [
-            {
-              "file": "releases/go/mpl/AwsKmsKeyring/AwsKmsKeyring.go",
-              "line": 349,
-              "change": "replace the condition with true",
-              "method": "OnEncrypt_k",
-              "note": "The wrap output is either GenerateAndWrap or WrapOnly, so in this else branch it is always WrapOnly."
-            },
-            {
-              "file": "releases/go/mpl/AwsKmsUtils/AwsKmsUtils.go",
-              "line": 182,
-              "change": "replace the condition with true",
-              "method": "StringifyEncryptionContext",
-              "note": "Each key comes from the map's own keys, so it is always in them."
-            },
-            {
-              "file": "releases/go/mpl/AwsKmsUtils/AwsKmsUtils.go",
-              "line": 220,
-              "change": "replace the condition with true",
-              "method": "StringifyEncryptionContext",
-              "note": "Each value comes from the map's own values, so it is always in them."
             }
           ]
         },
@@ -930,12 +916,33 @@
               "change": "replace < with <=",
               "method": "ValidateKmsKeyId",
               "note": "ParseAwsKmsIdentifier already rejects an empty key ID."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsKeyring.py",
+              "line": 195,
+              "change": "replace the condition with true",
+              "method": "OnEncrypt_k",
+              "note": "The wrap output is either GenerateAndWrap or WrapOnly, so in this else branch it is always WrapOnly."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsUtils.py",
+              "line": 107,
+              "change": "replace the condition with true",
+              "method": "StringifyEncryptionContext",
+              "note": "Each key comes from the map's own keys, so it is always in them."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsUtils.py",
+              "line": 132,
+              "change": "replace the condition with true",
+              "method": "StringifyEncryptionContext",
+              "note": "Each value comes from the map's own values, so it is always in them."
             }
           ]
         },
         {
           "title": "Encryption context is always valid UTF-8",
-          "why": "The MPL's encryption context type is map<Utf8Bytes, Utf8Bytes>, and Utf8Bytes is ValidUTF8Bytes, so decoding it never fails.",
+          "why": "The MPL's encryption context type is map<Utf8Bytes, Utf8Bytes>, and Utf8Bytes is ValidUTF8Bytes, so decoding it never fails and never turns two different keys into the same string.",
           "mutants": [
             {
               "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsKeyring.py",
@@ -985,36 +992,34 @@
               "line": 146,
               "change": "replace the condition with false",
               "method": "StringifyEncryptionContextPair"
-            }
-          ]
-        },
-        {
-          "title": "Decoded encryption context keys are always unique",
-          "why": "UTF-8 decoding never turns two different byte strings into the same string, so this check never fails.",
-          "mutants": [
+            },
             {
               "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsUtils.py",
               "line": 118,
               "change": "replace and with or",
-              "method": "StringifyEncryptionContext"
+              "method": "StringifyEncryptionContext",
+              "note": "Checks that no two keys decode to the same string."
             },
             {
               "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsUtils.py",
               "line": 118,
               "change": "delete not",
-              "method": "StringifyEncryptionContext"
+              "method": "StringifyEncryptionContext",
+              "note": "Checks that no two keys decode to the same string."
             },
             {
               "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsUtils.py",
               "line": 118,
               "change": "replace != with ==",
-              "method": "StringifyEncryptionContext"
+              "method": "StringifyEncryptionContext",
+              "note": "Checks that no two keys decode to the same string."
             },
             {
               "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsUtils.py",
               "line": 124,
               "change": "replace the condition with false",
-              "method": "StringifyEncryptionContext"
+              "method": "StringifyEncryptionContext",
+              "note": "Checks that no two keys decode to the same string."
             }
           ]
         },
@@ -1027,33 +1032,6 @@
               "line": 98,
               "change": "replace the condition with false",
               "method": "StringifyEncryptionContext"
-            }
-          ]
-        },
-        {
-          "title": "This check is always true where it runs",
-          "why": "Dafny writes some checks into the generated code that are always true where they run, so breaking them changes nothing.",
-          "mutants": [
-            {
-              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsKeyring.py",
-              "line": 195,
-              "change": "replace the condition with true",
-              "method": "OnEncrypt_k",
-              "note": "The wrap output is either GenerateAndWrap or WrapOnly, so in this else branch it is always WrapOnly."
-            },
-            {
-              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsUtils.py",
-              "line": 107,
-              "change": "replace the condition with true",
-              "method": "StringifyEncryptionContext",
-              "note": "Each key comes from the map's own keys, so it is always in them."
-            },
-            {
-              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsUtils.py",
-              "line": 132,
-              "change": "replace the condition with true",
-              "method": "StringifyEncryptionContext",
-              "note": "Each value comes from the map's own values, so it is always in them."
             }
           ]
         },
@@ -1173,12 +1151,33 @@
               "change": "replace the condition with false",
               "method": "Invoke",
               "note": "EdkWrapping already checks that the data key fits the algorithm suite, so it is always a length KMS Encrypt accepts."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 22754,
+              "change": "replace the condition with true",
+              "method": "StringifyEncryptionContext",
+              "note": "Each key comes from the map's own keys, so it is always in them."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 22781,
+              "change": "replace the condition with true",
+              "method": "StringifyEncryptionContext",
+              "note": "Each value comes from the map's own values, so it is always in them."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 29306,
+              "change": "replace the condition with true",
+              "method": "OnEncrypt_k",
+              "note": "The wrap output is either GenerateAndWrap or WrapOnly, so in this else branch it is always WrapOnly."
             }
           ]
         },
         {
           "title": "Encryption context is always valid UTF-8",
-          "why": "The MPL's encryption context type is map<Utf8Bytes, Utf8Bytes>, and Utf8Bytes is ValidUTF8Bytes, so decoding it never fails.",
+          "why": "The MPL's encryption context type is map<Utf8Bytes, Utf8Bytes>, and Utf8Bytes is ValidUTF8Bytes, so decoding it never fails and never turns two different keys into the same string.",
           "mutants": [
             {
               "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
@@ -1228,36 +1227,34 @@
               "line": 29787,
               "change": "replace the condition with false",
               "method": "Invoke"
-            }
-          ]
-        },
-        {
-          "title": "Decoded encryption context keys are always unique",
-          "why": "UTF-8 decoding never turns two different byte strings into the same string, so this check never fails.",
-          "mutants": [
+            },
             {
               "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
               "line": 22771,
               "change": "replace && with ||",
-              "method": "StringifyEncryptionContext"
+              "method": "StringifyEncryptionContext",
+              "note": "Checks that no two keys decode to the same string."
             },
             {
               "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
               "line": 22771,
               "change": "delete !",
-              "method": "StringifyEncryptionContext"
+              "method": "StringifyEncryptionContext",
+              "note": "Checks that no two keys decode to the same string."
             },
             {
               "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
               "line": 22771,
               "change": "delete !",
-              "method": "StringifyEncryptionContext"
+              "method": "StringifyEncryptionContext",
+              "note": "Checks that no two keys decode to the same string."
             },
             {
               "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
               "line": 22774,
               "change": "replace the condition with false",
-              "method": "StringifyEncryptionContext"
+              "method": "StringifyEncryptionContext",
+              "note": "Checks that no two keys decode to the same string."
             }
           ]
         },
@@ -1270,33 +1267,6 @@
               "line": 22746,
               "change": "replace the condition with false",
               "method": "StringifyEncryptionContext"
-            }
-          ]
-        },
-        {
-          "title": "This check is always true where it runs",
-          "why": "Dafny writes some checks into the generated code that are always true where they run, so breaking them changes nothing.",
-          "mutants": [
-            {
-              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
-              "line": 22754,
-              "change": "replace the condition with true",
-              "method": "StringifyEncryptionContext",
-              "note": "Each key comes from the map's own keys, so it is always in them."
-            },
-            {
-              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
-              "line": 22781,
-              "change": "replace the condition with true",
-              "method": "StringifyEncryptionContext",
-              "note": "Each value comes from the map's own values, so it is always in them."
-            },
-            {
-              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
-              "line": 29306,
-              "change": "replace the condition with true",
-              "method": "OnEncrypt_k",
-              "note": "The wrap output is either GenerateAndWrap or WrapOnly, so in this else branch it is always WrapOnly."
             }
           ]
         },
@@ -1358,56 +1328,57 @@
     "javascript": {
       "reasons": [
         {
-          "title": "Real AWS KMS always sends these reply fields",
-          "why": "The ESDK tests call real AWS KMS, whose replies always have a string KeyId and the key bytes, so this check never fails.",
+          "title": "The ESDK tests always use a real AWS KMS client",
+          "why": "The ESDK test server's default client supplier always gives a real AWS KMS client, and real AWS KMS always replies with a string KeyId and the key bytes.",
           "mutants": [
             {
               "file": "modules/kms-keyring/src/helpers.ts",
               "line": 124,
               "change": "replace && with ||",
-              "method": "safeGenerateDataKey"
+              "method": "safeGenerateDataKey",
+              "note": "Checks that the AWS KMS reply has a string KeyId and the key bytes."
             },
             {
               "file": "modules/kms-keyring/src/helpers.ts",
               "line": 124,
               "change": "replace && with ||",
-              "method": "safeGenerateDataKey"
+              "method": "safeGenerateDataKey",
+              "note": "Checks that the AWS KMS reply has a string KeyId and the key bytes."
             },
             {
               "file": "modules/kms-keyring/src/helpers.ts",
               "line": 138,
               "change": "replace && with ||",
-              "method": "safeEncryptOutput"
+              "method": "safeEncryptOutput",
+              "note": "Checks that the AWS KMS reply has a string KeyId and the key bytes."
             },
             {
               "file": "modules/kms-keyring/src/helpers.ts",
               "line": 149,
               "change": "replace && with ||",
-              "method": "safeDecryptOutput"
-            }
-          ]
-        },
-        {
-          "title": "Every test's client supplier gives a client",
-          "why": "The ESDK test server builds each AWS KMS keyring with the default client supplier, which makes a client for any Region, so the keyring never runs without a client.",
-          "mutants": [
+              "method": "safeDecryptOutput",
+              "note": "Checks that the AWS KMS reply has a string KeyId and the key bytes."
+            },
             {
               "file": "modules/kms-keyring/src/helpers.ts",
               "line": 36,
               "change": "replace the condition with false",
-              "method": "generateDataKey"
+              "method": "generateDataKey",
+              "note": "Checks that the client supplier gave a client."
             },
             {
               "file": "modules/kms-keyring/src/helpers.ts",
               "line": 63,
               "change": "replace the condition with false",
-              "method": "encrypt"
+              "method": "encrypt",
+              "note": "Checks that the client supplier gave a client."
             },
             {
               "file": "modules/kms-keyring/src/helpers.ts",
               "line": 92,
               "change": "replace the condition with false",
-              "method": "decrypt"
+              "method": "decrypt",
+              "note": "Checks that the client supplier gave a client."
             },
             {
               "file": "modules/kms-keyring/src/kms_keyring.ts",
