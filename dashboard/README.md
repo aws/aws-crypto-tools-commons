@@ -2,7 +2,7 @@
 
 A static page that shows pull requests, issues, and daily CI across the Crypto Tools repos, plus a page for each check that CI runs on the libraries.
 
-The page calls the GitHub API from your browser. Paste a classic GitHub token (`repo` scope, SSO-authorized for the `aws` org) on the Settings page. The token stays in your browser's localStorage, and every tab uses it.
+The page calls the GitHub API from your browser. Paste a fine-grained GitHub token (Resource owner `aws`, Actions: Read) on the Settings page. The token stays in your browser's localStorage, and every tab uses it.
 
 `.github/workflows/dashboard-pages.yml` publishes this folder to GitHub Pages on every push to `main` that changes it.
 
