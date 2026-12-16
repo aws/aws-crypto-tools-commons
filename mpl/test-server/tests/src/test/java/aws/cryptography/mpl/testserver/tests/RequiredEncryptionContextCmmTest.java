@@ -337,6 +337,37 @@ public class RequiredEncryptionContextCmmTest implements CmmContract {
             "the decryption materials encryption context must hold " + REQUIRED_KEY);
     }
 
+    /**
+     * The outer CMM requires {@link #REQUIRED_KEY} and its underlying CMM, another Required Encryption Context CMM,
+     * requires {@link #OTHER_KEY}.
+     * The request leaves both keys out of the encryption context and has them only in the reproduced encryption context.
+     */
+    @KeyringTest(
+        name = "[required-encryption-context-cmm] decryption materials from an underlying Required Encryption Context CMM hold the configured keys {0}")
+    void decryptionMaterialsFromRequiredEncryptionContextCmmMustHaveRequiredKeys(Mpl mpl) {
+        Cmm innerCmm = requiredEncryptionContextCmm(mpl, mpl.defaultCmm(), List.of(OTHER_KEY));
+        Cmm outerCmm = requiredEncryptionContextCmm(mpl, innerCmm, List.of(REQUIRED_KEY));
+        GetEncryptionMaterialsOutput encrypted =
+            outerCmm.getEncryptionMaterials(CONTEXT, CONTRACT_POLICY, CONTRACT_SUITE);
+        Map<String, String> headerContext = new LinkedHashMap<>(encrypted.getEncryptionContext());
+        headerContext.keySet().removeAll(CONTEXT.keySet());
+
+        Map<String, String> decryptedContext = outerCmm.decryptMaterials(outerCmm
+                .decryptMaterialsRequest(encrypted, CONTRACT_POLICY)
+                .encryptionContext(headerContext)
+                .reproducedEncryptionContext(CONTEXT))
+            .getEncryptionContext();
+
+        //= spec/framework/required-encryption-context-cmm.md#decrypt-materials
+        //= type=test
+        //# The obtained [decryption materials](./structures.md#decryption-materials) MUST
+        //# have all configured [required encryption context keys](#required-encryption-context-keys)
+        //# in it's [encryption context](./structures.md#encryption-context-2).
+        assertNotNull(decryptedContext, "the decryption materials must have an encryption context");
+        assertEquals(REQUIRED_VALUE, decryptedContext.get(REQUIRED_KEY),
+            "the decryption materials encryption context must hold " + REQUIRED_KEY);
+    }
+
     // -----------------------------------------------------------------------
     // Helpers
     // -----------------------------------------------------------------------

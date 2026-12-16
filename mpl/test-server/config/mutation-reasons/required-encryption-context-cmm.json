@@ -1,5 +1,1219 @@
 {
   "component": "required-encryption-context-cmm",
-  "name": "required-encryption-context-cmm",
-  "reasons": []
+  "name": "Required Encryption Context CMM",
+  "library": "mpl",
+  "languages": {
+    "java": {
+      "reasons": [
+        {
+          "title": "The call still fails, with a different error",
+          "why": "The server checks only that a call fails, and the Default CMM under this CMM rejects the same input with its own error.",
+          "mutants": [
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM.java",
+              "line": 100,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "GetEncryptionMaterials_k",
+              "note": "The Default CMM rejects required encryption context keys that are not in the encryption context."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM.java",
+              "line": 182,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "DecryptMaterials_k",
+              "note": "The Default CMM rejects a reproduced encryption context whose value differs from the encryption context."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM.java",
+              "line": 91,
+              "change": "replaced Boolean return with True for RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM::lambda$GetEncryptionMaterials_k$1",
+              "method": "lambda$GetEncryptionMaterials_k$1",
+              "note": "The Default CMM rejects required encryption context keys that are not in the encryption context."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM.java",
+              "line": 94,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "lambda$null$0",
+              "note": "The Default CMM rejects required encryption context keys that are not in the encryption context."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM.java",
+              "line": 95,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "lambda$null$0",
+              "note": "The Default CMM rejects required encryption context keys that are not in the encryption context."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM.java",
+              "line": 95,
+              "change": "replaced boolean return with true for RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM::lambda$null$0",
+              "method": "lambda$null$0",
+              "note": "The Default CMM rejects required encryption context keys that are not in the encryption context."
+            }
+          ]
+        },
+        {
+          "title": "Same result either way",
+          "why": "These checks are for other kinds of underlying CMM, and materials from a Default CMM or a Required Encryption Context CMM always pass them, so running or skipping them gives the same result.",
+          "mutants": [
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM.java",
+              "line": 131,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "GetEncryptionMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM.java",
+              "line": 135,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "GetEncryptionMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM.java",
+              "line": 210,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "DecryptMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM.java",
+              "line": 214,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "DecryptMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM.java",
+              "line": 216,
+              "change": "replaced Boolean return with True for RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM::lambda$DecryptMaterials_k$13",
+              "method": "lambda$DecryptMaterials_k$13"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM.java",
+              "line": 216,
+              "change": "replaced Boolean return with False for RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM::lambda$DecryptMaterials_k$13",
+              "method": "lambda$DecryptMaterials_k$13"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM.java",
+              "line": 212,
+              "change": "replaced Boolean return with True for RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM::lambda$DecryptMaterials_k$12",
+              "method": "lambda$DecryptMaterials_k$12"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM.java",
+              "line": 212,
+              "change": "replaced Boolean return with False for RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM::lambda$DecryptMaterials_k$12",
+              "method": "lambda$DecryptMaterials_k$12"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM.java",
+              "line": 137,
+              "change": "replaced Boolean return with True for RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM::lambda$GetEncryptionMaterials_k$7",
+              "method": "lambda$GetEncryptionMaterials_k$7"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM.java",
+              "line": 137,
+              "change": "replaced Boolean return with False for RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM::lambda$GetEncryptionMaterials_k$7",
+              "method": "lambda$GetEncryptionMaterials_k$7"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM.java",
+              "line": 133,
+              "change": "replaced Boolean return with True for RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM::lambda$GetEncryptionMaterials_k$6",
+              "method": "lambda$GetEncryptionMaterials_k$6"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM.java",
+              "line": 133,
+              "change": "replaced Boolean return with False for RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM::lambda$GetEncryptionMaterials_k$6",
+              "method": "lambda$GetEncryptionMaterials_k$6"
+            }
+          ]
+        },
+        {
+          "title": "No CMM the test server makes reaches this code",
+          "why": "This code runs only when the underlying CMM is neither a Default CMM nor a Required Encryption Context CMM, and the test server makes only those two.",
+          "mutants": [
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM.java",
+              "line": 150,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "GetEncryptionMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM.java",
+              "line": 152,
+              "change": "replaced return value with null for RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM::GetEncryptionMaterials_k",
+              "method": "GetEncryptionMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM.java",
+              "line": 156,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "GetEncryptionMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM.java",
+              "line": 158,
+              "change": "replaced return value with null for RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM::GetEncryptionMaterials_k",
+              "method": "GetEncryptionMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM.java",
+              "line": 162,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "GetEncryptionMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM.java",
+              "line": 164,
+              "change": "replaced return value with null for RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM::GetEncryptionMaterials_k",
+              "method": "GetEncryptionMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM.java",
+              "line": 229,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "DecryptMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM.java",
+              "line": 231,
+              "change": "replaced return value with null for RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM::DecryptMaterials_k",
+              "method": "DecryptMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM.java",
+              "line": 235,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "DecryptMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM.java",
+              "line": 237,
+              "change": "replaced return value with null for RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM::DecryptMaterials_k",
+              "method": "DecryptMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM.java",
+              "line": 241,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "DecryptMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM.java",
+              "line": 243,
+              "change": "replaced return value with null for RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM::DecryptMaterials_k",
+              "method": "DecryptMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM.java",
+              "line": 220,
+              "change": "replaced Boolean return with True for RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM::lambda$DecryptMaterials_k$15",
+              "method": "lambda$DecryptMaterials_k$15"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM.java",
+              "line": 220,
+              "change": "replaced Boolean return with False for RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM::lambda$DecryptMaterials_k$15",
+              "method": "lambda$DecryptMaterials_k$15"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM.java",
+              "line": 223,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "lambda$null$14"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM.java",
+              "line": 224,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "lambda$null$14"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM.java",
+              "line": 224,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "lambda$null$14"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM.java",
+              "line": 224,
+              "change": "replaced boolean return with true for RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM::lambda$null$14",
+              "method": "lambda$null$14"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM.java",
+              "line": 226,
+              "change": "replaced boolean return with false for RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM::lambda$null$14",
+              "method": "lambda$null$14"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM.java",
+              "line": 141,
+              "change": "replaced Boolean return with True for RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM::lambda$GetEncryptionMaterials_k$9",
+              "method": "lambda$GetEncryptionMaterials_k$9"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM.java",
+              "line": 141,
+              "change": "replaced Boolean return with False for RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM::lambda$GetEncryptionMaterials_k$9",
+              "method": "lambda$GetEncryptionMaterials_k$9"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM.java",
+              "line": 144,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "lambda$null$8"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM.java",
+              "line": 145,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "lambda$null$8"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM.java",
+              "line": 145,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "lambda$null$8"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM.java",
+              "line": 145,
+              "change": "replaced boolean return with true for RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM::lambda$null$8",
+              "method": "lambda$null$8"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM.java",
+              "line": 147,
+              "change": "replaced boolean return with false for RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM::lambda$null$8",
+              "method": "lambda$null$8"
+            }
+          ]
+        },
+        {
+          "title": "Required encryption context keys are always valid UTF-8",
+          "why": "The CMM stores its required encryption context keys as valid UTF-8, so the UTF-8 check on each key is always true.",
+          "mutants": [
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM.java",
+              "line": 193,
+              "change": "replaced boolean return with false for RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM::lambda$null$10",
+              "method": "lambda$null$10"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM.java",
+              "line": 97,
+              "change": "replaced boolean return with false for RequiredEncryptionContextCMM_Compile/RequiredEncryptionContextCMM::lambda$null$0",
+              "method": "lambda$null$0"
+            }
+          ]
+        }
+      ]
+    },
+    "net": {
+      "reasons": [
+        {
+          "title": "The call still fails, with a different error",
+          "why": "The server checks only that a call fails, and the Default CMM under this CMM rejects the same input with its own error.",
+          "mutants": [
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 34907,
+              "change": "delete !",
+              "method": "RequiredEncryptionContextCMM.GetEncryptionMaterials_k",
+              "note": "The Default CMM rejects required encryption context keys that are not in the encryption context."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 34906,
+              "change": "replace the condition with false",
+              "method": "RequiredEncryptionContextCMM.GetEncryptionMaterials_k",
+              "note": "The Default CMM rejects required encryption context keys that are not in the encryption context."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 34912,
+              "change": "replace the condition with false",
+              "method": "RequiredEncryptionContextCMM.GetEncryptionMaterials_k",
+              "note": "The Default CMM rejects required encryption context keys that are not in the encryption context."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 34968,
+              "change": "replace the condition with false",
+              "method": "RequiredEncryptionContextCMM.DecryptMaterials_k",
+              "note": "The Default CMM rejects a reproduced encryption context whose value differs from the encryption context."
+            }
+          ]
+        },
+        {
+          "title": "Required encryption context keys are always valid UTF-8",
+          "why": "The CMM stores its required encryption context keys as valid UTF-8, so the UTF-8 check on each key is always true.",
+          "mutants": [
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 34906,
+              "change": "replace the condition with true",
+              "method": "RequiredEncryptionContextCMM.GetEncryptionMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 34975,
+              "change": "replace the condition with true",
+              "method": "RequiredEncryptionContextCMM.DecryptMaterials_k"
+            }
+          ]
+        },
+        {
+          "title": "Same result either way",
+          "why": "These checks are for other kinds of underlying CMM, and materials from a Default CMM or a Required Encryption Context CMM always pass them, so running or skipping them gives the same result.",
+          "mutants": [
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 34927,
+              "change": "replace || with &&",
+              "method": "RequiredEncryptionContextCMM.GetEncryptionMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 34927,
+              "change": "delete !",
+              "method": "RequiredEncryptionContextCMM.GetEncryptionMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 34927,
+              "change": "replace the condition with true",
+              "method": "RequiredEncryptionContextCMM.GetEncryptionMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 34927,
+              "change": "replace the condition with false",
+              "method": "RequiredEncryptionContextCMM.GetEncryptionMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 34995,
+              "change": "replace || with &&",
+              "method": "RequiredEncryptionContextCMM.DecryptMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 34995,
+              "change": "delete !",
+              "method": "RequiredEncryptionContextCMM.DecryptMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 34995,
+              "change": "replace the condition with true",
+              "method": "RequiredEncryptionContextCMM.DecryptMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 34995,
+              "change": "replace the condition with false",
+              "method": "RequiredEncryptionContextCMM.DecryptMaterials_k"
+            }
+          ]
+        },
+        {
+          "title": "No CMM the test server makes reaches this code",
+          "why": "This code runs only when the underlying CMM is neither a Default CMM nor a Required Encryption Context CMM, and the test server makes only those two.",
+          "mutants": [
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 34932,
+              "change": "delete !",
+              "method": "RequiredEncryptionContextCMM.GetEncryptionMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 34932,
+              "change": "replace || with &&",
+              "method": "RequiredEncryptionContextCMM.GetEncryptionMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 34931,
+              "change": "replace the condition with true",
+              "method": "RequiredEncryptionContextCMM.GetEncryptionMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 34931,
+              "change": "replace the condition with false",
+              "method": "RequiredEncryptionContextCMM.GetEncryptionMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 34937,
+              "change": "replace the condition with true",
+              "method": "RequiredEncryptionContextCMM.GetEncryptionMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 34937,
+              "change": "replace the condition with false",
+              "method": "RequiredEncryptionContextCMM.GetEncryptionMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 34943,
+              "change": "replace the condition with true",
+              "method": "RequiredEncryptionContextCMM.GetEncryptionMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 34943,
+              "change": "replace the condition with false",
+              "method": "RequiredEncryptionContextCMM.GetEncryptionMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 34949,
+              "change": "replace the condition with true",
+              "method": "RequiredEncryptionContextCMM.GetEncryptionMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 34949,
+              "change": "replace the condition with false",
+              "method": "RequiredEncryptionContextCMM.GetEncryptionMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 35000,
+              "change": "delete !",
+              "method": "RequiredEncryptionContextCMM.DecryptMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 35000,
+              "change": "replace || with &&",
+              "method": "RequiredEncryptionContextCMM.DecryptMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 34999,
+              "change": "replace the condition with true",
+              "method": "RequiredEncryptionContextCMM.DecryptMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 34999,
+              "change": "replace the condition with false",
+              "method": "RequiredEncryptionContextCMM.DecryptMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 35005,
+              "change": "replace the condition with true",
+              "method": "RequiredEncryptionContextCMM.DecryptMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 35005,
+              "change": "replace the condition with false",
+              "method": "RequiredEncryptionContextCMM.DecryptMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 35011,
+              "change": "replace the condition with true",
+              "method": "RequiredEncryptionContextCMM.DecryptMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 35011,
+              "change": "replace the condition with false",
+              "method": "RequiredEncryptionContextCMM.DecryptMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 35017,
+              "change": "replace the condition with true",
+              "method": "RequiredEncryptionContextCMM.DecryptMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 35017,
+              "change": "replace the condition with false",
+              "method": "RequiredEncryptionContextCMM.DecryptMaterials_k"
+            }
+          ]
+        }
+      ]
+    },
+    "python": {
+      "reasons": [
+        {
+          "title": "The call still fails, with a different error",
+          "why": "The server checks only that a call fails, and the Default CMM under this CMM rejects the same input with its own error.",
+          "mutants": [
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/RequiredEncryptionContextCMM.py",
+              "line": 164,
+              "change": "delete not",
+              "method": "RequiredEncryptionContextCMM.GetEncryptionMaterials_k",
+              "note": "The Default CMM rejects required encryption context keys that are not in the encryption context."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/RequiredEncryptionContextCMM.py",
+              "line": 163,
+              "change": "replace the condition with false",
+              "method": "RequiredEncryptionContextCMM.GetEncryptionMaterials_k",
+              "note": "The Default CMM rejects required encryption context keys that are not in the encryption context."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/RequiredEncryptionContextCMM.py",
+              "line": 169,
+              "change": "replace the condition with false",
+              "method": "RequiredEncryptionContextCMM.GetEncryptionMaterials_k",
+              "note": "The Default CMM rejects required encryption context keys that are not in the encryption context."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/RequiredEncryptionContextCMM.py",
+              "line": 229,
+              "change": "replace the condition with false",
+              "method": "RequiredEncryptionContextCMM.DecryptMaterials_k",
+              "note": "The Default CMM rejects a reproduced encryption context whose value differs from the encryption context."
+            }
+          ]
+        },
+        {
+          "title": "Required encryption context keys are always valid UTF-8",
+          "why": "The CMM stores its required encryption context keys as valid UTF-8, so the UTF-8 check on each key is always true.",
+          "mutants": [
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/RequiredEncryptionContextCMM.py",
+              "line": 163,
+              "change": "replace the condition with true",
+              "method": "RequiredEncryptionContextCMM.GetEncryptionMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/RequiredEncryptionContextCMM.py",
+              "line": 235,
+              "change": "replace the condition with true",
+              "method": "RequiredEncryptionContextCMM.DecryptMaterials_k"
+            }
+          ]
+        },
+        {
+          "title": "Same result either way",
+          "why": "These checks are for other kinds of underlying CMM, and materials from a Default CMM or a Required Encryption Context CMM always pass them, so running or skipping them gives the same result.",
+          "mutants": [
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/RequiredEncryptionContextCMM.py",
+              "line": 194,
+              "change": "replace or with and",
+              "method": "RequiredEncryptionContextCMM.GetEncryptionMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/RequiredEncryptionContextCMM.py",
+              "line": 194,
+              "change": "delete not",
+              "method": "RequiredEncryptionContextCMM.GetEncryptionMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/RequiredEncryptionContextCMM.py",
+              "line": 194,
+              "change": "replace the condition with true",
+              "method": "RequiredEncryptionContextCMM.GetEncryptionMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/RequiredEncryptionContextCMM.py",
+              "line": 194,
+              "change": "replace the condition with false",
+              "method": "RequiredEncryptionContextCMM.GetEncryptionMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/RequiredEncryptionContextCMM.py",
+              "line": 257,
+              "change": "replace or with and",
+              "method": "RequiredEncryptionContextCMM.DecryptMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/RequiredEncryptionContextCMM.py",
+              "line": 257,
+              "change": "delete not",
+              "method": "RequiredEncryptionContextCMM.DecryptMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/RequiredEncryptionContextCMM.py",
+              "line": 257,
+              "change": "replace the condition with true",
+              "method": "RequiredEncryptionContextCMM.DecryptMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/RequiredEncryptionContextCMM.py",
+              "line": 257,
+              "change": "replace the condition with false",
+              "method": "RequiredEncryptionContextCMM.DecryptMaterials_k"
+            }
+          ]
+        },
+        {
+          "title": "No CMM the test server makes reaches this code",
+          "why": "This code runs only when the underlying CMM is neither a Default CMM nor a Required Encryption Context CMM, and the test server makes only those two.",
+          "mutants": [
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/RequiredEncryptionContextCMM.py",
+              "line": 199,
+              "change": "delete not",
+              "method": "RequiredEncryptionContextCMM.GetEncryptionMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/RequiredEncryptionContextCMM.py",
+              "line": 199,
+              "change": "replace or with and",
+              "method": "RequiredEncryptionContextCMM.GetEncryptionMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/RequiredEncryptionContextCMM.py",
+              "line": 198,
+              "change": "replace the condition with true",
+              "method": "RequiredEncryptionContextCMM.GetEncryptionMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/RequiredEncryptionContextCMM.py",
+              "line": 198,
+              "change": "replace the condition with false",
+              "method": "RequiredEncryptionContextCMM.GetEncryptionMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/RequiredEncryptionContextCMM.py",
+              "line": 204,
+              "change": "replace the condition with true",
+              "method": "RequiredEncryptionContextCMM.GetEncryptionMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/RequiredEncryptionContextCMM.py",
+              "line": 204,
+              "change": "replace the condition with false",
+              "method": "RequiredEncryptionContextCMM.GetEncryptionMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/RequiredEncryptionContextCMM.py",
+              "line": 209,
+              "change": "replace the condition with true",
+              "method": "RequiredEncryptionContextCMM.GetEncryptionMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/RequiredEncryptionContextCMM.py",
+              "line": 209,
+              "change": "replace the condition with false",
+              "method": "RequiredEncryptionContextCMM.GetEncryptionMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/RequiredEncryptionContextCMM.py",
+              "line": 214,
+              "change": "replace the condition with true",
+              "method": "RequiredEncryptionContextCMM.GetEncryptionMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/RequiredEncryptionContextCMM.py",
+              "line": 214,
+              "change": "replace the condition with false",
+              "method": "RequiredEncryptionContextCMM.GetEncryptionMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/RequiredEncryptionContextCMM.py",
+              "line": 262,
+              "change": "delete not",
+              "method": "RequiredEncryptionContextCMM.DecryptMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/RequiredEncryptionContextCMM.py",
+              "line": 262,
+              "change": "replace or with and",
+              "method": "RequiredEncryptionContextCMM.DecryptMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/RequiredEncryptionContextCMM.py",
+              "line": 261,
+              "change": "replace the condition with true",
+              "method": "RequiredEncryptionContextCMM.DecryptMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/RequiredEncryptionContextCMM.py",
+              "line": 261,
+              "change": "replace the condition with false",
+              "method": "RequiredEncryptionContextCMM.DecryptMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/RequiredEncryptionContextCMM.py",
+              "line": 267,
+              "change": "replace the condition with true",
+              "method": "RequiredEncryptionContextCMM.DecryptMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/RequiredEncryptionContextCMM.py",
+              "line": 267,
+              "change": "replace the condition with false",
+              "method": "RequiredEncryptionContextCMM.DecryptMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/RequiredEncryptionContextCMM.py",
+              "line": 272,
+              "change": "replace the condition with true",
+              "method": "RequiredEncryptionContextCMM.DecryptMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/RequiredEncryptionContextCMM.py",
+              "line": 272,
+              "change": "replace the condition with false",
+              "method": "RequiredEncryptionContextCMM.DecryptMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/RequiredEncryptionContextCMM.py",
+              "line": 277,
+              "change": "replace the condition with true",
+              "method": "RequiredEncryptionContextCMM.DecryptMaterials_k"
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/RequiredEncryptionContextCMM.py",
+              "line": 277,
+              "change": "replace the condition with false",
+              "method": "RequiredEncryptionContextCMM.DecryptMaterials_k"
+            }
+          ]
+        }
+      ]
+    },
+    "go": {
+      "reasons": [
+        {
+          "title": "Required encryption context keys are always valid UTF-8",
+          "why": "The CMM stores its required encryption context keys as valid UTF-8, so the UTF-8 check on each key is always true.",
+          "mutants": [
+            {
+              "file": "releases/go/mpl/RequiredEncryptionContextCMM/RequiredEncryptionContextCMM.go",
+              "line": 315,
+              "change": "replace the condition with true",
+              "method": "releases/go/mpl/RequiredEncryptionContextCMM.RequiredEncryptionContextCMM.GetEncryptionMaterials_k"
+            },
+            {
+              "file": "releases/go/mpl/RequiredEncryptionContextCMM/RequiredEncryptionContextCMM.go",
+              "line": 410,
+              "change": "replace the condition with true",
+              "method": "releases/go/mpl/RequiredEncryptionContextCMM.RequiredEncryptionContextCMM.DecryptMaterials_k"
+            }
+          ]
+        },
+        {
+          "title": "The call still fails, with a different error",
+          "why": "The server checks only that a call fails, and the Default CMM under this CMM rejects the same input with its own error.",
+          "mutants": [
+            {
+              "file": "releases/go/mpl/RequiredEncryptionContextCMM/RequiredEncryptionContextCMM.go",
+              "line": 315,
+              "change": "replace the condition with false",
+              "method": "releases/go/mpl/RequiredEncryptionContextCMM.RequiredEncryptionContextCMM.GetEncryptionMaterials_k",
+              "note": "The Default CMM rejects required encryption context keys that are not in the encryption context."
+            },
+            {
+              "file": "releases/go/mpl/RequiredEncryptionContextCMM/RequiredEncryptionContextCMM.go",
+              "line": 316,
+              "change": "delete !",
+              "method": "releases/go/mpl/RequiredEncryptionContextCMM.RequiredEncryptionContextCMM.GetEncryptionMaterials_k",
+              "note": "The Default CMM rejects required encryption context keys that are not in the encryption context."
+            },
+            {
+              "file": "releases/go/mpl/RequiredEncryptionContextCMM/RequiredEncryptionContextCMM.go",
+              "line": 321,
+              "change": "replace the condition with false",
+              "method": "releases/go/mpl/RequiredEncryptionContextCMM.RequiredEncryptionContextCMM.GetEncryptionMaterials_k",
+              "note": "The Default CMM rejects required encryption context keys that are not in the encryption context."
+            },
+            {
+              "file": "releases/go/mpl/RequiredEncryptionContextCMM/RequiredEncryptionContextCMM.go",
+              "line": 401,
+              "change": "replace the condition with false",
+              "method": "releases/go/mpl/RequiredEncryptionContextCMM.RequiredEncryptionContextCMM.DecryptMaterials_k",
+              "note": "The Default CMM rejects a reproduced encryption context whose value differs from the encryption context."
+            }
+          ]
+        },
+        {
+          "title": "Same result either way",
+          "why": "These checks are for other kinds of underlying CMM, and materials from a Default CMM or a Required Encryption Context CMM always pass them, so running or skipping them gives the same result.",
+          "mutants": [
+            {
+              "file": "releases/go/mpl/RequiredEncryptionContextCMM/RequiredEncryptionContextCMM.go",
+              "line": 350,
+              "change": "replace || with &&",
+              "method": "releases/go/mpl/RequiredEncryptionContextCMM.RequiredEncryptionContextCMM.GetEncryptionMaterials_k"
+            },
+            {
+              "file": "releases/go/mpl/RequiredEncryptionContextCMM/RequiredEncryptionContextCMM.go",
+              "line": 348,
+              "change": "delete !",
+              "method": "releases/go/mpl/RequiredEncryptionContextCMM.RequiredEncryptionContextCMM.GetEncryptionMaterials_k"
+            },
+            {
+              "file": "releases/go/mpl/RequiredEncryptionContextCMM/RequiredEncryptionContextCMM.go",
+              "line": 348,
+              "change": "replace the condition with true",
+              "method": "releases/go/mpl/RequiredEncryptionContextCMM.RequiredEncryptionContextCMM.GetEncryptionMaterials_k"
+            },
+            {
+              "file": "releases/go/mpl/RequiredEncryptionContextCMM/RequiredEncryptionContextCMM.go",
+              "line": 348,
+              "change": "replace the condition with false",
+              "method": "releases/go/mpl/RequiredEncryptionContextCMM.RequiredEncryptionContextCMM.GetEncryptionMaterials_k"
+            },
+            {
+              "file": "releases/go/mpl/RequiredEncryptionContextCMM/RequiredEncryptionContextCMM.go",
+              "line": 435,
+              "change": "replace || with &&",
+              "method": "releases/go/mpl/RequiredEncryptionContextCMM.RequiredEncryptionContextCMM.DecryptMaterials_k"
+            },
+            {
+              "file": "releases/go/mpl/RequiredEncryptionContextCMM/RequiredEncryptionContextCMM.go",
+              "line": 433,
+              "change": "delete !",
+              "method": "releases/go/mpl/RequiredEncryptionContextCMM.RequiredEncryptionContextCMM.DecryptMaterials_k"
+            },
+            {
+              "file": "releases/go/mpl/RequiredEncryptionContextCMM/RequiredEncryptionContextCMM.go",
+              "line": 433,
+              "change": "replace the condition with true",
+              "method": "releases/go/mpl/RequiredEncryptionContextCMM.RequiredEncryptionContextCMM.DecryptMaterials_k"
+            },
+            {
+              "file": "releases/go/mpl/RequiredEncryptionContextCMM/RequiredEncryptionContextCMM.go",
+              "line": 433,
+              "change": "replace the condition with false",
+              "method": "releases/go/mpl/RequiredEncryptionContextCMM.RequiredEncryptionContextCMM.DecryptMaterials_k"
+            }
+          ]
+        },
+        {
+          "title": "No CMM the test server makes reaches this code",
+          "why": "This code runs only when the underlying CMM is neither a Default CMM nor a Required Encryption Context CMM, and the test server makes only those two.",
+          "mutants": [
+            {
+              "file": "releases/go/mpl/RequiredEncryptionContextCMM/RequiredEncryptionContextCMM.go",
+              "line": 358,
+              "change": "replace the condition with true",
+              "method": "releases/go/mpl/RequiredEncryptionContextCMM.RequiredEncryptionContextCMM.GetEncryptionMaterials_k"
+            },
+            {
+              "file": "releases/go/mpl/RequiredEncryptionContextCMM/RequiredEncryptionContextCMM.go",
+              "line": 358,
+              "change": "replace the condition with false",
+              "method": "releases/go/mpl/RequiredEncryptionContextCMM.RequiredEncryptionContextCMM.GetEncryptionMaterials_k"
+            },
+            {
+              "file": "releases/go/mpl/RequiredEncryptionContextCMM/RequiredEncryptionContextCMM.go",
+              "line": 359,
+              "change": "delete !",
+              "method": "releases/go/mpl/RequiredEncryptionContextCMM.RequiredEncryptionContextCMM.GetEncryptionMaterials_k"
+            },
+            {
+              "file": "releases/go/mpl/RequiredEncryptionContextCMM/RequiredEncryptionContextCMM.go",
+              "line": 359,
+              "change": "replace || with &&",
+              "method": "releases/go/mpl/RequiredEncryptionContextCMM.RequiredEncryptionContextCMM.GetEncryptionMaterials_k"
+            },
+            {
+              "file": "releases/go/mpl/RequiredEncryptionContextCMM/RequiredEncryptionContextCMM.go",
+              "line": 364,
+              "change": "replace the condition with true",
+              "method": "releases/go/mpl/RequiredEncryptionContextCMM.RequiredEncryptionContextCMM.GetEncryptionMaterials_k"
+            },
+            {
+              "file": "releases/go/mpl/RequiredEncryptionContextCMM/RequiredEncryptionContextCMM.go",
+              "line": 364,
+              "change": "replace the condition with false",
+              "method": "releases/go/mpl/RequiredEncryptionContextCMM.RequiredEncryptionContextCMM.GetEncryptionMaterials_k"
+            },
+            {
+              "file": "releases/go/mpl/RequiredEncryptionContextCMM/RequiredEncryptionContextCMM.go",
+              "line": 371,
+              "change": "replace the condition with true",
+              "method": "releases/go/mpl/RequiredEncryptionContextCMM.RequiredEncryptionContextCMM.GetEncryptionMaterials_k"
+            },
+            {
+              "file": "releases/go/mpl/RequiredEncryptionContextCMM/RequiredEncryptionContextCMM.go",
+              "line": 371,
+              "change": "replace the condition with false",
+              "method": "releases/go/mpl/RequiredEncryptionContextCMM.RequiredEncryptionContextCMM.GetEncryptionMaterials_k"
+            },
+            {
+              "file": "releases/go/mpl/RequiredEncryptionContextCMM/RequiredEncryptionContextCMM.go",
+              "line": 378,
+              "change": "replace the condition with true",
+              "method": "releases/go/mpl/RequiredEncryptionContextCMM.RequiredEncryptionContextCMM.GetEncryptionMaterials_k"
+            },
+            {
+              "file": "releases/go/mpl/RequiredEncryptionContextCMM/RequiredEncryptionContextCMM.go",
+              "line": 378,
+              "change": "replace the condition with false",
+              "method": "releases/go/mpl/RequiredEncryptionContextCMM.RequiredEncryptionContextCMM.GetEncryptionMaterials_k"
+            },
+            {
+              "file": "releases/go/mpl/RequiredEncryptionContextCMM/RequiredEncryptionContextCMM.go",
+              "line": 443,
+              "change": "replace the condition with true",
+              "method": "releases/go/mpl/RequiredEncryptionContextCMM.RequiredEncryptionContextCMM.DecryptMaterials_k"
+            },
+            {
+              "file": "releases/go/mpl/RequiredEncryptionContextCMM/RequiredEncryptionContextCMM.go",
+              "line": 443,
+              "change": "replace the condition with false",
+              "method": "releases/go/mpl/RequiredEncryptionContextCMM.RequiredEncryptionContextCMM.DecryptMaterials_k"
+            },
+            {
+              "file": "releases/go/mpl/RequiredEncryptionContextCMM/RequiredEncryptionContextCMM.go",
+              "line": 444,
+              "change": "delete !",
+              "method": "releases/go/mpl/RequiredEncryptionContextCMM.RequiredEncryptionContextCMM.DecryptMaterials_k"
+            },
+            {
+              "file": "releases/go/mpl/RequiredEncryptionContextCMM/RequiredEncryptionContextCMM.go",
+              "line": 444,
+              "change": "replace || with &&",
+              "method": "releases/go/mpl/RequiredEncryptionContextCMM.RequiredEncryptionContextCMM.DecryptMaterials_k"
+            },
+            {
+              "file": "releases/go/mpl/RequiredEncryptionContextCMM/RequiredEncryptionContextCMM.go",
+              "line": 449,
+              "change": "replace the condition with true",
+              "method": "releases/go/mpl/RequiredEncryptionContextCMM.RequiredEncryptionContextCMM.DecryptMaterials_k"
+            },
+            {
+              "file": "releases/go/mpl/RequiredEncryptionContextCMM/RequiredEncryptionContextCMM.go",
+              "line": 449,
+              "change": "replace the condition with false",
+              "method": "releases/go/mpl/RequiredEncryptionContextCMM.RequiredEncryptionContextCMM.DecryptMaterials_k"
+            },
+            {
+              "file": "releases/go/mpl/RequiredEncryptionContextCMM/RequiredEncryptionContextCMM.go",
+              "line": 456,
+              "change": "replace the condition with true",
+              "method": "releases/go/mpl/RequiredEncryptionContextCMM.RequiredEncryptionContextCMM.DecryptMaterials_k"
+            },
+            {
+              "file": "releases/go/mpl/RequiredEncryptionContextCMM/RequiredEncryptionContextCMM.go",
+              "line": 456,
+              "change": "replace the condition with false",
+              "method": "releases/go/mpl/RequiredEncryptionContextCMM.RequiredEncryptionContextCMM.DecryptMaterials_k"
+            },
+            {
+              "file": "releases/go/mpl/RequiredEncryptionContextCMM/RequiredEncryptionContextCMM.go",
+              "line": 463,
+              "change": "replace the condition with true",
+              "method": "releases/go/mpl/RequiredEncryptionContextCMM.RequiredEncryptionContextCMM.DecryptMaterials_k"
+            },
+            {
+              "file": "releases/go/mpl/RequiredEncryptionContextCMM/RequiredEncryptionContextCMM.go",
+              "line": 463,
+              "change": "replace the condition with false",
+              "method": "releases/go/mpl/RequiredEncryptionContextCMM.RequiredEncryptionContextCMM.DecryptMaterials_k"
+            }
+          ]
+        },
+        {
+          "title": "Go always has a reproduced encryption context",
+          "why": "The Go MPL turns a missing reproduced encryption context into an empty one, so the check that one is present always passes.",
+          "mutants": [
+            {
+              "file": "releases/go/mpl/RequiredEncryptionContextCMM/RequiredEncryptionContextCMM.go",
+              "line": 394,
+              "change": "replace the condition with false",
+              "method": "releases/go/mpl/RequiredEncryptionContextCMM.RequiredEncryptionContextCMM.DecryptMaterials_k"
+            }
+          ]
+        }
+      ]
+    },
+    "rust-dafny": {
+      "reasons": [
+        {
+          "title": "The call still fails, with a different error",
+          "why": "The server checks only that a call fails, and the Default CMM under this CMM rejects the same input with its own error.",
+          "mutants": [
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 88579,
+              "change": "delete !",
+              "method": "_GetEncryptionMaterials_k",
+              "note": "The Default CMM rejects required encryption context keys that are not in the encryption context."
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 88575,
+              "change": "replace the condition with false",
+              "method": "_GetEncryptionMaterials_k",
+              "note": "The Default CMM rejects required encryption context keys that are not in the encryption context."
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 88587,
+              "change": "replace the condition with false",
+              "method": "_GetEncryptionMaterials_k",
+              "note": "The Default CMM rejects required encryption context keys that are not in the encryption context."
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 88680,
+              "change": "replace the condition with false",
+              "method": "_DecryptMaterials_k",
+              "note": "The Default CMM rejects a reproduced encryption context whose value differs from the encryption context."
+            }
+          ]
+        },
+        {
+          "title": "Required encryption context keys are always valid UTF-8",
+          "why": "The CMM stores its required encryption context keys as valid UTF-8, so the UTF-8 check on each key is always true.",
+          "mutants": [
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 88575,
+              "change": "replace the condition with true",
+              "method": "_GetEncryptionMaterials_k"
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 88689,
+              "change": "replace the condition with true",
+              "method": "_DecryptMaterials_k"
+            }
+          ]
+        },
+        {
+          "title": "Same result either way",
+          "why": "These checks are for other kinds of underlying CMM, and materials from a Default CMM or a Required Encryption Context CMM always pass them, so running or skipping them gives the same result.",
+          "mutants": [
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 88622,
+              "change": "replace || with &&",
+              "method": "_GetEncryptionMaterials_k"
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 88619,
+              "change": "delete !",
+              "method": "_GetEncryptionMaterials_k"
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 88635,
+              "change": "delete !",
+              "method": "_GetEncryptionMaterials_k"
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 88631,
+              "change": "replace the condition with true",
+              "method": "_GetEncryptionMaterials_k"
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 88631,
+              "change": "replace the condition with false",
+              "method": "_GetEncryptionMaterials_k"
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 88643,
+              "change": "replace the condition with false",
+              "method": "_GetEncryptionMaterials_k"
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 88650,
+              "change": "replace the condition with false",
+              "method": "_GetEncryptionMaterials_k"
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 88657,
+              "change": "replace the condition with false",
+              "method": "_GetEncryptionMaterials_k"
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 88619,
+              "change": "replace the condition with true",
+              "method": "_GetEncryptionMaterials_k"
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 88619,
+              "change": "replace the condition with false",
+              "method": "_GetEncryptionMaterials_k"
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 88716,
+              "change": "replace || with &&",
+              "method": "_DecryptMaterials_k"
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 88713,
+              "change": "delete !",
+              "method": "_DecryptMaterials_k"
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 88729,
+              "change": "delete !",
+              "method": "_DecryptMaterials_k"
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 88725,
+              "change": "replace the condition with true",
+              "method": "_DecryptMaterials_k"
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 88725,
+              "change": "replace the condition with false",
+              "method": "_DecryptMaterials_k"
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 88737,
+              "change": "replace the condition with false",
+              "method": "_DecryptMaterials_k"
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 88744,
+              "change": "replace the condition with false",
+              "method": "_DecryptMaterials_k"
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 88751,
+              "change": "replace the condition with false",
+              "method": "_DecryptMaterials_k"
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 88713,
+              "change": "replace the condition with true",
+              "method": "_DecryptMaterials_k"
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 88713,
+              "change": "replace the condition with false",
+              "method": "_DecryptMaterials_k"
+            }
+          ]
+        }
+      ]
+    }
+  }
 }
