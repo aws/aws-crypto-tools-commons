@@ -34,6 +34,8 @@ const LIBRARY = Object.fromEntries(LIBRARIES.map(l => [l.name, l]));
 //   dirs, not    the folders its files are in, for a repository with more than one library
 //   coverage     its own tests' line coverage: local-coverage-* artifacts of .lcov files
 //   mutation, reach, perTest, conformance   the artifact names of those checks
+//   componentMutation  the artifact names of mutation runs of single components, which the mutation
+//                check reads only when there are no mutation artifacts
 //   duvet        the duvet report artifact; duvetDir is the folder its paths start from, and duvetSpecs
 //                the spec folders it covers when they are not the library's
 //   proofs       the crate in docs/verification-status.json (Verus checks native Rust only)
@@ -71,11 +73,12 @@ const IMPLEMENTATIONS = [
     duvet: "mpl-duvet-report", duvetDir: "mpl", reach: ["duvet-test-reach-mpl-rust"],
     perTest: ["per-test-coverage-mpl"], conformance: ["smithy-conformance-mpl"], proofs: "mpl", linesCi: "library_rust_coverage_report.yml" },
   // The MPL's push CI fails at startup, so its Daily CI is the one that verifies main.
-  // The MPL's mutation testing runs one component at a time.
+  // The MPL's mutation testing runs the whole library, and some components on their own.
   ...dafnyLangs("MPL", REPO_MPL, "mpl", ["go", "java", "net", "python", "rust-dafny"],
     { proofsCi: "daily_ci.yml", proofsJob: "verification \\(AwsCryptographicMaterialProviders,", fuzzCi: "daily_ci.yml" })
     .map(i => ["java", "rust-dafny", "go", "python", "net"].includes(i.lang)
-      ? { ...i, mutation: ["aws-kms-keyring", "raw-aes-keyring"].map(c => `mutation-results-mpl-${i.lang}-${c}`) } : i),
+      ? { ...i, mutation: [`mutation-results-mpl-${i.lang}-whole-library`],
+        componentMutation: ["aws-kms-keyring", "raw-aes-keyring"].map(c => `mutation-results-mpl-${i.lang}-${c}`) } : i),
   ...dafnyLangs("DB-ESDK", REPO_DBESDK, "dbesdk", ["java", "net", "rust"], { proofsCi: "push.yml", proofsJob: "-ci-verification / verification \\(" }),
   { lib: "Primitives", lang: "rust", repo: REPO_RUST, dirs: ["prim/"], coverage: ["local-coverage-prim"], mutation: ["mutation-results-prim"],
     reach: [], conformance: ["smithy-conformance-prim"], proofs: "prim", linesCi: "library_rust_coverage_report.yml" },

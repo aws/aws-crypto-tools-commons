@@ -135,7 +135,10 @@ function load(lib, source, onUpdate = () => {}) {
   const done = (async () => {
     await Promise.all(impls.map(async impl => {
       try {
-        const arts = (await Promise.all(impl.mutation.map(name => C.artifactFor(impl.repo, name, source)))).filter(Boolean);
+        const read = names => Promise.all(names.map(name => C.artifactFor(impl.repo, name, source)));
+        let arts = (await read(impl.mutation)).filter(Boolean);
+        // A run of the whole library mutates every component too, so the components' runs count only without one.
+        if (!arts.length) arts = (await read(impl.componentMutation || [])).filter(Boolean);
         const parts = await withReasons((await Promise.all(arts.map(async art => ({ art, results: await readResults(impl.repo, art) }))))
           .filter(p => p.results), source);
         data.langs[impl.lang] = parts.length

@@ -1,0 +1,12 @@
+{
+  "component": "whole-library",
+  "name": "MPL",
+  "library": "mpl",
+  "languages": {
+    "java": {"reasons": []},
+    "rust-dafny": {"reasons": []},
+    "go": {"reasons": []},
+    "python": {"reasons": []},
+    "net": {"reasons": []}
+  }
+}

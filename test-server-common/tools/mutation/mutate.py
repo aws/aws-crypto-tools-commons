@@ -218,7 +218,8 @@ def python_path(work):
 def build_env(target_dir):
     if LANGUAGE["name"] == "go":
         # The copy's go.mod files and go.sum stay as they are.
-        return dict(os.environ, GOFLAGS="-mod=mod")
+        # A package full of mutants takes a lot of memory to compile, so one compiles at a time.
+        return dict(os.environ, GOFLAGS="-mod=mod -p=1")
     # --cap-lints: the mutants trip lints (unreachable code, unused values) that would fail a -D warnings build.
     return dict(os.environ, CARGO_TARGET_DIR=target_dir, RUSTFLAGS="--cfg testserver_mutants --cap-lints=allow")
 
@@ -272,6 +273,9 @@ def unviable_net_mutants(copy, server_dir):
     for line in result.stdout.splitlines():
         match = re.match(r"^\s*(\S+\.cs)\((\d+),\d+\): error ", line)
         if not match:
+            # Such as the compiler itself failing, which names no line of the copy.
+            if ": error " in line:
+                other.append(line)
             continue
         path = os.path.relpath(os.path.normpath(os.path.join(directory, match.group(1))), copy)
         mutant = mutant_at(copy, path, int(match.group(2))) if os.path.exists(os.path.join(copy, path)) else None
@@ -445,7 +449,8 @@ class Server:
             time.sleep(0.5)
             if self.process.poll() is None:
                 return
-        raise RuntimeError("the mutated server kept exiting as it started, on port %d" % self.port)
+        raise RuntimeError("the mutated server kept exiting as it started, on port %d, last with exit code %s"
+                           % (self.port, self.process.returncode))
 
     def stop(self):
         if self.process:
