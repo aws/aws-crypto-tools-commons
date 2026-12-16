@@ -12,6 +12,9 @@ Usage:
   results.py reuse <results.json> --commit <sha> --run <url>
       Marks saved results as this run's: the summary's commit becomes <sha>, and
       "reused_from" names the run and commit that computed them.
+  results.py merge <results.json> <part results.json>...
+      Writes one results file that holds every part's mutants, for a run split across CI jobs by module.
+      Its seconds and phases add up the parts' times, and "parts" keeps each part's own summary.
 
 results.json, written by mutate.py for Rust and by the <tool>.py converters for the other languages:
   {"summary": {
@@ -115,6 +118,24 @@ def reuse(data, commit, run):
     return data
 
 
+def merge(parts):
+    """One results file from the results of runs that each mutated other modules of the same library."""
+    summary = {key: value for key, value in parts[0]["summary"].items() if key not in ("reused_from", "scope_lines")}
+    mutants = [mutant for part in parts for mutant in part["mutants"]]
+    phases = collections.Counter()
+    scope_lines = collections.defaultdict(set)
+    for part in parts:
+        phases.update(part["summary"].get("phases", {}))
+        for file, lines in part["summary"].get("scope_lines", {}).items():
+            scope_lines[file].update(lines)
+    summary.update(mutants=len(mutants), statuses=counts(mutants), phases=dict(phases),
+                   seconds=sum(part["summary"].get("seconds", 0) for part in parts),
+                   parts=[part["summary"] for part in parts])
+    if scope_lines:
+        summary["scope_lines"] = {file: sorted(lines) for file, lines in scope_lines.items()}
+    return {"summary": summary, "mutants": mutants}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
@@ -130,7 +151,18 @@ def main():
     reused.add_argument("results")
     reused.add_argument("--commit", required=True)
     reused.add_argument("--run", required=True)
+    merged = commands.add_parser("merge")
+    merged.add_argument("out")
+    merged.add_argument("parts", nargs="+")
     args = parser.parse_args()
+    if args.command == "merge":
+        parts = []
+        for path in args.parts:
+            with open(path) as f:
+                parts.append(json.load(f))
+        with open(args.out, "w") as f:
+            json.dump(merge(parts), f)
+        return 0
     if args.command == "changed-lines":
         with open(args.out, "w") as f:
             json.dump(changed_lines(args.repo, args.base, args.glob or ["*"]), f)

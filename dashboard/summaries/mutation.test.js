@@ -97,3 +97,36 @@ test("a caught mutant never counts under a reason, even when it has one", () => 
 test("reasons sort by title on request", () => {
   assert.deepStrictEqual(M.byReason(withReasons(), "reason").groups.map(g => g.title), ["Can't fail", "Same result either way", "Unused"]);
 });
+
+// load with GitHub's artifacts replaced: arts maps an artifact name to its results.json.
+async function loadWith(arts) {
+  const C = require("../checks.js");
+  const artifactFor = C.artifactFor;
+  C.artifactFor = async (repo, name) => (arts[name] ? { name, results: arts[name] } : null);
+  global.cachedArtifact = async (repo, art) => art.results;
+  // load keeps each library's data for the page's life, so each test reads a fresh copy of the summary.
+  delete require.cache[require.resolve("./mutation.js")];
+  try {
+    return await require("./mutation.js").load("MPL", "");
+  } finally {
+    C.artifactFor = artifactFor;
+    delete global.cachedArtifact;
+  }
+}
+const results = statuses => ({ summary: { scope: "full" }, mutants: statuses.map(mutant) });
+
+test("the MPL's whole-library run counts alone, without its components' runs", async () => {
+  const data = await loadWith({
+    "mutation-results-mpl-go-whole-library": results(["killed", "survived"]),
+    "mutation-results-mpl-go-aws-kms-keyring": results(["killed"]),
+  });
+  assert.deepStrictEqual(data.langs.go.counts, { killed: 1, survived: 1 });
+});
+
+test("the MPL's components' runs count until there is a whole-library run", async () => {
+  const data = await loadWith({
+    "mutation-results-mpl-go-aws-kms-keyring": results(["killed"]),
+    "mutation-results-mpl-go-raw-aes-keyring": results(["survived"]),
+  });
+  assert.deepStrictEqual(data.langs.go.counts, { killed: 1, survived: 1 });
+});

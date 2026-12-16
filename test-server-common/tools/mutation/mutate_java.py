@@ -406,6 +406,14 @@ def only_lines(args):
     return lines
 
 
+def only_patterns(value):
+    # A part of a whole library (shard.py) can name more files than one command line argument can hold.
+    if value.startswith("@"):
+        with open(value[1:]) as f:
+            value = f.read().strip()
+    return value.split(",")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--repo", required=True)
@@ -420,9 +428,10 @@ def main():
     parser.add_argument("--out", required=True)
     parser.add_argument("--pit-xml")
     parser.add_argument("--changed-since")
-    parser.add_argument("--only", type=lambda s: s.split(","),
+    parser.add_argument("--only", type=only_patterns,
                         help="mutate only source files whose path, relative to --repo, matches one of these"
-                             " comma-separated globs, for example '*/AwsKmsKeyring/*'")
+                             " comma-separated globs, for example '*/AwsKmsKeyring/*', or @<file> for the"
+                             " comma-separated globs in that file")
     parser.add_argument("--roots",
                         help="mutate only methods these can call, read from the bytecode: comma-separated class"
                              " globs such as 'AwsKmsKeyring_Compile.*' or '<class>#<method>'")

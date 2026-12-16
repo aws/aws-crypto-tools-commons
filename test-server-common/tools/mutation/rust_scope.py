@@ -4,7 +4,7 @@
 """The lines of a component's own functions in Dafny-generated Rust, for mutate.py --scope.
 
 Usage:
-  rust_scope.py --repo <repo> --file <path> --only <modules> [--roots <roots>] --out <lines.json>
+  rust_scope.py --repo <repo> --file <path> --only <modules> [--roots <roots>] [--own] --out <lines.json>
 
 --file is the generated file relative to --repo, such as
 releases/rust/mpl/src/implementation_from_dafny.rs. --only names the Rust modules
@@ -19,6 +19,9 @@ code puts a `/// <file>.dfy(<line>,<column>)` comment above such a function.
 Functions Dafny adds for every type (allocation, printing, hashing, defaults,
 upcasts) have no such comment. Field getters (`self.__i_<field>.clone()`) and
 datatype field borrows have one, but hold no logic, so they are left out too.
+--own also leaves out functions that Dafny wrote from a ../ file, such as the
+standard library's. A dependency's module can have the same name as one of the
+library's own, such as internaldafny, so --only alone can't leave them out.
 
 The output is {"<file>": [<line>, ...]}: every line of the kept functions' bodies.
 """
@@ -30,7 +33,7 @@ import re
 import sys
 
 IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
-DAFNY_LINE = re.compile(r"^\s*///\s*\S+\.dfy\(\d+,\d+\)\s*$")
+DAFNY_LINE = re.compile(r"^\s*///\s*(\S+)\.dfy\(\d+,\d+\)\s*$")
 GETTER = re.compile(r"^\{\s*self\.__i_\w+\.clone\(\)\s*\}$")
 
 
@@ -149,17 +152,21 @@ def line_of(text, offset):
     return text.count("\n", 0, offset) + 1
 
 
-def from_dafny(text, function):
-    """Whether a `/// <file>.dfy(...)` comment sits in the doc comment block right above the function."""
-    lines = text[:function.start].splitlines()
+def dafny_file(text, function):
+    """The <file> of the `/// <file>.dfy(...)` comment in the doc comment block right above the function, or None."""
     # The function's own line holds `pub fn`, so its doc comments are the lines just above.
-    for line in reversed(lines[:-1]):
+    end = text.rfind("\n", 0, function.start)
+    while end >= 0:
+        start = text.rfind("\n", 0, end)
+        line = text[start + 1:end]
         stripped = line.strip()
         if not stripped.startswith("///") and not stripped.startswith("#["):
-            return False
-        if DAFNY_LINE.match(line):
-            return True
-    return False
+            return None
+        match = DAFNY_LINE.match(line)
+        if match:
+            return match.group(1)
+        end = start
+    return None
 
 
 def holds_logic(text, function):
@@ -169,13 +176,18 @@ def holds_logic(text, function):
     return "Returns a borrow of the field" not in text[max(0, function.start - 200):function.start]
 
 
-def scope(text, only, roots):
+def scope(text, only, roots, own=False):
     every = functions(text)
     universe = [f for f in every if f.module in only]
     by_name = {}
     for f in universe:
         by_name.setdefault(f.name, []).append(f)
-    kept = {id(f): f for f in universe if from_dafny(text, f) and holds_logic(text, f)}
+
+    def keep(f):
+        source = dafny_file(text, f)
+        return source is not None and not (own and source.startswith("../")) and holds_logic(text, f)
+
+    kept = {id(f): f for f in universe if keep(f)}
     if not roots:
         return list(kept.values())
     queue = []
@@ -207,11 +219,12 @@ def main():
     parser.add_argument("--file", required=True)
     parser.add_argument("--only", required=True, type=lambda s: [p for p in s.split(",") if p])
     parser.add_argument("--roots", default="", type=lambda s: [p for p in s.split(",") if p])
+    parser.add_argument("--own", action="store_true")
     parser.add_argument("--out", required=True)
     args = parser.parse_args()
     with open(os.path.join(args.repo, args.file)) as f:
         text = f.read()
-    kept = scope(text, set(args.only), args.roots)
+    kept = scope(text, set(args.only), args.roots, args.own)
     if not kept:
         sys.exit("no function of %s is in scope" % ",".join(args.only))
     lines = set()
