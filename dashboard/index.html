@@ -660,8 +660,8 @@
                                         </div>
                                         <div class="form-help">
                                             <p>Enter a GitHub personal access token to increase API rate limits. The token is stored in your browser's local storage and persists across sessions.</p>
-                                            <p><strong>Required permissions:</strong> A classic token needs no scopes, but it must be authorized for the <code>aws</code> organization (Configure SSO). A fine-grained token needs <strong>Actions: Read</strong>, because the test server, coverage and duvet pages download CI artifacts.</p>
-                                            <p>To post suggestions from the Smithy conformance reasons, the token must be able to write pull requests: the <code>public_repo</code> scope on a classic token, or <strong>Pull requests: Read and write</strong> on a fine-grained token.</p>
+                                            <p><strong>Required permissions:</strong> Use a fine-grained token owned by <code>aws</code> with <strong>Actions: Read</strong>, because the test server, coverage and duvet pages download CI artifacts.</p>
+                                            <p>To post suggestions from the Smithy conformance reasons, also give it <strong>Pull requests: Read and write</strong>.</p>
                                         </div>
                                     </div>
 
@@ -704,13 +704,13 @@
                             <div class="settings-card-content">
                                 <div class="help-content">
                                     <ol>
-                                        <li>Go to <a href="https://github.com/settings/tokens" target="_blank">GitHub Settings → Developer settings → Personal access tokens</a></li>
-                                        <li>Click "Generate new token (classic)"</li>
+                                        <li>Go to <a href="https://github.com/settings/personal-access-tokens/new" target="_blank">GitHub Settings → Developer settings → Fine-grained tokens → Generate new token</a></li>
                                         <li>Give it a descriptive name (e.g., "GitHub Dashboard")</li>
                                         <li>Set an expiration date (recommended: 90 days)</li>
-                                        <li>Leave every scope unchecked (check <code>public_repo</code> only to post Smithy conformance suggestions)</li>
+                                        <li>Set Resource owner to <code>aws</code></li>
+                                        <li>Under Repository access, pick All repositories</li>
+                                        <li>Under Repository permissions, set Actions to Read (add Pull requests: Read and write only to post Smithy conformance suggestions)</li>
                                         <li>Click "Generate token" and copy the token</li>
-                                        <li>Click "Configure SSO" next to the token and authorize <code>aws</code></li>
                                         <li>Paste it in the field above and click "Save Token"</li>
                                     </ol>
                                     <div class="security-note">
