@@ -209,8 +209,8 @@ def python_path(work):
 def build_env(target_dir):
     if LANGUAGE["name"] == "go":
         # The copy's go.mod files and go.sum stay as they are.
-        # A package full of mutants takes a lot of memory to compile, so only two compile at once.
-        return dict(os.environ, GOFLAGS="-mod=mod -p=2")
+        # A package full of mutants takes a lot of memory to compile, so one compiles at a time.
+        return dict(os.environ, GOFLAGS="-mod=mod -p=1")
     # --cap-lints: the mutants trip lints (unreachable code, unused values) that would fail a -D warnings build.
     return dict(os.environ, CARGO_TARGET_DIR=target_dir, RUSTFLAGS="--cfg testserver_mutants --cap-lints=allow")
 
@@ -431,7 +431,8 @@ class Server:
             time.sleep(0.5)
             if self.process.poll() is None:
                 return
-        raise RuntimeError("the mutated server kept exiting as it started, on port %d" % self.port)
+        raise RuntimeError("the mutated server kept exiting as it started, on port %d, last with exit code %s"
+                           % (self.port, self.process.returncode))
 
     def stop(self):
         if self.process:
