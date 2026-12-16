@@ -11,7 +11,6 @@
     "or Feature here, and no Tests.",
     "  - Raw RSA and AWS KMS RSA keyrings: the native Rust MPL has no RSA.",
     "  - Raw ECDH and AWS KMS ECDH keyrings: the native Rust MPL has no ECDH.",
-    "  - Required Encryption Context CMM: the native Rust MPL has none.",
     "  - requiredEncryptionContextKeys on GetEncryptionMaterials (AllDefaultCmm.dfy",
     "    success set): GetEncryptionMaterialsRequest has no such member, so only",
     "    the reproducedEncryptionContext half of that set is ported.",
@@ -40,6 +39,7 @@
     "raw-aes",
     "hierarchical",
     "default-cmm",
-    "static-keyring"
+    "static-keyring",
+    "required-encryption-context-cmm"
   ]
 }

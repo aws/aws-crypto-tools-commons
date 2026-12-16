@@ -8,6 +8,7 @@ import aws.cryptography.mpl.testserver.client.model.CreateCryptographicMaterials
 import aws.cryptography.mpl.testserver.client.model.CreateDefaultCmmInput;
 import aws.cryptography.mpl.testserver.client.model.CreateKeyStoreClientInput;
 import aws.cryptography.mpl.testserver.client.model.CreateRawAesKeyringInput;
+import aws.cryptography.mpl.testserver.client.model.CreateRequiredEncryptionContextCmmInput;
 import aws.cryptography.mpl.testserver.client.model.CreateStaticKeyringInput;
 import aws.cryptography.mpl.testserver.client.model.DecryptionMaterials;
 import aws.cryptography.mpl.testserver.client.model.EncryptionMaterials;
@@ -16,6 +17,7 @@ import aws.cryptography.mpl.testserver.client.model.StaticBranchKeyIdSupplier;
 import aws.cryptography.testserver.tests.ExpectedError;
 import aws.cryptography.testserver.tests.LanguageServerTarget;
 import java.nio.ByteBuffer;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -195,6 +197,57 @@ final class Mpl {
             .build();
         return new Cmm(this, MplTestServerClients.withRetry(() ->
             testServer().createDefaultCmm(request)).getCmmId());
+    }
+
+    /** Start building a Required Encryption Context CMM. */
+    RequiredEncryptionContextCmmBuilder requiredEncryptionContextCmm() {
+        throwUnresolvedFailure();
+        return new RequiredEncryptionContextCmmBuilder();
+    }
+
+    /** The settings of a Required Encryption Context CMM. {@link #create()} sends them to the MPL. */
+    final class RequiredEncryptionContextCmmBuilder {
+        private final CreateRequiredEncryptionContextCmmInput.Builder input =
+            CreateRequiredEncryptionContextCmmInput.builder();
+
+        private RequiredEncryptionContextCmmBuilder() {
+        }
+
+        /** The CMM that this CMM gets materials from. This MPL must have created it. */
+        RequiredEncryptionContextCmmBuilder underlyingCmm(Cmm underlyingCmm) {
+            input.underlyingCmmId(underlyingCmm.id());
+            return this;
+        }
+
+        /** The keyring of the Default CMM that this CMM gets materials from. This MPL must have created it. */
+        RequiredEncryptionContextCmmBuilder keyring(Keyring keyring) {
+            input.keyringId(keyring.id());
+            return this;
+        }
+
+        RequiredEncryptionContextCmmBuilder requiredEncryptionContextKeys(List<String> requiredEncryptionContextKeys) {
+            input.requiredEncryptionContextKeys(requiredEncryptionContextKeys);
+            return this;
+        }
+
+        /** Create the CMM, which must succeed. */
+        Cmm create() {
+            CreateRequiredEncryptionContextCmmInput request = input.build();
+            return new Cmm(Mpl.this, MplTestServerClients.withRetry(() ->
+                testServer().createRequiredEncryptionContextCmm(request)).getCmmId());
+        }
+
+        /** Create the CMM, which must fail with any error. */
+        FailureCheck createFails() {
+            return createFailsWith(null);
+        }
+
+        /** Create the CMM, which must fail with {@code expected}. */
+        FailureCheck createFailsWith(ExpectedError expected) {
+            CreateRequiredEncryptionContextCmmInput request = input.build();
+            return FailureCheck.run(Mpl.this, () -> MplTestServerClients.withRetry(() ->
+                testServer.createRequiredEncryptionContextCmm(request)), expected);
+        }
     }
 
     /**
