@@ -27,13 +27,13 @@
       "libraryRepository": {
         "name": "aws-encryption-sdk-python",
         "url": "https://github.com/aws/aws-encryption-sdk-python",
-        "branch": "kessplas/esdk-test-server",
+        "branch": "master",
         "path": "."
       },
       "serverLocation": {
         "repository": "aws-encryption-sdk-python",
         "url": "https://github.com/aws/aws-encryption-sdk-python",
-        "ref": "kessplas/esdk-test-server",
+        "ref": "master",
         "path": "test-server"
       }
     },
@@ -81,13 +81,13 @@
       "libraryRepository": {
         "name": "aws-encryption-sdk-javascript",
         "url": "https://github.com/aws/aws-encryption-sdk-javascript",
-        "branch": "kessplas/bug-config",
+        "branch": "master",
         "path": "."
       },
       "serverLocation": {
         "repository": "aws-encryption-sdk-javascript",
         "url": "https://github.com/aws/aws-encryption-sdk-javascript",
-        "ref": "kessplas/bug-config",
+        "ref": "master",
         "path": "test-server"
       }
     },
@@ -99,13 +99,13 @@
       "libraryRepository": {
         "name": "aws-encryption-sdk-c",
         "url": "https://github.com/aws/aws-encryption-sdk-c",
-        "branch": "kessplas/bug-config",
+        "branch": "master",
         "path": "."
       },
       "serverLocation": {
         "repository": "aws-encryption-sdk-c",
         "url": "https://github.com/aws/aws-encryption-sdk-c",
-        "ref": "kessplas/bug-config",
+        "ref": "master",
         "path": "test-server"
       }
     },
