@@ -87,6 +87,16 @@ function cells(data, lang) {
   return { mutants: C.shareCell(killed, killed + survived + uncovered, title) };
 }
 
+// Whether the data has a run of the whole library for lang: false when the run mutated only a PR's
+// changed lines, or there is no run; null while it loads or after an error. With "All code", a PR's cell
+// is main's run when this is false (Checks.prCellOf).
+function wholeRun(data, lang) {
+  const r = data && data.langs && data.langs[lang];
+  if (!r) return null;
+  if (r.status === "done") return r.scope === "full";
+  return r.status === "none" ? false : null;
+}
+
 // The word for a mutant's status in results.json, the same word the cells' tooltips use. A mutant that
 // timed out is caught: a test hung on it.
 const WORDS = { killed: "caught", timed_out: "caught", survived: "survive", unviable: "unviable", not_covered: "not covered" };
@@ -110,7 +120,7 @@ function byReason(results, sort = "count") {
     none: notCaught.filter(m => !known.has(m.reason)), stale: r.stale || [] };
 }
 
-const summary = { load, cells, tally, scopeOf, word, byReason };
+const summary = { load, cells, tally, scopeOf, wholeRun, word, byReason };
 if (typeof module !== "undefined") module.exports = summary;
 else Checks.summaries.mutation = summary;
 })();

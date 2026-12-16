@@ -262,12 +262,21 @@ function cells(data, lang) {
   if (!col) return { duvet: cell.na(), reach: cell.na() };
   return { duvet: fromDafny(duvetCell(col), col), reach: reachCell(col, !!data.source) };
 }
+// Whether the data has a whole-library result for lang's row: false when its test reach report checked
+// only a PR's changed annotations, or there is none; null while it loads. A duvet report always covers the
+// whole spec. With "All code", a PR's cell is main's when this is false (Checks.prCellOf).
+function wholeRun(data, lang, row) {
+  const col = row === "reach" && data && (data.columns || []).find(c => c.langs.includes(lang));
+  if (!col || !col.reach) return true;
+  if (col.reach.state === "done") return col.reach.mode !== "changed";
+  return col.reach.state === "none" ? false : null;
+}
 // Code built from Dafny shows the Dafny code's report, which doesn't cover its hand-written parts.
 const DAFNY_NOTE = "From the Dafny code's duvet report. It doesn't cover this language's hand-written parts, like its AWS SDK calls.";
 const fromDafny = (c, col) => !col.key.endsWith("|dafny") || !["pass", "part", "zero", "fail"].includes(c.state) ? c
   : { ...c, sub: "from Dafny", title: `${c.title ? c.title + "\n" : ""}${DAFNY_NOTE}` };
 
-const summary = { load, cells, parseReport, state, isDone, lint, count, duvetCell, reachCell, columnsOf, REACH_BAD };
+const summary = { load, cells, parseReport, state, isDone, lint, count, duvetCell, reachCell, columnsOf, wholeRun, REACH_BAD };
 if (typeof module !== "undefined") module.exports = summary;
 else Checks.summaries.duvet = summary;
 })();

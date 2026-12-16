@@ -26,6 +26,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import traceback
 
 
@@ -172,16 +173,35 @@ C8_VERSION = "10.1.3"
 def v8(meta, directory):
     """Node.js servers run with NODE_V8_COVERAGE (NodeLaunchPlan).
 
-    c8 maps the compiled JavaScript back to the TypeScript sources through the
-    inline source maps the build emits. Only the library's own packages under
+    Node writes its files under v8/ when it exits, and a per-test run moves
+    each test's under tests/<test>.v8/.
+    """
+    data = [d for d in run_data(directory, "v8") + run_data(directory, "*.v8")
+            if glob.glob(os.path.join(d, "*.json"))]
+    if not data:
+        return None
+    return v8_lcov(meta, data, os.path.join(directory, "lcov"))
+
+
+def v8_lcov(meta, data_dirs, report, quiet=False):
+    """lcov from the V8 coverage files in data_dirs.
+
+    c8 reads one directory, so links to the files go into one first. c8 maps
+    the compiled JavaScript back to the TypeScript sources through the inline
+    source maps the build emits. Only the library's own packages under
     modules/ are kept, not the server or its dependencies.
     """
-    data = os.path.join(directory, "v8")
-    if not glob.glob(os.path.join(data, "*.json")):
-        return None
-    report = os.path.join(directory, "lcov")
-    run(["npx", "--yes", "c8@" + C8_VERSION, "report", "--temp-directory", data,
-         "--reporter=lcov", "--report-dir", report, "--all=false"], cwd=meta["root"])
+    with tempfile.TemporaryDirectory(dir=os.path.dirname(os.path.abspath(report))) as merged:
+        for number, data in enumerate(data_dirs):
+            for name in os.listdir(data):
+                if name.endswith(".json"):
+                    os.symlink(os.path.abspath(os.path.join(data, name)), os.path.join(merged, "%d-%s" % (number, name)))
+        cmd = ["npx", "--yes", "c8@" + C8_VERSION, "report", "--temp-directory", merged,
+               "--reporter=lcov", "--report-dir", report, "--all=false"]
+        if quiet:
+            subprocess.run(cmd, check=True, capture_output=True, cwd=meta["root"])
+        else:
+            run(cmd, cwd=meta["root"])
     with open(os.path.join(report, "lcov.info")) as f:
         lcov = f.read()
     modules = os.path.join(os.path.realpath(meta["root"]), "modules") + "/"
