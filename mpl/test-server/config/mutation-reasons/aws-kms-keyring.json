@@ -1354,6 +1354,71 @@
           ]
         }
       ]
+    },
+    "javascript": {
+      "reasons": [
+        {
+          "title": "Real AWS KMS always sends these reply fields",
+          "why": "The ESDK tests call real AWS KMS, whose replies always have a string KeyId and the key bytes, so this check never fails.",
+          "mutants": [
+            {
+              "file": "modules/kms-keyring/src/helpers.ts",
+              "line": 124,
+              "change": "replace && with ||",
+              "method": "safeGenerateDataKey"
+            },
+            {
+              "file": "modules/kms-keyring/src/helpers.ts",
+              "line": 124,
+              "change": "replace && with ||",
+              "method": "safeGenerateDataKey"
+            },
+            {
+              "file": "modules/kms-keyring/src/helpers.ts",
+              "line": 138,
+              "change": "replace && with ||",
+              "method": "safeEncryptOutput"
+            },
+            {
+              "file": "modules/kms-keyring/src/helpers.ts",
+              "line": 149,
+              "change": "replace && with ||",
+              "method": "safeDecryptOutput"
+            }
+          ]
+        },
+        {
+          "title": "Every test's client supplier gives a client",
+          "why": "The ESDK test server builds each AWS KMS keyring with the default client supplier, which makes a client for any Region, so the keyring never runs without a client.",
+          "mutants": [
+            {
+              "file": "modules/kms-keyring/src/helpers.ts",
+              "line": 36,
+              "change": "replace the condition with false",
+              "method": "generateDataKey"
+            },
+            {
+              "file": "modules/kms-keyring/src/helpers.ts",
+              "line": 63,
+              "change": "replace the condition with false",
+              "method": "encrypt"
+            },
+            {
+              "file": "modules/kms-keyring/src/helpers.ts",
+              "line": 92,
+              "change": "replace the condition with false",
+              "method": "decrypt"
+            },
+            {
+              "file": "modules/kms-keyring/src/kms_keyring.ts",
+              "line": 175,
+              "change": "replace the condition with false",
+              "method": "KmsKeyring._onEncrypt",
+              "note": "generateDataKey returns no data key only when the client supplier gives no client."
+            }
+          ]
+        }
+      ]
     }
   }
 }
