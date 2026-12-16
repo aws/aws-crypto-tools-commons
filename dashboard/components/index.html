@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <title>Components · Crypto Tools Dashboard</title>
 <link rel="stylesheet" href="../checks.css">
+<style>
+  .list.reasons td.reason { white-space:nowrap; }
+  .list.reasons td.n { padding-left:14px; }
+</style>
 </head>
 <body class="components-page">
 <header class="bar">
@@ -70,7 +74,29 @@ function draw() {
   if (ui.source && !Checks.parsePR(ui.source)) return void ($("body").innerHTML = `<div class="note">That is not a pull request: use a URL, owner/repo#N, or #N for commons.</div>`);
   const comp = component();
   if (!comp) return void ($("body").innerHTML = `<div class="note"><i class="spin"></i>Reading components.json…</div>`);
-  $("body").innerHTML = tableHtml(comp);
+  $("body").innerHTML = tableHtml(comp) + reasonsHtml(comp);
+}
+
+// The not caught mutants by reason, with a column per implementation that has some.
+// A count opens the Mutation testing page with that reason's mutants open.
+// Other rows leave a 0 blank. No reason yet shows it, because 0 there means every mutant has a reason.
+function reasonsHtml(comp) {
+  if (!data) return "";
+  const { impls, rows } = Compare.reasonRows(comp, data);
+  if (!impls.length) return "";
+  const M = Checks.summaries.mutation;
+  let h = `<h2>Not caught, by reason</h2><table class="list reasons"><thead><tr><th>Reason</th>`
+    + impls.map(i => `<th class="n">${escHtml(i.label || i.lang)}</th>`).join("") + `<th>Why</th></tr></thead><tbody>`;
+  for (const r of rows) {
+    h += `<tr><td class="reason">${escHtml(r.title)}</td>`;
+    for (const i of impls) {
+      const n = r.n[i.lib + "|" + i.lang] || 0;
+      const at = `data-reason="${escHtml(r.title)}" data-lib="${escHtml(i.lib)}" data-lang="${escHtml(i.lang)}"`;
+      h += `<td class="n">${n ? `<a ${at}>${Checks.fmt(n)}</a>` : r.title === M.NO_REASON ? "0" : ""}</td>`;
+    }
+    h += `<td>${escHtml(r.why)}</td></tr>`;
+  }
+  return h + "</tbody></table>";
 }
 
 function tableHtml(comp) {
@@ -96,6 +122,8 @@ function tableHtml(comp) {
 $("body").addEventListener("click", e => {
   const td = e.target.closest("td[data-open]");
   if (td) Checks.openCheck(td.dataset.open, { lib: td.dataset.lib, lang: td.dataset.lang });
+  const a = e.target.closest("a[data-reason]");
+  if (a) Checks.openCheck("mutation", { lib: a.dataset.lib, lang: a.dataset.lang, reason: a.dataset.reason });
 });
 $("component").addEventListener("change", () => {
   ui.component = $("component").value;

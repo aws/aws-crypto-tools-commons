@@ -69,6 +69,13 @@ const ui = { lib: "", lang: "", source: readSource(), all: Checks.readAll(), sor
 const linkQuery = new URLSearchParams(location.search);
 let deep = linkQuery.get("file") ? { file: linkQuery.get("file"), line: +linkQuery.get("line") || 0, scrolled: false } : null;
 if (deep) ui.all = true;
+// A link from the Components page names a reason with ?reason=, and that reason's mutants open.
+// The page then shows every mutant of the PR's runs, because the Components page counts them all.
+const linkReason = linkQuery.get("reason");
+if (linkReason) {
+  ui.open.add(linkReason === M.NO_REASON ? "none:" : "reason:" + linkReason);
+  ui.all = true;
+}
 function dropDeep() {
   if (!deep) return;
   deep = null;
