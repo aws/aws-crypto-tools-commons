@@ -115,6 +115,12 @@ public class RequiredEncryptionContextCmmTest implements CmmContract {
         mpl.requiredEncryptionContextCmm()
             .requiredEncryptionContextKeys(List.of(REQUIRED_KEY))
             .createFails();
+        // both Underlying Cryptographic Materials Manager (CMM) and Keyring: fails
+        mpl.requiredEncryptionContextCmm()
+            .underlyingCmm(mpl.defaultCmm())
+            .keyring(rawAesKeyring(mpl, Cmm.KEY_NAME))
+            .requiredEncryptionContextKeys(List.of(REQUIRED_KEY))
+            .createFails();
     }
 
     /**
