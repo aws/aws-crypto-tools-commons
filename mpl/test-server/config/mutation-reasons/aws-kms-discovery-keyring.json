@@ -533,15 +533,33 @@
             },
             {
               "file": "mpl/src/aws_kms/aws_kms_discovery_keyring.rs",
-              "line": 231,
+              "line": 253,
               "change": "skip the call to get_or_insert_with",
               "method": "grant_tokens"
             },
             {
               "file": "mpl/src/aws_kms/discovery_filter.rs",
-              "line": 66,
+              "line": 61,
               "change": "skip the call to get_or_insert_with",
               "method": "account_ids"
+            }
+          ]
+        },
+        {
+          "title": "Only the error message changes",
+          "why": "The tests don't check Rust error messages, and both messages come with the same error kind.",
+          "mutants": [
+            {
+              "file": "mpl/src/aws_kms/aws_kms_discovery_keyring.rs",
+              "line": 114,
+              "change": "replace the condition with true",
+              "method": "unwrap_materials"
+            },
+            {
+              "file": "mpl/src/aws_kms/aws_kms_discovery_keyring.rs",
+              "line": 114,
+              "change": "replace the condition with false",
+              "method": "unwrap_materials"
             }
           ]
         }
