@@ -3,6 +3,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """Mutation testing of a Rust library against the test server Tests and the crate's own tests.
 
+--language go, python, net or javascript mutates a library in that language instead; see --language.
+
 Usage:
   mutate.py --repo <rust repo> --crates mpl[,esdk] --server <dir>:<binary>
             --tests-jvm <tests-jvm.json> --per-test <jsonl>[,<jsonl>...]
@@ -69,7 +71,9 @@ PY_SCHEMATA = os.path.join(HERE, "py-schemata.py")
 NET_SCHEMATA_DIR = os.path.join(HERE, "net-schemata")
 NET_SWITCH = os.path.join(HERE, "net-control", "MutantSwitch.cs")
 PY_CONTROL_DIR = os.path.join(HERE, "py-control")
-# Set by main: "rust", "go", "python" or "net", and for the last three the --only, --roots and --skip-methods scope.
+JS_SCHEMATA = os.path.join(HERE, "js-schemata.js")
+# Set by main: "rust", "go", "python", "net" or "javascript", and for the others the --only, --roots and
+# --skip-methods scope.
 LANGUAGE = {"name": "rust", "scope": []}
 LOCAL_TIMEOUT_SECONDS = 60
 SERVER_TIMEOUT_SECONDS = 60
@@ -121,6 +125,9 @@ def tracked_sources(repo, crate):
     if LANGUAGE["name"] == "go":
         listed = run(["git", "-C", repo, "ls-files", crate], capture_output=True, text=True).stdout.split()
         return sorted(path for path in listed if path.endswith(".go") and not path.endswith("_test.go"))
+    if LANGUAGE["name"] == "javascript":
+        listed = run(["git", "-C", repo, "ls-files", crate + "/src"], capture_output=True, text=True).stdout.split()
+        return sorted(path for path in listed if path.endswith(".ts") and not path.endswith(".d.ts"))
     listed = run(["git", "-C", repo, "ls-files", crate + "/src"], capture_output=True, text=True).stdout.split()
     return sorted(path for path in listed if path.endswith(".rs"))
 
@@ -134,6 +141,8 @@ def schemata_tool():
     """The command that writes the mutants, as a list."""
     if LANGUAGE["name"] == "python":
         return [sys.executable, PY_SCHEMATA]
+    if LANGUAGE["name"] == "javascript":
+        return ["node", JS_SCHEMATA]
     if LANGUAGE["name"] == "net":
         target = os.environ.get("MUTATION_SCHEMATA_TARGET", os.path.join(NET_SCHEMATA_DIR, "bin", "tool"))
         run(["dotnet", "build", "-c", "Release", "-o", target, "--nologo", "-v", "quiet"], cwd=NET_SCHEMATA_DIR)
@@ -164,7 +173,7 @@ def write_mutants(tool, repo, copy, crates, skip, lines_file, out):
     cmd = tool + ["--root", copy, "--out", out, "--skip", ",".join(map(str, sorted(skip)))]
     if LANGUAGE["name"] == "go":
         cmd += ["--switch", go_module(copy, crates[0]) + "/" + GO_SWITCH_PACKAGE] + LANGUAGE["scope"]
-    if LANGUAGE["name"] in ("python", "net"):
+    if LANGUAGE["name"] in ("python", "net", "javascript"):
         cmd += LANGUAGE["scope"]
     if lines_file:
         cmd += ["--lines", lines_file]
@@ -285,6 +294,9 @@ def unviable_mutants(copy, crates, server_dir, target_dir):
     if LANGUAGE["name"] == "python":
         # ast.unparse writes valid Python, so every mutant runs.
         return set()
+    if LANGUAGE["name"] == "javascript":
+        # The TypeScript printer writes valid TypeScript, and js-schemata.js compiles it with no type check.
+        return set()
     found, other = set(), []
     for directory in [os.path.join(copy, crate) for crate in crates] + [os.path.join(copy, server_dir)]:
         result = subprocess.run(["cargo", "check", "--tests", "--message-format=json"], cwd=directory,
@@ -334,6 +346,12 @@ def prepare(args, clock, tool, lines_file, skip, local_tests=True):
     with clock.phase("build"):
         if LANGUAGE["name"] in ("python", "net"):
             # unviable_net_mutants' last build, with no unviable mutant left, built the server.
+            return unviable, {}
+        if LANGUAGE["name"] == "javascript":
+            # Only the library's compiled JavaScript changes; the server's build in the copy stays as it is.
+            files = [path for crate in args.crates for path in tracked_sources(args.repo, crate)]
+            run(["node", JS_SCHEMATA, "--compile", "--repo", args.repo, "--root", copy,
+                 "--rewritten", os.path.join(args.work, "mutants-built.json")] + files)
             return unviable, {}
         if LANGUAGE["name"] == "go":
             binary = os.path.join(target_dir, "release", args.server.split(":")[1])
@@ -618,9 +636,11 @@ def tool_hash():
         parts = [PY_CONTROL_DIR]
     elif LANGUAGE["name"] == "net":
         parts = [os.path.dirname(NET_SWITCH), NET_SCHEMATA_DIR]
+    elif LANGUAGE["name"] == "javascript":
+        parts = []
     else:
         parts = [os.path.join(SCHEMATA_DIR, "src"), os.path.join(HERE, "rust-control", "src")]
-    files = [os.path.abspath(__file__)] + ([PY_SCHEMATA] if LANGUAGE["name"] == "python" else [])
+    files = [os.path.abspath(__file__)] + {"python": [PY_SCHEMATA], "javascript": [JS_SCHEMATA]}.get(LANGUAGE["name"], [])
     for directory in parts:
         for parent, _, names in os.walk(directory):
             if "/bin" in parent or "/obj" in parent:
@@ -667,14 +687,18 @@ def main():
     parser.add_argument("--target-language", default="rust", help="the test server language of the mutated server")
     parser.add_argument("--control-crate", help="a test-server-control crate to copy in when --repo has none")
     parser.add_argument("--scope", help="a JSON object of the only lines to mutate, per file")
-    parser.add_argument("--language", choices=["rust", "go", "python", "net"], default="rust",
+    parser.add_argument("--language", choices=["rust", "go", "python", "net", "javascript"], default="rust",
                         help="go: --crates are Go modules, mutated by go-schemata/; "
                              "python: --crates is a folder of generated Python, mutated by py-schemata.py; "
-                             "net: --crates is a .NET library project folder, mutated by net-schemata/")
+                             "net: --crates is a .NET library project folder, mutated by net-schemata/; "
+                             "javascript: --crates are TypeScript package folders such as modules/kms-keyring, "
+                             "whose src/ js-schemata.js mutates, and --server is <server dir>:<script> "
+                             "for node, such as test-server:build/src/main.js")
     parser.add_argument("--python", help="python: the server's interpreter, whose venv has the server and library")
     parser.add_argument("--python-source", help="python: the folder, relative to --repo, that the library's "
                                                 "packages import from")
-    parser.add_argument("--only", help="go: the package directories to mutate (go-mutant-schemata --only)")
+    parser.add_argument("--only", help="go: the package directories to mutate (go-mutant-schemata --only); "
+                                       "javascript: the files or folders to mutate (js-schemata.js --only)")
     parser.add_argument("--roots", help="go: mutate only functions these can call (go-mutant-schemata --roots)")
     parser.add_argument("--skip-methods", help="go: never mutate functions whose name matches this regex")
     args = parser.parse_args()
@@ -699,7 +723,7 @@ def main():
         if args.changed_since:
             changed = {path: set(numbers) for path, numbers in
                        results_file.changed_lines(args.repo, args.changed_since,
-                                                  ["*.go"] if args.language == "go" else ["*.rs"]).items()}
+                                                  {"go": ["*.go"], "javascript": ["*.ts"]}.get(args.language, ["*.rs"])).items()}
             lines = changed if lines is None else {path: lines[path] & changed[path] for path in lines if path in changed}
         lines_file = os.path.join(args.work, "mutate-lines.json")
         with open(lines_file, "w") as f:
@@ -714,6 +738,9 @@ def main():
         elif args.language == "net":
             # The library's project compiles every file under Extern/.
             run(["cp", NET_SWITCH, os.path.join(args.work, "copy", args.crates[0], "Extern", "MutantSwitch.cs")])
+        elif args.language == "javascript":
+            # The Node.js server holds the mutant switch itself, a global that /control/mutant sets.
+            pass
         elif args.control_crate:
             copy_control_crate(args.control_crate, os.path.join(args.work, "copy"))
             add_control_dependency(os.path.join(args.work, "copy"), args.crates + [server_dir])
@@ -802,6 +829,9 @@ def main():
             server_env = dict(os.environ, PYTHONPATH=python_path(args.work))
         elif args.language == "net":
             command = ["dotnet", os.path.join(args.work, "copy", server_dir, server_binary)]
+            server_env = None
+        elif args.language == "javascript":
+            command = ["node", os.path.join(args.work, "copy", server_dir, server_binary)]
             server_env = None
         else:
             command, server_env = os.path.join(args.work, "target", "release", server_binary), None
