@@ -1,5 +1,6 @@
 # Runs every library's test server with random examples added to the shared
-# input lists (tests-support Fuzz), once a day.
+# input lists (tests-support Fuzz), once a day. A manual run can pick which
+# libraries to fuzz.
 name: Test server fuzz
 
 on:
@@ -13,6 +14,10 @@ on:
         default: "200"
       seed:
         description: The seed to repeat. Empty uses this run's id.
+        type: string
+        default: ""
+      products:
+        description: Comma-separated products to fuzz (esdk, mpl, dbesdk, primitives). Empty fuzzes all of them.
         type: string
         default: ""
 
@@ -29,19 +34,31 @@ jobs:
     outputs:
       count: ${{ steps.pick.outputs.count }}
       seed: ${{ steps.pick.outputs.seed }}
+      esdk: ${{ steps.pick.outputs.esdk }}
+      mpl: ${{ steps.pick.outputs.mpl }}
+      dbesdk: ${{ steps.pick.outputs.dbesdk }}
+      primitives: ${{ steps.pick.outputs.primitives }}
     steps:
       - id: pick
         env:
           COUNT: ${{ inputs.count }}
           SEED: ${{ inputs.seed }}
+          PRODUCTS: ${{ inputs.products }}
         run: |
           echo "count=${COUNT:-200}" >> "$GITHUB_OUTPUT"
           echo "seed=${SEED:-$GITHUB_RUN_ID}" >> "$GITHUB_OUTPUT"
           echo "Fuzz count ${COUNT:-200}, seed ${SEED:-$GITHUB_RUN_ID}" >> "$GITHUB_STEP_SUMMARY"
+          for p in esdk mpl dbesdk primitives; do
+            case ",${PRODUCTS// /}," in
+              ,,|*,$p,*) echo "$p=true" >> "$GITHUB_OUTPUT" ;;
+              *) echo "$p=false" >> "$GITHUB_OUTPUT" ;;
+            esac
+          done
 
   esdk:
     name: ESDK
     needs: settings
+    if: needs.settings.outputs.esdk == 'true'
     uses: ./.github/workflows/esdk-test-server-reusable.yml
     with:
       fuzz: ${{ needs.settings.outputs.count }}
@@ -51,6 +68,7 @@ jobs:
   mpl:
     name: MPL
     needs: settings
+    if: needs.settings.outputs.mpl == 'true'
     uses: ./.github/workflows/mpl-test-server-reusable.yml
     with:
       fuzz: ${{ needs.settings.outputs.count }}
@@ -62,6 +80,7 @@ jobs:
   dbesdk:
     name: DB-ESDK
     needs: settings
+    if: needs.settings.outputs.dbesdk == 'true'
     uses: ./.github/workflows/dbesdk-test-server-reusable.yml
     with:
       runner: codebuild-CryptoToolsCI-linux-aws-crypto-tools-commons-${{ github.run_id }}-${{ github.run_attempt }}
@@ -72,6 +91,7 @@ jobs:
   primitives:
     name: Primitives
     needs: settings
+    if: needs.settings.outputs.primitives == 'true'
     uses: ./.github/workflows/primitives-test-server-reusable.yml
     with:
       fuzz: ${{ needs.settings.outputs.count }}
