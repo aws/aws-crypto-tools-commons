@@ -420,8 +420,9 @@ structure CreateDefaultCmmResponse {
 // CreateRequiredEncryptionContextCmm shapes
 // ===========================================================================
 
-/// The MPL needs exactly one of underlyingCmmId and keyringId. Neither is
-/// required here, so a test can send none or both and see the MPL reject it.
+/// The MPL needs requiredEncryptionContextKeys and exactly one of
+/// underlyingCmmId and keyringId. None of them is required here, so a test can
+/// leave one out, or send both handles, and see the MPL reject it.
 @input
 structure CreateRequiredEncryptionContextCmmRequest {
     /// Handle of a previously-registered CMM, passed as the MPL's underlyingCMM.
@@ -430,7 +431,6 @@ structure CreateRequiredEncryptionContextCmmRequest {
     /// Handle of a previously-registered keyring, passed as the MPL's keyring.
     keyringId: ResourceId
 
-    @required
     requiredEncryptionContextKeys: EncryptionContextKeys
 }
 
