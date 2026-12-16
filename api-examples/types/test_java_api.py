@@ -23,6 +23,11 @@ SURFACE = {"library": "mpl", "apis": [
     {"id": "aws-kms-hierarchical-keyring", "group": "Keyrings", "name": "AWS KMS hierarchical keyring",
      "type": K + "AwsKmsHierarchicalKeyring", "ways": [way("constructor", "builder", []),
                                                        way("setter", "ttl", [["java.time.Duration"]], "ttl")]},
+    {"id": "encryption-context", "group": "Structures", "name": "Encryption context",
+     "type": "software.amazon.cryptography.materialproviders.EncryptionContext", "ways": [
+         way("constructor", "empty", []),
+         way("constructor", "fromMap", [["java.util.Map<java.lang.String, java.lang.String>"]]),
+         way("setter", "with", [["java.lang.String", "java.lang.String"]], "with")]},
     # An API with nothing to set shows no options, so it is left out.
     {"id": "no-options-keyring", "group": "Keyrings", "name": "No options keyring", "type": K + "NoOptionsKeyring",
      "ways": [way("constructor", "builder", [])]},
@@ -55,6 +60,14 @@ class Apis(unittest.TestCase):
 
     def test_a_member_matches_without_case(self):
         self.assertEqual(java_api.member("mpl", "required-encryption-context-cmm", "underlyingCmm"), "underlyingCMM")
+
+    def test_a_structures_factories_and_withers_are_options(self):
+        api = self.apis["encryption-context"]
+        self.assertEqual(api["shown"], "EncryptionContext")
+        self.assertEqual(api["start"], "software.amazon.cryptography.materialproviders.EncryptionContext.empty()")
+        self.assertEqual([(o["name"], o["ctor"], o["setter"]) for o in api["options"]],
+                         [("with", None, "with"), ("fromMap", "fromMap", None)])
+        self.assertEqual(api["options"][0]["takes"], "String, String")
 
     def test_an_api_with_no_options_is_left_out(self):
         self.assertNotIn("no-options-keyring", self.apis)

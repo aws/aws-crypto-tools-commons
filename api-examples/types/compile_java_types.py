@@ -90,8 +90,14 @@ def element(type_name):
 
 def kinds_of(opt):
     """The kinds of value an option takes, from the types of its setter's overloads."""
-    types = [t for p in opt["parameters"] for t in p]
     found = []
+    # A (String, String) overload, like with(key, value), takes one pair of a map.
+    types = []
+    for p in opt["parameters"]:
+        if p == ["java.lang.String", "java.lang.String"]:
+            found.append("map")
+        else:
+            types += p
     for t in types:
         simple = t.split(".")[-1]
         if t in BYTES:
@@ -156,7 +162,7 @@ def call_of(api, opt, fix):
 
 def strip_of(api, opt):
     """The part of a call that the page shows as the API's call, like RawAesKeyring.builder()."""
-    return shown(api["start"] if not opt["ctor"] else api["type"])
+    return api["shown"] if not opt["ctor"] else shown(api["type"])
 
 
 def trial(n, java_type, label, fix, call, note):

@@ -4,11 +4,13 @@
   java_api.py --java-repo <aws-crypto-tools-java checkout>
 
 It runs the checkout's `./gradlew apiSurface`, which writes <library>/build/api-examples/surface.json and
-classpath.txt for each library, like mpl. surface.json lists each keyring, CMM and client, and each public
-way to build one. The APIs are:
+classpath.txt for each library, like mpl. surface.json lists each keyring, CMM, client and public
+structure, like EncryptionContext, and each public way to build one. The APIs are:
   - each one with a builder. Its options are the builder's setters.
   - each one with no builder. Its option is the parameter of its one-parameter constructor or factory,
     like DefaultCryptographicMaterialsManager.create(Keyring).
+  - each structure with no builder. Its options are its one-parameter factories, like fromMap(Map), and
+    its withers, like with(key, value), called on a factory that takes nothing, like empty().
 
 compile_java_types.py reads java-api.json. So a new keyring or setter shows on the page after these two
 scripts run again.
@@ -22,6 +24,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 OUT = HERE / "java-api.json"
 SMITHY = json.loads((HERE.parent / "smithy-names.json").read_text())["libraries"]
+# surface.json's group for public classes that callers build and pass around, like EncryptionContext.
+STRUCTURES = "Structures"
 
 
 def short(type_name):
@@ -51,7 +55,7 @@ def lower_first(name):
     return name[:1].lower() + name[1:]
 
 
-def options_of(lib, api_id, ways):
+def options_of(lib, api_id, ways, group=None):
     """Each option of an API, from its surface.json ways."""
     setters = [w for w in ways if w["kind"] == "setter"]
     builder = any(w["kind"] == "constructor" and w["id"] == "builder" for w in ways)
@@ -60,9 +64,13 @@ def options_of(lib, api_id, ways):
         found.append({"name": w["option"], "setter": w["id"], "ctor": None, "parameters": w["parameters"]})
     if not builder:
         for w in ways:
-            # The one parameter is named after its type, like keyring for create(Keyring).
             if w["kind"] == "constructor" and len(w["parameters"]) == 1 and len(w["parameters"][0]) == 1:
-                name = lower_first(short(w["parameters"][0][0]).split(".")[-1].split("<")[0])
+                # A structure has many factories, so each is named after itself, like fromMap.
+                # Another API's one parameter is named after its type, like keyring for create(Keyring).
+                if group == STRUCTURES:
+                    name = w["id"]
+                else:
+                    name = lower_first(short(w["parameters"][0][0]).split(".")[-1].split("<")[0])
                 found.append({"name": name, "setter": None, "ctor": w["id"], "parameters": w["parameters"]})
     for opt in found:
         opt["key"] = f"{lib}|{api_id}|{member(lib, api_id, opt['name'])}"
@@ -70,16 +78,32 @@ def options_of(lib, api_id, ways):
     return found
 
 
+def start_of(api):
+    """The call that a setter goes on: builder(), or for a structure with no builder, a factory that takes
+    nothing, like EncryptionContext.empty() for its with(key, value)."""
+    no_args = [w["id"] for w in api["ways"] if w["kind"] == "constructor" and not w["parameters"]]
+    if "builder" in no_args:
+        return "builder()"
+    if api["group"] == STRUCTURES and no_args:
+        return f"{no_args[0]}()"
+    return None
+
+
 def apis_of(surface):
     lib, out = surface["library"], []
     for api in surface["apis"]:
         api_id = neutral_id(lib, api["id"])
         simple = api["type"].split(".")[-1]
-        builder = any(w["kind"] == "constructor" and w["id"] == "builder" for w in api["ways"])
+        start = start_of(api)
+        options = options_of(lib, api_id, api["ways"], api["group"])
+        if not start:
+            # A setter needs something to call it on.
+            options = [o for o in options if o["ctor"]]
         out.append({"lib": lib, "id": api_id, "java_id": api["id"], "type": api["type"], "group": api["group"],
-                    "name": api["name"], "start": f"{api['type']}.builder()" if builder else api["type"],
-                    "shown": f"{simple}.builder()" if builder else simple,
-                    "options": options_of(lib, api_id, api["ways"])})
+                    "name": api["name"], "start": f"{api['type']}.{start}" if start else api["type"],
+                    # The page puts each option's code after this, so a structure's setter code starts
+                    # with its factory, like .empty().with(k, v).
+                    "shown": f"{simple}.builder()" if start == "builder()" else simple, "options": options})
     return [a for a in out if a["options"]]
 
 

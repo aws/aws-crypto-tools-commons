@@ -137,7 +137,7 @@ const PARTS = {
 const LIBS = [["ESDK", "esdk"], ["MPL", "mpl"], ["DB-ESDK", "dbesdk"]];
 const libId = name => (LIBS.find(x => x[0] === name) || [, ""])[1];
 const libName = id => (LIBS.find(x => x[1] === id) || [""])[0];
-const GROUPS = ["Keyrings", "CMMs", "Key stores", "Caches", "Branch key ID suppliers", "Client"];
+const GROUPS = ["Keyrings", "CMMs", "Key stores", "Caches", "Branch key ID suppliers", "Client", "Structures"];
 // Each language's test server name, which the page shows, and its id in the data files.
 const LANGS = [["rust", "rust"], ["java", "java"], ["java-native", "java-native"], ["python", "python"], ["net", "dotnet"], ["go", "go"], ["javascript", "javascript"]];
 const KINDS = ["bytes", "text", "pairs", "base64 text", "hex text", "file / stream", "map", "list", "number", "Duration",

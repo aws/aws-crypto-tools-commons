@@ -26,6 +26,9 @@ class Kinds(unittest.TestCase):
         self.assertEqual(c.kinds_of(opt("keyName", ["java.lang.String"])), ["text"])
         self.assertEqual(c.kinds_of(opt("ttl", ["java.time.Duration"])), ["Duration"])
 
+    def test_a_key_and_value_overload_takes_a_map(self):
+        self.assertEqual(c.kinds_of(opt("with", ["java.lang.String", "java.lang.String"])), ["map"])
+
     def test_a_number_named_like_a_span_of_time_takes_a_duration_too(self):
         self.assertEqual(c.kinds_of(opt("ttlSeconds", ["long"])), ["number", "Duration"])
         self.assertEqual(c.kinds_of(opt("frameLength", ["int"])), ["number"])
