@@ -539,13 +539,25 @@ const ciFor = source => memo("ci:" + source, async () => Promise.all((await prsF
 // run on a commit, CI on the commit hasn't started. A repository not listed counts as done once every
 // run on the commit has finished.
 const CI_WORKFLOW = { [REPO_RUST]: "CI", "aws/aws-crypto-tools-java": "CI" };
-// Whether CI on one commit of repo is done, from the workflow runs on it: {done, waiting}. waiting counts
-// the runs not finished, and the CI workflow when it has no run yet.
-function ciDone(runs, repo) {
+// Whether CI on one commit of repo is done, from the workflow runs on it: {done, waiting, never}. waiting
+// counts the runs not finished, and the CI workflow when it has no run yet.
+// never says why the CI workflow will not run on the commit, or is "": every run on the commit finished
+// over SETTLED_MS ago and none is the CI workflow's, so nothing is queued. (GitHub can add a push's runs
+// a little apart, so a commit whose runs just finished may still get one.) GitHub names a run by its file
+// when it can't load the workflow, so a failed run named .github/workflows/<file> means the file didn't
+// load. Otherwise the push came before the CI workflow was on the branch, like a branch made before main
+// added it.
+const SETTLED_MS = 10 * 60 * 1000;
+function ciDone(runs, repo, now = Date.now()) {
   const open = runs.filter(r => r.status !== "completed").length;
   const name = CI_WORKFLOW[repo];
   const missing = name && !runs.some(r => r.name === name) ? 1 : 0;
-  return { done: !open && !missing, waiting: open + missing };
+  const broken = runs.find(r => String(r.name).startsWith(".github/workflows/") && r.conclusion === "failure");
+  const settled = runs.every(r => now - Date.parse(r.updated_at) > SETTLED_MS);
+  const never = !missing || open || !runs.length || !settled ? ""
+    : broken ? `GitHub couldn't load ${broken.name}, so CI didn't run on this commit`
+    : `CI didn't run on this commit: the branch may be older than its ${name} workflow. Merge the base branch into it.`;
+  return { done: !open && !missing, waiting: open + missing, never };
 }
 // CI on the head of each PR that a PR box value is about: Map(repo -> {done, waiting, url}), where url is
 // the PR's checks tab. An empty Map for main.
@@ -556,9 +568,11 @@ const ciWaitFor = source => memo("wait:" + source, async () => new Map(await Pro
 // A cell with no results ("not set up") while CI on its repository's PR is still running says "CI
 // running" instead: the results may be on their way. impl is the cell's code, and wait is ciWaitFor's Map,
 // or null on main.
+// When CI will not run on the commit (ciDone's never), the cell says why in its tooltip instead.
 function whileCi(cell, impl, wait) {
   const w = wait && impl && wait.get(impl.repo);
   if (!w || w.done || !cell || cell.state !== "none") return cell;
+  if (w.never) return { ...cell, title: w.never };
   return { state: "ci", text: "", title: `CI on this PR is still running: ${plural(w.waiting, "workflow")} not finished` };
 }
 
