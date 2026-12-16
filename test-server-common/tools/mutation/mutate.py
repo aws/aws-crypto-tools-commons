@@ -209,7 +209,8 @@ def python_path(work):
 def build_env(target_dir):
     if LANGUAGE["name"] == "go":
         # The copy's go.mod files and go.sum stay as they are.
-        return dict(os.environ, GOFLAGS="-mod=mod")
+        # A package full of mutants takes a lot of memory to compile, so only two compile at once.
+        return dict(os.environ, GOFLAGS="-mod=mod -p=2")
     # --cap-lints: the mutants trip lints (unreachable code, unused values) that would fail a -D warnings build.
     return dict(os.environ, CARGO_TARGET_DIR=target_dir, RUSTFLAGS="--cfg testserver_mutants --cap-lints=allow")
 
@@ -263,6 +264,9 @@ def unviable_net_mutants(copy, server_dir):
     for line in result.stdout.splitlines():
         match = re.match(r"^\s*(\S+\.cs)\((\d+),\d+\): error ", line)
         if not match:
+            # Such as the compiler itself failing, which names no line of the copy.
+            if ": error " in line:
+                other.append(line)
             continue
         path = os.path.relpath(os.path.normpath(os.path.join(directory, match.group(1))), copy)
         mutant = mutant_at(copy, path, int(match.group(2))) if os.path.exists(os.path.join(copy, path)) else None
