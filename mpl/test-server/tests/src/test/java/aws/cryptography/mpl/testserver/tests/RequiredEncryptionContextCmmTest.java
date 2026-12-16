@@ -54,8 +54,52 @@ public class RequiredEncryptionContextCmmTest implements CmmContract {
     }
 
     // -----------------------------------------------------------------------
+    // Overview
+    // -----------------------------------------------------------------------
+
+    @KeyringTest(name = "[required-encryption-context-cmm] the set of keys must exist in every request and in the materials {0}")
+    void setOfKeysMustExistInRequestsAndMaterials(Mpl mpl) {
+        Cmm cmm = workingCmm(mpl);
+
+        //= spec/framework/required-encryption-context-cmm.md#overview
+        //= type=test
+        //# This set of keys MUST
+        // set of keys exist in the encryption context of the Encryption Materials Request: succeeds
+        GetEncryptionMaterialsOutput encrypted =
+            cmm.getEncryptionMaterials(CONTEXT, CONTRACT_POLICY, CONTRACT_SUITE);
+        // set of keys do not exist in the encryption context of the Encryption Materials Request: fails
+        cmm.getEncryptionMaterialsFails(pairs(OTHER_KEY, CONTEXT.get(OTHER_KEY)), CONTRACT_POLICY, CONTRACT_SUITE);
+        // set of keys exist in the required encryption context keys for returned encryption materials
+        assertTrue(requiredKeys(encrypted).contains(REQUIRED_KEY),
+            "the materials must require " + REQUIRED_KEY + ", but require " + requiredKeys(encrypted));
+        // set of keys exist in the reproduced encryption context of the Decrypt Materials Request: succeeds
+        cmm.decryptMaterials(cmm.decryptMaterialsRequest(encrypted, CONTRACT_POLICY)
+            .reproducedEncryptionContext(Map.of(REQUIRED_KEY, REQUIRED_VALUE)));
+        // set of keys do not exist in the reproduced encryption context of the Decrypt Materials Request: fails
+        cmm.decryptMaterialsFails(cmm.decryptMaterialsRequest(encrypted, CONTRACT_POLICY)
+            .reproducedEncryptionContext(Map.of(OTHER_KEY, CONTEXT.get(OTHER_KEY))));
+    }
+
+    // -----------------------------------------------------------------------
     // Initialization
     // -----------------------------------------------------------------------
+
+    @KeyringTest(name = "[required-encryption-context-cmm] needs required encryption context keys {0}")
+    void createNeedsRequiredEncryptionContextKeys(Mpl mpl) {
+        //= spec/framework/required-encryption-context-cmm.md#initialization
+        //= type=test
+        //# On Required Encryption Context CMM initialization,
+        //# the caller MUST provide the following values:
+        // Required Encryption Context Keys: succeeds
+        mpl.requiredEncryptionContextCmm()
+            .underlyingCmm(mpl.defaultCmm())
+            .requiredEncryptionContextKeys(List.of(REQUIRED_KEY))
+            .create();
+        // no Required Encryption Context Keys: fails
+        mpl.requiredEncryptionContextCmm()
+            .underlyingCmm(mpl.defaultCmm())
+            .createFails();
+    }
 
     @KeyringTest(name = "[required-encryption-context-cmm] needs an underlying CMM or a keyring {0}")
     void createNeedsUnderlyingCmmOrKeyring(Mpl mpl) {
