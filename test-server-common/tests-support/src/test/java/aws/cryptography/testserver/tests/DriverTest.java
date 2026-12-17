@@ -105,6 +105,14 @@ class DriverTest {
             TestClock.start()).parallel());
     }
 
+    @Test
+    void aTestSendsTheSameCallsOnEveryRun() throws NoSuchMethodException {
+        java.lang.reflect.Method test = DriverTest.class.getDeclaredMethod("parallelCallsOverlap");
+        java.lang.reflect.Method other = DriverTest.class.getDeclaredMethod("sameSeedSendsSameCalls");
+        assertEquals(Driver.forTest(test, TestClock.start()).seed(), Driver.forTest(test, TestClock.start()).seed());
+        assertTrue(Driver.forTest(test, TestClock.start()).seed() != Driver.forTest(other, TestClock.start()).seed());
+    }
+
     @NotConcurrent(reason = "fixture for notConcurrentTestGetsAOneAtATimeDriver")
     void notConcurrentFixture() {
     }

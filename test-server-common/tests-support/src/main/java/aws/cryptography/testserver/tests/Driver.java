@@ -21,7 +21,9 @@ import java.util.function.IntConsumer;
  * {@link Checker} then judges the {@link History}.
  *
  * <p>{@value #CONCURRENCY_ENV} sets how many calls a wave has (default {@value #DEFAULT_CONCURRENCY}),
- * and {@value #SEED_ENV} sets the seed. Without a seed, each run picks one and every failure names it.
+ * and {@value #SEED_ENV} sets the seed. Without one, a test sends the same calls on every run,
+ * so a mutation run gets the same answer twice; a fuzz run ({@link Fuzz}) mixes in its seed to send new ones.
+ * Every failure names the seed.
  */
 public final class Driver {
 
@@ -59,8 +61,10 @@ public final class Driver {
     public static Driver forTest(Method testMethod, TestClock clock) {
         String seed = setting(SEED_PROPERTY, SEED_ENV);
         String concurrency = setting(CONCURRENCY_PROPERTY, CONCURRENCY_ENV);
+        long testSeed = (testMethod.getDeclaringClass().getName() + "#" + testMethod.getName()).hashCode();
+        Fuzz fuzz = Fuzz.configured();
         return new Driver(
-            seed == null ? new Random().nextLong() : Long.parseLong(seed),
+            seed != null ? Long.parseLong(seed) : fuzz.count() > 0 ? fuzz.seed() ^ testSeed : testSeed,
             concurrency == null ? DEFAULT_CONCURRENCY : Integer.parseInt(concurrency),
             !testMethod.isAnnotationPresent(NotConcurrent.class),
             clock);
