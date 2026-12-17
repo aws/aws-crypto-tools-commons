@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Mutation testing of the MPL's Dafny-generated Rust, Go, Python or C# against one commons MPL test class,
-# run by hand or in CI. Java has its own script, mpl_java_mutation.sh.
+# or against all of them, run by hand or in CI. Java has its own script, mpl_java_mutation.sh.
 #
 # Usage:
 #   MPL_REPO=<MPL checkout> LANGUAGE=rust-dafny TEST_CLASS=AwsKmsKeyringTest \
@@ -23,6 +23,9 @@
 #   ROOTS='AwsKmsKeyring_Compile.*,AwsCryptographyMaterialProvidersOperations_Compile.__default.CreateAwsKmsKeyring' \
 #   test-server-common/tools/mutation/mpl_mutation.sh
 #
+#   MPL_REPO=<MPL checkout> LANGUAGE=python TEST_CLASS= PART=2/4 \
+#   test-server-common/tools/mutation/mpl_mutation.sh
+#
 # The MPL commits its generated Rust under releases/rust/mpl and its generated Go under
 # releases/go/mpl, so those are not transpiled. The coverage pass transpiles the Python and C# from
 # Dafny, which needs dafny on PATH, and for Python black and docformatter; .NET needs dotnet and
@@ -34,12 +37,14 @@
 # Settings (environment variables):
 #   MPL_REPO      required: the MPL checkout
 #   LANGUAGE      rust-dafny, go, python or net (required)
-#   TEST_CLASS    the commons MPL test class, a JUnit filter (default AwsKmsKeyringTest)
-#   ONLY          required: rust-dafny: the Rust modules of implementation_from_dafny.rs (rust_scope.py --only);
+#   TEST_CLASS    the commons MPL test class, a JUnit filter (default AwsKmsKeyringTest; empty runs every test)
+#   ONLY          the modules or packages to mutate, or empty for every module of the MPL (shard.py lists them).
+#                 rust-dafny: the Rust modules of implementation_from_dafny.rs (rust_scope.py --only);
 #                 go: the package directories under releases/go/mpl (go-mutant-schemata --only);
 #                 python: the generated modules (py-schemata.py --only);
 #                 net: the namespaces of ImplementationFromDafny.cs (net-schemata --only)
 #   ROOTS         mutate only the functions these can call (rust_scope.py, go-mutant-schemata or py-schemata.py --roots)
+#   PART          with an empty ONLY, <i>/<n>: mutate part i of the MPL's modules split n ways (default 1/1)
 #   REASONS       the reasons that no test catches some mutants (see reasons.py)
 #   OUT           where results.json and the logs go (default ./mutation-out)
 #   SERVERS       mutated servers to run at once (default: 4)
@@ -54,10 +59,11 @@ COMMONS=$(cd "$(dirname "$0")/../../.." && pwd)
 TOOLS_DIR=$COMMONS/test-server-common/tools
 : "${MPL_REPO:?set MPL_REPO to the MPL checkout}"
 : "${LANGUAGE:?set LANGUAGE to rust-dafny, go, python or net}"
-: "${ONLY:?set ONLY to the modules or packages to mutate}"
 MPL_REPO=$(cd "$MPL_REPO" && pwd)
-TEST_CLASS=${TEST_CLASS:-AwsKmsKeyringTest}
+TEST_CLASS=${TEST_CLASS-AwsKmsKeyringTest}
+ONLY=${ONLY:-}
 ROOTS=${ROOTS:-}
+PART=${PART:-1/1}
 OUT=$(mkdir -p "${OUT:-mutation-out}" && cd "${OUT:-mutation-out}" && pwd)
 CACHE=${CACHE-$OUT/mutation-cache.json}
 SERVERS=${SERVERS:-4}
@@ -101,11 +107,11 @@ if [ -n "$CACHE" ]; then mkdir -p "$(dirname "$CACHE")"; fi
 log() { echo "[mpl_mutation $LANGUAGE] $*"; }
 
 # The Rust coverage build needs a nightly compiler for branch coverage (RustLaunchPlan.COVERAGE_RUSTFLAGS).
-# JDK 21 runs the orchestrator and the Tests.
+# JDK 21 runs the orchestrator and the Tests: JAVA_HOME, else one jdk_home finds, else the java on PATH.
 export RUSTUP_TOOLCHAIN=${RUSTUP_TOOLCHAIN:-nightly-2026-10-26}
 export PATH=$HOME/.cargo/bin:$PATH
-if command -v mise > /dev/null && [ -z "${JAVA_HOME:-}" ]; then
-  JAVA_HOME=$(mise where "java@temurin-21.0.13+9.0.LTS")
+. "$TOOLS_DIR/mutation/jdk.sh"
+if [ -z "${JAVA_HOME:-}" ] && JAVA_HOME=$(jdk_home 21); then
   export JAVA_HOME PATH=$JAVA_HOME/bin:$PATH
 fi
 export GRADLE_OPTS=-Dorg.gradle.daemon=false
@@ -123,7 +129,7 @@ if [ "${SKIP_COVERAGE:-}" = 1 ]; then
 elif [ "$(cat "$OUT/coverage/key" 2>/dev/null)" = "$COVERAGE_KEY" ] && [ -f "$OUT/coverage/out/$LANGUAGE.jsonl" ]; then
   log "reusing the coverage pass in $OUT/coverage: nothing it depends on changed"
 else
-  log "running $TEST_CLASS once against the $LANGUAGE server, recording lines per test (log: $OUT/logs/coverage-pass.log)"
+  log "running ${TEST_CLASS:-every test} once against the $LANGUAGE server, recording lines per test (log: $OUT/logs/coverage-pass.log)"
   rm -rf "$OUT/coverage"
   # A failed test only drops out of the mutation run.
   TESTSERVER_COVERAGE_DIR=$COVERAGE TESTSERVER_PER_TEST_COVERAGE=1 TESTSERVER_READY_TIMEOUT_SECONDS=1800 \
@@ -141,11 +147,20 @@ else
 fi
 
 if [ "${SKIP_MUTATION:-}" != 1 ]; then
-  args=()
+  args=() scope_args=()
+  if [ -z "$ONLY" ]; then
+    if [ -n "$ROOTS" ]; then echo "ROOTS needs ONLY" >&2; exit 2; fi
+    # The Python and C# are transpiled by the coverage pass, so their modules exist only now.
+    ONLY=$(python3 "$TOOLS_DIR/mutation/shard.py" --language "$LANGUAGE" --repo "$MPL_REPO" \
+      --path "${GENERATED:-$LIBRARY_DIR}" --part "$PART")
+    # The generated Rust also holds the MPL's dependencies, such as the standard library,
+    # in modules that can have the same name as one of the MPL's own.
+    if [ "$LANGUAGE" = rust-dafny ]; then scope_args+=(--own); fi
+  fi
   if [ "$LANGUAGE" = rust-dafny ]; then
     log "finding the functions of $ONLY to mutate"
     python3 "$TOOLS_DIR/mutation/rust_scope.py" --repo "$MPL_REPO" --file "$GENERATED" --only "$ONLY" \
-      --roots "$ROOTS" --out "$OUT/scope.json" | tee "$OUT/logs/scope.log"
+      --roots "$ROOTS" "${scope_args[@]}" --out "$OUT/scope.json" | tee "$OUT/logs/scope.log"
     args+=(--control-crate "$TOOLS_DIR/mutation/rust-control" --scope "$OUT/scope.json")
   elif [ "$LANGUAGE" = net ]; then
     args+=(--language net --only "$ONLY" --roots "$ROOTS" --skip-methods "$NET_SKIP_METHODS")

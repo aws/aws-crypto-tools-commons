@@ -19,7 +19,7 @@ Usage:
 
 The raw files come from the test server's PerTestCoverage listener, or from
 run-test. The tools are llvm (Rust), jacoco (Java), coverage.py (Python),
-gocover (Go) and dotnet-coverage (.NET). Either way <coverage dir> holds tests.jsonl (one line per test with
+gocover (Go), dotnet-coverage (.NET) and v8 (Node.js). Either way <coverage dir> holds tests.jsonl (one line per test with
 its file number) and <language>/meta.json beside <language>/tests/.
 
 Each line of <language>.jsonl is one test run:
@@ -90,9 +90,13 @@ def coverage_py_lines(meta, directory, data_file):
     """Lines hit in one test's coverage.py data file."""
     with tempfile.TemporaryDirectory() as scratch:
         lcov_path = os.path.join(scratch, "test.lcov")
-        subprocess.run([meta["python"], "-m", "coverage", "lcov", "--rcfile=" + os.path.join(directory, "coveragerc"),
-                        "--data-file=" + data_file, "-o", lcov_path], check=True, capture_output=True,
-                       cwd=meta["library"])
+        done = subprocess.run([meta["python"], "-m", "coverage", "lcov", "--rcfile=" + os.path.join(directory, "coveragerc"),
+                               "--data-file=" + data_file, "-o", lcov_path], capture_output=True, text=True,
+                              cwd=meta["library"])
+        # A test that ran no library code leaves an empty data file.
+        if done.returncode != 0 and "No data to report" in done.stdout + done.stderr:
+            return {}
+        done.check_returncode()
         with open(lcov_path) as f:
             lcov = f.read()
     return lines_hit(coverage_report.relative_to_root(lcov, meta))
@@ -119,6 +123,13 @@ def dotnet_lines(meta, data_file):
     return lines_hit(coverage_report.relative_to_root(lcov, meta))
 
 
+def v8_lines(meta, data):
+    """Lines hit in one test's directory of V8 coverage files."""
+    with tempfile.TemporaryDirectory() as scratch:
+        lcov = coverage_report.v8_lcov(meta, [data], os.path.join(scratch, "lcov"), quiet=True)
+    return lines_hit(coverage_report.relative_to_root(lcov, meta))
+
+
 # The suffix of each tool's per-test files, after "<file>.<target label>".
 SUFFIXES = {
     "llvm": ".profraw",
@@ -126,6 +137,7 @@ SUFFIXES = {
     "coverage.py": ".coverage",
     "gocover": ".gocover",
     "dotnet-coverage": ".coverage",
+    "v8": ".v8",
 }
 
 
@@ -167,6 +179,8 @@ def build(coverage_dir, out_dir, only_files=None):
                             hit = coverage_py_lines(meta, directory, path)
                         elif meta["tool"] == "gocover":
                             hit = gocover_lines(meta, path)
+                        elif meta["tool"] == "v8":
+                            hit = v8_lines(meta, path)
                         else:
                             hit = dotnet_lines(meta, path)
                         for name, lines in hit.items():

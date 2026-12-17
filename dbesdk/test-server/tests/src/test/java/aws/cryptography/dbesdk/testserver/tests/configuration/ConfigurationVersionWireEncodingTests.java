@@ -90,12 +90,6 @@ class ConfigurationVersionWireEncodingTests {
     @MethodSource("targets")
     void v1ConfigProducesVersionByte01(LanguageServerTarget target) {
         byte[] header = bytesOf(v1Item(target).get(HEAD));
-        //= specification/dynamodb-encryption-client/ddb-table-encryption-config.md#configuration-version
-        //= type=test
-        //# If any of the [Attribute Actions](#attribute-actions) are configured as
-        //# [SIGN_AND_INCLUDE_IN_ENCRYPTION_CONTEXT](../structured-encryption/structures.md#contextandsign)
-        //# then the configuration version MUST be 2; otherwise,
-        //# the configuration version MUST be 1.
         assertEquals(VERSION_V1, header[0],
             "a schema without SIGN_AND_INCLUDE_IN_ENCRYPTION_CONTEXT must produce a header whose "
                 + "version byte is 0x01 (" + target + ")");
@@ -106,12 +100,6 @@ class ConfigurationVersionWireEncodingTests {
     @MethodSource("targets")
     void v1EncryptLegendEncodesActionsAsExpected(LanguageServerTarget target) {
         byte[] legend = encryptLegendBytes(v1Item(target));
-        //= specification/structured-encryption/header.md#encrypt-legend-bytes
-        //= type=test
-        //# - `0x65` (`e` in UTF-8, for "Encrypt and Sign") means that a particular field was encrypted
-        //= specification/structured-encryption/header.md#encrypt-legend-bytes
-        //= type=test
-        //# - `0x73` (`s` in UTF-8, for "Sign Only") means that a particular field was not encrypted,
         assertEquals(3, legend.length,
             "v1 encrypt legend must have one byte per authenticated attribute (schema has 3): " + target);
         assertEquals(LEGEND_SIGN_ONLY, legend[0],
@@ -127,12 +115,6 @@ class ConfigurationVersionWireEncodingTests {
     @MethodSource("targets")
     void v2ConfigProducesVersionByte02(LanguageServerTarget target) {
         byte[] header = bytesOf(v2Item(target).get(HEAD));
-        //= specification/dynamodb-encryption-client/ddb-table-encryption-config.md#configuration-version
-        //= type=test
-        //# If any of the [Attribute Actions](#attribute-actions) are configured as
-        //# [SIGN_AND_INCLUDE_IN_ENCRYPTION_CONTEXT](../structured-encryption/structures.md#contextandsign)
-        //# then the configuration version MUST be 2; otherwise,
-        //# the configuration version MUST be 1.
         assertEquals(VERSION_V2, header[0],
             "a v2 schema must produce a header whose version byte is 0x02 (" + target + ")");
     }
@@ -142,12 +124,6 @@ class ConfigurationVersionWireEncodingTests {
     @MethodSource("targets")
     void v2EncryptLegendEncodesActionsAsExpected(LanguageServerTarget target) {
         byte[] legend = encryptLegendBytes(v2Item(target));
-        //= specification/structured-encryption/header.md#encrypt-legend-bytes
-        //= type=test
-        //# - `0x65` (`e` in UTF-8, for "Encrypt and Sign") means that a particular field was encrypted
-        //= specification/structured-encryption/header.md#encrypt-legend-bytes
-        //= type=test
-        //# - `0x63` (`c` in UTF-8, for "Context") means that a particular field was not encrypted,
         assertEquals(3, legend.length,
             "v2 encrypt legend must have one byte per authenticated attribute (schema has 3): " + target);
         assertEquals(LEGEND_SIGN_AND_INCLUDE, legend[0],
@@ -228,11 +204,6 @@ class ConfigurationVersionWireEncodingTests {
             LEGEND_ENCRYPT_AND_SIGN, // jkl
             LEGEND_SIGN_ONLY,        // mno
         };
-        //= specification/structured-encryption/header.md#encrypt-legend-bytes
-        //= type=test
-        //# The Encrypt Legend Bytes MUST be serialized as follows:
-        //#
-        //# 1. Order every authenticated attribute in the item by the [Canonical Path](#canonical-path)
         assertArrayEquals(expected, legend,
             "equal-length authenticated names must appear in the legend in alphabetical order "
                 + "(DO_NOTHING excluded), independent of schema input order (" + target + ")");
@@ -274,11 +245,6 @@ class ConfigurationVersionWireEncodingTests {
             LEGEND_ENCRYPT_AND_SIGN, // zzz  (len 3)
             LEGEND_SIGN_ONLY,        // aaaa (len 4)
         };
-        //= specification/structured-encryption/header.md#encrypt-legend-bytes
-        //= type=test
-        //# The Encrypt Legend Bytes MUST be serialized as follows:
-        //#
-        //# 1. Order every authenticated attribute in the item by the [Canonical Path](#canonical-path)
         assertArrayEquals(expected, legend,
             "authenticated attributes must be ordered length-first by Canonical Path (then "
                 + "lexicographically), not by pure alphabetical name (" + target + ")");
@@ -315,11 +281,6 @@ class ConfigurationVersionWireEncodingTests {
             LEGEND_ENCRYPT_AND_SIGN, // zzz
             LEGEND_SIGN_ONLY,        // aaaa
         };
-        //= specification/structured-encryption/header.md#encrypt-legend-bytes
-        //= type=test
-        //# The Encrypt Legend Bytes MUST be serialized as follows:
-        //#
-        //# 1. Order every authenticated attribute in the item by the [Canonical Path](#canonical-path)
         assertArrayEquals(expected, legend,
             "the legend byte order must be determined by Canonical Path, identical to the "
                 + "length-first test despite a different schema input order (" + target + ")");

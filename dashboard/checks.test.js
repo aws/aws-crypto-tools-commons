@@ -117,6 +117,25 @@ test("a PR's cell of code it doesn't change is faded; one it changes is put next
   assert.strictEqual(C.prCellOf(summaries, pr, main, "MPL", "rust", row, null).sub, undefined);
 });
 
+test("with All code, a PR's coverage counts every line, against its parent's, and a run of changed lines only shows main's", () => {
+  const coverage = require("./summaries/coverage.js");
+  // One file of 4 lines, 3 run; the PR changed one line, which no test runs.
+  const covOf = run => ({ language: "rust", repository: "aws/aws-crypto-tools-rust", commit: "abc", server: new Map(),
+    files: [{ f: "mpl/src/a.rs", total: 4, b: run, s: run, l: 0, bt: 0, bb: 0, bs: 0, bl: 0 }],
+    changedFiles: [{ f: "mpl/src/a.rs", total: 1, b: 0, s: 0, l: 0, bt: 0, bb: 0, bs: 0, bl: 0 }] });
+  const summaries = { coverage, mutation: { cells: (d, lang) => ({ mutants: { state: "pass", text: d.t } }), wholeRun: d => d.whole } };
+  const pr = { coverage: { lib: "MPL", covs: [covOf(3)] }, mutation: { t: "all caught", whole: false } };
+  const parent = { coverage: { lib: "MPL", covs: [covOf(2)] }, mutation: { t: "all caught", whole: false } };
+  const main = { mutation: { t: "90%", whole: true } };
+  const cell = (row, all) => C.prCellOf(summaries, pr, parent, "MPL", "rust", C.ROW[row], SCOPE, null, { label: "#179" }, { all, fulls: main });
+  assert.strictEqual(cell("lines", false).text, "0%");
+  assert.strictEqual(cell("lines", true).text, "75%");
+  assert.strictEqual(cell("lines", true).sub, "#179: 50%");
+  assert.strictEqual(cell("mutants", false).text, "all caught");
+  assert.strictEqual(cell("mutants", true).text, "90%");
+  assert.strictEqual(cell("mutants", true).sub, "on main");
+});
+
 test("a PR stacked on another PR is compared with that PR, in that PR's name", () => {
   const pass = { state: "pass", text: "9 passed" };
   const same = C.versusMain(pass, { ...pass }, C.ROW.tests, "#179");
@@ -250,13 +269,29 @@ test("every grid has a column head per language, a block per library and room fo
 test("CI on a commit is done only when every workflow run finished and the repository's CI workflow has run", () => {
   const r = (name, status) => ({ name, status });
   // rust#210: the coverage report workflows finished, and CI waits in its queue.
-  assert.deepStrictEqual(C.ciDone([r("Library Rust Coverage Report", "completed"), r("CI", "queued")], C.REPO_RUST), { done: false, waiting: 1 });
+  assert.deepStrictEqual(C.ciDone([r("Library Rust Coverage Report", "completed"), r("CI", "queued")], C.REPO_RUST), { done: false, waiting: 1, never: "" });
   // CI has no run on the commit yet.
-  assert.deepStrictEqual(C.ciDone([r("Library Rust Coverage Report", "completed")], C.REPO_RUST), { done: false, waiting: 1 });
-  assert.deepStrictEqual(C.ciDone([r("CI", "completed"), r("Duvet Report", "completed")], C.REPO_RUST), { done: true, waiting: 0 });
+  assert.deepStrictEqual(C.ciDone([r("Library Rust Coverage Report", "completed")], C.REPO_RUST), { done: false, waiting: 1, never: "" });
+  assert.deepStrictEqual(C.ciDone([r("CI", "completed"), r("Duvet Report", "completed")], C.REPO_RUST), { done: true, waiting: 0, never: "" });
   // A repository with no CI workflow named is done when its runs are.
-  assert.deepStrictEqual(C.ciDone([r("Build", "completed")], "o/other"), { done: true, waiting: 0 });
-  assert.deepStrictEqual(C.ciDone([r("Build", "in_progress"), r("Lint", "pending")], "o/other"), { done: false, waiting: 2 });
+  assert.deepStrictEqual(C.ciDone([r("Build", "completed")], "o/other"), { done: true, waiting: 0, never: "" });
+  assert.deepStrictEqual(C.ciDone([r("Build", "in_progress"), r("Lint", "pending")], "o/other"), { done: false, waiting: 2, never: "" });
+});
+
+test("CI that will never run on a commit says why, once the commit's runs have settled", () => {
+  const now = Date.parse("2026-12-15T21:40:00Z");
+  const r = (name, conclusion, at = "2026-12-15T21:18:00Z") => ({ name, status: "completed", conclusion, updated_at: at });
+  // java#37: GitHub couldn't load ci.yml, which called a commons branch that was deleted.
+  assert.match(C.ciDone([r(".github/workflows/ci.yml", "failure"), r("license-headers", "success")], "aws/aws-crypto-tools-java", now).never,
+    /couldn't load \.github\/workflows\/ci\.yml/);
+  // A branch made before main had the CI workflow.
+  assert.match(C.ciDone([r("license-headers", "success")], "aws/aws-crypto-tools-java", now).never, /older than its CI workflow/);
+  // Runs that finished a minute ago may still be joined by CI's.
+  assert.strictEqual(C.ciDone([r("license-headers", "success", "2026-12-15T21:39:00Z")], "aws/aws-crypto-tools-java", now).never, "");
+  // The cell keeps its state and says why in its tooltip; All checks' side column says so too.
+  const none = { state: "none", text: "", title: "not set up" };
+  const never = new Map([["aws/aws-crypto-tools-java", { done: false, waiting: 1, never: "CI didn't run", url: "u" }]]);
+  assert.deepStrictEqual(C.whileCi(none, C.implementationOf("MPL", "java-native"), never), { ...none, title: "CI didn't run" });
 });
 
 test("a cell with no results says CI running until the PR's CI is done", () => {

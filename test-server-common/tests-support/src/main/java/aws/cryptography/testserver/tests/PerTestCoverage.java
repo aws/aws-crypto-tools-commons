@@ -45,6 +45,8 @@ import org.junit.platform.launcher.TestPlan;
  *       {@code POST /control/coverage} with the file path as the body.</li>
  *   <li>{@code gocover} (Go): the server answers {@code POST /control/coverage}
  *       with a directory as the body, and writes its counters there.</li>
+ *   <li>{@code v8} (Node.js): the server answers {@code POST /control/coverage}
+ *       with a directory as the body, and moves its V8 coverage files there.</li>
  *   <li>{@code jacoco} (Java): the JaCoCo agent listens on
  *       {@code jacoco_port}, and this listener writes the file it sends.</li>
  *   <li>{@code dotnet-coverage} (.NET): the server runs under
@@ -194,8 +196,8 @@ public final class PerTestCoverage implements TestExecutionListener {
                 switch (server.tool()) {
                     case "llvm" -> dumpOverHttp(server, server.files().resolve(name + ".profraw"));
                     case "coverage.py" -> dumpOverHttp(server, server.files().resolve(name + ".coverage"));
-                    case "gocover" -> {
-                        Path directory = server.files().resolve(name + ".gocover");
+                    case "gocover", "v8" -> {
+                        Path directory = server.files().resolve(name + "." + server.tool());
                         Files.createDirectories(directory);
                         dumpOverHttp(server, directory);
                     }
@@ -260,7 +262,8 @@ public final class PerTestCoverage implements TestExecutionListener {
             int jacocoPort = meta.get().path("jacoco_port").asInt(0);
             String dotnetCoverage = meta.get().path("dotnet_coverage").asText("");
             String session = meta.get().path("session").asText("");
-            boolean overHttp = tool.equals("llvm") || tool.equals("coverage.py") || tool.equals("gocover");
+            boolean overHttp = tool.equals("llvm") || tool.equals("coverage.py") || tool.equals("gocover")
+                || tool.equals("v8");
             boolean dotnet = tool.equals("dotnet-coverage") && !dotnetCoverage.isEmpty() && !session.isEmpty();
             if (overHttp || dotnet || (tool.equals("jacoco") && jacocoPort > 0)) {
                 servers.add(new Server(target, tool, jacocoPort,

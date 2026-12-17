@@ -9,6 +9,8 @@
 #
 # It uploads mutation-results-<library>-<language>-<component> (results.json)
 # for the dashboard's Mutation testing page. It only reports.
+# An empty `only` mutates every module of the MPL. With `part` too, it mutates one part of them,
+# and mutation-merge-reusable.yml joins the parts' results.
 #
 # Saved in the GitHub Actions cache, so a run with nothing changed skips the work:
 #   - the Cargo registry and the coverage and mutant build directories
@@ -46,13 +48,17 @@ on:
         type: string
         required: true
       tests:
-        description: The commons Test class that tests the component, a JUnit filter such as AwsKmsKeyringTest.
+        description: The commons Test class that tests the component, a JUnit filter such as AwsKmsKeyringTest. Empty runs every Test.
         type: string
-        required: true
+        default: ""
       only:
-        description: The modules, packages or namespaces to mutate (mpl_mutation.sh ONLY).
+        description: The modules, packages or namespaces to mutate (mpl_mutation.sh ONLY). Empty mutates every module of the MPL.
         type: string
-        required: true
+        default: ""
+      part:
+        description: With an empty only, i/n mutates part i of the MPL's modules split n ways (mpl_mutation.sh PART).
+        type: string
+        default: 1/1
       roots:
         description: Mutate only functions that these can call (mpl_mutation.sh ROOTS).
         type: string
@@ -269,6 +275,7 @@ jobs:
           TEST_CLASS: ${{ inputs.tests }}
           ONLY: ${{ inputs.only }}
           ROOTS: ${{ inputs.roots }}
+          PART: ${{ inputs.part }}
           OUT: ${{ github.workspace }}/mutation-out
           CACHE: ${{ github.workspace }}/mutation-cache/results.json
         run: commons/test-server-common/tools/mutation/mpl_mutation.sh

@@ -94,11 +94,6 @@ class ReadResponseDecryptionTransformTests {
         assertNotNull(transformed.getItems(), "ScanOutputTransform returned no items on " + pair);
         assertEquals(1, transformed.getItems().size(),
             "ScanOutputTransform must return one item on " + pair);
-        //= specification/dynamodb-encryption-client/ddb-sdk-integration.md#decrypt-after-scan
-        //= type=test
-        //# the corresponding Item Encryptor MUST perform [Decrypt Item](./decrypt-item.md)
-        //# where the input [DynamoDB Item](./decrypt-item.md#dynamodb-item)
-        //# is this list entry.
         assertItemRoundTrips(plaintext, transformed.getItems().get(0), pair);
     }
 
@@ -122,11 +117,6 @@ class ReadResponseDecryptionTransformTests {
         assertNotNull(transformed.getItems(), "QueryOutputTransform returned no items on " + pair);
         assertEquals(1, transformed.getItems().size(),
             "QueryOutputTransform must return one item on " + pair);
-        //= specification/dynamodb-encryption-client/ddb-sdk-integration.md#decrypt-after-query
-        //= type=test
-        //# the corresponding Item Encryptor MUST perform [Decrypt Item](./decrypt-item.md)
-        //# where the input [DynamoDB Item](./decrypt-item.md#dynamodb-item)
-        //# is this list entry.
         assertItemRoundTrips(plaintext, transformed.getItems().get(0), pair);
     }
 
@@ -159,11 +149,6 @@ class ReadResponseDecryptionTransformTests {
         assertNotNull(items, "BatchGetItemOutputTransform returned no items for the table on " + pair);
         assertEquals(1, items.size(),
             "BatchGetItemOutputTransform must return one item on " + pair);
-        //= specification/dynamodb-encryption-client/ddb-sdk-integration.md#decrypt-after-batchgetitem
-        //= type=test
-        //# that Item Encryptor MUST perform [Decrypt Item](./decrypt-item.md) where the input
-        //# [DynamoDB Item](./decrypt-item.md#dynamodb-item)
-        //# is the `Item` field in the original response.
         assertItemRoundTrips(plaintext, items.get(0), pair);
     }
 
@@ -230,9 +215,6 @@ class ReadResponseDecryptionTransformTests {
         assertNotNull(restored, "UnprocessedItems missing after transform on " + pair);
         Map<String, AttributeValue> recovered =
             restored.get(TABLE).get(0).getPutRequest().getItem();
-        //= specification/dynamodb-encryption-client/ddb-sdk-integration.md#decrypt-after-batchwriteitem
-        //= type=test
-        //# Each item in UnprocessedItems MUST be replaced by its original plaintext value.
         assertItemRoundTrips(plaintext, recovered, pair);
     }
 
@@ -280,9 +262,6 @@ class ReadResponseDecryptionTransformTests {
                     .build()).getTransformedOutput().getUnprocessedItems();
 
         assertNotNull(restored, "UnprocessedItems missing after transform on " + pair);
-        //= specification/dynamodb-encryption-client/ddb-sdk-integration.md#decrypt-after-batchwriteitem
-        //= type=test
-        //# Each item in UnprocessedItems MUST be replaced by its original plaintext value.
         assertRestores(restored.get(TABLE), List.of(a, b), pair);
         assertRestores(restored.get(TABLE_B), List.of(c, d), pair);
     }
@@ -333,9 +312,6 @@ class ReadResponseDecryptionTransformTests {
                     .build()).getTransformedOutput().getUnprocessedItems();
 
         assertNotNull(restored, "UnprocessedItems missing after transform on " + pair);
-        //= specification/dynamodb-encryption-client/ddb-sdk-integration.md#decrypt-after-batchwriteitem
-        //= type=test
-        //# Each item in UnprocessedItems MUST be replaced by its original plaintext value.
         assertRestores(restored.get(TABLE), List.of(a), pair);
         assertRestores(restored.get(TABLE_B), List.of(c), pair);
     }
@@ -386,9 +362,6 @@ class ReadResponseDecryptionTransformTests {
         Map<String, AttributeValue> gotY = findByCompositeKey(table, "p1", "s2");
         assertNotNull(gotX, "no restored item for composite key (p1,s1) on " + pair);
         assertNotNull(gotY, "no restored item for composite key (p1,s2) on " + pair);
-        //= specification/dynamodb-encryption-client/ddb-sdk-integration.md#decrypt-after-batchwriteitem
-        //= type=test
-        //# Each item in UnprocessedItems MUST be replaced by its original plaintext value.
         assertItemRoundTrips(x, gotX, pair);
         assertItemRoundTrips(y, gotY, pair);
     }

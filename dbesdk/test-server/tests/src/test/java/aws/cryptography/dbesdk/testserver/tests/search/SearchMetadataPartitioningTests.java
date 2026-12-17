@@ -149,9 +149,6 @@ class SearchMetadataPartitioningTests {
             .maximumNumberOfPartitions(3)
             .defaultNumberOfPartitions(5)
             .standardBeacons(List.of(StandardBeacon.builder().name(SECRET).length(24).build())));
-        //= specification/searchable-encryption/search-config.md#beacon-version-initialization
-        //= type=test
-        //# Initialization MUST fail if [default number of partitions](#default-partitions) is greater than or equal to [maximum number of partitions](#max-partitions).
         assertThrows(DBESDKTestServerException.class,
             () -> createBeaconClient(client, search),
             "defaultNumberOfPartitions >= maximumNumberOfPartitions must be rejected on " + pair);
@@ -170,10 +167,6 @@ class SearchMetadataPartitioningTests {
                 .length(24)
                 .numberOfPartitions(10)
                 .build())));
-        //= specification/searchable-encryption/beacons.md#standard-beacon-initialization
-        //= type=test
-        //# Initialization MUST fail if [number of partitions](#beacon-constraint) is specified, and is greater than or equal to
-        //# the maximum number of partitions specified in the [beacon version](search-config.md#beacon-version-initialization).
         assertThrows(DBESDKTestServerException.class,
             () -> createBeaconClient(client, search),
             "a beacon's numberOfPartitions >= maximumNumberOfPartitions must be rejected on " + pair);
@@ -238,11 +231,6 @@ class SearchMetadataPartitioningTests {
             .standardBeacons(List.of(StandardBeacon.builder().name(SECRET).length(24).build())));
         String clientId = createBeaconClient(client, search);
 
-        //= specification/dynamodb-encryption-client/ddb-support.md#queryinputforbeacons
-        //= type=test
-        //# If this value is not of type `N` or fails to hold an integer value
-        //# greater than or equal to zero and less than the [max partitions](search-config.md#max-partitions),
-        //# an error MUST be returned.
         assertThrows(DBESDKTestServerException.class,
             () -> client.queryInputTransform(QueryInputTransformInput.builder()
                 .clientId(clientId)
@@ -274,11 +262,6 @@ class SearchMetadataPartitioningTests {
             .standardBeacons(List.of(StandardBeacon.builder().name(SECRET).length(24).build())));
         String clientId = createBeaconClient(client, search);
 
-        //= specification/dynamodb-encryption-client/ddb-support.md#queryinputforbeacons
-        //= type=test
-        //# If this value is not of type `N` or fails to hold an integer value
-        //# greater than or equal to zero and less than the [max partitions](search-config.md#max-partitions),
-        //# an error MUST be returned.
         assertThrows(DBESDKTestServerException.class,
             () -> client.queryInputTransform(QueryInputTransformInput.builder()
                 .clientId(clientId)
@@ -366,12 +349,6 @@ class SearchMetadataPartitioningTests {
 
         String clientId = createBeaconClient(client, search, actions);
 
-        //= specification/dynamodb-encryption-client/ddb-support.md#queryinputforbeacons
-        //= type=test
-        //# If the name is used indirectly through the ExpressionAttributeNames mapping,
-        //# the name MUST be changed in the ExpressionAttributeNames. For example if the query is
-        //# "#Beacon = :value" and ExpressionAttributeNames holds (#Beacon = MyBeacon),
-        //# the query must remain unchanged and ExpressionAttributeNames changed to (#Beacon = aws_dbe_b_MyBeacon).
         QueryInput transformed = client.queryInputTransform(QueryInputTransformInput.builder()
             .clientId(clientId)
             .sdkInput(QueryInput.builder()
@@ -423,9 +400,6 @@ class SearchMetadataPartitioningTests {
                 .sdkInput(PutItemInput.builder().tableName(TABLE).item(item).build())
                 .build()).getTransformedInput().getItem();
 
-        //= specification/searchable-encryption/beacons.md#value-for-a-standard-beacon
-        //= type=test
-        //# This operation MUST return no value if the associated field does not exist in the record
         assertFalse(encrypted.containsKey(SECRET_BEACON),
             "no beacon must be written for the absent `secret` attribute on " + pair);
     }

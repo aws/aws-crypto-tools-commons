@@ -34,6 +34,8 @@ const LIBRARY = Object.fromEntries(LIBRARIES.map(l => [l.name, l]));
 //   dirs, not    the folders its files are in, for a repository with more than one library
 //   coverage     its own tests' line coverage: local-coverage-* artifacts of .lcov files
 //   mutation, reach, perTest, conformance   the artifact names of those checks
+//   componentMutation  the artifact names of mutation runs of single components, which the mutation
+//                check reads only when there are no mutation artifacts
 //   duvet        the duvet report artifact; duvetDir is the folder its paths start from, and duvetSpecs
 //                the spec folders it covers when they are not the library's
 //   proofs       the crate in docs/verification-status.json (Verus checks native Rust only)
@@ -66,16 +68,17 @@ const IMPLEMENTATIONS = [
   ...dafnyLangs("ESDK", REPO_ESDK, "esdk", ["go", "net", "rust-dafny"], { proofsCi: "daily_ci.yml", proofsJob: "verification \\(AwsEncryptionSDK," }),
   { lib: "MPL", lang: "java-native", repo: "aws/aws-crypto-tools-java", dirs: ["mpl/"], coverage: ["local-coverage-mpl"],
     mutation: ["mutation-results-mpl"], duvet: "mpl-duvet-report", duvetDir: "mpl", reach: ["duvet-test-reach-mpl-java"],
-    perTest: ["per-test-coverage-mpl"], conformance: [] },
+    perTest: ["per-test-coverage-mpl"], conformance: ["smithy-conformance-mpl"] },
   { lib: "MPL", lang: "rust", repo: REPO_RUST, dirs: ["mpl/"], coverage: ["local-coverage-mpl"], mutation: ["mutation-results-mpl"],
     duvet: "mpl-duvet-report", duvetDir: "mpl", reach: ["duvet-test-reach-mpl-rust"],
     perTest: ["per-test-coverage-mpl"], conformance: ["smithy-conformance-mpl"], proofs: "mpl", linesCi: "library_rust_coverage_report.yml" },
   // The MPL's push CI fails at startup, so its Daily CI is the one that verifies main.
-  // The MPL's mutation testing runs one component at a time.
+  // The MPL's mutation testing runs the whole library, and some components on their own.
   ...dafnyLangs("MPL", REPO_MPL, "mpl", ["go", "java", "net", "python", "rust-dafny"],
     { proofsCi: "daily_ci.yml", proofsJob: "verification \\(AwsCryptographicMaterialProviders,", fuzzCi: "daily_ci.yml" })
     .map(i => ["java", "rust-dafny", "go", "python", "net"].includes(i.lang)
-      ? { ...i, mutation: ["aws-kms-keyring", "raw-aes-keyring"].map(c => `mutation-results-mpl-${i.lang}-${c}`) } : i),
+      ? { ...i, mutation: [`mutation-results-mpl-${i.lang}-whole-library`],
+        componentMutation: ["aws-kms-keyring", "raw-aes-keyring"].map(c => `mutation-results-mpl-${i.lang}-${c}`) } : i),
   ...dafnyLangs("DB-ESDK", REPO_DBESDK, "dbesdk", ["java", "net", "rust"], { proofsCi: "push.yml", proofsJob: "-ci-verification / verification \\(" }),
   { lib: "Primitives", lang: "rust", repo: REPO_RUST, dirs: ["prim/"], coverage: ["local-coverage-prim"], mutation: ["mutation-results-prim"],
     reach: [], conformance: ["smithy-conformance-prim"], proofs: "prim", linesCi: "library_rust_coverage_report.yml" },
@@ -343,13 +346,31 @@ function unreadCell(cell, impl, row) {
 // compares the two itself. A cell of code that the check doesn't matter for, in this PR, is faded. scope
 // is prScope's, or null on main. wait is ciWaitFor's answer: a cell with no results says "CI running"
 // until the PR's CI is done.
-function prCellOf(summaries, datas, mains, lib, lang, row, scope, wait = null, label = "main") {
-  const cell = whileCi(cellOf(summaries, datas, lib, lang, row), implementationOf(lib, lang), wait);
+// all is the "All code" pick: every cell counts all the code, not only what the PR changes. Coverage
+// counts every line of the PR's own run (everyLine). A summary with wholeRun(data, lang, rowId) says
+// whether the PR has a run of the whole library; when it has none, like a mutation run of only the
+// changed lines, the cell is main's run, from fulls (what the summaries read on main).
+function prCellOf(summaries, datas, mains, lib, lang, row, scope, wait = null, label = "main", { all = false, fulls = null } = {}) {
+  const s = summaries[row.summary];
+  const fromMain = !!(scope && all && s && s.wholeRun && s.wholeRun(datas[row.summary], lang, row.id) === false);
+  if (scope && all) { datas = everyLine(datas); mains = everyLine(mains); }
+  const cell = fromMain ? mainRunCell(summaries, fulls, lib, lang, row)
+    : whileCi(cellOf(summaries, datas, lib, lang, row), implementationOf(lib, lang), wait);
   if (!scope || cell.state === "empty") return cell;
   if (!matters(row, lib + "|" + lang, scope)) return { ...cell, same: true, title: `${cell.title ? cell.title + "\n" : ""}this PR doesn't change this code` };
-  const s = summaries[row.summary];
+  if (fromMain) return cell;
   if (s && s.vsParent && cell.state !== "load") return s.vsParent(cell, datas[row.summary], mains && mains[row.summary], lang, label);
-  return versusMain(cell, mains && cellOf(summaries, mains, lib, lang, row), row, label);
+  return versusMain(cell, mains && cellOf(summaries, mains, lib, lang, row), row, label, all);
+}
+// The summaries' data with coverage counting every line, not only the PR's changed lines.
+const everyLine = datas => datas && datas.coverage && datas.coverage.covs
+  ? { ...datas, coverage: { ...datas.coverage, covs: datas.coverage.covs.map(c => ({ ...c, changedFiles: null })) } }
+  : datas;
+// main's cell of a check that the PR has no whole-library run of, with "on main" under it.
+function mainRunCell(summaries, fulls, lib, lang, row) {
+  const cell = fulls ? cellOf(summaries, fulls, lib, lang, row) : { state: "load", text: "" };
+  if (!SAME.has(cell.state)) return cell;
+  return { ...cell, sub: "on main", title: `${cell.title ? cell.title + "\n" : ""}main's run: this PR has no run of the whole library` };
 }
 
 // The rows of a library's block for a PR: the rows that matter for some of the languages shown, and
@@ -521,13 +542,25 @@ const ciFor = source => memo("ci:" + source, async () => Promise.all((await prsF
 // run on a commit, CI on the commit hasn't started. A repository not listed counts as done once every
 // run on the commit has finished.
 const CI_WORKFLOW = { [REPO_RUST]: "CI", "aws/aws-crypto-tools-java": "CI" };
-// Whether CI on one commit of repo is done, from the workflow runs on it: {done, waiting}. waiting counts
-// the runs not finished, and the CI workflow when it has no run yet.
-function ciDone(runs, repo) {
+// Whether CI on one commit of repo is done, from the workflow runs on it: {done, waiting, never}. waiting
+// counts the runs not finished, and the CI workflow when it has no run yet.
+// never says why the CI workflow will not run on the commit, or is "": every run on the commit finished
+// over SETTLED_MS ago and none is the CI workflow's, so nothing is queued. (GitHub can add a push's runs
+// a little apart, so a commit whose runs just finished may still get one.) GitHub names a run by its file
+// when it can't load the workflow, so a failed run named .github/workflows/<file> means the file didn't
+// load. Otherwise the push came before the CI workflow was on the branch, like a branch made before main
+// added it.
+const SETTLED_MS = 10 * 60 * 1000;
+function ciDone(runs, repo, now = Date.now()) {
   const open = runs.filter(r => r.status !== "completed").length;
   const name = CI_WORKFLOW[repo];
   const missing = name && !runs.some(r => r.name === name) ? 1 : 0;
-  return { done: !open && !missing, waiting: open + missing };
+  const broken = runs.find(r => String(r.name).startsWith(".github/workflows/") && r.conclusion === "failure");
+  const settled = runs.every(r => now - Date.parse(r.updated_at) > SETTLED_MS);
+  const never = !missing || open || !runs.length || !settled ? ""
+    : broken ? `GitHub couldn't load ${broken.name}, so CI didn't run on this commit`
+    : `CI didn't run on this commit: the branch may be older than its ${name} workflow. Merge the base branch into it.`;
+  return { done: !open && !missing, waiting: open + missing, never };
 }
 // CI on the head of each PR that a PR box value is about: Map(repo -> {done, waiting, url}), where url is
 // the PR's checks tab. An empty Map for main.
@@ -538,9 +571,11 @@ const ciWaitFor = source => memo("wait:" + source, async () => new Map(await Pro
 // A cell with no results ("not set up") while CI on its repository's PR is still running says "CI
 // running" instead: the results may be on their way. impl is the cell's code, and wait is ciWaitFor's Map,
 // or null on main.
+// When CI will not run on the commit (ciDone's never), the cell says why in its tooltip instead.
 function whileCi(cell, impl, wait) {
   const w = wait && impl && wait.get(impl.repo);
   if (!w || w.done || !cell || cell.state !== "none") return cell;
+  if (w.never) return { ...cell, title: w.never };
   return { state: "ci", text: "", title: `CI on this PR is still running: ${plural(w.waiting, "workflow")} not finished` };
 }
 
@@ -642,13 +677,16 @@ const matters = (row, key, scope) => !scope || scope.changed.has(key) || (ACROSS
 // has too is faded and says so; one that differs says what the parent had. Cells still loading, or with no
 // parent to compare, stay as they are.
 // A PR's coverage, mutation and test reach count only its changed lines, and main's count all of them, so
-// those rows have nothing to compare.
+// those rows have nothing to compare. With "All code" (all), coverage counts every line on both sides, so
+// it is compared too.
 const SAME = new Set(["pass", "part", "zero", "warn", "fail", "blue", "review", "deferred", "gen", "unread"]);
 const COMPARED = new Set(["tests", "fuzz", "duvet", "conformance", "proofs"]);
+const EVERY_LINE = new Set(["lines", "branches"]);
 // parent is the parent's label, like "#179", or parentOf's answer, whose title, when it fell back to main,
 // goes in the cell's tooltip.
-function versusMain(cell, main, row, parent = "main") {
-  if (!main || !COMPARED.has(row.id) || !SAME.has(cell.state) || !SAME.has(main.state)) return cell;
+function versusMain(cell, main, row, parent = "main", all = false) {
+  const compared = COMPARED.has(row.id) || (all && EVERY_LINE.has(row.id));
+  if (!main || !compared || !SAME.has(cell.state) || !SAME.has(main.state)) return cell;
   const label = typeof parent === "string" ? parent : parent.label, why = typeof parent === "string" ? "" : parent.title || "";
   const title = t => `${cell.title ? cell.title + "\n" : ""}${t}${why ? "\n" + why : ""}`;
   if (cell.state === main.state && (cell.sub || "") === (main.sub || "") && (cell.state !== "part" || cell.text === main.text))
@@ -758,7 +796,7 @@ const summaries = new Proxy({}, {
 const Checks = { REPO_RUST, REPO_ESDK, REPO_MPL, REPO_DBESDK, SPEC_REPORT, LIBRARIES, LIBRARY, IMPLEMENTATIONS, implementationsOf,
   implementationOf, ownsFile, readLibrary, writeLibrary, libraryBox, readAll, writeAll, allToggleHtml, pickAll, LANGUAGES, readLanguage, writeLanguage, languageBox, gridOf,
   addedLines, prFiles: prFileList, prChanges, isLibraryCode, scopeFor, prScope, parentOf, labelOf, matters, versusMain, openCheck, dragWidth, STATE_NAMES, cellHtml, legendHtml, pctText, shareCell, fmt, plural, countsText,
-  ROWS, ROW, SUMMARIES, EXAMPLE_LIBRARIES, applies, rowsOf, cellOf, prCellOf, prRowsOf, gridHtml, gridClicks, detailHeadHtml, commitHtml, runHtml,
+  ROWS, ROW, SUMMARIES, EXAMPLE_LIBRARIES, applies, rowsOf, cellOf, prCellOf, everyLine, prRowsOf, gridHtml, gridClicks, detailHeadHtml, commitHtml, runHtml,
   workflowUrl, unreadOf, unreadCell, unreadNoteHtml,
   COMMONS_REPO, parsePR, sourceHtml, fromHtml, overridesOf, prsFor, ciOf, ciLine, ciFor, CI_WORKFLOW, ciDone, ciWaitFor, whileCi,
   defaultBranch, pages, artifactOnMain, artifactsOnCommit, artifactFor, summaries };

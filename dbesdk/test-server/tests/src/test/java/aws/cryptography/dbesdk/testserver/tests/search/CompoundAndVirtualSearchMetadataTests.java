@@ -251,9 +251,6 @@ class CompoundAndVirtualSearchMetadataTests {
         // round-trip and rewrite tests already prove valid.
         String clientId = createBeaconClient(client, compoundBeaconSearch(), beaconActions());
 
-        //= specification/searchable-encryption/beacons.md#value-for-a-compound-beacon
-        //= type=test
-        //# This operation MUST fail if any plaintext value used in the construction contains the split character.
         assertThrows(DBESDKTestServerException.class,
             () -> encryptCompoundItem(client, clientId, "item-1", "a.b", "doe"),
             "a compound-part value containing the split character must be rejected on write on "
@@ -681,10 +678,6 @@ class CompoundAndVirtualSearchMetadataTests {
     void upperVirtualPartTransformChangesTheBeaconValue(TargetPair pair) {
         FeatureGate.require(Set.of("searchable-encryption"), pair);
         // Upper("john") -> "JOHN": changes the virtual-field input, so a different beacon.
-        //= specification/searchable-encryption/virtual.md#upper-transform-initialization
-        //= type=test
-        //= reason=Upper("john")->"JOHN" changes the virtual-field input, so the beacon differs from untransformed
-        //# The Upper transform MUST convert all ascii lowercase characters into their uppercase equivalents.
         assertVirtualTransformChangesBeacon(pair,
             VirtualTransform.builder().upper(Upper.builder().build()).build(),
             beaconPlaintext(), "Upper");
@@ -695,10 +688,6 @@ class CompoundAndVirtualSearchMetadataTests {
     void lowerVirtualPartTransformChangesTheBeaconValue(TargetPair pair) {
         FeatureGate.require(Set.of("searchable-encryption"), pair);
         // Lower needs an upper-case input to have an effect: Lower("JOHN") -> "john".
-        //= specification/searchable-encryption/virtual.md#lower-transform-initialization
-        //= type=test
-        //= reason=Lower("JOHN")->"john" changes the virtual-field input, so the beacon differs from untransformed
-        //# The Lower transform MUST convert all ascii uppercase characters into their lowercase equivalents.
         assertVirtualTransformChangesBeacon(pair,
             VirtualTransform.builder().lower(Lower.builder().build()).build(),
             beaconPlaintextWithFirst("JOHN"), "Lower");
@@ -709,10 +698,6 @@ class CompoundAndVirtualSearchMetadataTests {
     void insertVirtualPartTransformChangesTheBeaconValue(TargetPair pair) {
         FeatureGate.require(Set.of("searchable-encryption"), pair);
         // Insert appends a literal: "john" -> "john-x".
-        //= specification/searchable-encryption/virtual.md#insert-transform-initialization
-        //= type=test
-        //= reason=Insert appends "-x" to the virtual-field input, so the beacon differs from untransformed
-        //# The Insert transform MUST append this string to its input
         assertVirtualTransformChangesBeacon(pair,
             VirtualTransform.builder().insert(Insert.builder().literal("-x").build()).build(),
             beaconPlaintext(), "Insert");
@@ -723,11 +708,6 @@ class CompoundAndVirtualSearchMetadataTests {
     void substringVirtualPartTransformChangesTheBeaconValue(TargetPair pair) {
         FeatureGate.require(Set.of("searchable-encryption"), pair);
         // GetSubstring(0, 2) keeps the first two characters: "john" -> "jo".
-        //= specification/searchable-encryption/virtual.md#getsubstring-transform-initialization
-        //= type=test
-        //= reason=GetSubstring(0,2) keeps "jo" of the virtual-field input, so the beacon differs from untransformed
-        //# The GetSubstring transform MUST return the range of characters
-        //# from low (inclusive) to high (exclusive)
         assertVirtualTransformChangesBeacon(pair,
             VirtualTransform.builder().substring(GetSubstring.builder().low(0).high(2).build()).build(),
             beaconPlaintext(), "GetSubstring");
@@ -738,11 +718,6 @@ class CompoundAndVirtualSearchMetadataTests {
     void segmentVirtualPartTransformChangesTheBeaconValue(TargetPair pair) {
         FeatureGate.require(Set.of("searchable-encryption"), pair);
         // Split "a.b.c" on "." and take segment 1: "a.b.c" -> "b".
-        //= specification/searchable-encryption/virtual.md#getsegment-transform-initialization
-        //= type=test
-        //= reason=GetSegment(".",1) yields "b" from "a.b.c", so the beacon differs from untransformed
-        //# The GetSegment transform MUST split the input string on the given character,
-        //# and return the item in the resulting list the corresponds to the given position.
         assertVirtualTransformChangesBeacon(pair,
             VirtualTransform.builder()
                 .segment(GetSegment.builder().split(".").index(1).build()).build(),
@@ -754,11 +729,6 @@ class CompoundAndVirtualSearchMetadataTests {
     void segmentsVirtualPartTransformChangesTheBeaconValue(TargetPair pair) {
         FeatureGate.require(Set.of("searchable-encryption"), pair);
         // Split "a.b.c" on "." and take the [0, 2) segment range: "a.b.c" -> "a.b".
-        //= specification/searchable-encryption/virtual.md#getsegments-transform-initialization
-        //= type=test
-        //= reason=GetSegments(".",0,2) yields "a.b" from "a.b.c", so the beacon differs from untransformed
-        //# GetSegments MUST return the range of parts from low (inclusive) to high (exclusive),
-        //# joined on the `split` character.
         assertVirtualTransformChangesBeacon(pair,
             VirtualTransform.builder()
                 .segments(GetSegments.builder().split(".").low(0).high(2).build()).build(),
@@ -770,10 +740,6 @@ class CompoundAndVirtualSearchMetadataTests {
     void prefixVirtualPartTransformChangesTheBeaconValue(TargetPair pair) {
         FeatureGate.require(Set.of("searchable-encryption"), pair);
         // GetPrefix(3) keeps the first three characters: "john" -> "joh".
-        //= specification/searchable-encryption/virtual.md#getprefix-transform-initialization
-        //= type=test
-        //= reason=GetPrefix(3) keeps "joh" of the virtual-field input, so the beacon differs from untransformed
-        //# If length is non-negative, the GetPrefix transform MUST return the first `length` characters of the input.
         assertVirtualTransformChangesBeacon(pair,
             VirtualTransform.builder().prefix(GetPrefix.builder().length(3).build()).build(),
             beaconPlaintext(), "GetPrefix");
@@ -784,10 +750,6 @@ class CompoundAndVirtualSearchMetadataTests {
     void suffixVirtualPartTransformChangesTheBeaconValue(TargetPair pair) {
         FeatureGate.require(Set.of("searchable-encryption"), pair);
         // GetSuffix(2) keeps the last two characters: "john" -> "hn".
-        //= specification/searchable-encryption/virtual.md#getsuffix-transform-initialization
-        //= type=test
-        //= reason=GetSuffix(2) keeps "hn" of the virtual-field input, so the beacon differs from untransformed
-        //# If length is non-negative, the GetSuffix transform MUST return the last `length` characters of the input.
         assertVirtualTransformChangesBeacon(pair,
             VirtualTransform.builder().suffix(GetSuffix.builder().length(2).build()).build(),
             beaconPlaintext(), "GetSuffix");

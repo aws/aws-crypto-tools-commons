@@ -344,10 +344,13 @@ function prCard(prs, source, impls, datas, mains, parent, onRead) {
       return !ci ? `<li>${prLink(q.repo, q.n)} ${reading}</li>` : ci.failed.length
         ? `<li><span title="${esc(q.pr.title)}">${prLink(q.repo, q.n)}</span>: ${C.plural(ci.failed.length, "failed check")}</li>` : "";
     }).filter(Boolean);
-    const running = named.filter(q => waitOf(q) && !waitOf(q).done);
+    const running = named.filter(q => waitOf(q) && !waitOf(q).done && !waitOf(q).never);
+    const never = named.filter(q => waitOf(q) && waitOf(q).never);
+    const link = q => `<a href="${esc(waitOf(q).url)}" target="_blank">${esc(short(q.repo))}#${q.n}</a>`;
     if (lines.length) h += bad("Language PRs with failed checks", `<ul class="findings">${lines.join("")}</ul>`);
-    if (running.length) h += `<p class="dim">CI is still running on ${running.map(q => `<a href="${esc(waitOf(q).url)}" target="_blank">${esc(short(q.repo))}#${q.n}</a>`).join(", ")}.</p>`;
-    else if (!lines.length) h += wait === undefined ? `<p>${reading}</p>` : ok("No language PR has a failed check.");
+    if (never.length) h += bad("Language PRs whose CI didn't run", `<ul class="findings">${never.map(q => `<li>${link(q)}: ${esc(waitOf(q).never)}</li>`).join("")}</ul>`);
+    if (running.length) h += `<p class="dim">CI is still running on ${running.map(link).join(", ")}.</p>`;
+    else if (!lines.length && !never.length) h += wait === undefined ? `<p>${reading}</p>` : ok("No language PR has a failed check.");
     return h + `</section>`;
   }
 
@@ -387,6 +390,7 @@ function prCard(prs, source, impls, datas, mains, parent, onRead) {
 function lastLine(got) {
   if (!got) return `<p>${reading}</p>`;
   const { ci, w, any } = got;
+  if (w && w.never) return bad("CI didn't run", `<p><a href="${esc(w.url)}" target="_blank">${esc(w.never)}</a></p>`);
   if (w && !w.done) return `<p class="dim"><a href="${esc(w.url)}" target="_blank">CI is still running on this commit</a>: `
     + `${C.plural(w.waiting, "workflow")} not finished</p>`;
   if (ci.running) return `<p class="dim">${C.plural(ci.running, "check")} still running, so more may fail.</p>`;

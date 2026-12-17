@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Mutation testing of the Dafny-built Java MPL against one commons MPL test class, run by hand.
+# Mutation testing of the Dafny-built Java MPL against one commons MPL test class, or all of them, run by hand.
 #
 # Usage:
 #   MPL_REPO=<MPL checkout with test-server/mpl/java-v1-server> \
@@ -18,8 +18,9 @@
 #
 # Settings (environment variables):
 #   MPL_REPO      required: the MPL checkout
-#   TEST_CLASS    the commons MPL test class, a JUnit filter (default AwsKmsKeyringTest)
-#   TARGETS       comma-separated globs of the Dafny-generated Java files to mutate (required)
+#   TEST_CLASS    the commons MPL test class, a JUnit filter (default AwsKmsKeyringTest; empty runs every test)
+#   TARGETS       comma-separated globs of the Java files to mutate, or empty for every file of the MPL
+#   PART          with an empty TARGETS, <i>/<n>: mutate part i of the MPL's directories split n ways (shard.py)
 #   ROOTS         mutate only the TARGETS methods these can call (see mutate_java.py --roots), such as
 #                 'AwsKmsKeyring_Compile.*,AwsCryptographyMaterialProvidersOperations_Compile.__default#CreateAwsKmsKeyring'
 #   SKIP_METHODS  a regex of method names never to mutate (default: Dafny's generated helpers, below)
@@ -36,9 +37,10 @@ set -euo pipefail
 
 COMMONS=$(cd "$(dirname "$0")/../../.." && pwd)
 : "${MPL_REPO:?set MPL_REPO to the MPL checkout}"
-: "${TARGETS:?set TARGETS to the globs of the Java files to mutate}"
 MPL_REPO=$(cd "$MPL_REPO" && pwd)
-TEST_CLASS=${TEST_CLASS:-AwsKmsKeyringTest}
+TEST_CLASS=${TEST_CLASS-AwsKmsKeyringTest}
+TARGETS=${TARGETS:-}
+PART=${PART:-1/1}
 ROOTS=${ROOTS:-}
 # Dafny generates these for every type: type descriptors, default values, toString, equals,
 # hashCode, and a datatype's constructors (create*), tests (is_*) and field getters (dtor_*).
@@ -54,10 +56,25 @@ JACOCO_VERSION=0.8.13
 mkdir -p "$OUT/logs" "$TOOLS"
 log() { echo "[mpl_java_mutation] $*"; }
 
-# dotnet and maven from mise, Dafny as a dotnet tool, JDK 17 for the MPL build, JDK 21 for the rest.
-eval "$(mise env -s bash dotnet@8.0.427 maven@3.9.16)"
-JDK17=$(mise where java@corretto-17.0.21.0.11)
-JDK21=$(mise where "java@temurin-21.0.13+9.0.LTS")
+# dotnet 8 and Maven from mise when it has them, else from PATH. `mise where` first, because
+# `mise env` installs a version it lacks.
+for tool in dotnet@8 maven@3; do
+  if command -v mise > /dev/null && mise where "$tool" > /dev/null 2>&1; then
+    eval "$(mise env -s bash "$tool")"
+  fi
+done
+for tool in dotnet mvn; do
+  command -v "$tool" > /dev/null || { echo "$tool is not on PATH" >&2; exit 2; }
+done
+# JDK 17 for the MPL build, JDK 21 or later for the rest: JDK17 and JAVA_HOME, else jdk_home finds them.
+. "$COMMONS/test-server-common/tools/mutation/jdk.sh"
+JDK17=${JDK17:-$(jdk_home 17)} || { echo "found no JDK 17: set JDK17 to one" >&2; exit 2; }
+if [ "$(java_major "${JAVA_HOME:-}")" -ge 21 ]; then
+  JDK21=$JAVA_HOME
+else
+  JDK21=$(jdk_home 21) || { echo "found no JDK 21: set JAVA_HOME to one" >&2; exit 2; }
+fi
+# Dafny as a dotnet tool.
 if [ ! -x "$TOOLS/dafny-$DAFNY_VERSION/dafny" ]; then
   dotnet tool install --tool-path "$TOOLS/dafny-$DAFNY_VERSION" dafny --version "$DAFNY_VERSION"
 fi
@@ -135,7 +152,7 @@ if [ "${SKIP_COVERAGE:-}" = 1 ]; then
 elif [ "$(cat "$OUT/coverage/key" 2>/dev/null)" = "$COVERAGE_KEY" ] && [ -f "$OUT/coverage/out/java.jsonl" ]; then
   log "reusing the coverage pass in $OUT/coverage: nothing it depends on changed"
 else
-  log "running $TEST_CLASS once against the java-v1-server, recording lines per test (log: $OUT/logs/coverage-pass.log)"
+  log "running ${TEST_CLASS:-every test} once against the java-v1-server, recording lines per test (log: $OUT/logs/coverage-pass.log)"
   rm -rf "$OUT/coverage"
   # A failed test only drops out of the mutation run.
   TESTSERVER_COVERAGE_DIR=$COVERAGE TESTSERVER_PER_TEST_COVERAGE=1 TESTSERVER_READY_TIMEOUT_SECONDS=900 \
@@ -153,10 +170,15 @@ if [ "${SKIP_MUTATION:-}" != 1 ]; then
     mvn -q -B package -Dmaven.test.skip=true
     mvn -q -B dependency:build-classpath -Dmdep.outputFile=target/classpath.txt
   )
-  log "running the mutants of $TARGETS (log: $OUT/logs/mutate.log)"
   SOURCES=AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated
   SOURCES=$SOURCES,AwsCryptographicMaterialProviders/runtimes/java/src/main/smithy-generated
   SOURCES=$SOURCES,AwsCryptographicMaterialProviders/runtimes/java/src/main/java
+  if [ -z "$TARGETS" ]; then
+    python3 "$COMMONS/test-server-common/tools/mutation/shard.py" --language java --repo "$MPL_REPO" \
+      --path "$SOURCES" --part "$PART" > "$OUT/targets.txt"
+    TARGETS=@$OUT/targets.txt
+  fi
+  log "running the mutants (log: $OUT/logs/mutate.log)"
   python3 "$COMMONS/test-server-common/tools/mutation/mutate_java.py" \
     --repo "$MPL_REPO" --repository aws/aws-cryptographic-material-providers-library --library mpl \
     --sources "$SOURCES" --only "$TARGETS" --roots "$ROOTS" --skip-methods "$SKIP_METHODS" \

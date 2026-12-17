@@ -3,6 +3,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """Mutation testing of a Rust library against the test server Tests and the crate's own tests.
 
+--language go, python, net or javascript mutates a library in that language instead; see --language.
+
 Usage:
   mutate.py --repo <rust repo> --crates mpl[,esdk] --server <dir>:<binary>
             --tests-jvm <tests-jvm.json> --per-test <jsonl>[,<jsonl>...]
@@ -69,7 +71,9 @@ PY_SCHEMATA = os.path.join(HERE, "py-schemata.py")
 NET_SCHEMATA_DIR = os.path.join(HERE, "net-schemata")
 NET_SWITCH = os.path.join(HERE, "net-control", "MutantSwitch.cs")
 PY_CONTROL_DIR = os.path.join(HERE, "py-control")
-# Set by main: "rust", "go", "python" or "net", and for the last three the --only, --roots and --skip-methods scope.
+JS_SCHEMATA = os.path.join(HERE, "js-schemata.js")
+# Set by main: "rust", "go", "python", "net" or "javascript", and for the others the --only, --roots and
+# --skip-methods scope.
 LANGUAGE = {"name": "rust", "scope": []}
 LOCAL_TIMEOUT_SECONDS = 60
 SERVER_TIMEOUT_SECONDS = 60
@@ -121,6 +125,9 @@ def tracked_sources(repo, crate):
     if LANGUAGE["name"] == "go":
         listed = run(["git", "-C", repo, "ls-files", crate], capture_output=True, text=True).stdout.split()
         return sorted(path for path in listed if path.endswith(".go") and not path.endswith("_test.go"))
+    if LANGUAGE["name"] == "javascript":
+        listed = run(["git", "-C", repo, "ls-files", crate + "/src"], capture_output=True, text=True).stdout.split()
+        return sorted(path for path in listed if path.endswith(".ts") and not path.endswith(".d.ts"))
     listed = run(["git", "-C", repo, "ls-files", crate + "/src"], capture_output=True, text=True).stdout.split()
     return sorted(path for path in listed if path.endswith(".rs"))
 
@@ -134,6 +141,8 @@ def schemata_tool():
     """The command that writes the mutants, as a list."""
     if LANGUAGE["name"] == "python":
         return [sys.executable, PY_SCHEMATA]
+    if LANGUAGE["name"] == "javascript":
+        return ["node", JS_SCHEMATA]
     if LANGUAGE["name"] == "net":
         target = os.environ.get("MUTATION_SCHEMATA_TARGET", os.path.join(NET_SCHEMATA_DIR, "bin", "tool"))
         run(["dotnet", "build", "-c", "Release", "-o", target, "--nologo", "-v", "quiet"], cwd=NET_SCHEMATA_DIR)
@@ -164,7 +173,7 @@ def write_mutants(tool, repo, copy, crates, skip, lines_file, out):
     cmd = tool + ["--root", copy, "--out", out, "--skip", ",".join(map(str, sorted(skip)))]
     if LANGUAGE["name"] == "go":
         cmd += ["--switch", go_module(copy, crates[0]) + "/" + GO_SWITCH_PACKAGE] + LANGUAGE["scope"]
-    if LANGUAGE["name"] in ("python", "net"):
+    if LANGUAGE["name"] in ("python", "net", "javascript"):
         cmd += LANGUAGE["scope"]
     if lines_file:
         cmd += ["--lines", lines_file]
@@ -209,7 +218,8 @@ def python_path(work):
 def build_env(target_dir):
     if LANGUAGE["name"] == "go":
         # The copy's go.mod files and go.sum stay as they are.
-        return dict(os.environ, GOFLAGS="-mod=mod")
+        # A package full of mutants takes a lot of memory to compile, so one compiles at a time.
+        return dict(os.environ, GOFLAGS="-mod=mod -p=1")
     # --cap-lints: the mutants trip lints (unreachable code, unused values) that would fail a -D warnings build.
     return dict(os.environ, CARGO_TARGET_DIR=target_dir, RUSTFLAGS="--cfg testserver_mutants --cap-lints=allow")
 
@@ -263,6 +273,9 @@ def unviable_net_mutants(copy, server_dir):
     for line in result.stdout.splitlines():
         match = re.match(r"^\s*(\S+\.cs)\((\d+),\d+\): error ", line)
         if not match:
+            # Such as the compiler itself failing, which names no line of the copy.
+            if ": error " in line:
+                other.append(line)
             continue
         path = os.path.relpath(os.path.normpath(os.path.join(directory, match.group(1))), copy)
         mutant = mutant_at(copy, path, int(match.group(2))) if os.path.exists(os.path.join(copy, path)) else None
@@ -284,6 +297,9 @@ def unviable_mutants(copy, crates, server_dir, target_dir):
         return unviable_go_mutants(copy, server_dir)
     if LANGUAGE["name"] == "python":
         # ast.unparse writes valid Python, so every mutant runs.
+        return set()
+    if LANGUAGE["name"] == "javascript":
+        # The TypeScript printer writes valid TypeScript, and js-schemata.js compiles it with no type check.
         return set()
     found, other = set(), []
     for directory in [os.path.join(copy, crate) for crate in crates] + [os.path.join(copy, server_dir)]:
@@ -334,6 +350,12 @@ def prepare(args, clock, tool, lines_file, skip, local_tests=True):
     with clock.phase("build"):
         if LANGUAGE["name"] in ("python", "net"):
             # unviable_net_mutants' last build, with no unviable mutant left, built the server.
+            return unviable, {}
+        if LANGUAGE["name"] == "javascript":
+            # Only the library's compiled JavaScript changes; the server's build in the copy stays as it is.
+            files = [path for crate in args.crates for path in tracked_sources(args.repo, crate)]
+            run(["node", JS_SCHEMATA, "--compile", "--repo", args.repo, "--root", copy,
+                 "--rewritten", os.path.join(args.work, "mutants-built.json")] + files)
             return unviable, {}
         if LANGUAGE["name"] == "go":
             binary = os.path.join(target_dir, "release", args.server.split(":")[1])
@@ -427,7 +449,8 @@ class Server:
             time.sleep(0.5)
             if self.process.poll() is None:
                 return
-        raise RuntimeError("the mutated server kept exiting as it started, on port %d" % self.port)
+        raise RuntimeError("the mutated server kept exiting as it started, on port %d, last with exit code %s"
+                           % (self.port, self.process.returncode))
 
     def stop(self):
         if self.process:
@@ -487,39 +510,43 @@ def run_server_tests(args, jobs, binary, server_cwd, tests_jvm, results_path, cl
         one_at_a_time = args.relaunch or args.new_jvm
         server = Server(binary, server_cwd, "%s.server.%d.log" % (results_path, index), env)
         server.start()
-        while remaining:
-            # A mutant can crash the server, such as with a stack overflow. The test that was running
-            # then failed, so that mutant is killed, and the rest get a new server.
-            if server.process.poll() is not None:
-                log("server %d exited with %s; starting it again" % (index, server.process.returncode))
-                server.start()
-            batch = remaining[:1] if one_at_a_time else remaining
-            plan = {
-                "servers": [server.url],
-                "system_properties": system_properties(tests_jvm, server.url, args.target_language),
-                "timeout_seconds": SERVER_TIMEOUT_SECONDS,
-                "stop_at_first_kill": not args.no_stop,
-                "mutants": [{"id": mutant_id, "tests": tests} for mutant_id, tests in batch],
-            }
-            plan_path = "%s.plan.%d.json" % (results_path, index)
-            with open(plan_path, "w") as f:
-                json.dump(plan, f)
-            exit_code = subprocess.run(["java", "-cp", tests_jvm["class_path"],
-                                        "aws.cryptography.testserver.tests.MutantRunner", plan_path, out]).returncode
-            before = len(results)
-            with open(out) as f:
-                for text in f:
-                    record = json.loads(text)
-                    results[record["id"]] = record
-            if len(results) == before:
-                raise RuntimeError("MutantRunner exited %d without a result; see its output" % exit_code)
-            remaining = [job for job in remaining if job[0] not in results]
-            # A timed-out mutant may have left the server looping, so it gets a fresh one.
-            if args.relaunch or exit_code == 3:
-                server.stop()
-                if remaining:
+        # A failed shard still stops its server; a server left running outlives mutate.py.
+        try:
+            while remaining:
+                # A mutant can crash the server, such as with a stack overflow. The test that was running
+                # then failed, so that mutant is killed, and the rest get a new server.
+                if server.process.poll() is not None:
+                    log("server %d exited with %s; starting it again" % (index, server.process.returncode))
                     server.start()
-        server.stop()
+                batch = remaining[:1] if one_at_a_time else remaining
+                plan = {
+                    "servers": [server.url],
+                    "system_properties": system_properties(tests_jvm, server.url, args.target_language),
+                    "timeout_seconds": SERVER_TIMEOUT_SECONDS,
+                    "stop_at_first_kill": not args.no_stop,
+                    "mutants": [{"id": mutant_id, "tests": tests} for mutant_id, tests in batch],
+                }
+                plan_path = "%s.plan.%d.json" % (results_path, index)
+                with open(plan_path, "w") as f:
+                    json.dump(plan, f)
+                exit_code = subprocess.run(["java", "-cp", tests_jvm["class_path"],
+                                            "aws.cryptography.testserver.tests.MutantRunner", plan_path,
+                                            out]).returncode
+                before = len(results)
+                with open(out) as f:
+                    for text in f:
+                        record = json.loads(text)
+                        results[record["id"]] = record
+                if len(results) == before:
+                    raise RuntimeError("MutantRunner exited %d without a result; see its output" % exit_code)
+                remaining = [job for job in remaining if job[0] not in results]
+                # A timed-out mutant may have left the server looping, so it gets a fresh one.
+                if args.relaunch or exit_code == 3:
+                    server.stop()
+                    if remaining:
+                        server.start()
+        finally:
+            server.stop()
         return results
 
     def run_shards(jobs, results_path):
@@ -544,6 +571,20 @@ def run_server_tests(args, jobs, binary, server_cwd, tests_jvm, results_path, cl
             log("%d kills did not repeat; running those mutants' tests again" % len(unconfirmed))
             merged.update(run_shards(unconfirmed, "%s.retry" % results_path))
     return merged
+
+
+# A pair test's name ends with its two targets, such as "go-v1->rust-v1".
+PAIR_NAME = re.compile(r"\S+-v\d+->\S+-v\d+$")
+
+
+def server_test_id(record):
+    """The JUnit id to run against the mutated server for one per-test record.
+
+    The mutated run has only the target language, so a pair test has only its self pair there,
+    and its invocation numbers differ from the full run's. A pair test runs as its whole template."""
+    if PAIR_NAME.search(record["test"]):
+        return re.sub(r"/\[test-template-invocation:#\d+\]$", "", record["junit_id"])
+    return record["junit_id"]
 
 
 def system_properties(tests_jvm, url, language="rust"):
@@ -600,9 +641,11 @@ def tool_hash():
         parts = [PY_CONTROL_DIR]
     elif LANGUAGE["name"] == "net":
         parts = [os.path.dirname(NET_SWITCH), NET_SCHEMATA_DIR]
+    elif LANGUAGE["name"] == "javascript":
+        parts = []
     else:
         parts = [os.path.join(SCHEMATA_DIR, "src"), os.path.join(HERE, "rust-control", "src")]
-    files = [os.path.abspath(__file__)] + ([PY_SCHEMATA] if LANGUAGE["name"] == "python" else [])
+    files = [os.path.abspath(__file__)] + {"python": [PY_SCHEMATA], "javascript": [JS_SCHEMATA]}.get(LANGUAGE["name"], [])
     for directory in parts:
         for parent, _, names in os.walk(directory):
             if "/bin" in parent or "/obj" in parent:
@@ -649,14 +692,18 @@ def main():
     parser.add_argument("--target-language", default="rust", help="the test server language of the mutated server")
     parser.add_argument("--control-crate", help="a test-server-control crate to copy in when --repo has none")
     parser.add_argument("--scope", help="a JSON object of the only lines to mutate, per file")
-    parser.add_argument("--language", choices=["rust", "go", "python", "net"], default="rust",
+    parser.add_argument("--language", choices=["rust", "go", "python", "net", "javascript"], default="rust",
                         help="go: --crates are Go modules, mutated by go-schemata/; "
                              "python: --crates is a folder of generated Python, mutated by py-schemata.py; "
-                             "net: --crates is a .NET library project folder, mutated by net-schemata/")
+                             "net: --crates is a .NET library project folder, mutated by net-schemata/; "
+                             "javascript: --crates are TypeScript package folders such as modules/kms-keyring, "
+                             "whose src/ js-schemata.js mutates, and --server is <server dir>:<script> "
+                             "for node, such as test-server:build/src/main.js")
     parser.add_argument("--python", help="python: the server's interpreter, whose venv has the server and library")
     parser.add_argument("--python-source", help="python: the folder, relative to --repo, that the library's "
                                                 "packages import from")
-    parser.add_argument("--only", help="go: the package directories to mutate (go-mutant-schemata --only)")
+    parser.add_argument("--only", help="go: the package directories to mutate (go-mutant-schemata --only); "
+                                       "javascript: the files or folders to mutate (js-schemata.js --only)")
     parser.add_argument("--roots", help="go: mutate only functions these can call (go-mutant-schemata --roots)")
     parser.add_argument("--skip-methods", help="go: never mutate functions whose name matches this regex")
     args = parser.parse_args()
@@ -681,7 +728,7 @@ def main():
         if args.changed_since:
             changed = {path: set(numbers) for path, numbers in
                        results_file.changed_lines(args.repo, args.changed_since,
-                                                  ["*.go"] if args.language == "go" else ["*.rs"]).items()}
+                                                  {"go": ["*.go"], "javascript": ["*.ts"]}.get(args.language, ["*.rs"])).items()}
             lines = changed if lines is None else {path: lines[path] & changed[path] for path in lines if path in changed}
         lines_file = os.path.join(args.work, "mutate-lines.json")
         with open(lines_file, "w") as f:
@@ -696,6 +743,9 @@ def main():
         elif args.language == "net":
             # The library's project compiles every file under Extern/.
             run(["cp", NET_SWITCH, os.path.join(args.work, "copy", args.crates[0], "Extern", "MutantSwitch.cs")])
+        elif args.language == "javascript":
+            # The Node.js server holds the mutant switch itself, a global that /control/mutant sets.
+            pass
         elif args.control_crate:
             copy_control_crate(args.control_crate, os.path.join(args.work, "copy"))
             add_control_dependency(os.path.join(args.work, "copy"), args.crates + [server_dir])
@@ -775,7 +825,7 @@ def main():
     for mutant, tests, _ in to_run:
         if stop_early and local[mutant["id"]]["status"] != "survived":
             continue
-        server_tests = [record["junit_id"] for record in tests if record["source"] == "test-server"]
+        server_tests = list(dict.fromkeys(server_test_id(record) for record in tests if record["source"] == "test-server"))
         if server_tests:
             jobs.append((mutant["id"], server_tests))
     with clock.phase("run test server tests"):
@@ -784,6 +834,9 @@ def main():
             server_env = dict(os.environ, PYTHONPATH=python_path(args.work))
         elif args.language == "net":
             command = ["dotnet", os.path.join(args.work, "copy", server_dir, server_binary)]
+            server_env = None
+        elif args.language == "javascript":
+            command = ["node", os.path.join(args.work, "copy", server_dir, server_binary)]
             server_env = None
         else:
             command, server_env = os.path.join(args.work, "target", "release", server_binary), None

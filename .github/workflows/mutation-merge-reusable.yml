@@ -1,0 +1,96 @@
+# Joins the parts of a mutation run that split one library across CI jobs by module, callable by the
+# library repositories. Each part is a run of mutation-mpl-reusable.yml or mutation-java-reusable.yml
+# with a `part` input, and uploads mutation-results-<library>-<language>-<component>-part-<i>.
+#
+# It uploads mutation-results-<library>-<language>-<component> (results.json), with the reasons
+# file's reasons, for the dashboard's Mutation testing page. Reasons join here and not in the parts,
+# because only the whole run can tell an entry whose mutant is gone from one in another part.
+# It fails, and uploads nothing, when a part has no results, so the page never shows part of a library
+# as all of it.
+
+name: Join mutation testing parts
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: Runner label.
+        type: string
+        default: ubuntu-latest
+      library:
+        description: The library, for example mpl. It names the results.
+        type: string
+        required: true
+      language:
+        description: The language, for example rust-dafny. It names the results.
+        type: string
+        required: true
+      component:
+        description: The name of the whole run, for example whole-library. Its parts are <component>-part-<i>.
+        type: string
+        required: true
+      parts:
+        description: How many parts the run has.
+        type: number
+        required: true
+      commons-ref:
+        description: The aws-crypto-tools-commons ref whose tools and reasons file are read.
+        type: string
+        default: main
+      reasons:
+        description: A reasons file in commons, such as mpl/test-server/config/mutation-reasons/whole-library.json.
+        type: string
+        default: ""
+
+jobs:
+  merge:
+    name: ${{ inputs.library }} ${{ inputs.language }} ${{ inputs.component }} results
+    runs-on: ${{ inputs.runner }}
+    permissions:
+      contents: read
+    env:
+      RESULTS_NAME: mutation-results-${{ inputs.library }}-${{ inputs.language }}-${{ inputs.component }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          repository: aws/aws-crypto-tools-commons
+          ref: ${{ inputs.commons-ref }}
+          path: commons
+
+      - name: Download the parts' results
+        uses: actions/download-artifact@v4
+        with:
+          pattern: ${{ env.RESULTS_NAME }}-part-*
+          path: parts
+
+      - name: Join the parts
+        env:
+          PARTS: ${{ inputs.parts }}
+        run: |
+          set -euo pipefail
+          mkdir -p mutation-out
+          files=()
+          for i in $(seq 1 "$PARTS"); do
+            file="parts/$RESULTS_NAME-part-$i/results.json"
+            if [ ! -f "$file" ]; then
+              echo "::error::part $i of $PARTS uploaded no results, so there is no result for the whole library"
+              exit 1
+            fi
+            files+=("$file")
+          done
+          python3 commons/test-server-common/tools/mutation/results.py merge mutation-out/results.json "${files[@]}"
+
+      - name: Add the reasons that no test catches some mutants
+        if: inputs.reasons != ''
+        env:
+          REASONS: ${{ inputs.reasons }}
+        run: |
+          python3 commons/test-server-common/tools/mutation/reasons.py mutation-out/results.json "commons/$REASONS" \
+            --out mutation-out/results.json
+
+      - name: Upload the mutation results
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.RESULTS_NAME }}
+          path: mutation-out/results.json
+          if-no-files-found: error

@@ -123,12 +123,34 @@ function localArtifacts(repo, commit, run) {
   return artifactsAt.get(key);
 }
 
+// A repository whose CI measures its own tests only on pull requests has no local-coverage-* artifact on a main
+// commit. For each name the commit lacks, this takes the artifact from the pull request that merged the
+// commit, or else from the pull requests that merged the commits before it, newest first. Each artifact taken
+// this way has pr, the pull request's number, and the page says that the local side comes from it.
+const MERGED_PR_COMMITS = 10;
+async function fromMergedPrs(repo, commit, newest, names) {
+  const want = () => (names && names.length ? names.some(n => !newest.has(n)) : !newest.size);
+  if (!want()) return newest;
+  const out = new Map(newest);
+  const commits = await ghJson(`repos/${repo}/commits?sha=${commit}&per_page=${MERGED_PR_COMMITS}`);
+  for (const c of commits) {
+    const prs = await ghJson(`repos/${repo}/commits/${c.sha}/pulls`);
+    const pr = prs.find(p => p.merged_at && p.merge_commit_sha === c.sha);
+    if (!pr) continue;
+    for (const [name, a] of await localArtifacts(repo, pr.head.sha, null))
+      if (!out.has(name)) out.set(name, { ...a, pr: pr.number });
+    if (names && names.length ? names.every(n => out.has(n)) : out.size) break;
+  }
+  return out;
+}
+
 // The library's own test coverage for one language at a commit, from the artifacts Checks.IMPLEMENTATIONS
 // names for it (every local-coverage-* one when it names none).
-// -> {files, branches, from, at, artifacts, missing}, with files null when none was found. from is the run that
+// -> {files, branches, from, at, artifacts, missing, prs}, with files null when none was found. prs lists the
+// merged pull requests that fromMergedPrs took artifacts from. from is the run that
 // uploaded the newest of the artifacts and at is when.
 async function localCoverageFor(repo, commit, run, names, progress) {
-  const newest = await localArtifacts(repo, commit, run);
+  const newest = await fromMergedPrs(repo, commit, await localArtifacts(repo, commit, run), names);
   const chosen = names && names.length ? names.filter(n => newest.has(n)).map(n => newest.get(n)) : [...newest.values()];
   const missing = names ? names.filter(n => !newest.has(n)) : [];
   if (!chosen.length) return { files: null, missing };
@@ -140,7 +162,8 @@ async function localCoverageFor(repo, commit, run, names, progress) {
   }, "cov3")));
   for (const p of parts) { mergeLines(files, p.files); mergeBranches(branches, p.branches); }
   const newestArt = chosen.reduce((p, a) => a.created_at > p.created_at ? a : p);
-  return { files, branches, from: newestArt.runUrl, at: newestArt.created_at, artifacts: chosen.map(a => a.name).sort(), missing };
+  const prs = [...new Set(chosen.filter(a => a.pr).map(a => a.pr))].sort((a, b) => a - b);
+  return { files, branches, from: newestArt.runUrl, at: newestArt.created_at, artifacts: chosen.map(a => a.name).sort(), missing, prs };
 }
 
 // The commit to read a language's local coverage at when it has no test server: for a PR box value, the head

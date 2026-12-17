@@ -132,6 +132,38 @@ function mutationCell(impl, mutation) {
   return { ...cell, sub: `${C.fmt(notCaught)} not caught` };
 }
 
+// The not caught mutants of every implementation, by the reason that no test catches them: {impls, rows}.
+// impls: the implementations with a not caught mutant, in components.json's order.
+// rows: No reason yet, then each reason with the most mutants first.
+// Each row is {title, why, n, total}, where n counts the row's mutants per "lib|lang".
+// A reason is one row in every language: the reasons files use one title for one reason.
+function reasonRows(comp, data) {
+  const M = C.summaries.mutation;
+  const rows = new Map();
+  const row = (title, why) => rows.get(title) || rows.set(title, { title, why, n: {}, total: 0 }).get(title);
+  row(M.NO_REASON, "");
+  const impls = [];
+  for (const impl of comp.implementations) {
+    const key = impl.lib + "|" + impl.lang, r = data.mutation[key];
+    if (!r || r.status !== "done") continue;
+    let any = false;
+    for (const p of r.parts) {
+      const whys = new Map(((p.results.reasons || {}).list || []).map(x => [x.title, x.why]));
+      for (const m of p.results.mutants || []) {
+        if (!NOT_CAUGHT.has(m.status)) continue;
+        const x = whys.has(m.reason) ? row(m.reason, whys.get(m.reason)) : row(M.NO_REASON, "");
+        x.n[key] = (x.n[key] || 0) + 1;
+        x.total++;
+        any = true;
+      }
+    }
+    if (any) impls.push(impl);
+  }
+  const [none, ...reasons] = rows.values();
+  reasons.sort((a, b) => b.total - a.total || a.title.localeCompare(b.title));
+  return { impls, rows: [none, ...reasons] };
+}
+
 function duvetCell(comp, impl) {
   const dafny = (C.implementationOf(impl.lib, impl.lang) || {}).dafny;
   if (dafny) return { state: "gen", text: "from Dafny", title: `The Dafny code's duvet report covers ${comp.spec}` };
@@ -167,8 +199,8 @@ function forComponent(impl, results) {
 
 async function loadMutation(impl, source) {
   const arts = (await Promise.all(impl.mutation.map(name => C.artifactFor(impl.repo, name, source)))).filter(Boolean);
-  const parts = (await Promise.all(arts.map(async art => ({ art, results: await readResults(impl.repo, art) }))))
-    .filter(p => p.results).map(p => ({ ...p, results: forComponent(impl, p.results) }));
+  const read = (await Promise.all(arts.map(async art => ({ art, results: await readResults(impl.repo, art) })))).filter(p => p.results);
+  const parts = (await C.summaries.mutation.withReasons(read, source)).map(p => ({ ...p, results: forComponent(impl, p.results) }));
   if (!parts.length) return { status: "none", why: source ? "No mutation results on this PR yet" : "No mutation results on main yet" };
   const changed = parts.some(p => C.summaries.mutation.scopeOf(p.results.summary || {}) === "changed");
   return { status: "done", parts, changed, counts: C.summaries.mutation.tally(parts) };
@@ -196,8 +228,8 @@ function load(comp, source, onUpdate = () => {}) {
   return Promise.allSettled(jobs).then(() => data);
 }
 
-const api = { COLUMNS, NO_BRANCHES, inFiles, scopeStats, scopeOf, forComponent, testsCell, coverageCells, mutationCell, duvetCell,
-  rowCells, load };
+const api = { COLUMNS, NO_BRANCHES, inFiles, scopeStats, scopeOf, forComponent, testsCell, coverageCells, mutationCell, reasonRows,
+  duvetCell, rowCells, load };
 if (node) module.exports = api;
 else window.Compare = api;
 })();

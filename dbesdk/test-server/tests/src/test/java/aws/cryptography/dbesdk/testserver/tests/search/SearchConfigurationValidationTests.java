@@ -93,10 +93,6 @@ class SearchConfigurationValidationTests {
             .standardBeacons(List.of(
                 StandardBeacon.builder().name(PUBLIC).length(10).build())));
 
-        //= specification/searchable-encryption/search-config.md#beacon-version-initialization
-        //= type=test
-        //# Initialization MUST fail if the [terminal location](virtual.md#terminal-location)
-        //# reference by a [standard beacon](beacons.md#standard-beacon) is not `encrypted`.
         assertThrows(DBESDKTestServerException.class,
             () -> createBeaconClient(pair, standardActions(), search),
             "a standard beacon over the non-encrypted attribute '" + PUBLIC
@@ -125,9 +121,6 @@ class SearchConfigurationValidationTests {
                     .build()))
                 .build())));
 
-        //= specification/searchable-encryption/beacons.md#compound-beacon
-        //= type=test
-        //# The name MUST be the name of a configured standard beacon.
         assertThrows(DBESDKTestServerException.class,
             () -> createBeaconClient(pair, beaconActions(), search),
             "a compound beacon whose encrypted part references an unconfigured standard"
@@ -156,10 +149,6 @@ class SearchConfigurationValidationTests {
                     .build()))
                 .build())));
 
-        //= specification/searchable-encryption/beacons.md#initialization-failure
-        //= type=test
-        //# Initialization MUST fail if any `prefix` in any [part](#part) is a prefix of
-        //# the `prefix` of any other [part](#part).
         assertThrows(DBESDKTestServerException.class,
             () -> createBeaconClient(pair, beaconActions(), search),
             "a compound beacon with duplicate part prefixes must be rejected on " + pair);
@@ -175,9 +164,6 @@ class SearchConfigurationValidationTests {
                 StandardBeacon.builder().name(FIRST).length(10).build(),
                 StandardBeacon.builder().name("firstAlias").length(10).loc(FIRST).build())));
 
-        //= specification/searchable-encryption/beacons.md#standard-beacon-initialization
-        //= type=test
-        //# Initialization MUST fail if two standard beacons are configured with the same location.
         assertThrows(DBESDKTestServerException.class,
             () -> createBeaconClient(pair, beaconActions(), search),
             "two standard beacons on the same location must be rejected on " + pair);
@@ -194,9 +180,6 @@ class SearchConfigurationValidationTests {
                 .style(BeaconStyle.builder().partOnly(PartOnly.builder().build()).build())
                 .build())));
 
-        //= specification/searchable-encryption/beacons.md#partonly-initialization
-        //= type=test
-        //# Initialization MUST fail if the configuration does not use a PartOnly in a [compound beacon](#compound-beacon).
         assertThrows(DBESDKTestServerException.class,
             () -> createBeaconClient(pair, beaconActions(), search),
             "a PartOnly beacon unused in any compound must be rejected on " + pair);
@@ -226,9 +209,6 @@ class SearchConfigurationValidationTests {
                     .build()))
                 .build())));
 
-        //= specification/searchable-encryption/beacons.md#asset-initialization
-        //= type=test
-        //# - initialization MUST fail if any compound beacon has an AsSet beacon as a part.
         assertThrows(DBESDKTestServerException.class,
             () -> createBeaconClient(pair, beaconActions(), search),
             "an AsSet beacon used inside a compound beacon must be rejected on " + pair);
@@ -245,9 +225,6 @@ class SearchConfigurationValidationTests {
                 .style(BeaconStyle.builder().shared(Shared.builder().other("nope").build()).build())
                 .build())));
 
-        //= specification/searchable-encryption/beacons.md#shared-initialization
-        //= type=test
-        //# This name MUST be the name of a previously defined Standard Beacon.
         assertThrows(DBESDKTestServerException.class,
             () -> createBeaconClient(pair, beaconActions(), search),
             "a Shared beacon referencing an undefined beacon must be rejected on " + pair);
@@ -264,9 +241,6 @@ class SearchConfigurationValidationTests {
                 .style(BeaconStyle.builder().shared(Shared.builder().other(FIRST).build()).build())
                 .build())));
 
-        //= specification/searchable-encryption/beacons.md#shared-initialization
-        //= type=test
-        //# This name MUST be the name of a previously defined Standard Beacon.
         assertThrows(DBESDKTestServerException.class,
             () -> createBeaconClient(pair, beaconActions(), search),
             "a Shared beacon referencing itself must be rejected on " + pair);
@@ -284,9 +258,6 @@ class SearchConfigurationValidationTests {
                     .style(BeaconStyle.builder().shared(Shared.builder().other(LAST).build()).build())
                     .build())));
 
-        //= specification/searchable-encryption/beacons.md#shared-initialization
-        //= type=test
-        //# This beacon's [length](#beacon-length) MUST be equal to the `other` beacon's [length](#beacon-length).
         assertThrows(DBESDKTestServerException.class,
             () -> createBeaconClient(pair, beaconActions(), search),
             "a Shared beacon with a length differing from its target must be rejected on " + pair);
