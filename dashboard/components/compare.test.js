@@ -76,3 +76,27 @@ test("every implementation in components.json is one the dashboard knows", () =>
     }
   }
 });
+
+test("not caught mutants by reason: one row per title in every implementation, No reason yet first", () => {
+  const comp = { implementations: [{ lib: "MPL", lang: "go" }, { lib: "MPL", lang: "java" }, { lib: "MPL", lang: "rust" },
+    { lib: "ESDK", lang: "javascript" }] };
+  const part = (list, mutants) => ({ results: { reasons: { list }, mutants } });
+  const list = [{ title: "Same result either way", why: "w1" }, { title: "Can't fail", why: "w2" }];
+  const data = { mutation: {
+    "MPL|go": { status: "done", parts: [part(list, [
+      { status: "survived", reason: "Can't fail" }, { status: "not_covered", reason: "Same result either way" }, { status: "killed", reason: "Can't fail" }])] },
+    // A reason that the run's list doesn't have counts as no reason yet.
+    "MPL|java": { status: "done", parts: [part(list, [{ status: "survived", reason: "Can't fail" }, { status: "survived", reason: "Not listed" }])] },
+    // Every mutant caught: no column.
+    "MPL|rust": { status: "done", parts: [part([], [{ status: "killed" }, { status: "unviable" }])] },
+    "ESDK|javascript": { status: "load" },
+  } };
+  const { impls, rows } = Compare.reasonRows(comp, data);
+  assert.deepStrictEqual(impls.map(i => i.lang), ["go", "java"]);
+  assert.deepStrictEqual(rows.map(r => [r.title, r.n]), [
+    ["No reason yet", { "MPL|java": 1 }],
+    ["Can't fail", { "MPL|go": 1, "MPL|java": 1 }],
+    ["Same result either way", { "MPL|go": 1 }],
+  ]);
+  assert.strictEqual(rows[1].why, "w2");
+});

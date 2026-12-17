@@ -269,13 +269,29 @@ test("every grid has a column head per language, a block per library and room fo
 test("CI on a commit is done only when every workflow run finished and the repository's CI workflow has run", () => {
   const r = (name, status) => ({ name, status });
   // rust#210: the coverage report workflows finished, and CI waits in its queue.
-  assert.deepStrictEqual(C.ciDone([r("Library Rust Coverage Report", "completed"), r("CI", "queued")], C.REPO_RUST), { done: false, waiting: 1 });
+  assert.deepStrictEqual(C.ciDone([r("Library Rust Coverage Report", "completed"), r("CI", "queued")], C.REPO_RUST), { done: false, waiting: 1, never: "" });
   // CI has no run on the commit yet.
-  assert.deepStrictEqual(C.ciDone([r("Library Rust Coverage Report", "completed")], C.REPO_RUST), { done: false, waiting: 1 });
-  assert.deepStrictEqual(C.ciDone([r("CI", "completed"), r("Duvet Report", "completed")], C.REPO_RUST), { done: true, waiting: 0 });
+  assert.deepStrictEqual(C.ciDone([r("Library Rust Coverage Report", "completed")], C.REPO_RUST), { done: false, waiting: 1, never: "" });
+  assert.deepStrictEqual(C.ciDone([r("CI", "completed"), r("Duvet Report", "completed")], C.REPO_RUST), { done: true, waiting: 0, never: "" });
   // A repository with no CI workflow named is done when its runs are.
-  assert.deepStrictEqual(C.ciDone([r("Build", "completed")], "o/other"), { done: true, waiting: 0 });
-  assert.deepStrictEqual(C.ciDone([r("Build", "in_progress"), r("Lint", "pending")], "o/other"), { done: false, waiting: 2 });
+  assert.deepStrictEqual(C.ciDone([r("Build", "completed")], "o/other"), { done: true, waiting: 0, never: "" });
+  assert.deepStrictEqual(C.ciDone([r("Build", "in_progress"), r("Lint", "pending")], "o/other"), { done: false, waiting: 2, never: "" });
+});
+
+test("CI that will never run on a commit says why, once the commit's runs have settled", () => {
+  const now = Date.parse("2026-12-15T21:40:00Z");
+  const r = (name, conclusion, at = "2026-12-15T21:18:00Z") => ({ name, status: "completed", conclusion, updated_at: at });
+  // java#37: GitHub couldn't load ci.yml, which called a commons branch that was deleted.
+  assert.match(C.ciDone([r(".github/workflows/ci.yml", "failure"), r("license-headers", "success")], "aws/aws-crypto-tools-java", now).never,
+    /couldn't load \.github\/workflows\/ci\.yml/);
+  // A branch made before main had the CI workflow.
+  assert.match(C.ciDone([r("license-headers", "success")], "aws/aws-crypto-tools-java", now).never, /older than its CI workflow/);
+  // Runs that finished a minute ago may still be joined by CI's.
+  assert.strictEqual(C.ciDone([r("license-headers", "success", "2026-12-15T21:39:00Z")], "aws/aws-crypto-tools-java", now).never, "");
+  // The cell keeps its state and says why in its tooltip; All checks' side column says so too.
+  const none = { state: "none", text: "", title: "not set up" };
+  const never = new Map([["aws/aws-crypto-tools-java", { done: false, waiting: 1, never: "CI didn't run", url: "u" }]]);
+  assert.deepStrictEqual(C.whileCi(none, C.implementationOf("MPL", "java-native"), never), { ...none, title: "CI didn't run" });
 });
 
 test("a cell with no results says CI running until the PR's CI is done", () => {

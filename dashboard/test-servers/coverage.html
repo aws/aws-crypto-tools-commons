@@ -181,7 +181,12 @@ function headHtml(cov) {
   const sources = [];
   if (!cov.localOnly && a.run) sources.push(Checks.runHtml({ url: a.run.url, at: a.run.createdAt, name: "test server run" }));
   if (cov.pendingLocal) sources.push(`<span><i class="spin"></i>local tests run</span>`);
-  else if (cov.local) sources.push(Checks.runHtml({ url: cov.local.from, at: cov.local.at, name: "local tests run" }));
+  else if (cov.local) {
+    sources.push(Checks.runHtml({ url: cov.local.from, at: cov.local.at, name: "local tests run" }));
+    // The repository measures its own tests only on pull requests, so the local side is from the PR that merged it.
+    const prs = cov.local.prs || [];
+    if (prs.length) sources.push(`local tests from ${prs.map(n => `<a href="https://github.com/${esc(cov.repository)}/pull/${n}" target="_blank" rel="noopener">#${n}</a>`).join(", ")}, not this commit`);
+  }
   else sources.push(`no local tests run`);
   if (cov.localMissing && cov.localMissing.length && cov.local) sources.push(`missing ${esc(cov.localMissing.join(", "))}`);
   const h = Checks.detailHeadHtml(lib, cov.language, sources);
@@ -353,7 +358,8 @@ async function renderDetail() {
     : BRANCHES ? (ch ? "no branches on the changed lines" : "no branch counts") : "";
   const counts = (BRANCHES ? [branchText, lineText] : [lineText, branchText]).filter(Boolean).join(" · ");
   d.innerHTML = `<button class="close" data-close title="Close">×</button>
-    <h3><a href="https://github.com/${esc(cov.repository)}/blob/${esc(cov.commit)}/${esc(x.f)}" target="_blank">${esc(x.f)}</a></h3>
+    <h3><a href="https://github.com/${esc(cov.repository)}/blob/${esc(cov.commit)}/${esc(x.f)}" target="_blank">${esc(x.f)}</a>
+      <button class="btn" data-open-code="${esc(x.f)}" title="Open this file on the Code page, which shows the tests that run each line">Open in Code</button></h3>
     <div class="note">${counts}</div>
     <div class="legend">${order([
       has("c-both") && `<span><i style="background:rgba(46,160,67,.5)"></i>both</span>`,
@@ -410,6 +416,8 @@ $("files").addEventListener("click", e => {
 });
 $("detail").addEventListener("click", e => {
   if (e.target.closest("[data-close]")) { ui.file = null; renderLeft(); renderDetail(); return; }
+  const code = e.target.closest("[data-open-code]");
+  if (code && opened()) return Checks.openCheck("code", { ...opened(), file: code.dataset.openCode });
   // Jump to the next block of one kind below the top of the code pane.
   const j = e.target.closest("[data-jump]");
   if (!j) return;

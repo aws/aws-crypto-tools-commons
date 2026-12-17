@@ -76,7 +76,8 @@ public final class ListMutants {
         Path out = Path.of(args[3]);
         Set<String> lines = args.length > 4 ? new HashSet<>(Files.readAllLines(Path.of(args[4]))) : null;
 
-        Set<String> packages = sourcePackages(sourceRoots, repo, lines);
+        Set<String> targets = new TreeSet<>();
+        Set<String> packages = sourcePackages(sourceRoots, repo, lines, targets);
         List<String> codePaths = new ArrayList<>();
         for (String entry : classPath) {
             if (holdsPackage(Path.of(entry), packages)) {
@@ -87,7 +88,7 @@ public final class ListMutants {
         ReportOptions options = new ReportOptions();
         options.setClassPathElements(classPath);
         options.setCodePaths(codePaths);
-        options.setTargetClasses(packages.stream().map(name -> name.isEmpty() ? "*" : name + ".*").toList());
+        options.setTargetClasses(List.copyOf(targets));
         // No test runs here; the Tests run against the server later.
         options.setTargetTests(List.of(name -> false));
         options.setMutators(List.of("DEFAULTS"));
@@ -169,9 +170,9 @@ public final class ListMutants {
     }
 
     /** Packages, in dotted form, that hold a {@code .java} file under a source root. */
-    private static Set<String> sourcePackages(List<Path> roots, Path repo, Set<String> lines) throws IOException {
-        // With a lines file, only the packages of its files, so a default-package class elsewhere
-        // doesn't turn the target into "*", which PIT refuses because it matches PIT itself.
+    /** The packages of the source files, or with a lines file of its files; adds PIT's target classes for them to targets. */
+    private static Set<String> sourcePackages(List<Path> roots, Path repo, Set<String> lines, Set<String> targets)
+            throws IOException {
         Set<String> listed = lines == null ? null
             : lines.stream().map(line -> line.split("\t")[0]).collect(Collectors.toSet());
         Set<String> packages = new TreeSet<>();
@@ -181,7 +182,18 @@ public final class ListMutants {
                     .filter(path -> listed == null || listed.contains(repo.relativize(path.toAbsolutePath().normalize()).toString()))
                     .forEach(path -> {
                     Path parent = root.relativize(path).getParent();
-                    packages.add(parent == null ? "" : parent.toString().replace(File.separatorChar, '.'));
+                    if (parent == null) {
+                        // A default-package class is a target by its name. The target "*" would match PIT
+                        // itself, which PIT refuses.
+                        String name = path.getFileName().toString().replaceFirst("\\.java$", "");
+                        packages.add("");
+                        targets.add(name);
+                        targets.add(name + "$*");
+                    } else {
+                        String name = parent.toString().replace(File.separatorChar, '.');
+                        packages.add(name);
+                        targets.add(name + ".*");
+                    }
                 });
             }
         }

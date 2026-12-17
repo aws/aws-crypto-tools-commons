@@ -34,6 +34,8 @@ const LIBRARY = Object.fromEntries(LIBRARIES.map(l => [l.name, l]));
 //   dirs, not    the folders its files are in, for a repository with more than one library
 //   coverage     its own tests' line coverage: local-coverage-* artifacts of .lcov files
 //   mutation, reach, perTest, conformance   the artifact names of those checks
+//   componentMutation  the artifact names of mutation runs of single components, which the mutation
+//                check reads only when there are no mutation artifacts
 //   duvet        the duvet report artifact; duvetDir is the folder its paths start from, and duvetSpecs
 //                the spec folders it covers when they are not the library's
 //   proofs       the crate in docs/verification-status.json (Verus checks native Rust only)
@@ -67,16 +69,17 @@ const IMPLEMENTATIONS = [
   ...dafnyLangs("ESDK", REPO_ESDK, "esdk", ["go", "net", "rust-dafny"], { proofsCi: "daily_ci.yml", proofsJob: "verification \\(AwsEncryptionSDK," }),
   { lib: "MPL", lang: "java-native", repo: "aws/aws-crypto-tools-java", dirs: ["mpl/"], coverage: ["local-coverage-mpl"],
     mutation: ["mutation-results-mpl"], duvet: "mpl-duvet-report", duvetDir: "mpl", reach: ["duvet-test-reach-mpl-java"],
-    perTest: ["per-test-coverage-mpl"], conformance: [] },
+    perTest: ["per-test-coverage-mpl"], conformance: ["smithy-conformance-mpl"] },
   { lib: "MPL", lang: "rust", repo: REPO_RUST, dirs: ["mpl/"], coverage: ["local-coverage-mpl"], mutation: ["mutation-results-mpl"],
     duvet: "mpl-duvet-report", duvetDir: "mpl", reach: ["duvet-test-reach-mpl-rust"],
     perTest: ["per-test-coverage-mpl"], conformance: ["smithy-conformance-mpl"], proofs: "mpl", linesCi: "library_rust_coverage_report.yml" },
   // The MPL's push CI fails at startup, so its Daily CI is the one that verifies main.
-  // The MPL's mutation testing runs one component at a time.
+  // The MPL's mutation testing runs the whole library, and some components on their own.
   ...dafnyLangs("MPL", REPO_MPL, "mpl", ["go", "java", "net", "python", "rust-dafny"],
     { proofsCi: "daily_ci.yml", proofsJob: "verification \\(AwsCryptographicMaterialProviders,", fuzzCi: "daily_ci.yml" })
     .map(i => ["java", "rust-dafny", "go", "python", "net"].includes(i.lang)
-      ? { ...i, mutation: ["aws-kms-keyring", "raw-aes-keyring"].map(c => `mutation-results-mpl-${i.lang}-${c}`) } : i),
+      ? { ...i, mutation: [`mutation-results-mpl-${i.lang}-whole-library`],
+        componentMutation: ["aws-kms-keyring", "raw-aes-keyring"].map(c => `mutation-results-mpl-${i.lang}-${c}`) } : i),
   ...dafnyLangs("DB-ESDK", REPO_DBESDK, "dbesdk", ["java", "net", "rust"], { proofsCi: "push.yml", proofsJob: "-ci-verification / verification \\(" }),
   { lib: "Primitives", lang: "rust", repo: REPO_RUST, dirs: ["prim/"], coverage: ["local-coverage-prim"], mutation: ["mutation-results-prim"],
     reach: [], conformance: ["smithy-conformance-prim"], proofs: "prim", linesCi: "library_rust_coverage_report.yml" },
@@ -540,13 +543,25 @@ const ciFor = source => memo("ci:" + source, async () => Promise.all((await prsF
 // run on a commit, CI on the commit hasn't started. A repository not listed counts as done once every
 // run on the commit has finished.
 const CI_WORKFLOW = { [REPO_RUST]: "CI", "aws/aws-crypto-tools-java": "CI" };
-// Whether CI on one commit of repo is done, from the workflow runs on it: {done, waiting}. waiting counts
-// the runs not finished, and the CI workflow when it has no run yet.
-function ciDone(runs, repo) {
+// Whether CI on one commit of repo is done, from the workflow runs on it: {done, waiting, never}. waiting
+// counts the runs not finished, and the CI workflow when it has no run yet.
+// never says why the CI workflow will not run on the commit, or is "": every run on the commit finished
+// over SETTLED_MS ago and none is the CI workflow's, so nothing is queued. (GitHub can add a push's runs
+// a little apart, so a commit whose runs just finished may still get one.) GitHub names a run by its file
+// when it can't load the workflow, so a failed run named .github/workflows/<file> means the file didn't
+// load. Otherwise the push came before the CI workflow was on the branch, like a branch made before main
+// added it.
+const SETTLED_MS = 10 * 60 * 1000;
+function ciDone(runs, repo, now = Date.now()) {
   const open = runs.filter(r => r.status !== "completed").length;
   const name = CI_WORKFLOW[repo];
   const missing = name && !runs.some(r => r.name === name) ? 1 : 0;
-  return { done: !open && !missing, waiting: open + missing };
+  const broken = runs.find(r => String(r.name).startsWith(".github/workflows/") && r.conclusion === "failure");
+  const settled = runs.every(r => now - Date.parse(r.updated_at) > SETTLED_MS);
+  const never = !missing || open || !runs.length || !settled ? ""
+    : broken ? `GitHub couldn't load ${broken.name}, so CI didn't run on this commit`
+    : `CI didn't run on this commit: the branch may be older than its ${name} workflow. Merge the base branch into it.`;
+  return { done: !open && !missing, waiting: open + missing, never };
 }
 // CI on the head of each PR that a PR box value is about: Map(repo -> {done, waiting, url}), where url is
 // the PR's checks tab. An empty Map for main.
@@ -557,9 +572,11 @@ const ciWaitFor = source => memo("wait:" + source, async () => new Map(await Pro
 // A cell with no results ("not set up") while CI on its repository's PR is still running says "CI
 // running" instead: the results may be on their way. impl is the cell's code, and wait is ciWaitFor's Map,
 // or null on main.
+// When CI will not run on the commit (ciDone's never), the cell says why in its tooltip instead.
 function whileCi(cell, impl, wait) {
   const w = wait && impl && wait.get(impl.repo);
   if (!w || w.done || !cell || cell.state !== "none") return cell;
+  if (w.never) return { ...cell, title: w.never };
   return { state: "ci", text: "", title: `CI on this PR is still running: ${plural(w.waiting, "workflow")} not finished` };
 }
 

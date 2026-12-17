@@ -168,6 +168,16 @@ test("a click on a reason shows its mutants with their notes and code pane links
   assert.deepStrictEqual(mutantLines(els.detail.innerHTML), []);
 });
 
+test("a link from the Components page opens its reason, with every mutant of the PR's run", async () => {
+  // The PR changes only line 3, and line 9's mutant has no reason yet.
+  const { els, session } = await open("full", "?lib=MPL&lang=rust&reason=No%20reason%20yet&run=" + encodeURIComponent(PR), REASONS);
+  assert.deepStrictEqual(reasonRows(els.detail.innerHTML).map(r => r[2]), ["▾", "▸", "▸"]);
+  assert.deepStrictEqual(mutantLines(els.detail.innerHTML), [9]);
+  assert.equal(session.getItem("checksAll"), null);
+  const other = await open("full", "?lib=MPL&lang=rust&reason=Cannot%20fail&run=" + encodeURIComponent(PR), REASONS);
+  assert.deepStrictEqual(mutantLines(other.els.detail.innerHTML), [3]);
+});
+
 test("a stale entry still caught links to its line", async () => {
   const { els } = await open("full", "?lib=MPL&lang=rust&run=", REASONS);
   clickReason(els, "stale:");

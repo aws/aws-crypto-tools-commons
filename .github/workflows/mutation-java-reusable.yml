@@ -13,6 +13,8 @@
 # It uploads mutation-results-<library>-java-test-server (results.json) for
 # the dashboard's Mutation testing page, or mutation-results-<library>-java-<component>
 # when `component` is set.
+# With `part`, it mutates one part of the library's source directories, and
+# mutation-merge-reusable.yml joins the parts' results.
 #
 # Saved in the GitHub Actions cache, so a run with nothing changed skips the work:
 #   - the Dafny library build, named by a hash of the library's source (source_key.sh)
@@ -68,6 +70,10 @@ on:
         default: ""
       only:
         description: Mutate only files that match these comma-separated globs (mutate_java.py --only).
+        type: string
+        default: ""
+      part:
+        description: With an empty only, i/n mutates part i of the library's source directories split n ways (shard.py).
         type: string
         default: ""
       roots:
@@ -424,9 +430,15 @@ jobs:
           ONLY: ${{ inputs.only }}
           ROOTS: ${{ inputs.roots }}
           SKIP_METHODS: ${{ inputs.skip-methods }}
+          PART: ${{ inputs.part }}
         run: |
           mkdir -p results
           args=()
+          if [ -z "$ONLY" ] && [ -n "$PART" ]; then
+            python3 commons/test-server-common/tools/mutation/shard.py --language java --repo "$LIBRARY" \
+              --path "$SOURCES" --part "$PART" > "$RUNNER_TEMP/only.txt"
+            ONLY=@$RUNNER_TEMP/only.txt
+          fi
           if [ -n "$ONLY" ]; then args+=(--only "$ONLY"); fi
           if [ -n "$ROOTS" ]; then args+=(--roots "$ROOTS"); fi
           if [ -n "$SKIP_METHODS" ]; then args+=(--skip-methods "$SKIP_METHODS"); fi

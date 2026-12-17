@@ -153,6 +153,26 @@ function draw() {
   if (ui.lib && ui.lang && !impl) return void ($("body").innerHTML = err + `<div class="note">No code of this library in this language.</div>`);
   if (!impl) return void ($("body").innerHTML = toggleHtml() + err + `<div class="note">Pick a library and a language to see its code.</div>` + gridHtml());
   $("body").innerHTML = toggleHtml() + err + gridHtml() + treeHtml(impl);
+  openLinkedFile(impl);
+}
+
+// ?file= opens that file in the code pane once, as a click on its name does, after the coverage it shows
+// has loaded. Line coverage's "Open in Code" button links here.
+let linkedFile = new URLSearchParams(location.search).get("file");
+function openLinkedFile(impl) {
+  if (!linkedFile) return;
+  const d = datas[impl.lib] || {}, got = filesOf(impl);
+  if (!got || !sha || !d.coverage || d.coverage.phase !== "done") return;
+  const file = linkedFile;
+  linkedFile = null;
+  if (!got.files.has(file)) return;
+  ui.file = file;
+  const a = document.createElement("a");
+  a.hidden = true;
+  Object.assign(a.dataset, { code: file, repo: impl.repo, sha });
+  $("body").appendChild(a);
+  a.click();
+  a.remove();
 }
 // Only what the PR touches, or everything on its branch: only with a PR in the PR box.
 const toggleHtml = () => Checks.parsePR(ui.source) ? Checks.allToggleHtml(ui.all) : "";

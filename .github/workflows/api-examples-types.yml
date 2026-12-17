@@ -1,7 +1,9 @@
 # Every day, reads every Rust API and option on aws-crypto-tools-rust main, compiles each held type on each
-# option, runs some of those calls, and uploads the results as api-types-rust. The types page
-# (dashboard/api-examples/types.html) loads the newest successful run's artifact.
-# A pull request in aws-crypto-tools-rust reads its own API in its own CI, with these same scripts.
+# option, runs some of those calls, and uploads the results as api-types-rust. The java job does the same for
+# the native Java APIs on aws-crypto-tools-java main, as api-types-java. The types page
+# (dashboard/api-examples/types.html) loads the newest successful run's artifacts.
+# A pull request in aws-crypto-tools-rust or aws-crypto-tools-java reads its own API in its own CI, with these
+# same scripts.
 
 name: API examples types
 
@@ -15,10 +17,12 @@ on:
     paths:
       - "api-examples/types/**"
       - ".github/workflows/api-examples-types.yml"
+      - ".github/actions/java-types/**"
   pull_request:
     paths:
       - "api-examples/types/**"
       - ".github/workflows/api-examples-types.yml"
+      - ".github/actions/java-types/**"
 
 permissions:
   contents: read
@@ -74,3 +78,24 @@ jobs:
             api-examples/types/rust_trials.rs
             api-examples/types/rust_runs.rs
           if-no-files-found: error
+
+  java:
+    name: compile and run the native Java rows
+    # On a pull request, api-examples-types-java-pr.yml runs this instead.
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # The Java repo's default branch.
+      - uses: actions/checkout@v4
+        with:
+          repository: aws/aws-crypto-tools-java
+          path: .types-java
+          persist-credentials: false
+
+      - uses: ./.github/actions/java-types
+        with:
+          java-repo: ${{ github.workspace }}/.types-java

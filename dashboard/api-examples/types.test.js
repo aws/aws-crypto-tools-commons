@@ -80,6 +80,25 @@ const OTHERS = {
   about: { java: {} },
 };
 
+const KEY_NAME = "mpl|raw-aes-keyring|keyName";
+const JAVA = {
+  note: "Java note.",
+  java_commit: "c170e9c4d2c174096356bc0294c0384751c555b2",
+  javac: "17.0.21",
+  files: { trials: "api-examples/types/java_trials.java", runs: "api-examples/types/java_runs.java" },
+  apis: [{ lib: "mpl", id: "raw-aes-keyring", name: "Raw AES keyring", group: "Keyrings", call: "RawAesKeyring.builder()",
+    options: [{ key: WRAP, name: "wrappingKey", takes: "SecretBytes | byte[]" }, { key: KEY_NAME, name: "keyName", takes: "String" }] }],
+  rows: {
+    [WRAP]: [
+      ROW("byte[]", 0, ".wrappingKey(x)", "bytes", { fix: "x", trial: 11, test: 60, run: { builds: true } }),
+      ROW("String", 1, ".wrappingKey(x.getBytes(StandardCharsets.UTF_8))", "text", { fix: "x.getBytes(StandardCharsets.UTF_8)", trial: 13, test: 70, run: { builds: true } }),
+      ROW("int", null, "", "number", { trial: null }),
+    ],
+    [KEY_NAME]: [ROW("String", 0, ".keyName(x)", "text", { fix: "x", trial: 20, test: 80, run: { builds: true, same: true } })],
+  },
+  about: { String: { parts: [{ name: "String", text: "Text. It can't be changed.", url: "https://example.com/string" }] } },
+};
+
 const RULES = { rules: {
   [WRAP]: { refuse: ["text", "optional text"], why: "Text is not a key." },
   [CIPHER]: { refuse: ["text", "optional text"], why: "Ciphertext text is base64." },
@@ -272,6 +291,37 @@ test("a Rust chip shows its call, says where it compiled, and links the code and
   assert.match(page.chip(PLAIN, "rust", "char"), /<pre>\/\/ You have x: char\n\/\/ No fix in the list works\.<\/pre>.*❌ No fix in the list compiled/);
 });
 
+test("a native Java chip shows its call, says where it compiled and what its run found, and links the code and the CI workflow", async () => {
+  const page = await open({ "types-java.json": JAVA });
+  page.pickApi(WRAP);
+  page.pickLang("java-native");
+  assert.deepStrictEqual(columns(page.els.view.innerHTML, "wrappingKey"), { "byte[]": "As is", String: "One call", int: "No fix found" });
+  const pane = page.chip(WRAP, "java-native", "String");
+  assert.match(pane, /<pre>\/\/ You have x: String\nRawAesKeyring\.builder\(\)\.wrappingKey\(x\.getBytes\(StandardCharsets\.UTF_8\)\)<\/pre>/);
+  assert.match(pane, /One call: <code>getBytes\(\)<\/code>\./);
+  assert.match(pane, /✅ Compiled in the committed copy\./);
+  assert.match(pane, /✅ Ran: it works\./);
+  const links = [...pane.matchAll(/href="([^"]*)"/g)].map(m => m[1]);
+  for (const link of ["https://github.com/aws/aws-crypto-tools-commons/blob/main/api-examples/types/java_trials.java#L13",
+    "https://github.com/aws/aws-crypto-tools-commons/blob/main/api-examples/types/java_runs.java#L70",
+    "https://github.com/aws/aws-crypto-tools-java/tree/c170e9c4d2c174096356bc0294c0384751c555b2",
+    "https://github.com/aws/aws-crypto-tools-commons/actions/workflows/api-examples-types.yml?query=branch%3Amain"]) {
+    assert.ok(links.includes(link), link);
+  }
+  assert.match(pane, /javac 17\.0\.21/);
+  assert.match(page.chip(WRAP, "java-native", "int"), /No fix found: none of the fixes the page tries compiles\.[\s\S]*❌ No fix in the list compiled/);
+  assert.match(page.chip(KEY_NAME, "java-native", "String"), /✅ Ran: it works, and gives the same result as the reference value\./);
+});
+
+test("the comparison has a native Java column next to the released Java one", async () => {
+  const page = await open({ "types-java.json": JAVA });
+  page.pickApi(WRAP);
+  page.pickLang("compare");
+  const heads = [...page.els.view.innerHTML.matchAll(/<th>([\w-]+)<\/th>/g)].map(m => m[1]);
+  assert.deepStrictEqual(heads.slice(1, 4), ["rust", "java", "java-native"]);
+  assert.match(page.els.view.innerHTML, /data-lang="java-native" data-type="byte\[\]"/);
+});
+
 test("links go to the branch that ?ref names", async () => {
   const page = await open({}, "?ref=lucmcdon/api-examples");
   page.pickApi(WRAP);
@@ -432,7 +482,7 @@ test("explore this type opens the type explorer in the main view, with its group
 
 test("every chip on the committed page opens its pane, in every library and language", async () => {
   const rust = committed("types-rust.json"), others = committed("types-others.json");
-  const page = await open({ "types-rust.json": rust, "types-others.json": others, "usage.json": committed("usage.json"),
+  const page = await open({ "types-rust.json": rust, "types-others.json": others, "types-java.json": committed("types-java.json"), "usage.json": committed("usage.json"),
     "expectations.json": committed("expectations.json") });
   let opened = 0;
   for (const lib of ["esdk", "mpl"]) {
@@ -441,7 +491,7 @@ test("every chip on the committed page opens its pane, in every library and lang
     for (let i = 0; i < count; i++) {
       page.els.api.value = String(i);
       page.els.api.on.change();
-      for (const lang of ["rust", "java", "python", "dotnet", "go", "javascript", "compare"]) {
+      for (const lang of ["rust", "java", "java-native", "python", "dotnet", "go", "javascript", "compare"]) {
         page.pickLang(lang);
         for (const m of page.els.view.innerHTML.matchAll(/data-key="([^"]*)" data-lang="([^"]*)" data-type="([^"]*)"/g)) {
           assert.match(page.chip(unesc(m[1]), m[2], unesc(m[3])), /<h2>/);
@@ -500,7 +550,7 @@ function zipOf(name, text) {
 // The daily types run on Rust main, and the CI runs of two aws-crypto-tools-rust pull requests: #7, whose CI
 // uploaded its API, and #8, whose CI has not.
 const COMMONS_RUNS = "repos/aws/aws-crypto-tools-commons/actions";
-const RUST_REPO = "repos/aws/aws-crypto-tools-rust";
+const RUST_REPO = "repos/aws/aws-crypto-tools-rust", JAVA_REPO = "repos/aws/aws-crypto-tools-java";
 const run = (id, repo) => ({ id, html_url: `https://example.com/runs/${id}`, created_at: "2026-11-26T00:00:00Z", run_number: id,
   repository: { full_name: repo } });
 const artifacts = id => ({ artifacts: [{ id: id * 10, name: "api-types-rust", expired: false }] });
@@ -518,8 +568,15 @@ const CI = {
   [`${RUST_REPO}/pulls/8`]: { head: { sha: "c8" } },
   [`${RUST_REPO}/actions/runs?head_sha=c8&per_page=50`]: { workflow_runs: [run(3, "aws/aws-crypto-tools-rust")] },
   [`${RUST_REPO}/actions/runs/3/artifacts?per_page=100`]: { artifacts: [] },
-  // Commons #89 tests Rust #7 through its Test-Server-Override line, and commons #94 names no PR.
+  [`${JAVA_REPO}/pulls/9`]: { head: { sha: "j9" } },
+  [`${JAVA_REPO}/actions/runs?head_sha=j9&per_page=50`]: { workflow_runs: [run(4, "aws/aws-crypto-tools-java")] },
+  [`${JAVA_REPO}/actions/runs/4/artifacts?per_page=100`]: { artifacts: [{ id: 40, name: "api-types-java", expired: false }] },
+  [`${JAVA_REPO}/actions/artifacts/40/zip`]: zipOf("types-java.json", JSON.stringify({ ...JAVA, note: "Java PR 9." })),
+  // Commons #89 tests Rust #7 through its Test-Server-Override line, #95 tests Rust #7 and Java #9, and #94
+  // names no PR.
   "repos/aws/aws-crypto-tools-commons/pulls/89": { head: { sha: "m89" }, body: "```\nTest-Server-Override: aws/aws-crypto-tools-rust#7\n```" },
+  "repos/aws/aws-crypto-tools-commons/pulls/95": { head: { sha: "m95" },
+    body: "```\nTest-Server-Override: aws/aws-crypto-tools-rust#7, aws/aws-crypto-tools-java#9\n```" },
   "repos/aws/aws-crypto-tools-commons/pulls/94": { head: { sha: "m94" }, body: "" },
 };
 
@@ -537,7 +594,7 @@ test("a pull request with no Rust PR leaves the page on Rust main, and the bar s
     ["https://github.com/aws/aws-encryption-sdk-java/pull/2197/files", "aws-encryption-sdk-java#2197"]]) {
     const page = await open({}, "", CI, source);
     assert.match(page.how(), NOTES, source);
-    assert.match(page.els.from.innerHTML, new RegExp(`>${name}</a> has no Rust API; showing main · <a href="https://example.com/runs/1"`), source);
+    assert.match(page.els.from.innerHTML, new RegExp(`>${name}</a> has no Rust or Java API; showing main · <a href="https://example.com/runs/1"`), source);
   }
 });
 
@@ -565,6 +622,22 @@ test("a Rust pull request in the shared PR box shows its API from its own CI", a
   const page = await open({}, "", CI, "aws/aws-crypto-tools-rust#7");
   assert.match(page.how(), /<p class="dim" id="notes">Rust PR 7\./);
   assert.match(page.els.from.innerHTML, /^<a href="https:\/\/github.com\/aws\/aws-crypto-tools-rust\/pull\/7" target="_blank">aws-crypto-tools-rust#7<\/a> · <a href="https:\/\/example.com\/runs\/2" target="_blank">/);
+});
+
+test("a Java pull request in the shared PR box shows its native Java API from its own CI, and Rust main", async () => {
+  const page = await open({}, "", CI, "aws/aws-crypto-tools-java#9");
+  assert.match(page.how(), /<p class="dim" id="notes">Rust main\. Java PR 9\./);
+  assert.match(page.els.from.innerHTML, /^<a href="https:\/\/github.com\/aws\/aws-crypto-tools-java\/pull\/9" target="_blank">aws-crypto-tools-java#9<\/a> · <a href="https:\/\/example.com\/runs\/4" target="_blank">/);
+  assert.match(page.els.from.title, /^Rust: CI run, /);
+  page.pickApi(WRAP);
+  page.pickLang("java-native");
+  assert.match(page.els.view.innerHTML, /data-lang="java-native" data-type="byte\[\]"/);
+});
+
+test("a commons pull request shows both the Rust and the Java PR its Test-Server-Override line names", async () => {
+  const page = await open({}, "", CI, "aws/aws-crypto-tools-commons#95");
+  assert.match(page.how(), /<p class="dim" id="notes">Rust PR 7\. Java PR 9\./);
+  assert.match(page.els.from.innerHTML, /^<a [^>]*>aws-crypto-tools-commons#95<\/a> → <a [^>]*>aws-crypto-tools-rust#7<\/a> · <a href="https:\/\/example.com\/runs\/2"[^>]*>[^<]*<\/a> · <a [^>]*>aws-crypto-tools-java#9<\/a> · <a href="https:\/\/example.com\/runs\/4"/);
 });
 
 test("a pull request whose CI has no API types yet shows main's and says why", async () => {

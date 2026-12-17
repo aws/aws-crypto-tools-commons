@@ -209,6 +209,7 @@ table.list { border-collapse:collapse; width:100%; font-size:13px; }
 .list td { padding:4px 8px; border-bottom:1px solid #1c2029; vertical-align:top; }
 .list td.path { font-family:ui-monospace, monospace; font-size:12px; word-break:break-all; }
 .list td.n { text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.list th.n { text-align:right; }
 /* A result in a list is the grid's cell, the same size, with less padding around it than text gets. */
 .list td:has(> .cell) { padding:2px 8px; width:1%; white-space:nowrap; }
 .list .cell { height:auto; width:auto; min-width:100px; }

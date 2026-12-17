@@ -76,6 +76,8 @@ const PAGES = {
     "For code built from Dafny, that is the functions its mutation run mutated, when those results are read.",
     "<b>Mutation testing</b> says how many breaks a test caught. Hover to see the rest by reason.",
     "Click a cell to open that check's page for the implementation.",
+    "<b>Not caught, by reason</b> counts the breaks that no test caught, per reason and implementation. Click a count to see them.",
+    "<b>No reason yet</b> counts the ones that the reasons file doesn't explain. Each one needs a test or a reason.",
   ],
   "examples": [
     "Each row is a keyring. Each column is a language.",
