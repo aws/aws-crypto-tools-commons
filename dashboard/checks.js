@@ -56,7 +56,7 @@ const IMPLEMENTATIONS = [
   { lib: "ESDK", lang: "java", repo: "aws/aws-encryption-sdk-java", coverage: ["local-coverage-esdk"], mutation: [], reach: [],
     duvetCi: "ci.yml", branchesCi: "ci.yml" },
   { lib: "ESDK", lang: "javascript", repo: "aws/aws-encryption-sdk-javascript", coverage: ["local-coverage-node", "local-coverage-browser"], mutation: [], reach: [],
-    duvetCi: "shared-ci.yml", linesCi: "shared-ci.yml" },
+    componentMutation: ["mutation-results-esdk-javascript-aws-kms-keyring"], duvetCi: "shared-ci.yml", linesCi: "shared-ci.yml" },
   { lib: "ESDK", lang: "python", repo: "aws/aws-encryption-sdk-python", coverage: ["local-coverage-esdk", "local-coverage-esdk-mpl"], mutation: [], reach: [],
     duvetCi: "ci_codebuild_batch.yml" },
   { lib: "ESDK", lang: "rust", repo: REPO_RUST, dirs: ["esdk/"], not: ["esdk/shims/"], coverage: ["local-coverage-esdk"],

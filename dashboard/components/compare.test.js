@@ -101,6 +101,53 @@ test("not caught mutants by reason: one row per title in every implementation, N
   assert.strictEqual(rows[1].why, "w2");
 });
 
+// The Mutation testing page's table of every language: go and net have the same counts, java differs,
+// rust catches every mutant, javascript is still read, and python couldn't be read.
+const tableComp = { implementations: [
+  { lib: "MPL", lang: "rust", label: "rust (native)", mutation: ["m"] }, { lib: "MPL", lang: "java-native", missing: "No K keyring yet." },
+  { lib: "MPL", lang: "net", mutation: ["m"] }, { lib: "MPL", lang: "go", mutation: ["m"] }, { lib: "MPL", lang: "java", mutation: ["m"] },
+  { lib: "ESDK", lang: "javascript", mutation: ["m"] }, { lib: "MPL", lang: "python", mutation: ["m"] }, { lib: "ESDK", lang: "c" }] };
+const tablePart = (mutants, stale = []) => ({ results: { reasons: { list: [{ title: "Can't fail", why: "w" }], stale }, mutants } });
+const tableDone = (mutants, stale) => ({ status: "done", parts: [tablePart(mutants, stale)],
+  counts: Checks.summaries.mutation.tally([tablePart(mutants, stale)]) });
+const m = (reason, status = "survived") => ({ status, reason });
+const tableData = (netStale = []) => ({ mutation: {
+  "MPL|go": tableDone([m("Can't fail"), m(""), m("Can't fail", "killed")]),
+  "MPL|net": tableDone([m("Can't fail", "not_covered"), m("")], netStale),
+  "MPL|java": tableDone([m("Can't fail"), m("Can't fail")]),
+  "MPL|rust": tableDone([m("", "killed"), m("", "unviable")]),
+  "ESDK|javascript": { status: "load" },
+  "MPL|python": { status: "err", error: "boom" },
+} });
+
+test("every language's table: languages whose counts match in every row share a column", () => {
+  const t = Compare.reasonTable(tableComp, tableData());
+  assert.deepStrictEqual(t.cols.map(c => c.map(i => i.lang)), [["go", "net"], ["java"]]);
+  assert.deepStrictEqual(t.rows.map(r => [r.title, r.cells]), [["No reason yet", [1, 0]], ["Can't fail", [1, 2]]]);
+  assert.deepStrictEqual(t.totals, [2, 2]);
+  assert.deepStrictEqual(t.stale, [0, 0]);
+  assert.deepStrictEqual(t.noReason.map(x => [x.impl.lang, x.n]), [["go", 1], ["net", 1]]);
+  assert.deepStrictEqual(t.allCaught.map(x => [x.impl.label, x.n]), [["rust (native)", 1]]);
+  assert.deepStrictEqual(t.reading.map(i => i.lang), ["javascript"]);
+  assert.deepStrictEqual(t.errors.map(x => [x.impl.lang, x.error]), [["python", "boom"]]);
+  assert.deepStrictEqual(t.none, []);
+});
+
+test("every language's table: a stale entry is a count too, and lib keeps one library's languages", () => {
+  const stale = Compare.reasonTable(tableComp, tableData([{ file: "f", line: 1, change: "c", reason: "Can't fail", now: "caught" }]));
+  assert.deepStrictEqual(stale.cols.map(c => c.map(i => i.lang)), [["go"], ["java"], ["net"]]);
+  assert.deepStrictEqual(stale.stale, [0, 0, 1]);
+  const esdk = Compare.reasonTable(tableComp, tableData(), "ESDK");
+  assert.deepStrictEqual([esdk.cols, esdk.reading.map(i => i.lang)], [[], ["javascript"]]);
+});
+
+test("a row's mutants are the ones that reasonRows counts in it", () => {
+  const go = tableData().mutation["MPL|go"];
+  assert.deepStrictEqual(Compare.rowMutants(go, "No reason yet").map(x => x.mutants), [[m("")]]);
+  assert.deepStrictEqual(Compare.rowMutants(go, "Can't fail").map(x => x.mutants), [[m("Can't fail")]]);
+  assert.deepStrictEqual(Compare.rowMutants(go, "Same result either way"), []);
+});
+
 // ---------- a PR's summary on All checks ----------
 require("../summaries/tests.js");
 

@@ -40,6 +40,8 @@ const PAGES = {
     "For Rust, both the test server tests and the local tests try to catch each mutant.",
     "A mutant that survives is a change no test notices. That code needs a better test.",
     "On a PR, only the mutants on lines the PR changes count.",
+    "With no language picked, each component gets a table of its mutants that no test catches: a row per reason, a column per language. It counts every mutant of the component. Click a count to see them.",
+    "Languages with the same counts share a column. <b>No reason yet</b> counts the ones that the reasons file doesn't explain. Each one needs a test or a reason.",
   ],
   "fuzz": [
     "The test servers run tests with many made-up input values, grouped in families.",

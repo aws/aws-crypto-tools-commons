@@ -1,5 +1,6 @@
 // dashboard/components/compare.js: one component, such as the AWS KMS keyring, in every implementation.
-// The Components page draws it, and All checks draws a PR that is about a component with summaryOf.
+// The Components page draws it, All checks draws a PR that is about a component with summaryOf, and the
+// Mutation testing page draws its not caught mutants with reasonTable.
 // Load it after ../test-servers/loader.js, ../checks.js and the summaries for tests, coverage and mutation.
 //
 // components.json lists each component and, per implementation, the code that is the component there.
@@ -152,7 +153,8 @@ function reasonRows(comp, data) {
       const whys = new Map(((p.results.reasons || {}).list || []).map(x => [x.title, x.why]));
       for (const m of p.results.mutants || []) {
         if (!NOT_CAUGHT.has(m.status)) continue;
-        const x = whys.has(m.reason) ? row(m.reason, whys.get(m.reason)) : row(M.NO_REASON, "");
+        const title = rowOf(m, whys);
+        const x = row(title, whys.get(title) || "");
         x.n[key] = (x.n[key] || 0) + 1;
         x.total++;
         any = true;
@@ -163,6 +165,59 @@ function reasonRows(comp, data) {
   const [none, ...reasons] = rows.values();
   reasons.sort((a, b) => b.total - a.total || a.title.localeCompare(b.title));
   return { impls, rows: [none, ...reasons] };
+}
+// The row of reasonRows that a not caught mutant counts in: its reason when its run's reasons list has it,
+// else No reason yet. whys holds the titles of the run's reasons.
+const rowOf = (m, whys) => whys.has(m.reason) ? m.reason : C.summaries.mutation.NO_REASON;
+
+// The not caught mutants of one implementation's result that count in one of reasonRows' rows:
+// [{part, mutants}], leaving out the parts with none.
+function rowMutants(result, title) {
+  return result.parts.map(p => {
+    const whys = new Set(((p.results.reasons || {}).list || []).map(x => x.title));
+    return { part: p, mutants: (p.results.mutants || []).filter(m => NOT_CAUGHT.has(m.status) && rowOf(m, whys) === title) };
+  }).filter(x => x.mutants.length);
+}
+
+// One component's not caught mutants for the Mutation testing page: a row per reason, a column per language.
+// Languages whose counts match in every row share a column. lib, when set, keeps only that library's
+// implementations.
+//   cols       [[impl]]: each column's implementations, in language order. Only those with a not caught
+//              mutant, or a stale entry, have a column.
+//   rows       reasonRows' rows, each with cells: its count in each column
+//   stale      each column's entries in the reasons file whose mutant is caught now, or gone
+//   totals     each column's not caught mutants
+//   noReason   [{impl, n}]: the implementations with n mutants that have no reason yet
+//   allCaught  [{impl, n}]: the implementations whose tests catch each of their n mutants
+//   reading    the implementations whose results are still being read
+//   errors     [{impl, error}]: the ones that couldn't be read
+//   none       the ones with no mutation results here
+function reasonTable(comp, data, lib = "") {
+  const impls = comp.implementations.filter(i => !i.missing && i.mutation && i.mutation.length && (!lib || i.lib === lib))
+    .sort((a, b) => a.lang.localeCompare(b.lang));
+  const key = i => i.lib + "|" + i.lang, result = i => data.mutation[key(i)];
+  const { rows } = reasonRows({ ...comp, implementations: impls }, data);
+  const done = impls.filter(i => (result(i) || {}).status === "done");
+  const staleOf = i => result(i).parts.reduce((n, p) => n + ((p.results.reasons || {}).stale || []).length, 0);
+  const counts = i => String([...rows.map(r => r.n[key(i)] || 0), staleOf(i)]);
+  const cols = [];
+  for (const i of done.filter(i => rows.some(r => r.n[key(i)]) || staleOf(i))) {
+    const col = cols.find(c => counts(c[0]) === counts(i));
+    col ? col.push(i) : cols.push([i]);
+  }
+  const status = s => impls.filter(i => (result(i) || { status: "load" }).status === s);
+  const caught = i => (result(i).counts.killed || 0) + (result(i).counts.timed_out || 0);
+  return {
+    cols,
+    rows: rows.map(r => ({ ...r, cells: cols.map(c => r.n[key(c[0])] || 0) })),
+    stale: cols.map(c => staleOf(c[0])),
+    totals: cols.map(c => rows.reduce((n, r) => n + (r.n[key(c[0])] || 0), 0)),
+    noReason: done.filter(i => rows[0].n[key(i)]).map(i => ({ impl: i, n: rows[0].n[key(i)] })),
+    allCaught: done.filter(i => !cols.some(c => c.includes(i)) && caught(i)).map(i => ({ impl: i, n: caught(i) })),
+    reading: status("load"),
+    errors: status("err").map(i => ({ impl: i, error: result(i).error })),
+    none: status("none"),
+  };
 }
 
 function duvetCell(comp, impl) {
@@ -353,13 +408,14 @@ async function loadMutation(impl, source) {
 
 // Reads what the page needs for one component: {tests: {lib: data}, coverage: {lib: data}, mutation:
 // {"lib|lang": result}}. onUpdate(data) is called as parts arrive. testsOnly reads only the tests, which is
-// all that All checks compares with a PR's parent.
-function load(comp, source, onUpdate = () => {}, { testsOnly = false } = {}) {
+// all that All checks compares with a PR's parent. mutationOnly reads only the mutation results, which is
+// all that the Mutation testing page shows.
+function load(comp, source, onUpdate = () => {}, { testsOnly = false, mutationOnly = false } = {}) {
   const data = { tests: {}, coverage: {}, mutation: {} };
   const tell = () => onUpdate(data);
   const impls = comp.implementations.filter(i => !i.missing)
     .map(i => ({ ...i, repo: (C.implementationOf(i.lib, i.lang) || {}).repo }));
-  const libs = [...new Set(impls.map(i => i.lib))];
+  const libs = mutationOnly ? [] : [...new Set(impls.map(i => i.lib))];
   const jobs = [];
   for (const lib of libs) {
     jobs.push(C.summaries.tests.load(lib, source, d => { data.tests[lib] = d; tell(); }).then(d => { data.tests[lib] = d; tell(); }));
@@ -376,7 +432,7 @@ function load(comp, source, onUpdate = () => {}, { testsOnly = false } = {}) {
 }
 
 const api = { COLUMNS, NO_BRANCHES, inFiles, scopeStats, scopeOf, forComponent, testsCell, coverageCells, mutationCell, reasonRows,
-  duvetCell, rowCells, load, addedText, componentsOf, featureOn, testsChange, otherCell, noReasonCell, SUMMARY_ROWS, summaryOf,
+  rowMutants, reasonTable, duvetCell, rowCells, load, addedText, componentsOf, featureOn, testsChange, otherCell, noReasonCell, SUMMARY_ROWS, summaryOf,
   sameTestsWords };
 if (node) module.exports = api;
 else window.Compare = api;
