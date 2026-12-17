@@ -1,5 +1,7 @@
 package aws.cryptography.mpl.testserver.tests;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+
 import aws.cryptography.mpl.testserver.client.client.MPLTestServerClient;
 import aws.cryptography.mpl.testserver.client.model.AesWrappingAlg;
 import aws.cryptography.mpl.testserver.client.model.AlgorithmSuiteId;
@@ -8,15 +10,19 @@ import aws.cryptography.mpl.testserver.client.model.CreateCryptographicMaterials
 import aws.cryptography.mpl.testserver.client.model.CreateDefaultCmmInput;
 import aws.cryptography.mpl.testserver.client.model.CreateKeyStoreClientInput;
 import aws.cryptography.mpl.testserver.client.model.CreateRawAesKeyringInput;
+import aws.cryptography.mpl.testserver.client.model.CreateRequiredEncryptionContextCmmInput;
 import aws.cryptography.mpl.testserver.client.model.CreateStaticKeyringInput;
 import aws.cryptography.mpl.testserver.client.model.DecryptionMaterials;
 import aws.cryptography.mpl.testserver.client.model.EncryptionMaterials;
 import aws.cryptography.mpl.testserver.client.model.KmsConfiguration;
 import aws.cryptography.mpl.testserver.client.model.StaticBranchKeyIdSupplier;
 import aws.cryptography.testserver.tests.ExpectedError;
+import aws.cryptography.testserver.tests.KnownBugGate;
 import aws.cryptography.testserver.tests.LanguageServerTarget;
 import java.nio.ByteBuffer;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * One language's MPL, as a {@link KeyringTest} sees it.
@@ -195,6 +201,72 @@ final class Mpl {
             .build();
         return new Cmm(this, MplTestServerClients.withRetry(() ->
             testServer().createDefaultCmm(request)).getCmmId());
+    }
+
+    /** Start building a Required Encryption Context CMM. */
+    RequiredEncryptionContextCmmBuilder requiredEncryptionContextCmm() {
+        throwUnresolvedFailure();
+        return new RequiredEncryptionContextCmmBuilder();
+    }
+
+    /** The settings of a Required Encryption Context CMM. {@link #create()} sends them to the MPL. */
+    final class RequiredEncryptionContextCmmBuilder {
+        private final CreateRequiredEncryptionContextCmmInput.Builder input =
+            CreateRequiredEncryptionContextCmmInput.builder();
+
+        private RequiredEncryptionContextCmmBuilder() {
+        }
+
+        /** The CMM that this CMM gets materials from. This MPL must have created it. */
+        RequiredEncryptionContextCmmBuilder underlyingCmm(Cmm underlyingCmm) {
+            input.underlyingCmmId(underlyingCmm.id());
+            return this;
+        }
+
+        /** The keyring of the Default CMM that this CMM gets materials from. This MPL must have created it. */
+        RequiredEncryptionContextCmmBuilder keyring(Keyring keyring) {
+            input.keyringId(keyring.id());
+            return this;
+        }
+
+        RequiredEncryptionContextCmmBuilder requiredEncryptionContextKeys(List<String> requiredEncryptionContextKeys) {
+            input.requiredEncryptionContextKeys(requiredEncryptionContextKeys);
+            return this;
+        }
+
+        /** Create the CMM, which must succeed. */
+        Cmm create() {
+            CreateRequiredEncryptionContextCmmInput request = input.build();
+            return new Cmm(Mpl.this, MplTestServerClients.withRetry(() ->
+                testServer().createRequiredEncryptionContextCmm(request)).getCmmId());
+        }
+
+        /**
+         * Create the CMM, which must succeed unless this language's bug-config.json lists {@code bugId}.
+         * When it lists {@code bugId} and the call fails, the test stops here as a skip.
+         * When it lists {@code bugId} and the call succeeds, the test fails, because the entry is out of date.
+         */
+        Cmm createUnlessKnownBug(String bugId) {
+            throwUnresolvedFailure();
+            CreateRequiredEncryptionContextCmmInput request = input.build();
+            AtomicReference<String> cmmId = new AtomicReference<>();
+            KnownBugGate.gateDeclared(bugId, languageServer(), () -> cmmId.set(assertDoesNotThrow(() ->
+                MplTestServerClients.withRetry(() ->
+                    testServer().createRequiredEncryptionContextCmm(request)).getCmmId())));
+            return new Cmm(Mpl.this, cmmId.get());
+        }
+
+        /** Create the CMM, which must fail with any error. */
+        FailureCheck createFails() {
+            return createFailsWith(null);
+        }
+
+        /** Create the CMM, which must fail with {@code expected}. */
+        FailureCheck createFailsWith(ExpectedError expected) {
+            CreateRequiredEncryptionContextCmmInput request = input.build();
+            return FailureCheck.run(Mpl.this, () -> MplTestServerClients.withRetry(() ->
+                testServer.createRequiredEncryptionContextCmm(request)), expected);
+        }
     }
 
     /**

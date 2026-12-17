@@ -14,7 +14,8 @@ use smithy.protocols#rpcv2Cbor
 ///
 /// Scope is the MPL surface every configured Language_Server implements: the
 /// Raw AES keyring, the AWS KMS Hierarchical keyring with its key store and
-/// materials cache, a static test keyring, and the Default CMM, over ESDK
+/// materials cache, a static test keyring, and the Default and Required
+/// Encryption Context CMMs, over ESDK
 /// algorithm suites only.
 /// Keyrings, CMMs, and suite formats a server does not implement are not
 /// modeled.
@@ -39,6 +40,7 @@ service MPLTestServer {
         CreateCryptographicMaterialsCache
         CreateAwsKmsHierarchicalKeyring
         CreateDefaultCmm
+        CreateRequiredEncryptionContextCmm
         InitializeEncryptionMaterials
         InitializeDecryptionMaterials
         OnEncrypt
@@ -104,6 +106,14 @@ operation CreateAwsKmsHierarchicalKeyring {
 operation CreateDefaultCmm {
     input: CreateDefaultCmmRequest
     output: CreateDefaultCmmResponse
+    errors: [GenericServerError, MPLClientError]
+}
+
+/// Construct and register a Required Encryption Context CMM wrapping a
+/// previously-registered CMM or keyring, returning its handle.
+operation CreateRequiredEncryptionContextCmm {
+    input: CreateRequiredEncryptionContextCmmRequest
+    output: CreateRequiredEncryptionContextCmmResponse
     errors: [GenericServerError, MPLClientError]
 }
 
@@ -407,6 +417,31 @@ structure CreateDefaultCmmResponse {
 }
 
 // ===========================================================================
+// CreateRequiredEncryptionContextCmm shapes
+// ===========================================================================
+
+/// The MPL needs requiredEncryptionContextKeys and exactly one of
+/// underlyingCmmId and keyringId. None of them is required here, so a test can
+/// leave one out, or send both handles, and see the MPL reject it.
+@input
+structure CreateRequiredEncryptionContextCmmRequest {
+    /// Handle of a previously-registered CMM, passed as the MPL's underlyingCMM.
+    underlyingCmmId: ResourceId
+
+    /// Handle of a previously-registered keyring, passed as the MPL's keyring.
+    keyringId: ResourceId
+
+    requiredEncryptionContextKeys: EncryptionContextKeys
+}
+
+@output
+structure CreateRequiredEncryptionContextCmmResponse {
+    /// Handle referencing the registered CMM for subsequent operations.
+    @required
+    cmmId: ResourceId
+}
+
+// ===========================================================================
 // Materials
 // ===========================================================================
 
@@ -583,6 +618,10 @@ structure GetEncryptionMaterialsResponse {
 
     /// Symmetric signing keys (present when suite has symmetric signing).
     symmetricSigningKeys: BlobList
+
+    /// Encryption context keys the materials require on decrypt. Optional so
+    /// servers that don't send it yet still answer.
+    requiredEncryptionContextKeys: EncryptionContextKeys
 }
 
 // ===========================================================================

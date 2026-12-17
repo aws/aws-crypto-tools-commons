@@ -9,7 +9,7 @@ import aws.cryptography.mpl.testserver.client.model.GetEncryptionMaterialsOutput
 import java.util.Map;
 
 /**
- * A Default CMM that a language's MPL created, and the two CMM calls.
+ * A CMM that a language's MPL created, such as a Default CMM, and the two CMM calls.
  *
  * <p>The CMM lives in that language's test server.
  * This object holds only the ID that the test server gave it, and sends each call to the same {@link Mpl}.

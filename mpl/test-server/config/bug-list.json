@@ -7,5 +7,10 @@
     "every such id MUST be defined here. Empty: no known bugs."
   ],
   "product": "mpl",
-  "bugs": {}
+  "bugs": {
+    "required-encryption-context-cmm-rejects-keyring": {
+      "description": "CreateRequiredEncryptionContextCMM rejects a keyring and accepts only an underlying CMM",
+      "ticketId": null
+    }
+  }
 }

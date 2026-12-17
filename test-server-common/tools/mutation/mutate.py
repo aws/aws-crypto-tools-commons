@@ -380,12 +380,24 @@ def load_coverage(paths):
     return by_line
 
 
-def plan_tests(mutant, by_line, all_tests, args, killer):
+def function_entry_lines(mutants):
+    """{(file, function): line} of each function's "replace the body" mutant, which sits on the function's first line."""
+    return {(mutant["file"], mutant["function"]): mutant["line"]
+            for mutant in mutants if mutant.get("kind") == "fn_value"}
+
+
+def plan_tests(mutant, by_line, all_tests, args, killer, entry_lines=None):
     """The tests to try on a mutant, cheapest likely killer first. Local tests start in ~1 ms, so they go first."""
     if args.no_select:
         tests = list(all_tests)
     else:
-        tests = list({record["test"]: record for record in by_line.get((mutant["file"], mutant["line"]), [])}.values())
+        records = by_line.get((mutant["file"], mutant["line"]), [])
+        entry = (entry_lines or {}).get((mutant["file"], mutant.get("function")))
+        if not records and entry is not None:
+            # LLVM records no lines inside an #[async_trait] method body, only its first and last line,
+            # so the tests that entered the method stand in for the tests that ran the line.
+            records = by_line.get((mutant["file"], entry), [])
+        tests = list({record["test"]: record for record in records}.values())
     tests.sort(key=lambda record: (killer not in (record["test"], record["junit_id"]), record["source"] != "local", record["size"], record["test"]))
     return tests
 
@@ -548,6 +560,36 @@ def run_server_tests(args, jobs, binary, server_cwd, tests_jvm, results_path, cl
             log("%d kills did not repeat; running those mutants' tests again" % len(unconfirmed))
             merged.update(run_shards(unconfirmed, "%s.retry" % results_path))
     return merged
+
+
+def mutant_run_junit_id(record, tests_jvm, language):
+    """The JUnit id that runs this test in the mutant run, or None when that run has no such test.
+
+    The coverage run had every server, and a `pairs = true` test ran one invocation per
+    encrypting and decrypting server pair with `language` on a leg. The mutant run has only
+    the `language` server (system_properties), so each input has one pair left, `language`
+    with itself, and the invocation numbers shift. A pair with another server can't run.
+    """
+    junit_id = record["junit_id"]
+    match = re.search(r"\[test-template-invocation:#(\d+)\]$", junit_id)
+    if not match or "->" not in record["test"]:
+        return junit_id
+    properties = tests_jvm["system_properties"]
+    labels = []
+    for entry in properties["testserver.targets"].split(","):
+        name, major = entry.partition("=")[0].split(":")[:2]
+        labels.append((name, "%s-v%s" % (name, major)))
+    focus = {name for name in properties.get("testserver.focus", "").split(",") if name}
+    pairs = [(encrypt, decrypt) for encrypt in labels for decrypt in labels
+             if not focus or encrypt[0] in focus or decrypt[0] in focus]
+    own = [label for name, label in labels if name == language]
+    if not own or (own[0], own[0]) not in [(e[1], d[1]) for e, d in pairs]:
+        return None
+    self_pair = [(e[1], d[1]) for e, d in pairs].index((own[0], own[0]))
+    input_index, pair_index = divmod(int(match.group(1)) - 1, len(pairs))
+    if pair_index != self_pair:
+        return None
+    return junit_id[:match.start()] + "[test-template-invocation:#%d]" % (input_index + 1)
 
 
 def system_properties(tests_jvm, url, language="rust"):
@@ -756,10 +798,11 @@ def main():
     all_tests = list({record["test"]: record for records in by_line.values() for record in records}.values())
 
     to_run = []
+    entry_lines = function_entry_lines(mutants)
     for mutant in chosen:
         if mutant["id"] in results:
             continue
-        tests = plan_tests(mutant, by_line, all_tests, args, killers.get(spots[mutant["id"]]))
+        tests = plan_tests(mutant, by_line, all_tests, args, killers.get(spots[mutant["id"]]), entry_lines)
         if not tests:
             results[mutant["id"]] = {"status": "not_covered", "tests_run": 0, "seconds": 0}
         else:
@@ -779,7 +822,12 @@ def main():
     for mutant, tests, _ in to_run:
         if stop_early and local[mutant["id"]]["status"] != "survived":
             continue
-        server_tests = [record["junit_id"] for record in tests if record["source"] == "test-server"]
+        server_tests = []
+        for record in tests:
+            if record["source"] == "test-server":
+                junit_id = mutant_run_junit_id(record, tests_jvm, args.target_language)
+                if junit_id and junit_id not in server_tests:
+                    server_tests.append(junit_id)
         if server_tests:
             jobs.append((mutant["id"], server_tests))
     with clock.phase("run test server tests"):
