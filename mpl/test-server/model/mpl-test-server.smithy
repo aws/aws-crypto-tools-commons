@@ -24,6 +24,11 @@ use smithy.protocols#rpcv2Cbor
 /// the wire. Every operation on a created resource takes that id back. A server
 /// MUST answer an absent, unknown, or wrong-kind id with GenericServerError.
 ///
+/// Every request carries a `Test-Server-Now` header: the test's time, in epoch
+/// milliseconds. A server whose MPL takes a clock stores the value and gives the
+/// MPL a clock that reads it back; a server whose MPL reads the real clock
+/// ignores it.
+///
 /// Errors travel as the rpcv2Cbor body `{"__type": <shape id>, "message": ...}`
 /// with HTTP 400, where <shape id> is exactly
 /// `aws.cryptography.mpl.testserver#GenericServerError`,
@@ -37,6 +42,10 @@ service MPLTestServer {
         CreateStaticKeyring
         CreateKeyStoreClient
         CreateCryptographicMaterialsCache
+        PutCacheEntry
+        GetCacheEntry
+        DeleteCacheEntry
+        UpdateUsageMetadata
         CreateAwsKmsHierarchicalKeyring
         CreateDefaultCmm
         InitializeEncryptionMaterials
@@ -88,6 +97,35 @@ operation CreateKeyStoreClient {
 operation CreateCryptographicMaterialsCache {
     input: CreateCryptographicMaterialsCacheRequest
     output: CreateCryptographicMaterialsCacheResponse
+    errors: [GenericServerError, MPLClientError]
+}
+
+/// Call a registered cache's PutCacheEntry.
+operation PutCacheEntry {
+    input: PutCacheEntryRequest
+    output: PutCacheEntryResponse
+    errors: [GenericServerError, MPLClientError]
+}
+
+/// Call a registered cache's GetCacheEntry. A cache miss is a response with no
+/// entry, not an error, even where the MPL reports it as EntryDoesNotExist.
+operation GetCacheEntry {
+    input: GetCacheEntryRequest
+    output: GetCacheEntryResponse
+    errors: [GenericServerError, MPLClientError]
+}
+
+/// Call a registered cache's DeleteCacheEntry.
+operation DeleteCacheEntry {
+    input: DeleteCacheEntryRequest
+    output: DeleteCacheEntryResponse
+    errors: [GenericServerError, MPLClientError]
+}
+
+/// Call a registered cache's UpdateUsageMetadata.
+operation UpdateUsageMetadata {
+    input: UpdateUsageMetadataRequest
+    output: UpdateUsageMetadataResponse
     errors: [GenericServerError, MPLClientError]
 }
 
@@ -311,13 +349,78 @@ structure CreateKeyStoreClientResponse {
 // CreateCryptographicMaterialsCache shapes
 // ===========================================================================
 
-/// The MPL's Default cache type.
+/// A request with `cache` creates that type of cache. A request with only
+/// `entryCapacity` creates a Default cache of that capacity.
 @input
 structure CreateCryptographicMaterialsCacheRequest {
-    /// Maximum number of entries the cache holds.
-    @required
+    /// Mirrors the MPL's CacheType, without Shared.
+    cache: CacheType
+
+    /// Maximum number of entries of a Default cache, when `cache` is absent.
     @range(min: 1)
     entryCapacity: Integer
+}
+
+/// Mirrors the MPL's CacheType, without Shared: a cache handle is already a
+/// shared cache.
+union CacheType {
+    Default: DefaultCache
+    No: NoCache
+    SingleThreaded: SingleThreadedCache
+    MultiThreaded: MultiThreadedCache
+    StormTracking: StormTrackingCache
+}
+
+structure DefaultCache {
+    @required
+    entryCapacity: Integer
+}
+
+structure NoCache {}
+
+structure SingleThreadedCache {
+    @required
+    entryCapacity: Integer
+
+    entryPruningTailSize: Integer
+}
+
+structure MultiThreadedCache {
+    @required
+    entryCapacity: Integer
+
+    entryPruningTailSize: Integer
+}
+
+/// gracePeriod, graceInterval and inFlightTTL are in timeUnits, which defaults
+/// to Seconds as in the MPL.
+structure StormTrackingCache {
+    @required
+    entryCapacity: Integer
+
+    entryPruningTailSize: Integer
+
+    @required
+    gracePeriod: Integer
+
+    @required
+    graceInterval: Integer
+
+    @required
+    fanOut: Integer
+
+    @required
+    inFlightTTL: Integer
+
+    @required
+    sleepMilli: Integer
+
+    timeUnits: TimeUnits
+}
+
+enum TimeUnits {
+    Seconds
+    Milliseconds
 }
 
 @output
@@ -326,6 +429,108 @@ structure CreateCryptographicMaterialsCacheResponse {
     @required
     cacheId: ResourceId
 }
+
+// ===========================================================================
+// PutCacheEntry / GetCacheEntry / DeleteCacheEntry / UpdateUsageMetadata shapes
+// ===========================================================================
+
+/// Mirrors the MPL's PutCacheEntryInput. creationTime and expiryTime are epoch
+/// seconds, as in the MPL.
+@input
+structure PutCacheEntryRequest {
+    /// Handle of a previously-registered cache.
+    @required
+    cacheId: ResourceId
+
+    @required
+    identifier: Blob
+
+    @required
+    materials: CacheMaterials
+
+    @required
+    creationTime: Long
+
+    @required
+    expiryTime: Long
+
+    messagesUsed: Integer
+
+    bytesUsed: Integer
+}
+
+@output
+structure PutCacheEntryResponse {}
+
+/// Mirrors the MPL's Materials union, with the one kind the tests put.
+union CacheMaterials {
+    Encryption: EncryptionMaterials
+}
+
+@input
+structure GetCacheEntryRequest {
+    /// Handle of a previously-registered cache.
+    @required
+    cacheId: ResourceId
+
+    @required
+    identifier: Blob
+
+    bytesUsed: Long
+}
+
+@output
+structure GetCacheEntryResponse {
+    /// The entry, or absent on a cache miss.
+    entry: CacheEntry
+}
+
+/// Mirrors the MPL's GetCacheEntryOutput.
+structure CacheEntry {
+    @required
+    materials: CacheMaterials
+
+    @required
+    creationTime: Long
+
+    @required
+    expiryTime: Long
+
+    @required
+    messagesUsed: Integer
+
+    @required
+    bytesUsed: Integer
+}
+
+@input
+structure DeleteCacheEntryRequest {
+    /// Handle of a previously-registered cache.
+    @required
+    cacheId: ResourceId
+
+    @required
+    identifier: Blob
+}
+
+@output
+structure DeleteCacheEntryResponse {}
+
+@input
+structure UpdateUsageMetadataRequest {
+    /// Handle of a previously-registered cache.
+    @required
+    cacheId: ResourceId
+
+    @required
+    identifier: Blob
+
+    @required
+    bytesUsed: Integer
+}
+
+@output
+structure UpdateUsageMetadataResponse {}
 
 // ===========================================================================
 // CreateAwsKmsHierarchicalKeyring shapes
