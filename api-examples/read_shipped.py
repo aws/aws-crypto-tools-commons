@@ -127,16 +127,22 @@ def renamed(table, name, type_text):
     return r.get(short_type(type_text), name) if isinstance(r, dict) else r
 
 
-def in_scope(api_id):
-    """The APIs that the live surfaces cover: keyrings, CMMs, and the ESDK client, encrypt and decrypt."""
-    return api_id.endswith(("-keyring", "-cmm")) or api_id in ("client", "encrypt", "decrypt")
+def in_scope(api_id, entry=None):
+    """The APIs that the live surfaces cover: keyrings, CMMs, the ESDK client, encrypt and decrypt, and the
+    structures and enums that smithy_names.py found they take, like EncryptedDataKey."""
+    return (api_id.endswith(("-keyring", "-cmm")) or api_id in ("client", "encrypt", "decrypt")
+            or (entry or {}).get("group") == "Structures")
 
 
-def api_of(api_id, type_name, ways):
-    group = "Keyrings" if api_id.endswith("-keyring") else "CMMs" if api_id.endswith("-cmm") else "Client"
+def api_of(api_id, type_name, ways, entry=None):
+    group = ((entry or {}).get("group")
+             or ("Keyrings" if api_id.endswith("-keyring") else "CMMs" if api_id.endswith("-cmm") else "Client"))
     words = [w.upper() if w in UPPER else w for w in api_id.split("-")]
     name = " ".join(words)
-    return {"id": api_id, "group": group, "name": name[0].upper() + name[1:], "type": type_name, "ways": ways}
+    api = {"id": api_id, "group": group, "name": name[0].upper() + name[1:], "type": type_name, "ways": ways}
+    if (entry or {}).get("values"):
+        api["values"] = entry["values"]
+    return api
 
 
 def setter(name, takes):
@@ -247,9 +253,13 @@ def smithy_apis(names, members, operation, client, type_name):
     """
     apis = []
     for api_id, entry in names.items():
-        if not in_scope(api_id):
+        if not in_scope(api_id, entry):
             continue
         shape = entry["shape"].split("#")[1]
+        # Every Dafny-generated library has every enum of the model, and an enum has nothing to set.
+        if entry.get("values"):
+            apis.append(api_of(api_id, type_name(shape), [], entry))
+            continue
         found = members(shape)
         if found is None:
             continue
@@ -266,7 +276,7 @@ def smithy_apis(names, members, operation, client, type_name):
                 kind = "method" if op in entry["operations"] else "constructor"
                 ways.append({"id": way_id, "option": op if kind == "method" else None, "kind": kind, "signature": sig})
         ways += [setter(m, takes) for m, takes in found]
-        apis.append(api_of(api_id, type_name(shape), ways))
+        apis.append(api_of(api_id, type_name(shape), ways, entry))
     return apis
 
 
@@ -329,7 +339,7 @@ def java_call(m):
 
 
 def java_mpl(jar, names):
-    in_scope_shapes = [e["shape"].split("#")[1] for i, e in names.items() if in_scope(i)]
+    in_scope_shapes = [e["shape"].split("#")[1] for i, e in names.items() if in_scope(i, e)]
     client = f"{JAVA_MPL}.{CLIENTS[('java', 'mpl')]}"
     found = javap(jar, [client] + [f"{JAVA_MPL}.model.{s}$Builder" for s in in_scope_shapes])
 

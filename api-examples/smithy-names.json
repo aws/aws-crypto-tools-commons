@@ -43,9 +43,42 @@
           "Encrypt"
         ],
         "shape": "aws.cryptography.encryptionSdk#EncryptInput"
+      },
+      "net-v4_0_0_retry-policy": {
+        "aliases": {},
+        "group": "Structures",
+        "members": [],
+        "operations": [],
+        "shape": "aws.cryptography.encryptionSdk#NetV4_0_0_RetryPolicy",
+        "values": [
+          "FORBID_RETRY",
+          "ALLOW_RETRY"
+        ]
       }
     },
     "mpl": {
+      "aes-wrapping-alg": {
+        "aliases": {},
+        "group": "Structures",
+        "members": [],
+        "operations": [],
+        "shape": "aws.cryptography.materialProviders#AesWrappingAlg",
+        "values": [
+          "ALG_AES128_GCM_IV12_TAG16",
+          "ALG_AES192_GCM_IV12_TAG16",
+          "ALG_AES256_GCM_IV12_TAG16"
+        ]
+      },
+      "algorithm-suite-id": {
+        "aliases": {},
+        "group": "Structures",
+        "members": [
+          "ESDK",
+          "DBE"
+        ],
+        "operations": [],
+        "shape": "aws.cryptography.materialProviders#AlgorithmSuiteId"
+      },
       "aws-kms-discovery-keyring": {
         "aliases": {},
         "members": [
@@ -154,11 +187,78 @@
         "operations": [],
         "shape": "aws.cryptography.materialProviders#CreateAwsKmsRsaKeyringInput"
       },
+      "cache-type": {
+        "aliases": {},
+        "group": "Structures",
+        "members": [
+          "Default",
+          "No",
+          "SingleThreaded",
+          "MultiThreaded",
+          "StormTracking",
+          "Shared"
+        ],
+        "operations": [],
+        "shape": "aws.cryptography.materialProviders#CacheType"
+      },
       "client": {
         "aliases": {},
         "members": [],
         "operations": [],
         "shape": "aws.cryptography.materialProviders#MaterialProvidersConfig"
+      },
+      "commitment-policy": {
+        "aliases": {},
+        "group": "Structures",
+        "members": [
+          "ESDK",
+          "DBE"
+        ],
+        "operations": [],
+        "shape": "aws.cryptography.materialProviders#CommitmentPolicy"
+      },
+      "dbe-algorithm-suite-id": {
+        "aliases": {},
+        "group": "Structures",
+        "members": [],
+        "operations": [],
+        "shape": "aws.cryptography.materialProviders#DBEAlgorithmSuiteId",
+        "values": [
+          "ALG_AES_256_GCM_HKDF_SHA512_COMMIT_KEY_SYMSIG_HMAC_SHA384",
+          "ALG_AES_256_GCM_HKDF_SHA512_COMMIT_KEY_ECDSA_P384_SYMSIG_HMAC_SHA384"
+        ]
+      },
+      "dbe-commitment-policy": {
+        "aliases": {},
+        "group": "Structures",
+        "members": [],
+        "operations": [],
+        "shape": "aws.cryptography.materialProviders#DBECommitmentPolicy",
+        "values": [
+          "REQUIRE_ENCRYPT_REQUIRE_DECRYPT"
+        ]
+      },
+      "decrypt-materials-input": {
+        "aliases": {},
+        "group": "Structures",
+        "members": [
+          "algorithmSuiteId",
+          "commitmentPolicy",
+          "encryptedDataKeys",
+          "encryptionContext",
+          "reproducedEncryptionContext"
+        ],
+        "operations": [],
+        "shape": "aws.cryptography.materialProviders#DecryptMaterialsInput"
+      },
+      "decrypt-materials-output": {
+        "aliases": {},
+        "group": "Structures",
+        "members": [
+          "decryptionMaterials"
+        ],
+        "operations": [],
+        "shape": "aws.cryptography.materialProviders#DecryptMaterialsOutput"
       },
       "decryption-materials": {
         "aliases": {},
@@ -185,6 +285,15 @@
         ],
         "shape": "aws.cryptography.materialProviders#DecryptionMaterials"
       },
+      "default-cache": {
+        "aliases": {},
+        "group": "Structures",
+        "members": [
+          "entryCapacity"
+        ],
+        "operations": [],
+        "shape": "aws.cryptography.materialProviders#DefaultCache"
+      },
       "default-client-supplier": {
         "aliases": {},
         "members": [],
@@ -206,6 +315,75 @@
         ],
         "operations": [],
         "shape": "aws.cryptography.materialProviders#CreateDefaultCryptographicMaterialsManagerInput"
+      },
+      "delete-cache-entry-input": {
+        "aliases": {},
+        "group": "Structures",
+        "members": [
+          "identifier"
+        ],
+        "operations": [],
+        "shape": "aws.cryptography.materialProviders#DeleteCacheEntryInput"
+      },
+      "derivation-algorithm": {
+        "aliases": {},
+        "group": "Structures",
+        "members": [
+          "HKDF",
+          "IDENTITY",
+          "None"
+        ],
+        "operations": [],
+        "shape": "aws.cryptography.materialProviders#DerivationAlgorithm"
+      },
+      "discovery-filter": {
+        "aliases": {},
+        "group": "Structures",
+        "members": [
+          "accountIds",
+          "partition"
+        ],
+        "operations": [],
+        "shape": "aws.cryptography.materialProviders#DiscoveryFilter"
+      },
+      "ecdsa": {
+        "aliases": {},
+        "group": "Structures",
+        "members": [
+          "curve"
+        ],
+        "operations": [],
+        "shape": "aws.cryptography.materialProviders#ECDSA"
+      },
+      "edk-wrapping-algorithm": {
+        "aliases": {},
+        "group": "Structures",
+        "members": [
+          "DIRECT_KEY_WRAPPING",
+          "IntermediateKeyWrapping"
+        ],
+        "operations": [],
+        "shape": "aws.cryptography.materialProviders#EdkWrappingAlgorithm"
+      },
+      "encrypt": {
+        "aliases": {},
+        "group": "Structures",
+        "members": [
+          "AES_GCM"
+        ],
+        "operations": [],
+        "shape": "aws.cryptography.materialProviders#Encrypt"
+      },
+      "encrypted-data-key": {
+        "aliases": {},
+        "group": "Structures",
+        "members": [
+          "keyProviderId",
+          "keyProviderInfo",
+          "ciphertext"
+        ],
+        "operations": [],
+        "shape": "aws.cryptography.materialProviders#EncryptedDataKey"
       },
       "encryption-materials": {
         "aliases": {},
@@ -235,6 +413,128 @@
         ],
         "shape": "aws.cryptography.materialProviders#EncryptionMaterials"
       },
+      "ephemeral-private-key-to-static-public-key-input": {
+        "aliases": {},
+        "group": "Structures",
+        "members": [
+          "recipientPublicKey"
+        ],
+        "operations": [],
+        "shape": "aws.cryptography.materialProviders#EphemeralPrivateKeyToStaticPublicKeyInput"
+      },
+      "esdk-algorithm-suite-id": {
+        "aliases": {},
+        "group": "Structures",
+        "members": [],
+        "operations": [],
+        "shape": "aws.cryptography.materialProviders#ESDKAlgorithmSuiteId",
+        "values": [
+          "ALG_AES_128_GCM_IV12_TAG16_NO_KDF",
+          "ALG_AES_192_GCM_IV12_TAG16_NO_KDF",
+          "ALG_AES_256_GCM_IV12_TAG16_NO_KDF",
+          "ALG_AES_128_GCM_IV12_TAG16_HKDF_SHA256",
+          "ALG_AES_192_GCM_IV12_TAG16_HKDF_SHA256",
+          "ALG_AES_256_GCM_IV12_TAG16_HKDF_SHA256",
+          "ALG_AES_128_GCM_IV12_TAG16_HKDF_SHA256_ECDSA_P256",
+          "ALG_AES_192_GCM_IV12_TAG16_HKDF_SHA384_ECDSA_P384",
+          "ALG_AES_256_GCM_IV12_TAG16_HKDF_SHA384_ECDSA_P384",
+          "ALG_AES_256_GCM_HKDF_SHA512_COMMIT_KEY",
+          "ALG_AES_256_GCM_HKDF_SHA512_COMMIT_KEY_ECDSA_P384"
+        ]
+      },
+      "esdk-commitment-policy": {
+        "aliases": {},
+        "group": "Structures",
+        "members": [],
+        "operations": [],
+        "shape": "aws.cryptography.materialProviders#ESDKCommitmentPolicy",
+        "values": [
+          "FORBID_ENCRYPT_ALLOW_DECRYPT",
+          "REQUIRE_ENCRYPT_ALLOW_DECRYPT",
+          "REQUIRE_ENCRYPT_REQUIRE_DECRYPT"
+        ]
+      },
+      "get-branch-key-id-input": {
+        "aliases": {},
+        "group": "Structures",
+        "members": [
+          "encryptionContext"
+        ],
+        "operations": [],
+        "shape": "aws.cryptography.materialProviders#GetBranchKeyIdInput"
+      },
+      "get-branch-key-id-output": {
+        "aliases": {},
+        "group": "Structures",
+        "members": [
+          "branchKeyId"
+        ],
+        "operations": [],
+        "shape": "aws.cryptography.materialProviders#GetBranchKeyIdOutput"
+      },
+      "get-cache-entry-input": {
+        "aliases": {},
+        "group": "Structures",
+        "members": [
+          "identifier",
+          "bytesUsed"
+        ],
+        "operations": [],
+        "shape": "aws.cryptography.materialProviders#GetCacheEntryInput"
+      },
+      "get-cache-entry-output": {
+        "aliases": {},
+        "group": "Structures",
+        "members": [
+          "materials",
+          "creationTime",
+          "expiryTime",
+          "messagesUsed",
+          "bytesUsed"
+        ],
+        "operations": [],
+        "shape": "aws.cryptography.materialProviders#GetCacheEntryOutput"
+      },
+      "get-client-input": {
+        "aliases": {},
+        "group": "Structures",
+        "members": [
+          "region"
+        ],
+        "operations": [],
+        "shape": "aws.cryptography.materialProviders#GetClientInput"
+      },
+      "get-client-output": {
+        "aliases": {},
+        "group": "Structures",
+        "members": [
+          "client"
+        ],
+        "operations": [],
+        "shape": "aws.cryptography.materialProviders#GetClientOutput"
+      },
+      "get-encryption-materials-input": {
+        "aliases": {},
+        "group": "Structures",
+        "members": [
+          "encryptionContext",
+          "commitmentPolicy",
+          "algorithmSuiteId",
+          "maxPlaintextLength",
+          "requiredEncryptionContextKeys"
+        ],
+        "operations": [],
+        "shape": "aws.cryptography.materialProviders#GetEncryptionMaterialsInput"
+      },
+      "get-encryption-materials-output": {
+        "aliases": {},
+        "group": "Structures",
+        "members": [
+          "encryptionMaterials"
+        ],
+        "operations": [],
+        "shape": "aws.cryptography.materialProviders#GetEncryptionMaterialsOutput"
+      },
       "hierarchical-keyring": {
         "aliases": {
           "ttl": "ttlSeconds"
@@ -250,6 +550,71 @@
         "operations": [],
         "shape": "aws.cryptography.materialProviders#CreateAwsKmsHierarchicalKeyringInput"
       },
+      "hkdf": {
+        "aliases": {},
+        "group": "Structures",
+        "members": [
+          "hmac",
+          "saltLength",
+          "inputKeyLength",
+          "outputKeyLength"
+        ],
+        "operations": [],
+        "shape": "aws.cryptography.materialProviders#HKDF"
+      },
+      "intermediate-key-wrapping": {
+        "aliases": {},
+        "group": "Structures",
+        "members": [
+          "keyEncryptionKeyKdf",
+          "macKeyKdf",
+          "pdkEncryptAlgorithm"
+        ],
+        "operations": [],
+        "shape": "aws.cryptography.materialProviders#IntermediateKeyWrapping"
+      },
+      "kms-ecdh-static-configurations": {
+        "aliases": {},
+        "group": "Structures",
+        "members": [
+          "KmsPublicKeyDiscovery",
+          "KmsPrivateKeyToStaticPublicKey"
+        ],
+        "operations": [],
+        "shape": "aws.cryptography.materialProviders#KmsEcdhStaticConfigurations"
+      },
+      "kms-private-key-to-static-public-key-input": {
+        "aliases": {},
+        "group": "Structures",
+        "members": [
+          "senderKmsIdentifier",
+          "senderPublicKey",
+          "recipientPublicKey"
+        ],
+        "operations": [],
+        "shape": "aws.cryptography.materialProviders#KmsPrivateKeyToStaticPublicKeyInput"
+      },
+      "kms-public-key-discovery-input": {
+        "aliases": {},
+        "group": "Structures",
+        "members": [
+          "recipientKmsIdentifier"
+        ],
+        "operations": [],
+        "shape": "aws.cryptography.materialProviders#KmsPublicKeyDiscoveryInput"
+      },
+      "materials": {
+        "aliases": {},
+        "group": "Structures",
+        "members": [
+          "Encryption",
+          "Decryption",
+          "BranchKey",
+          "BeaconKey"
+        ],
+        "operations": [],
+        "shape": "aws.cryptography.materialProviders#Materials"
+      },
       "multi-keyring": {
         "aliases": {},
         "members": [
@@ -258,6 +623,90 @@
         ],
         "operations": [],
         "shape": "aws.cryptography.materialProviders#CreateMultiKeyringInput"
+      },
+      "multi-threaded-cache": {
+        "aliases": {},
+        "group": "Structures",
+        "members": [
+          "entryCapacity",
+          "entryPruningTailSize"
+        ],
+        "operations": [],
+        "shape": "aws.cryptography.materialProviders#MultiThreadedCache"
+      },
+      "on-decrypt-input": {
+        "aliases": {},
+        "group": "Structures",
+        "members": [
+          "materials",
+          "encryptedDataKeys"
+        ],
+        "operations": [],
+        "shape": "aws.cryptography.materialProviders#OnDecryptInput"
+      },
+      "on-decrypt-output": {
+        "aliases": {},
+        "group": "Structures",
+        "members": [
+          "materials"
+        ],
+        "operations": [],
+        "shape": "aws.cryptography.materialProviders#OnDecryptOutput"
+      },
+      "on-encrypt-input": {
+        "aliases": {},
+        "group": "Structures",
+        "members": [
+          "materials"
+        ],
+        "operations": [],
+        "shape": "aws.cryptography.materialProviders#OnEncryptInput"
+      },
+      "on-encrypt-output": {
+        "aliases": {},
+        "group": "Structures",
+        "members": [
+          "materials"
+        ],
+        "operations": [],
+        "shape": "aws.cryptography.materialProviders#OnEncryptOutput"
+      },
+      "padding-scheme": {
+        "aliases": {},
+        "group": "Structures",
+        "members": [],
+        "operations": [],
+        "shape": "aws.cryptography.materialProviders#PaddingScheme",
+        "values": [
+          "PKCS1",
+          "OAEP_SHA1_MGF1",
+          "OAEP_SHA256_MGF1",
+          "OAEP_SHA384_MGF1",
+          "OAEP_SHA512_MGF1"
+        ]
+      },
+      "public-key-discovery-input": {
+        "aliases": {},
+        "group": "Structures",
+        "members": [
+          "recipientStaticPrivateKey"
+        ],
+        "operations": [],
+        "shape": "aws.cryptography.materialProviders#PublicKeyDiscoveryInput"
+      },
+      "put-cache-entry-input": {
+        "aliases": {},
+        "group": "Structures",
+        "members": [
+          "identifier",
+          "materials",
+          "creationTime",
+          "expiryTime",
+          "messagesUsed",
+          "bytesUsed"
+        ],
+        "operations": [],
+        "shape": "aws.cryptography.materialProviders#PutCacheEntryInput"
       },
       "raw-aes-keyring": {
         "aliases": {},
@@ -278,6 +727,27 @@
         ],
         "operations": [],
         "shape": "aws.cryptography.materialProviders#CreateRawEcdhKeyringInput"
+      },
+      "raw-ecdh-static-configurations": {
+        "aliases": {},
+        "group": "Structures",
+        "members": [
+          "PublicKeyDiscovery",
+          "RawPrivateKeyToStaticPublicKey",
+          "EphemeralPrivateKeyToStaticPublicKey"
+        ],
+        "operations": [],
+        "shape": "aws.cryptography.materialProviders#RawEcdhStaticConfigurations"
+      },
+      "raw-private-key-to-static-public-key-input": {
+        "aliases": {},
+        "group": "Structures",
+        "members": [
+          "senderStaticPrivateKey",
+          "recipientPublicKey"
+        ],
+        "operations": [],
+        "shape": "aws.cryptography.materialProviders#RawPrivateKeyToStaticPublicKeyInput"
       },
       "raw-rsa-keyring": {
         "aliases": {},
@@ -300,6 +770,73 @@
         ],
         "operations": [],
         "shape": "aws.cryptography.materialProviders#CreateRequiredEncryptionContextCMMInput"
+      },
+      "signature-algorithm": {
+        "aliases": {},
+        "group": "Structures",
+        "members": [
+          "ECDSA",
+          "None"
+        ],
+        "operations": [],
+        "shape": "aws.cryptography.materialProviders#SignatureAlgorithm"
+      },
+      "single-threaded-cache": {
+        "aliases": {},
+        "group": "Structures",
+        "members": [
+          "entryCapacity",
+          "entryPruningTailSize"
+        ],
+        "operations": [],
+        "shape": "aws.cryptography.materialProviders#SingleThreadedCache"
+      },
+      "storm-tracking-cache": {
+        "aliases": {},
+        "group": "Structures",
+        "members": [
+          "entryCapacity",
+          "entryPruningTailSize",
+          "gracePeriod",
+          "graceInterval",
+          "fanOut",
+          "inFlightTTL",
+          "sleepMilli",
+          "timeUnits"
+        ],
+        "operations": [],
+        "shape": "aws.cryptography.materialProviders#StormTrackingCache"
+      },
+      "symmetric-signature-algorithm": {
+        "aliases": {},
+        "group": "Structures",
+        "members": [
+          "HMAC",
+          "None"
+        ],
+        "operations": [],
+        "shape": "aws.cryptography.materialProviders#SymmetricSignatureAlgorithm"
+      },
+      "time-units": {
+        "aliases": {},
+        "group": "Structures",
+        "members": [],
+        "operations": [],
+        "shape": "aws.cryptography.materialProviders#TimeUnits",
+        "values": [
+          "Seconds",
+          "Milliseconds"
+        ]
+      },
+      "update-usage-metadata-input": {
+        "aliases": {},
+        "group": "Structures",
+        "members": [
+          "identifier",
+          "bytesUsed"
+        ],
+        "operations": [],
+        "shape": "aws.cryptography.materialProviders#UpdateUsageMetadataInput"
       },
       "valid-algorithm-suite-info": {
         "aliases": {},

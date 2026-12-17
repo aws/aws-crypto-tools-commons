@@ -1,91 +1,7 @@
 {
  "generated_by": "api-examples/types/rust_api.py",
- "rust_commit": "e77da7789ee19d516e44d4b4b389942290b7a0b2",
+ "rust_commit": "ec7657c8569d98760689780bf7d65946dbd2ed7b",
  "apis": [
-  {
-   "lib": "mpl",
-   "id": "aws-kms-keyring",
-   "type": "AwsKmsKeyring",
-   "group": "Keyrings",
-   "name": "AWS KMS keyring",
-   "path": "aws_crypto_mpl::keyring::AwsKmsKeyring",
-   "start": "aws_crypto_mpl::keyring::AwsKmsKeyring::builder()",
-   "strip": "aws_crypto_mpl::keyring::AwsKmsKeyring::builder()",
-   "shown": "AwsKmsKeyring::builder()",
-   "options": [
-    {
-     "name": "kms_key_id",
-     "setter": "kms_key_id",
-     "set": "set_kms_key_id",
-     "ctor": null,
-     "takes": "impl Into<String>",
-     "takes_code": "impl std::convert::Into<String>",
-     "params": 1,
-     "doc": "The AWS KMS key: a key ARN, key ID, alias name, or alias ARN.",
-     "set_takes": "Option<String>",
-     "set_takes_code": "Option<String>",
-     "span": {
-      "file": "mpl/src/aws_kms/aws_kms_keyring.rs",
-      "line": 593,
-      "end": 596
-     },
-     "set_span": {
-      "file": "mpl/src/aws_kms/aws_kms_keyring.rs",
-      "line": 600,
-      "end": 603
-     }
-    },
-    {
-     "name": "kms_client",
-     "setter": "kms_client",
-     "set": "set_kms_client",
-     "ctor": null,
-     "takes": "impl Into<Client>",
-     "takes_code": "impl std::convert::Into<aws_sdk_kms::Client>",
-     "params": 1,
-     "doc": "The AWS KMS client, in the key's region.",
-     "set_takes": "Option<Client>",
-     "set_takes_code": "Option<aws_sdk_kms::Client>",
-     "span": {
-      "file": "mpl/src/aws_kms/aws_kms_keyring.rs",
-      "line": 608,
-      "end": 611
-     },
-     "set_span": {
-      "file": "mpl/src/aws_kms/aws_kms_keyring.rs",
-      "line": 615,
-      "end": 618
-     }
-    },
-    {
-     "name": "grant_tokens",
-     "setter": "grant_tokens",
-     "set": "set_grant_tokens",
-     "ctor": null,
-     "takes": "impl Into<String>",
-     "takes_code": "impl std::convert::Into<String>",
-     "params": 1,
-     "doc": "Add a grant token, sent with every AWS KMS request.",
-     "set_takes": "Option<Vec<String>>",
-     "set_takes_code": "Option<Vec<String>>",
-     "span": {
-      "file": "mpl/src/aws_kms/aws_kms_keyring.rs",
-      "line": 622,
-      "end": 627
-     },
-     "set_span": {
-      "file": "mpl/src/aws_kms/aws_kms_keyring.rs",
-      "line": 631,
-      "end": 634
-     }
-    }
-   ],
-   "span": {
-    "file": "mpl/src/aws_kms/aws_kms_keyring.rs",
-    "line": 112,
-    "end": 114
-   }
-  },
   {
    "lib": "mpl",
    "id": "hierarchical-keyring",
@@ -1138,6 +1054,3080 @@
      }
     }
    ]
+  },
+  {
+   "lib": "mpl",
+   "id": "aes-wrapping-alg",
+   "type": "AesWrappingAlg",
+   "group": "Structures",
+   "name": "AES wrapping alg",
+   "path": "aws_crypto_mpl::types::AesWrappingAlg",
+   "start": "aws_crypto_mpl::types::AesWrappingAlg",
+   "strip": "aws_crypto_mpl::types::AesWrappingAlg",
+   "shown": "AesWrappingAlg",
+   "options": [],
+   "values": [
+    "AlgAes128GcmIv12Tag16",
+    "AlgAes192GcmIv12Tag16",
+    "AlgAes256GcmIv12Tag16"
+   ],
+   "span": {
+    "file": "mpl/src/structures/aes_wrapping_alg.rs",
+    "line": 12,
+    "end": 19
+   }
+  },
+  {
+   "lib": "mpl",
+   "id": "create-key-input",
+   "type": "CreateKeyInput",
+   "group": "Structures",
+   "name": "Create key input",
+   "path": "aws_crypto_mpl::key_store::operation::create_key::CreateKeyInput",
+   "start": "aws_crypto_mpl::key_store::operation::create_key::CreateKeyInput::builder()",
+   "strip": "aws_crypto_mpl::key_store::operation::create_key::CreateKeyInput",
+   "shown": "CreateKeyInput::builder()",
+   "options": [
+    {
+     "name": "branch_key_id",
+     "setter": "branch_key_id",
+     "set": "set_branch_key_id",
+     "ctor": null,
+     "takes": "impl Into<String>",
+     "takes_code": "impl std::convert::Into<String>",
+     "params": 1,
+     "doc": "Set the identifier for the new branch key.",
+     "set_takes": "Option<String>",
+     "set_takes_code": "Option<String>",
+     "span": {
+      "file": "mpl/src/key_store/shapes.rs",
+      "line": 369,
+      "end": 372
+     },
+     "set_span": {
+      "file": "mpl/src/key_store/shapes.rs",
+      "line": 377,
+      "end": 380
+     }
+    },
+    {
+     "name": "encryption_context",
+     "setter": "encryption_context",
+     "set": "set_encryption_context",
+     "ctor": null,
+     "takes": "impl Into<String>, impl Into<String>",
+     "takes_code": "impl std::convert::Into<String>, impl std::convert::Into<String>",
+     "params": 2,
+     "doc": "Adds a key-value pair to the custom encryption context for the new branch key.",
+     "set_takes": "Option<EncryptionContext>",
+     "set_takes_code": "Option<aws_crypto_mpl::types::EncryptionContext>",
+     "span": {
+      "file": "mpl/src/key_store/shapes.rs",
+      "line": 393,
+      "end": 398
+     },
+     "set_span": {
+      "file": "mpl/src/key_store/shapes.rs",
+      "line": 403,
+      "end": 406
+     }
+    }
+   ],
+   "values": [],
+   "span": {
+    "file": "mpl/src/key_store/shapes.rs",
+    "line": 331,
+    "end": 334
+   }
+  },
+  {
+   "lib": "mpl",
+   "id": "create-key-output",
+   "type": "CreateKeyOutput",
+   "group": "Structures",
+   "name": "Create key output",
+   "path": "aws_crypto_mpl::key_store::operation::create_key::CreateKeyOutput",
+   "start": "aws_crypto_mpl::key_store::operation::create_key::CreateKeyOutput::builder()",
+   "strip": "aws_crypto_mpl::key_store::operation::create_key::CreateKeyOutput",
+   "shown": "CreateKeyOutput::builder()",
+   "options": [
+    {
+     "name": "branch_key_id",
+     "setter": "branch_key_id",
+     "set": "set_branch_key_id",
+     "ctor": null,
+     "takes": "impl Into<String>",
+     "takes_code": "impl std::convert::Into<String>",
+     "params": 1,
+     "doc": "Set the identifier of the created branch key.",
+     "set_takes": "Option<String>",
+     "set_takes_code": "Option<String>",
+     "span": {
+      "file": "mpl/src/key_store/shapes.rs",
+      "line": 464,
+      "end": 467
+     },
+     "set_span": {
+      "file": "mpl/src/key_store/shapes.rs",
+      "line": 472,
+      "end": 475
+     }
+    }
+   ],
+   "values": [],
+   "span": {
+    "file": "mpl/src/key_store/shapes.rs",
+    "line": 430,
+    "end": 432
+   }
+  },
+  {
+   "lib": "mpl",
+   "id": "create-key-store-output",
+   "type": "CreateKeyStoreOutput",
+   "group": "Structures",
+   "name": "Create key store output",
+   "path": "aws_crypto_mpl::key_store::operation::create_key_store::CreateKeyStoreOutput",
+   "start": "aws_crypto_mpl::key_store::operation::create_key_store::CreateKeyStoreOutput::builder()",
+   "strip": "aws_crypto_mpl::key_store::operation::create_key_store::CreateKeyStoreOutput",
+   "shown": "CreateKeyStoreOutput::builder()",
+   "options": [
+    {
+     "name": "table_arn",
+     "setter": "table_arn",
+     "set": "set_table_arn",
+     "ctor": null,
+     "takes": "impl Into<String>",
+     "takes_code": "impl std::convert::Into<String>",
+     "params": 1,
+     "doc": "Set the ARN of the DynamoDB table that backs the key store.",
+     "set_takes": "Option<String>",
+     "set_takes_code": "Option<String>",
+     "span": {
+      "file": "mpl/src/key_store/shapes.rs",
+      "line": 297,
+      "end": 300
+     },
+     "set_span": {
+      "file": "mpl/src/key_store/shapes.rs",
+      "line": 305,
+      "end": 308
+     }
+    }
+   ],
+   "values": [],
+   "span": {
+    "file": "mpl/src/key_store/shapes.rs",
+    "line": 263,
+    "end": 265
+   }
+  },
+  {
+   "lib": "mpl",
+   "id": "decrypt-materials-input",
+   "type": "DecryptMaterialsInput",
+   "group": "Structures",
+   "name": "Decrypt materials input",
+   "path": "aws_crypto_mpl::cmm::DecryptMaterialsInput",
+   "start": "aws_crypto_mpl::cmm::DecryptMaterialsInput::builder()",
+   "strip": "aws_crypto_mpl::cmm::DecryptMaterialsInput",
+   "shown": "DecryptMaterialsInput::builder()",
+   "options": [
+    {
+     "name": "algorithm_suite_id",
+     "setter": "algorithm_suite_id",
+     "set": "set_algorithm_suite_id",
+     "ctor": null,
+     "takes": "impl Into<AlgorithmSuiteId>",
+     "takes_code": "impl std::convert::Into<aws_crypto_mpl::types::AlgorithmSuiteId>",
+     "params": 1,
+     "doc": "Set the algorithm suite in the message header.",
+     "set_takes": "Option<AlgorithmSuiteId>",
+     "set_takes_code": "Option<aws_crypto_mpl::types::AlgorithmSuiteId>",
+     "span": {
+      "file": "mpl/src/cmm/types.rs",
+      "line": 356,
+      "end": 359
+     },
+     "set_span": {
+      "file": "mpl/src/cmm/types.rs",
+      "line": 364,
+      "end": 367
+     }
+    },
+    {
+     "name": "commitment_policy",
+     "setter": "commitment_policy",
+     "set": "set_commitment_policy",
+     "ctor": null,
+     "takes": "impl Into<CommitmentPolicy>",
+     "takes_code": "impl std::convert::Into<aws_crypto_mpl::types::CommitmentPolicy>",
+     "params": 1,
+     "doc": "Set the commitment policy the algorithm suite must satisfy.",
+     "set_takes": "Option<CommitmentPolicy>",
+     "set_takes_code": "Option<aws_crypto_mpl::types::CommitmentPolicy>",
+     "span": {
+      "file": "mpl/src/cmm/types.rs",
+      "line": 378,
+      "end": 381
+     },
+     "set_span": {
+      "file": "mpl/src/cmm/types.rs",
+      "line": 386,
+      "end": 389
+     }
+    },
+    {
+     "name": "encrypted_data_keys",
+     "setter": "encrypted_data_keys",
+     "set": "set_encrypted_data_keys",
+     "ctor": null,
+     "takes": "EncryptedDataKey",
+     "takes_code": "aws_crypto_mpl::types::EncryptedDataKey",
+     "params": 1,
+     "doc": "Appends an item to the encrypted data keys in the message header.",
+     "set_takes": "Option<Vec<EncryptedDataKey>>",
+     "set_takes_code": "Option<Vec<aws_crypto_mpl::types::EncryptedDataKey>>",
+     "span": {
+      "file": "mpl/src/cmm/types.rs",
+      "line": 402,
+      "end": 407
+     },
+     "set_span": {
+      "file": "mpl/src/cmm/types.rs",
+      "line": 412,
+      "end": 418
+     }
+    },
+    {
+     "name": "encryption_context",
+     "setter": "encryption_context",
+     "set": "set_encryption_context",
+     "ctor": null,
+     "takes": "impl Into<String>, impl Into<String>",
+     "takes_code": "impl std::convert::Into<String>, impl std::convert::Into<String>",
+     "params": 2,
+     "doc": "Adds a key-value pair to the encryption context in the message header.",
+     "set_takes": "Option<EncryptionContext>",
+     "set_takes_code": "Option<aws_crypto_mpl::types::EncryptionContext>",
+     "span": {
+      "file": "mpl/src/cmm/types.rs",
+      "line": 431,
+      "end": 436
+     },
+     "set_span": {
+      "file": "mpl/src/cmm/types.rs",
+      "line": 441,
+      "end": 444
+     }
+    },
+    {
+     "name": "reproduced_encryption_context",
+     "setter": "reproduced_encryption_context",
+     "set": "set_reproduced_encryption_context",
+     "ctor": null,
+     "takes": "impl Into<String>, impl Into<String>",
+     "takes_code": "impl std::convert::Into<String>, impl std::convert::Into<String>",
+     "params": 2,
+     "doc": "Add one pair to the encryption context the caller expects the message to have.",
+     "set_takes": "Option<EncryptionContext>",
+     "set_takes_code": "Option<aws_crypto_mpl::types::EncryptionContext>",
+     "span": {
+      "file": "mpl/src/cmm/types.rs",
+      "line": 454,
+      "end": 463
+     },
+     "set_span": {
+      "file": "mpl/src/cmm/types.rs",
+      "line": 468,
+      "end": 474
+     }
+    }
+   ],
+   "values": [],
+   "span": {
+    "file": "mpl/src/cmm/types.rs",
+    "line": 295,
+    "end": 301
+   }
+  },
+  {
+   "lib": "mpl",
+   "id": "decrypt-materials-output",
+   "type": "DecryptMaterialsOutput",
+   "group": "Structures",
+   "name": "Decrypt materials output",
+   "path": "aws_crypto_mpl::cmm::DecryptMaterialsOutput",
+   "start": "aws_crypto_mpl::cmm::DecryptMaterialsOutput::builder()",
+   "strip": "aws_crypto_mpl::cmm::DecryptMaterialsOutput",
+   "shown": "DecryptMaterialsOutput::builder()",
+   "options": [
+    {
+     "name": "decryption_materials",
+     "setter": "decryption_materials",
+     "set": "set_decryption_materials",
+     "ctor": null,
+     "takes": "impl Into<DecryptionMaterials>",
+     "takes_code": "impl std::convert::Into<aws_crypto_mpl::types::DecryptionMaterials>",
+     "params": 1,
+     "doc": "Set the decryption materials.",
+     "set_takes": "Option<DecryptionMaterials>",
+     "set_takes_code": "Option<aws_crypto_mpl::types::DecryptionMaterials>",
+     "span": {
+      "file": "mpl/src/cmm/types.rs",
+      "line": 535,
+      "end": 541
+     },
+     "set_span": {
+      "file": "mpl/src/cmm/types.rs",
+      "line": 546,
+      "end": 552
+     }
+    }
+   ],
+   "values": [],
+   "span": {
+    "file": "mpl/src/cmm/types.rs",
+    "line": 501,
+    "end": 503
+   }
+  },
+  {
+   "lib": "mpl",
+   "id": "delete-cache-entry-input",
+   "type": "DeleteCacheEntryInput",
+   "group": "Structures",
+   "name": "Delete cache entry input",
+   "path": "aws_crypto_mpl::cmc::DeleteCacheEntryInput",
+   "start": "aws_crypto_mpl::cmc::DeleteCacheEntryInput::builder()",
+   "strip": "aws_crypto_mpl::cmc::DeleteCacheEntryInput",
+   "shown": "DeleteCacheEntryInput::builder()",
+   "options": [
+    {
+     "name": "identifier",
+     "setter": "identifier",
+     "set": "set_identifier",
+     "ctor": null,
+     "takes": "impl Into<Vec<u8>>",
+     "takes_code": "impl std::convert::Into<Vec<u8>>",
+     "params": 1,
+     "doc": "Set the cache identifier. Required.",
+     "set_takes": "Option<Vec<u8>>",
+     "set_takes_code": "Option<Vec<u8>>",
+     "span": {
+      "file": "mpl/src/cmc/operation.rs",
+      "line": 302,
+      "end": 305
+     },
+     "set_span": {
+      "file": "mpl/src/cmc/operation.rs",
+      "line": 309,
+      "end": 312
+     }
+    }
+   ],
+   "values": [],
+   "span": {
+    "file": "mpl/src/cmc/operation.rs",
+    "line": 269,
+    "end": 271
+   }
+  },
+  {
+   "lib": "mpl",
+   "id": "encryption-context",
+   "type": "EncryptionContext",
+   "group": "Structures",
+   "name": "Encryption context",
+   "path": "aws_crypto_mpl::types::EncryptionContext",
+   "start": "aws_crypto_mpl::types::EncryptionContext",
+   "strip": "aws_crypto_mpl::types::EncryptionContext",
+   "shown": "EncryptionContext",
+   "options": [
+    {
+     "name": "from_bytes",
+     "setter": null,
+     "set": null,
+     "ctor": "from_bytes",
+     "takes": "&[u8]",
+     "takes_code": "&[u8]",
+     "params": 1,
+     "doc": "Deserialize an encryption context from bytes.",
+     "span": {
+      "file": "mpl/src/structures/encryption_context.rs",
+      "line": 145,
+      "end": 226
+     }
+    },
+    {
+     "name": "from",
+     "setter": null,
+     "set": null,
+     "ctor": "from",
+     "takes": "&HashMap<String, String> | BTreeMap<String, String> | HashMap<String, String> | [(K, V); N]",
+     "takes_code": "&HashMap<String, String>",
+     "params": 1,
+     "doc": "",
+     "overloads": [
+      "&HashMap<String, String>",
+      "BTreeMap<String, String>",
+      "HashMap<String, String>",
+      "[(K, V); N]"
+     ]
+    },
+    {
+     "name": "insert",
+     "setter": "insert",
+     "set": null,
+     "ctor": null,
+     "takes": "impl Into<String>, impl Into<String>",
+     "takes_code": "impl std::convert::Into<String>, impl std::convert::Into<String>",
+     "params": 2,
+     "doc": "Insert a key-value pair, returning the previous value for `key`, if any.",
+     "start": "aws_crypto_mpl::types::EncryptionContext::new()",
+     "span": {
+      "file": "mpl/src/structures/encryption_context.rs",
+      "line": 31,
+      "end": 33
+     }
+    },
+    {
+     "name": "try_insert_utf8",
+     "setter": "try_insert_utf8",
+     "set": null,
+     "ctor": null,
+     "takes": "&[u8], &[u8]",
+     "takes_code": "&[u8], &[u8]",
+     "params": 2,
+     "doc": "Insert a key-value pair given as raw bytes.",
+     "start": "aws_crypto_mpl::types::EncryptionContext::new()",
+     "span": {
+      "file": "mpl/src/structures/encryption_context.rs",
+      "line": 40,
+      "end": 44
+     }
+    }
+   ],
+   "values": [],
+   "span": {
+    "file": "mpl/src/structures/encryption_context.rs",
+    "line": 16,
+    "end": 16
+   }
+  },
+  {
+   "lib": "mpl",
+   "id": "esdk-algorithm-suite-id",
+   "type": "EsdkAlgorithmSuiteId",
+   "group": "Structures",
+   "name": "Esdk algorithm suite ID",
+   "path": "aws_crypto_mpl::types::EsdkAlgorithmSuiteId",
+   "start": "aws_crypto_mpl::types::EsdkAlgorithmSuiteId",
+   "strip": "aws_crypto_mpl::types::EsdkAlgorithmSuiteId",
+   "shown": "EsdkAlgorithmSuiteId",
+   "options": [],
+   "values": [
+    "AlgAes128GcmIv12Tag16NoKdf",
+    "AlgAes192GcmIv12Tag16NoKdf",
+    "AlgAes256GcmIv12Tag16NoKdf",
+    "AlgAes128GcmIv12Tag16HkdfSha256",
+    "AlgAes192GcmIv12Tag16HkdfSha256",
+    "AlgAes256GcmIv12Tag16HkdfSha256",
+    "AlgAes128GcmIv12Tag16HkdfSha256EcdsaP256",
+    "AlgAes192GcmIv12Tag16HkdfSha384EcdsaP384",
+    "AlgAes256GcmIv12Tag16HkdfSha384EcdsaP384",
+    "AlgAes256GcmHkdfSha512CommitKey",
+    "AlgAes256GcmHkdfSha512CommitKeyEcdsaP384"
+   ],
+   "span": {
+    "file": "mpl/src/structures/algorithm_suite.rs",
+    "line": 69,
+    "end": 92
+   }
+  },
+  {
+   "lib": "mpl",
+   "id": "esdk-commitment-policy",
+   "type": "EsdkCommitmentPolicy",
+   "group": "Structures",
+   "name": "Esdk commitment policy",
+   "path": "aws_crypto_mpl::types::EsdkCommitmentPolicy",
+   "start": "aws_crypto_mpl::types::EsdkCommitmentPolicy",
+   "strip": "aws_crypto_mpl::types::EsdkCommitmentPolicy",
+   "shown": "EsdkCommitmentPolicy",
+   "options": [],
+   "values": [
+    "ForbidEncryptAllowDecrypt",
+    "RequireEncryptAllowDecrypt",
+    "RequireEncryptRequireDecrypt"
+   ],
+   "span": {
+    "file": "mpl/src/structures/commitment_policy.rs",
+    "line": 28,
+    "end": 38
+   }
+  },
+  {
+   "lib": "mpl",
+   "id": "get-active-branch-key-input",
+   "type": "GetActiveBranchKeyInput",
+   "group": "Structures",
+   "name": "Get active branch key input",
+   "path": "aws_crypto_mpl::key_store::operation::get_active_branch_key::GetActiveBranchKeyInput",
+   "start": "aws_crypto_mpl::key_store::operation::get_active_branch_key::GetActiveBranchKeyInput::builder()",
+   "strip": "aws_crypto_mpl::key_store::operation::get_active_branch_key::GetActiveBranchKeyInput",
+   "shown": "GetActiveBranchKeyInput::builder()",
+   "options": [
+    {
+     "name": "branch_key_id",
+     "setter": "branch_key_id",
+     "set": "set_branch_key_id",
+     "ctor": null,
+     "takes": "impl Into<String>",
+     "takes_code": "impl std::convert::Into<String>",
+     "params": 1,
+     "doc": "Set the branch key identifier.",
+     "set_takes": "Option<String>",
+     "set_takes_code": "Option<String>",
+     "span": {
+      "file": "mpl/src/key_store/shapes.rs",
+      "line": 616,
+      "end": 619
+     },
+     "set_span": {
+      "file": "mpl/src/key_store/shapes.rs",
+      "line": 624,
+      "end": 627
+     }
+    }
+   ],
+   "values": [],
+   "span": {
+    "file": "mpl/src/key_store/shapes.rs",
+    "line": 588,
+    "end": 590
+   }
+  },
+  {
+   "lib": "mpl",
+   "id": "get-active-branch-key-output",
+   "type": "GetActiveBranchKeyOutput",
+   "group": "Structures",
+   "name": "Get active branch key output",
+   "path": "aws_crypto_mpl::key_store::operation::get_active_branch_key::GetActiveBranchKeyOutput",
+   "start": "aws_crypto_mpl::key_store::operation::get_active_branch_key::GetActiveBranchKeyOutput::builder()",
+   "strip": "aws_crypto_mpl::key_store::operation::get_active_branch_key::GetActiveBranchKeyOutput",
+   "shown": "GetActiveBranchKeyOutput::builder()",
+   "options": [
+    {
+     "name": "branch_key_materials",
+     "setter": "branch_key_materials",
+     "set": "set_branch_key_materials",
+     "ctor": null,
+     "takes": "impl Into<BranchKeyMaterials>",
+     "takes_code": "impl std::convert::Into<aws_crypto_mpl::types::BranchKeyMaterials>",
+     "params": 1,
+     "doc": "Set the ACTIVE branch key materials.",
+     "set_takes": "Option<BranchKeyMaterials>",
+     "set_takes_code": "Option<aws_crypto_mpl::types::BranchKeyMaterials>",
+     "span": {
+      "file": "mpl/src/key_store/shapes.rs",
+      "line": 684,
+      "end": 690
+     },
+     "set_span": {
+      "file": "mpl/src/key_store/shapes.rs",
+      "line": 695,
+      "end": 701
+     }
+    }
+   ],
+   "values": [],
+   "span": {
+    "file": "mpl/src/key_store/shapes.rs",
+    "line": 650,
+    "end": 652
+   }
+  },
+  {
+   "lib": "mpl",
+   "id": "get-beacon-key-input",
+   "type": "GetBeaconKeyInput",
+   "group": "Structures",
+   "name": "Get beacon key input",
+   "path": "aws_crypto_mpl::key_store::operation::get_beacon_key::GetBeaconKeyInput",
+   "start": "aws_crypto_mpl::key_store::operation::get_beacon_key::GetBeaconKeyInput::builder()",
+   "strip": "aws_crypto_mpl::key_store::operation::get_beacon_key::GetBeaconKeyInput",
+   "shown": "GetBeaconKeyInput::builder()",
+   "options": [
+    {
+     "name": "branch_key_id",
+     "setter": "branch_key_id",
+     "set": "set_branch_key_id",
+     "ctor": null,
+     "takes": "impl Into<String>",
+     "takes_code": "impl std::convert::Into<String>",
+     "params": 1,
+     "doc": "Set the branch key identifier.",
+     "set_takes": "Option<String>",
+     "set_takes_code": "Option<String>",
+     "span": {
+      "file": "mpl/src/key_store/shapes.rs",
+      "line": 919,
+      "end": 922
+     },
+     "set_span": {
+      "file": "mpl/src/key_store/shapes.rs",
+      "line": 927,
+      "end": 930
+     }
+    }
+   ],
+   "values": [],
+   "span": {
+    "file": "mpl/src/key_store/shapes.rs",
+    "line": 891,
+    "end": 893
+   }
+  },
+  {
+   "lib": "mpl",
+   "id": "get-beacon-key-output",
+   "type": "GetBeaconKeyOutput",
+   "group": "Structures",
+   "name": "Get beacon key output",
+   "path": "aws_crypto_mpl::key_store::operation::get_beacon_key::GetBeaconKeyOutput",
+   "start": "aws_crypto_mpl::key_store::operation::get_beacon_key::GetBeaconKeyOutput::builder()",
+   "strip": "aws_crypto_mpl::key_store::operation::get_beacon_key::GetBeaconKeyOutput",
+   "shown": "GetBeaconKeyOutput::builder()",
+   "options": [
+    {
+     "name": "beacon_key_materials",
+     "setter": "beacon_key_materials",
+     "set": "set_beacon_key_materials",
+     "ctor": null,
+     "takes": "impl Into<BeaconKeyMaterials>",
+     "takes_code": "impl std::convert::Into<aws_crypto_mpl::types::BeaconKeyMaterials>",
+     "params": 1,
+     "doc": "Set the beacon key materials.",
+     "set_takes": "Option<BeaconKeyMaterials>",
+     "set_takes_code": "Option<aws_crypto_mpl::types::BeaconKeyMaterials>",
+     "span": {
+      "file": "mpl/src/key_store/shapes.rs",
+      "line": 987,
+      "end": 993
+     },
+     "set_span": {
+      "file": "mpl/src/key_store/shapes.rs",
+      "line": 998,
+      "end": 1004
+     }
+    }
+   ],
+   "values": [],
+   "span": {
+    "file": "mpl/src/key_store/shapes.rs",
+    "line": 953,
+    "end": 955
+   }
+  },
+  {
+   "lib": "mpl",
+   "id": "get-branch-key-id-input",
+   "type": "GetBranchKeyIdInput",
+   "group": "Structures",
+   "name": "Get branch key ID input",
+   "path": "aws_crypto_mpl::keyring::GetBranchKeyIdInput",
+   "start": "aws_crypto_mpl::keyring::GetBranchKeyIdInput::builder()",
+   "strip": "aws_crypto_mpl::keyring::GetBranchKeyIdInput",
+   "shown": "GetBranchKeyIdInput::builder()",
+   "options": [
+    {
+     "name": "encryption_context",
+     "setter": "encryption_context",
+     "set": "set_encryption_context",
+     "ctor": null,
+     "takes": "impl Into<String>, impl Into<String>",
+     "takes_code": "impl std::convert::Into<String>, impl std::convert::Into<String>",
+     "params": 2,
+     "doc": "Adds a key-value pair to the encryption context of the message being encrypted or decrypted.",
+     "set_takes": "Option<EncryptionContext>",
+     "set_takes_code": "Option<aws_crypto_mpl::types::EncryptionContext>",
+     "span": {
+      "file": "mpl/src/aws_kms/hierarchical_keyring.rs",
+      "line": 65,
+      "end": 70
+     },
+     "set_span": {
+      "file": "mpl/src/aws_kms/hierarchical_keyring.rs",
+      "line": 75,
+      "end": 78
+     }
+    }
+   ],
+   "values": [],
+   "span": {
+    "file": "mpl/src/aws_kms/hierarchical_keyring.rs",
+    "line": 35,
+    "end": 37
+   }
+  },
+  {
+   "lib": "mpl",
+   "id": "get-branch-key-id-output",
+   "type": "GetBranchKeyIdOutput",
+   "group": "Structures",
+   "name": "Get branch key ID output",
+   "path": "aws_crypto_mpl::keyring::GetBranchKeyIdOutput",
+   "start": "aws_crypto_mpl::keyring::GetBranchKeyIdOutput::builder()",
+   "strip": "aws_crypto_mpl::keyring::GetBranchKeyIdOutput",
+   "shown": "GetBranchKeyIdOutput::builder()",
+   "options": [
+    {
+     "name": "branch_key_id",
+     "setter": "branch_key_id",
+     "set": "set_branch_key_id",
+     "ctor": null,
+     "takes": "impl Into<String>",
+     "takes_code": "impl std::convert::Into<String>",
+     "params": 1,
+     "doc": "Set the identifier of the branch key that wraps or unwraps the data key.",
+     "set_takes": "Option<String>",
+     "set_takes_code": "Option<String>",
+     "span": {
+      "file": "mpl/src/aws_kms/hierarchical_keyring.rs",
+      "line": 135,
+      "end": 138
+     },
+     "set_span": {
+      "file": "mpl/src/aws_kms/hierarchical_keyring.rs",
+      "line": 143,
+      "end": 146
+     }
+    }
+   ],
+   "values": [],
+   "span": {
+    "file": "mpl/src/aws_kms/hierarchical_keyring.rs",
+    "line": 101,
+    "end": 103
+   }
+  },
+  {
+   "lib": "mpl",
+   "id": "get-branch-key-version-input",
+   "type": "GetBranchKeyVersionInput",
+   "group": "Structures",
+   "name": "Get branch key version input",
+   "path": "aws_crypto_mpl::key_store::operation::get_branch_key_version::GetBranchKeyVersionInput",
+   "start": "aws_crypto_mpl::key_store::operation::get_branch_key_version::GetBranchKeyVersionInput::builder()",
+   "strip": "aws_crypto_mpl::key_store::operation::get_branch_key_version::GetBranchKeyVersionInput",
+   "shown": "GetBranchKeyVersionInput::builder()",
+   "options": [
+    {
+     "name": "branch_key_id",
+     "setter": "branch_key_id",
+     "set": "set_branch_key_id",
+     "ctor": null,
+     "takes": "impl Into<String>",
+     "takes_code": "impl std::convert::Into<String>",
+     "params": 1,
+     "doc": "Set the branch key identifier.",
+     "set_takes": "Option<String>",
+     "set_takes_code": "Option<String>",
+     "span": {
+      "file": "mpl/src/key_store/shapes.rs",
+      "line": 760,
+      "end": 763
+     },
+     "set_span": {
+      "file": "mpl/src/key_store/shapes.rs",
+      "line": 768,
+      "end": 771
+     }
+    },
+    {
+     "name": "branch_key_version",
+     "setter": "branch_key_version",
+     "set": "set_branch_key_version",
+     "ctor": null,
+     "takes": "impl Into<String>",
+     "takes_code": "impl std::convert::Into<String>",
+     "params": 1,
+     "doc": "Set the branch key version.",
+     "set_takes": "Option<String>",
+     "set_takes_code": "Option<String>",
+     "span": {
+      "file": "mpl/src/key_store/shapes.rs",
+      "line": 782,
+      "end": 785
+     },
+     "set_span": {
+      "file": "mpl/src/key_store/shapes.rs",
+      "line": 790,
+      "end": 793
+     }
+    }
+   ],
+   "values": [],
+   "span": {
+    "file": "mpl/src/key_store/shapes.rs",
+    "line": 724,
+    "end": 727
+   }
+  },
+  {
+   "lib": "mpl",
+   "id": "get-branch-key-version-output",
+   "type": "GetBranchKeyVersionOutput",
+   "group": "Structures",
+   "name": "Get branch key version output",
+   "path": "aws_crypto_mpl::key_store::operation::get_branch_key_version::GetBranchKeyVersionOutput",
+   "start": "aws_crypto_mpl::key_store::operation::get_branch_key_version::GetBranchKeyVersionOutput::builder()",
+   "strip": "aws_crypto_mpl::key_store::operation::get_branch_key_version::GetBranchKeyVersionOutput",
+   "shown": "GetBranchKeyVersionOutput::builder()",
+   "options": [
+    {
+     "name": "branch_key_materials",
+     "setter": "branch_key_materials",
+     "set": "set_branch_key_materials",
+     "ctor": null,
+     "takes": "impl Into<BranchKeyMaterials>",
+     "takes_code": "impl std::convert::Into<aws_crypto_mpl::types::BranchKeyMaterials>",
+     "params": 1,
+     "doc": "Set the branch key materials for the requested version.",
+     "set_takes": "Option<BranchKeyMaterials>",
+     "set_takes_code": "Option<aws_crypto_mpl::types::BranchKeyMaterials>",
+     "span": {
+      "file": "mpl/src/key_store/shapes.rs",
+      "line": 851,
+      "end": 857
+     },
+     "set_span": {
+      "file": "mpl/src/key_store/shapes.rs",
+      "line": 862,
+      "end": 868
+     }
+    }
+   ],
+   "values": [],
+   "span": {
+    "file": "mpl/src/key_store/shapes.rs",
+    "line": 817,
+    "end": 819
+   }
+  },
+  {
+   "lib": "mpl",
+   "id": "get-cache-entry-input",
+   "type": "GetCacheEntryInput",
+   "group": "Structures",
+   "name": "Get cache entry input",
+   "path": "aws_crypto_mpl::cmc::GetCacheEntryInput",
+   "start": "aws_crypto_mpl::cmc::GetCacheEntryInput::builder()",
+   "strip": "aws_crypto_mpl::cmc::GetCacheEntryInput",
+   "shown": "GetCacheEntryInput::builder()",
+   "options": [
+    {
+     "name": "identifier",
+     "setter": "identifier",
+     "set": "set_identifier",
+     "ctor": null,
+     "takes": "impl Into<Vec<u8>>",
+     "takes_code": "impl std::convert::Into<Vec<u8>>",
+     "params": 1,
+     "doc": "Set the cache identifier. Required.",
+     "set_takes": "Option<Vec<u8>>",
+     "set_takes_code": "Option<Vec<u8>>",
+     "span": {
+      "file": "mpl/src/cmc/operation.rs",
+      "line": 171,
+      "end": 174
+     },
+     "set_span": {
+      "file": "mpl/src/cmc/operation.rs",
+      "line": 178,
+      "end": 181
+     }
+    }
+   ],
+   "values": [],
+   "span": {
+    "file": "mpl/src/cmc/operation.rs",
+    "line": 138,
+    "end": 140
+   }
+  },
+  {
+   "lib": "mpl",
+   "id": "get-cache-entry-output",
+   "type": "GetCacheEntryOutput",
+   "group": "Structures",
+   "name": "Get cache entry output",
+   "path": "aws_crypto_mpl::cmc::GetCacheEntryOutput",
+   "start": "aws_crypto_mpl::cmc::GetCacheEntryOutput::builder()",
+   "strip": "aws_crypto_mpl::cmc::GetCacheEntryOutput",
+   "shown": "GetCacheEntryOutput::builder()",
+   "options": [
+    {
+     "name": "entry",
+     "setter": "entry",
+     "set": "set_entry",
+     "ctor": null,
+     "takes": "impl Into<CacheEntry>",
+     "takes_code": "impl std::convert::Into<aws_crypto_mpl::types::CacheEntry>",
+     "params": 1,
+     "doc": "Set the cached entry. Leave unset for a cache miss.",
+     "set_takes": "Option<CacheEntry>",
+     "set_takes_code": "Option<aws_crypto_mpl::types::CacheEntry>",
+     "span": {
+      "file": "mpl/src/cmc/operation.rs",
+      "line": 238,
+      "end": 241
+     },
+     "set_span": {
+      "file": "mpl/src/cmc/operation.rs",
+      "line": 245,
+      "end": 248
+     }
+    }
+   ],
+   "values": [],
+   "span": {
+    "file": "mpl/src/cmc/operation.rs",
+    "line": 205,
+    "end": 207
+   }
+  },
+  {
+   "lib": "mpl",
+   "id": "get-encryption-materials-input",
+   "type": "GetEncryptionMaterialsInput",
+   "group": "Structures",
+   "name": "Get encryption materials input",
+   "path": "aws_crypto_mpl::cmm::GetEncryptionMaterialsInput",
+   "start": "aws_crypto_mpl::cmm::GetEncryptionMaterialsInput::builder()",
+   "strip": "aws_crypto_mpl::cmm::GetEncryptionMaterialsInput",
+   "shown": "GetEncryptionMaterialsInput::builder()",
+   "options": [
+    {
+     "name": "encryption_context",
+     "setter": "encryption_context",
+     "set": "set_encryption_context",
+     "ctor": null,
+     "takes": "impl Into<String>, impl Into<String>",
+     "takes_code": "impl std::convert::Into<String>, impl std::convert::Into<String>",
+     "params": 2,
+     "doc": "Adds a key-value pair to the encryption context the caller supplied.",
+     "set_takes": "Option<EncryptionContext>",
+     "set_takes_code": "Option<aws_crypto_mpl::types::EncryptionContext>",
+     "span": {
+      "file": "mpl/src/cmm/types.rs",
+      "line": 87,
+      "end": 92
+     },
+     "set_span": {
+      "file": "mpl/src/cmm/types.rs",
+      "line": 97,
+      "end": 100
+     }
+    },
+    {
+     "name": "commitment_policy",
+     "setter": "commitment_policy",
+     "set": "set_commitment_policy",
+     "ctor": null,
+     "takes": "impl Into<CommitmentPolicy>",
+     "takes_code": "impl std::convert::Into<aws_crypto_mpl::types::CommitmentPolicy>",
+     "params": 1,
+     "doc": "Set the commitment policy the algorithm suite must satisfy.",
+     "set_takes": "Option<CommitmentPolicy>",
+     "set_takes_code": "Option<aws_crypto_mpl::types::CommitmentPolicy>",
+     "span": {
+      "file": "mpl/src/cmm/types.rs",
+      "line": 111,
+      "end": 114
+     },
+     "set_span": {
+      "file": "mpl/src/cmm/types.rs",
+      "line": 119,
+      "end": 122
+     }
+    },
+    {
+     "name": "algorithm_suite_id",
+     "setter": "algorithm_suite_id",
+     "set": "set_algorithm_suite_id",
+     "ctor": null,
+     "takes": "impl Into<AlgorithmSuiteId>",
+     "takes_code": "impl std::convert::Into<aws_crypto_mpl::types::AlgorithmSuiteId>",
+     "params": 1,
+     "doc": "Set the algorithm suite to use.",
+     "set_takes": "Option<AlgorithmSuiteId>",
+     "set_takes_code": "Option<aws_crypto_mpl::types::AlgorithmSuiteId>",
+     "span": {
+      "file": "mpl/src/cmm/types.rs",
+      "line": 133,
+      "end": 136
+     },
+     "set_span": {
+      "file": "mpl/src/cmm/types.rs",
+      "line": 141,
+      "end": 144
+     }
+    },
+    {
+     "name": "required_encryption_context_keys",
+     "setter": "required_encryption_context_keys",
+     "set": "set_required_encryption_context_keys",
+     "ctor": null,
+     "takes": "impl Into<String>",
+     "takes_code": "impl std::convert::Into<String>",
+     "params": 1,
+     "doc": "Appends an item to the encryption context keys that must be supplied again at decrypt time.",
+     "set_takes": "Option<RequiredEncryptionContextKeys>",
+     "set_takes_code": "Option<aws_crypto_mpl::types::RequiredEncryptionContextKeys>",
+     "span": {
+      "file": "mpl/src/cmm/types.rs",
+      "line": 156,
+      "end": 161
+     },
+     "set_span": {
+      "file": "mpl/src/cmm/types.rs",
+      "line": 166,
+      "end": 172
+     }
+    },
+    {
+     "name": "max_plaintext_length",
+     "setter": "max_plaintext_length",
+     "set": "set_max_plaintext_length",
+     "ctor": null,
+     "takes": "u64",
+     "takes_code": "u64",
+     "params": 1,
+     "doc": "Set the maximum plaintext length the materials are for.",
+     "set_takes": "Option<u64>",
+     "set_takes_code": "Option<u64>",
+     "span": {
+      "file": "mpl/src/cmm/types.rs",
+      "line": 183,
+      "end": 186
+     },
+     "set_span": {
+      "file": "mpl/src/cmm/types.rs",
+      "line": 191,
+      "end": 194
+     }
+    }
+   ],
+   "values": [],
+   "span": {
+    "file": "mpl/src/cmm/types.rs",
+    "line": 18,
+    "end": 24
+   }
+  },
+  {
+   "lib": "mpl",
+   "id": "get-encryption-materials-output",
+   "type": "GetEncryptionMaterialsOutput",
+   "group": "Structures",
+   "name": "Get encryption materials output",
+   "path": "aws_crypto_mpl::cmm::GetEncryptionMaterialsOutput",
+   "start": "aws_crypto_mpl::cmm::GetEncryptionMaterialsOutput::builder()",
+   "strip": "aws_crypto_mpl::cmm::GetEncryptionMaterialsOutput",
+   "shown": "GetEncryptionMaterialsOutput::builder()",
+   "options": [
+    {
+     "name": "encryption_materials",
+     "setter": "encryption_materials",
+     "set": "set_encryption_materials",
+     "ctor": null,
+     "takes": "impl Into<EncryptionMaterials>",
+     "takes_code": "impl std::convert::Into<aws_crypto_mpl::types::EncryptionMaterials>",
+     "params": 1,
+     "doc": "Set the encryption materials.",
+     "set_takes": "Option<EncryptionMaterials>",
+     "set_takes_code": "Option<aws_crypto_mpl::types::EncryptionMaterials>",
+     "span": {
+      "file": "mpl/src/cmm/types.rs",
+      "line": 255,
+      "end": 261
+     },
+     "set_span": {
+      "file": "mpl/src/cmm/types.rs",
+      "line": 266,
+      "end": 272
+     }
+    }
+   ],
+   "values": [],
+   "span": {
+    "file": "mpl/src/cmm/types.rs",
+    "line": 221,
+    "end": 223
+   }
+  },
+  {
+   "lib": "mpl",
+   "id": "get-key-store-info-output",
+   "type": "GetKeyStoreInfoOutput",
+   "group": "Structures",
+   "name": "Get key store info output",
+   "path": "aws_crypto_mpl::key_store::operation::get_key_store_info::GetKeyStoreInfoOutput",
+   "start": "aws_crypto_mpl::key_store::operation::get_key_store_info::GetKeyStoreInfoOutput::builder()",
+   "strip": "aws_crypto_mpl::key_store::operation::get_key_store_info::GetKeyStoreInfoOutput",
+   "shown": "GetKeyStoreInfoOutput::builder()",
+   "options": [
+    {
+     "name": "key_store_id",
+     "setter": "key_store_id",
+     "set": "set_key_store_id",
+     "ctor": null,
+     "takes": "impl Into<String>",
+     "takes_code": "impl std::convert::Into<String>",
+     "params": 1,
+     "doc": "Set the key store identifier.",
+     "set_takes": "Option<String>",
+     "set_takes_code": "Option<String>",
+     "span": {
+      "file": "mpl/src/key_store/shapes.rs",
+      "line": 102,
+      "end": 105
+     },
+     "set_span": {
+      "file": "mpl/src/key_store/shapes.rs",
+      "line": 110,
+      "end": 113
+     }
+    },
+    {
+     "name": "key_store_name",
+     "setter": "key_store_name",
+     "set": "set_key_store_name",
+     "ctor": null,
+     "takes": "impl Into<String>",
+     "takes_code": "impl std::convert::Into<String>",
+     "params": 1,
+     "doc": "Set the DynamoDB table name that backs the key store.",
+     "set_takes": "Option<String>",
+     "set_takes_code": "Option<String>",
+     "span": {
+      "file": "mpl/src/key_store/shapes.rs",
+      "line": 124,
+      "end": 127
+     },
+     "set_span": {
+      "file": "mpl/src/key_store/shapes.rs",
+      "line": 132,
+      "end": 135
+     }
+    },
+    {
+     "name": "logical_key_store_name",
+     "setter": "logical_key_store_name",
+     "set": "set_logical_key_store_name",
+     "ctor": null,
+     "takes": "impl Into<String>",
+     "takes_code": "impl std::convert::Into<String>",
+     "params": 1,
+     "doc": "Set the logical key store name, which is cryptographically bound to the keys it holds.",
+     "set_takes": "Option<String>",
+     "set_takes_code": "Option<String>",
+     "span": {
+      "file": "mpl/src/key_store/shapes.rs",
+      "line": 146,
+      "end": 149
+     },
+     "set_span": {
+      "file": "mpl/src/key_store/shapes.rs",
+      "line": 154,
+      "end": 157
+     }
+    },
+    {
+     "name": "grant_tokens",
+     "setter": "grant_tokens",
+     "set": "set_grant_tokens",
+     "ctor": null,
+     "takes": "impl Into<String>",
+     "takes_code": "impl std::convert::Into<String>",
+     "params": 1,
+     "doc": "Appends an item to the AWS KMS grant tokens the key store uses.",
+     "set_takes": "Option<Vec<String>>",
+     "set_takes_code": "Option<Vec<String>>",
+     "span": {
+      "file": "mpl/src/key_store/shapes.rs",
+      "line": 170,
+      "end": 175
+     },
+     "set_span": {
+      "file": "mpl/src/key_store/shapes.rs",
+      "line": 180,
+      "end": 183
+     }
+    },
+    {
+     "name": "kms_configuration",
+     "setter": "kms_configuration",
+     "set": "set_kms_configuration",
+     "ctor": null,
+     "takes": "impl Into<KmsConfiguration>",
+     "takes_code": "impl std::convert::Into<aws_crypto_mpl::key_store::types::KmsConfiguration>",
+     "params": 1,
+     "doc": "Set the KMS configuration of the key store.",
+     "set_takes": "Option<KmsConfiguration>",
+     "set_takes_code": "Option<aws_crypto_mpl::key_store::types::KmsConfiguration>",
+     "span": {
+      "file": "mpl/src/key_store/shapes.rs",
+      "line": 194,
+      "end": 197
+     },
+     "set_span": {
+      "file": "mpl/src/key_store/shapes.rs",
+      "line": 202,
+      "end": 205
+     }
+    }
+   ],
+   "values": [],
+   "span": {
+    "file": "mpl/src/key_store/shapes.rs",
+    "line": 42,
+    "end": 48
+   }
+  },
+  {
+   "lib": "mpl",
+   "id": "kms-configuration",
+   "type": "KmsConfiguration",
+   "group": "Structures",
+   "name": "KMS configuration",
+   "path": "aws_crypto_mpl::key_store::types::KmsConfiguration",
+   "start": "aws_crypto_mpl::key_store::types::KmsConfiguration",
+   "strip": "aws_crypto_mpl::key_store::types::KmsConfiguration",
+   "shown": "KmsConfiguration",
+   "options": [
+    {
+     "name": "kms_key_arn",
+     "setter": null,
+     "set": null,
+     "ctor": "kms_key_arn",
+     "takes": "impl Into<String>",
+     "takes_code": "impl std::convert::Into<String>",
+     "params": 1,
+     "doc": "A [`KmsKeyArn`](Self::KmsKeyArn) configuration for `arn`.",
+     "span": {
+      "file": "mpl/src/key_store/config.rs",
+      "line": 27,
+      "end": 29
+     }
+    },
+    {
+     "name": "kms_mr_key_arn",
+     "setter": null,
+     "set": null,
+     "ctor": "kms_mr_key_arn",
+     "takes": "impl Into<String>",
+     "takes_code": "impl std::convert::Into<String>",
+     "params": 1,
+     "doc": "A [`KmsMrKeyArn`](Self::KmsMrKeyArn) configuration for `arn`.",
+     "span": {
+      "file": "mpl/src/key_store/config.rs",
+      "line": 33,
+      "end": 35
+     }
+    },
+    {
+     "name": "KmsKeyArn",
+     "setter": null,
+     "set": null,
+     "ctor": "KmsKeyArn",
+     "takes": "KmsKeyArn",
+     "takes_code": "KmsKeyArn",
+     "params": 1,
+     "doc": ""
+    },
+    {
+     "name": "KmsMrKeyArn",
+     "setter": null,
+     "set": null,
+     "ctor": "KmsMrKeyArn",
+     "takes": "KmsMrKeyArn",
+     "takes_code": "KmsMrKeyArn",
+     "params": 1,
+     "doc": ""
+    },
+    {
+     "name": "Discovery",
+     "setter": null,
+     "set": null,
+     "ctor": "Discovery",
+     "takes": "Discovery",
+     "takes_code": "Discovery",
+     "params": 1,
+     "doc": ""
+    },
+    {
+     "name": "MrDiscovery",
+     "setter": null,
+     "set": null,
+     "ctor": "MrDiscovery",
+     "takes": "MrDiscovery",
+     "takes_code": "MrDiscovery",
+     "params": 1,
+     "doc": ""
+    }
+   ],
+   "values": [],
+   "span": {
+    "file": "mpl/src/key_store/config.rs",
+    "line": 12,
+    "end": 22
+   }
+  },
+  {
+   "lib": "mpl",
+   "id": "on-decrypt-input",
+   "type": "OnDecryptInput",
+   "group": "Structures",
+   "name": "On decrypt input",
+   "path": "aws_crypto_mpl::keyring::OnDecryptInput",
+   "start": "aws_crypto_mpl::keyring::OnDecryptInput::builder()",
+   "strip": "aws_crypto_mpl::keyring::OnDecryptInput",
+   "shown": "OnDecryptInput::builder()",
+   "options": [
+    {
+     "name": "materials",
+     "setter": "materials",
+     "set": "set_materials",
+     "ctor": null,
+     "takes": "impl Into<DecryptionMaterials>",
+     "takes_code": "impl std::convert::Into<aws_crypto_mpl::types::DecryptionMaterials>",
+     "params": 1,
+     "doc": "Set the decryption materials to add the plaintext data key to.",
+     "set_takes": "Option<DecryptionMaterials>",
+     "set_takes_code": "Option<aws_crypto_mpl::types::DecryptionMaterials>",
+     "span": {
+      "file": "mpl/src/keyring/types.rs",
+      "line": 197,
+      "end": 200
+     },
+     "set_span": {
+      "file": "mpl/src/keyring/types.rs",
+      "line": 205,
+      "end": 208
+     }
+    },
+    {
+     "name": "encrypted_data_keys",
+     "setter": "encrypted_data_keys",
+     "set": "set_encrypted_data_keys",
+     "ctor": null,
+     "takes": "EncryptedDataKey",
+     "takes_code": "aws_crypto_mpl::types::EncryptedDataKey",
+     "params": 1,
+     "doc": "Appends an item to the encrypted data keys to try.",
+     "set_takes": "Option<Vec<EncryptedDataKey>>",
+     "set_takes_code": "Option<Vec<aws_crypto_mpl::types::EncryptedDataKey>>",
+     "span": {
+      "file": "mpl/src/keyring/types.rs",
+      "line": 221,
+      "end": 226
+     },
+     "set_span": {
+      "file": "mpl/src/keyring/types.rs",
+      "line": 231,
+      "end": 237
+     }
+    }
+   ],
+   "values": [],
+   "span": {
+    "file": "mpl/src/keyring/types.rs",
+    "line": 149,
+    "end": 152
+   }
+  },
+  {
+   "lib": "mpl",
+   "id": "on-decrypt-output",
+   "type": "OnDecryptOutput",
+   "group": "Structures",
+   "name": "On decrypt output",
+   "path": "aws_crypto_mpl::keyring::OnDecryptOutput",
+   "start": "aws_crypto_mpl::keyring::OnDecryptOutput::builder()",
+   "strip": "aws_crypto_mpl::keyring::OnDecryptOutput",
+   "shown": "OnDecryptOutput::builder()",
+   "options": [
+    {
+     "name": "materials",
+     "setter": "materials",
+     "set": "set_materials",
+     "ctor": null,
+     "takes": "impl Into<DecryptionMaterials>",
+     "takes_code": "impl std::convert::Into<aws_crypto_mpl::types::DecryptionMaterials>",
+     "params": 1,
+     "doc": "Set the decryption materials with the plaintext data key added.",
+     "set_takes": "Option<DecryptionMaterials>",
+     "set_takes_code": "Option<aws_crypto_mpl::types::DecryptionMaterials>",
+     "span": {
+      "file": "mpl/src/keyring/types.rs",
+      "line": 295,
+      "end": 298
+     },
+     "set_span": {
+      "file": "mpl/src/keyring/types.rs",
+      "line": 303,
+      "end": 306
+     }
+    }
+   ],
+   "values": [],
+   "span": {
+    "file": "mpl/src/keyring/types.rs",
+    "line": 261,
+    "end": 263
+   }
+  },
+  {
+   "lib": "mpl",
+   "id": "on-encrypt-input",
+   "type": "OnEncryptInput",
+   "group": "Structures",
+   "name": "On encrypt input",
+   "path": "aws_crypto_mpl::keyring::OnEncryptInput",
+   "start": "aws_crypto_mpl::keyring::OnEncryptInput::builder()",
+   "strip": "aws_crypto_mpl::keyring::OnEncryptInput",
+   "shown": "OnEncryptInput::builder()",
+   "options": [
+    {
+     "name": "materials",
+     "setter": "materials",
+     "set": "set_materials",
+     "ctor": null,
+     "takes": "impl Into<EncryptionMaterials>",
+     "takes_code": "impl std::convert::Into<aws_crypto_mpl::types::EncryptionMaterials>",
+     "params": 1,
+     "doc": "Set the encryption materials to add a data key to.",
+     "set_takes": "Option<EncryptionMaterials>",
+     "set_takes_code": "Option<aws_crypto_mpl::types::EncryptionMaterials>",
+     "span": {
+      "file": "mpl/src/keyring/types.rs",
+      "line": 47,
+      "end": 50
+     },
+     "set_span": {
+      "file": "mpl/src/keyring/types.rs",
+      "line": 55,
+      "end": 58
+     }
+    }
+   ],
+   "values": [],
+   "span": {
+    "file": "mpl/src/keyring/types.rs",
+    "line": 13,
+    "end": 15
+   }
+  },
+  {
+   "lib": "mpl",
+   "id": "on-encrypt-output",
+   "type": "OnEncryptOutput",
+   "group": "Structures",
+   "name": "On encrypt output",
+   "path": "aws_crypto_mpl::keyring::OnEncryptOutput",
+   "start": "aws_crypto_mpl::keyring::OnEncryptOutput::builder()",
+   "strip": "aws_crypto_mpl::keyring::OnEncryptOutput",
+   "shown": "OnEncryptOutput::builder()",
+   "options": [
+    {
+     "name": "materials",
+     "setter": "materials",
+     "set": "set_materials",
+     "ctor": null,
+     "takes": "impl Into<EncryptionMaterials>",
+     "takes_code": "impl std::convert::Into<aws_crypto_mpl::types::EncryptionMaterials>",
+     "params": 1,
+     "doc": "Set the encryption materials with the keyring's data key added.",
+     "set_takes": "Option<EncryptionMaterials>",
+     "set_takes_code": "Option<aws_crypto_mpl::types::EncryptionMaterials>",
+     "span": {
+      "file": "mpl/src/keyring/types.rs",
+      "line": 115,
+      "end": 118
+     },
+     "set_span": {
+      "file": "mpl/src/keyring/types.rs",
+      "line": 123,
+      "end": 126
+     }
+    }
+   ],
+   "values": [],
+   "span": {
+    "file": "mpl/src/keyring/types.rs",
+    "line": 81,
+    "end": 83
+   }
+  },
+  {
+   "lib": "mpl",
+   "id": "put-cache-entry-input",
+   "type": "PutCacheEntryInput",
+   "group": "Structures",
+   "name": "Put cache entry input",
+   "path": "aws_crypto_mpl::cmc::PutCacheEntryInput",
+   "start": "aws_crypto_mpl::cmc::PutCacheEntryInput::builder()",
+   "strip": "aws_crypto_mpl::cmc::PutCacheEntryInput",
+   "shown": "PutCacheEntryInput::builder()",
+   "options": [
+    {
+     "name": "identifier",
+     "setter": "identifier",
+     "set": "set_identifier",
+     "ctor": null,
+     "takes": "impl Into<Vec<u8>>",
+     "takes_code": "impl std::convert::Into<Vec<u8>>",
+     "params": 1,
+     "doc": "Set the cache identifier. Required.",
+     "set_takes": "Option<Vec<u8>>",
+     "set_takes_code": "Option<Vec<u8>>",
+     "span": {
+      "file": "mpl/src/cmc/operation.rs",
+      "line": 55,
+      "end": 58
+     },
+     "set_span": {
+      "file": "mpl/src/cmc/operation.rs",
+      "line": 62,
+      "end": 65
+     }
+    },
+    {
+     "name": "entry",
+     "setter": "entry",
+     "set": "set_entry",
+     "ctor": null,
+     "takes": "impl Into<CacheEntry>",
+     "takes_code": "impl std::convert::Into<aws_crypto_mpl::types::CacheEntry>",
+     "params": 1,
+     "doc": "Set the entry to store. Required.",
+     "set_takes": "Option<CacheEntry>",
+     "set_takes_code": "Option<aws_crypto_mpl::types::CacheEntry>",
+     "span": {
+      "file": "mpl/src/cmc/operation.rs",
+      "line": 75,
+      "end": 78
+     },
+     "set_span": {
+      "file": "mpl/src/cmc/operation.rs",
+      "line": 82,
+      "end": 85
+     }
+    }
+   ],
+   "values": [],
+   "span": {
+    "file": "mpl/src/cmc/operation.rs",
+    "line": 14,
+    "end": 17
+   }
+  },
+  {
+   "lib": "mpl",
+   "id": "update-usage-metadata-input",
+   "type": "UpdateUsageMetadataInput",
+   "group": "Structures",
+   "name": "Update usage metadata input",
+   "path": "aws_crypto_mpl::cmc::UpdateUsageMetadataInput",
+   "start": "aws_crypto_mpl::cmc::UpdateUsageMetadataInput::builder()",
+   "strip": "aws_crypto_mpl::cmc::UpdateUsageMetadataInput",
+   "shown": "UpdateUsageMetadataInput::builder()",
+   "options": [
+    {
+     "name": "identifier",
+     "setter": "identifier",
+     "set": "set_identifier",
+     "ctor": null,
+     "takes": "impl Into<Vec<u8>>",
+     "takes_code": "impl std::convert::Into<Vec<u8>>",
+     "params": 1,
+     "doc": "Set the cache identifier. Required.",
+     "set_takes": "Option<Vec<u8>>",
+     "set_takes_code": "Option<Vec<u8>>",
+     "span": {
+      "file": "mpl/src/cmc/operation.rs",
+      "line": 399,
+      "end": 402
+     },
+     "set_span": {
+      "file": "mpl/src/cmc/operation.rs",
+      "line": 406,
+      "end": 409
+     }
+    },
+    {
+     "name": "bytes_used",
+     "setter": "bytes_used",
+     "set": "set_bytes_used",
+     "ctor": null,
+     "takes": "u64",
+     "takes_code": "u64",
+     "params": 1,
+     "doc": "Set the plaintext bytes of the message. Required.",
+     "set_takes": "Option<u64>",
+     "set_takes_code": "Option<u64>",
+     "span": {
+      "file": "mpl/src/cmc/operation.rs",
+      "line": 419,
+      "end": 422
+     },
+     "set_span": {
+      "file": "mpl/src/cmc/operation.rs",
+      "line": 426,
+      "end": 429
+     }
+    }
+   ],
+   "values": [],
+   "span": {
+    "file": "mpl/src/cmc/operation.rs",
+    "line": 364,
+    "end": 367
+   }
+  },
+  {
+   "lib": "mpl",
+   "id": "version-key-input",
+   "type": "VersionKeyInput",
+   "group": "Structures",
+   "name": "Version key input",
+   "path": "aws_crypto_mpl::key_store::operation::version_key::VersionKeyInput",
+   "start": "aws_crypto_mpl::key_store::operation::version_key::VersionKeyInput::builder()",
+   "strip": "aws_crypto_mpl::key_store::operation::version_key::VersionKeyInput",
+   "shown": "VersionKeyInput::builder()",
+   "options": [
+    {
+     "name": "branch_key_id",
+     "setter": "branch_key_id",
+     "set": "set_branch_key_id",
+     "ctor": null,
+     "takes": "impl Into<String>",
+     "takes_code": "impl std::convert::Into<String>",
+     "params": 1,
+     "doc": "Set the identifier of the branch key to rotate.",
+     "set_takes": "Option<String>",
+     "set_takes_code": "Option<String>",
+     "span": {
+      "file": "mpl/src/key_store/shapes.rs",
+      "line": 526,
+      "end": 529
+     },
+     "set_span": {
+      "file": "mpl/src/key_store/shapes.rs",
+      "line": 534,
+      "end": 537
+     }
+    }
+   ],
+   "values": [],
+   "span": {
+    "file": "mpl/src/key_store/shapes.rs",
+    "line": 498,
+    "end": 500
+   }
+  },
+  {
+   "lib": "mpl",
+   "id": "algorithm-suite-id",
+   "type": "AlgorithmSuiteId",
+   "group": "Structures",
+   "name": "Algorithm suite ID",
+   "path": "aws_crypto_mpl::types::AlgorithmSuiteId",
+   "start": "aws_crypto_mpl::types::AlgorithmSuiteId",
+   "strip": "aws_crypto_mpl::types::AlgorithmSuiteId",
+   "shown": "AlgorithmSuiteId",
+   "options": [
+    {
+     "name": "from",
+     "setter": null,
+     "set": null,
+     "ctor": "from",
+     "takes": "EsdkAlgorithmSuiteId",
+     "takes_code": "EsdkAlgorithmSuiteId",
+     "params": 1,
+     "doc": "",
+     "overloads": [
+      "EsdkAlgorithmSuiteId"
+     ]
+    },
+    {
+     "name": "Esdk",
+     "setter": null,
+     "set": null,
+     "ctor": "Esdk",
+     "takes": "EsdkAlgorithmSuiteId",
+     "takes_code": "EsdkAlgorithmSuiteId",
+     "params": 1,
+     "doc": ""
+    }
+   ],
+   "values": [],
+   "span": {
+    "file": "mpl/src/structures/algorithm_suite.rs",
+    "line": 25,
+    "end": 28
+   }
+  },
+  {
+   "lib": "mpl",
+   "id": "commitment-policy",
+   "type": "CommitmentPolicy",
+   "group": "Structures",
+   "name": "Commitment policy",
+   "path": "aws_crypto_mpl::types::CommitmentPolicy",
+   "start": "aws_crypto_mpl::types::CommitmentPolicy",
+   "strip": "aws_crypto_mpl::types::CommitmentPolicy",
+   "shown": "CommitmentPolicy",
+   "options": [
+    {
+     "name": "Esdk",
+     "setter": null,
+     "set": null,
+     "ctor": "Esdk",
+     "takes": "EsdkCommitmentPolicy",
+     "takes_code": "EsdkCommitmentPolicy",
+     "params": 1,
+     "doc": ""
+    }
+   ],
+   "values": [],
+   "span": {
+    "file": "mpl/src/structures/commitment_policy.rs",
+    "line": 19,
+    "end": 22
+   }
+  },
+  {
+   "lib": "mpl",
+   "id": "encrypted-data-key",
+   "type": "EncryptedDataKey",
+   "group": "Structures",
+   "name": "Encrypted data key",
+   "path": "aws_crypto_mpl::types::EncryptedDataKey",
+   "start": "aws_crypto_mpl::types::EncryptedDataKey::builder()",
+   "strip": "aws_crypto_mpl::types::EncryptedDataKey",
+   "shown": "EncryptedDataKey::builder()",
+   "options": [
+    {
+     "name": "key_provider_id",
+     "setter": "key_provider_id",
+     "set": "set_key_provider_id",
+     "ctor": null,
+     "takes": "impl Into<String>",
+     "takes_code": "impl std::convert::Into<String>",
+     "params": 1,
+     "doc": "Set the key provider identifier.",
+     "set_takes": "Option<String>",
+     "set_takes_code": "Option<String>",
+     "span": {
+      "file": "mpl/src/structures/encrypted_data_key.rs",
+      "line": 67,
+      "end": 70
+     },
+     "set_span": {
+      "file": "mpl/src/structures/encrypted_data_key.rs",
+      "line": 75,
+      "end": 78
+     }
+    },
+    {
+     "name": "key_provider_info",
+     "setter": "key_provider_info",
+     "set": "set_key_provider_info",
+     "ctor": null,
+     "takes": "impl Into<Vec<u8>>",
+     "takes_code": "impl std::convert::Into<Vec<u8>>",
+     "params": 1,
+     "doc": "Set the key provider information.",
+     "set_takes": "Option<Vec<u8>>",
+     "set_takes_code": "Option<Vec<u8>>",
+     "span": {
+      "file": "mpl/src/structures/encrypted_data_key.rs",
+      "line": 89,
+      "end": 92
+     },
+     "set_span": {
+      "file": "mpl/src/structures/encrypted_data_key.rs",
+      "line": 97,
+      "end": 100
+     }
+    },
+    {
+     "name": "ciphertext",
+     "setter": "ciphertext",
+     "set": "set_ciphertext",
+     "ctor": null,
+     "takes": "impl Into<Vec<u8>>",
+     "takes_code": "impl std::convert::Into<Vec<u8>>",
+     "params": 1,
+     "doc": "Set the ciphertext.",
+     "set_takes": "Option<Vec<u8>>",
+     "set_takes_code": "Option<Vec<u8>>",
+     "span": {
+      "file": "mpl/src/structures/encrypted_data_key.rs",
+      "line": 111,
+      "end": 114
+     },
+     "set_span": {
+      "file": "mpl/src/structures/encrypted_data_key.rs",
+      "line": 119,
+      "end": 122
+     }
+    }
+   ],
+   "values": [],
+   "span": {
+    "file": "mpl/src/structures/encrypted_data_key.rs",
+    "line": 14,
+    "end": 26
+   }
+  },
+  {
+   "lib": "mpl",
+   "id": "decryption-materials",
+   "type": "DecryptionMaterials",
+   "group": "Structures",
+   "name": "Decryption materials",
+   "path": "aws_crypto_mpl::types::DecryptionMaterials",
+   "start": "aws_crypto_mpl::types::DecryptionMaterials::builder()",
+   "strip": "aws_crypto_mpl::types::DecryptionMaterials",
+   "shown": "DecryptionMaterials::builder()",
+   "options": [
+    {
+     "name": "algorithm_suite_id",
+     "setter": "algorithm_suite_id",
+     "set": "set_algorithm_suite_id",
+     "ctor": null,
+     "takes": "impl Into<AlgorithmSuiteId>",
+     "takes_code": "impl std::convert::Into<aws_crypto_mpl::types::AlgorithmSuiteId>",
+     "params": 1,
+     "doc": "Set the algorithm suite.",
+     "set_takes": "Option<AlgorithmSuiteId>",
+     "set_takes_code": "Option<aws_crypto_mpl::types::AlgorithmSuiteId>",
+     "span": {
+      "file": "mpl/src/structures/decryption_materials.rs",
+      "line": 142,
+      "end": 145
+     },
+     "set_span": {
+      "file": "mpl/src/structures/decryption_materials.rs",
+      "line": 150,
+      "end": 153
+     }
+    },
+    {
+     "name": "encryption_context",
+     "setter": "encryption_context",
+     "set": "set_encryption_context",
+     "ctor": null,
+     "takes": "impl Into<String>, impl Into<String>",
+     "takes_code": "impl std::convert::Into<String>, impl std::convert::Into<String>",
+     "params": 2,
+     "doc": "Adds a key-value pair to the encryption context.",
+     "set_takes": "Option<EncryptionContext>",
+     "set_takes_code": "Option<aws_crypto_mpl::types::EncryptionContext>",
+     "span": {
+      "file": "mpl/src/structures/decryption_materials.rs",
+      "line": 166,
+      "end": 171
+     },
+     "set_span": {
+      "file": "mpl/src/structures/decryption_materials.rs",
+      "line": 176,
+      "end": 179
+     }
+    },
+    {
+     "name": "required_encryption_context_keys",
+     "setter": "required_encryption_context_keys",
+     "set": "set_required_encryption_context_keys",
+     "ctor": null,
+     "takes": "impl Into<String>",
+     "takes_code": "impl std::convert::Into<String>",
+     "params": 1,
+     "doc": "Appends an item to the required encryption context keys.",
+     "set_takes": "Option<RequiredEncryptionContextKeys>",
+     "set_takes_code": "Option<aws_crypto_mpl::types::RequiredEncryptionContextKeys>",
+     "span": {
+      "file": "mpl/src/structures/decryption_materials.rs",
+      "line": 193,
+      "end": 198
+     },
+     "set_span": {
+      "file": "mpl/src/structures/decryption_materials.rs",
+      "line": 203,
+      "end": 209
+     }
+    },
+    {
+     "name": "plaintext_data_key",
+     "setter": "plaintext_data_key",
+     "set": "set_plaintext_data_key",
+     "ctor": null,
+     "takes": "impl Into<PlaintextDataKey>",
+     "takes_code": "impl std::convert::Into<aws_crypto_mpl::types::PlaintextDataKey>",
+     "params": 1,
+     "doc": "Set the plaintext data key.",
+     "set_takes": "Option<PlaintextDataKey>",
+     "set_takes_code": "Option<aws_crypto_mpl::types::PlaintextDataKey>",
+     "span": {
+      "file": "mpl/src/structures/decryption_materials.rs",
+      "line": 220,
+      "end": 223
+     },
+     "set_span": {
+      "file": "mpl/src/structures/decryption_materials.rs",
+      "line": 228,
+      "end": 231
+     }
+    },
+    {
+     "name": "verification_key",
+     "setter": "verification_key",
+     "set": "set_verification_key",
+     "ctor": null,
+     "takes": "impl Into<VerificationKey>",
+     "takes_code": "impl std::convert::Into<aws_crypto_mpl::types::VerificationKey>",
+     "params": 1,
+     "doc": "Set the verification key.",
+     "set_takes": "Option<VerificationKey>",
+     "set_takes_code": "Option<aws_crypto_mpl::types::VerificationKey>",
+     "span": {
+      "file": "mpl/src/structures/decryption_materials.rs",
+      "line": 241,
+      "end": 244
+     },
+     "set_span": {
+      "file": "mpl/src/structures/decryption_materials.rs",
+      "line": 249,
+      "end": 252
+     }
+    },
+    {
+     "name": "symmetric_signing_key",
+     "setter": "symmetric_signing_key",
+     "set": "set_symmetric_signing_key",
+     "ctor": null,
+     "takes": "impl Into<SymmetricSigningKey>",
+     "takes_code": "impl std::convert::Into<aws_crypto_mpl::types::SymmetricSigningKey>",
+     "params": 1,
+     "doc": "Set the symmetric signing key.",
+     "set_takes": "Option<SymmetricSigningKey>",
+     "set_takes_code": "Option<aws_crypto_mpl::types::SymmetricSigningKey>",
+     "span": {
+      "file": "mpl/src/structures/decryption_materials.rs",
+      "line": 262,
+      "end": 268
+     },
+     "set_span": {
+      "file": "mpl/src/structures/decryption_materials.rs",
+      "line": 273,
+      "end": 279
+     }
+    }
+   ],
+   "values": [],
+   "span": {
+    "file": "mpl/src/structures/decryption_materials.rs",
+    "line": 20,
+    "end": 27
+   }
+  },
+  {
+   "lib": "mpl",
+   "id": "branch-key-materials",
+   "type": "BranchKeyMaterials",
+   "group": "Structures",
+   "name": "Branch key materials",
+   "path": "aws_crypto_mpl::types::BranchKeyMaterials",
+   "start": "aws_crypto_mpl::types::BranchKeyMaterials::builder()",
+   "strip": "aws_crypto_mpl::types::BranchKeyMaterials",
+   "shown": "BranchKeyMaterials::builder()",
+   "options": [
+    {
+     "name": "branch_key",
+     "setter": "branch_key",
+     "set": "set_branch_key",
+     "ctor": null,
+     "takes": "impl Into<[u8; 32]>",
+     "takes_code": "impl std::convert::Into<[u8; 32]>",
+     "params": 1,
+     "doc": "Set the plaintext branch key.",
+     "set_takes": "Option<[u8; 32]>",
+     "set_takes_code": "Option<[u8; 32]>",
+     "span": {
+      "file": "mpl/src/structures/branch_key_materials.rs",
+      "line": 79,
+      "end": 82
+     },
+     "set_span": {
+      "file": "mpl/src/structures/branch_key_materials.rs",
+      "line": 87,
+      "end": 90
+     }
+    },
+    {
+     "name": "branch_key_id",
+     "setter": "branch_key_id",
+     "set": "set_branch_key_id",
+     "ctor": null,
+     "takes": "impl Into<String>",
+     "takes_code": "impl std::convert::Into<String>",
+     "params": 1,
+     "doc": "Set the branch key identifier.",
+     "set_takes": "Option<String>",
+     "set_takes_code": "Option<String>",
+     "span": {
+      "file": "mpl/src/structures/branch_key_materials.rs",
+      "line": 101,
+      "end": 104
+     },
+     "set_span": {
+      "file": "mpl/src/structures/branch_key_materials.rs",
+      "line": 109,
+      "end": 112
+     }
+    },
+    {
+     "name": "branch_key_version",
+     "setter": "branch_key_version",
+     "set": "set_branch_key_version",
+     "ctor": null,
+     "takes": "impl Into<String>",
+     "takes_code": "impl std::convert::Into<String>",
+     "params": 1,
+     "doc": "Set the branch key version.",
+     "set_takes": "Option<String>",
+     "set_takes_code": "Option<String>",
+     "span": {
+      "file": "mpl/src/structures/branch_key_materials.rs",
+      "line": 123,
+      "end": 126
+     },
+     "set_span": {
+      "file": "mpl/src/structures/branch_key_materials.rs",
+      "line": 131,
+      "end": 134
+     }
+    },
+    {
+     "name": "encryption_context",
+     "setter": "encryption_context",
+     "set": "set_encryption_context",
+     "ctor": null,
+     "takes": "impl Into<String>, impl Into<String>",
+     "takes_code": "impl std::convert::Into<String>, impl std::convert::Into<String>",
+     "params": 2,
+     "doc": "Adds a key-value pair to the custom encryption context of the branch key.",
+     "set_takes": "Option<EncryptionContext>",
+     "set_takes_code": "Option<aws_crypto_mpl::types::EncryptionContext>",
+     "span": {
+      "file": "mpl/src/structures/branch_key_materials.rs",
+      "line": 147,
+      "end": 152
+     },
+     "set_span": {
+      "file": "mpl/src/structures/branch_key_materials.rs",
+      "line": 157,
+      "end": 160
+     }
+    }
+   ],
+   "values": [],
+   "span": {
+    "file": "mpl/src/structures/branch_key_materials.rs",
+    "line": 16,
+    "end": 21
+   }
+  },
+  {
+   "lib": "mpl",
+   "id": "beacon-key-materials",
+   "type": "BeaconKeyMaterials",
+   "group": "Structures",
+   "name": "Beacon key materials",
+   "path": "aws_crypto_mpl::types::BeaconKeyMaterials",
+   "start": "aws_crypto_mpl::types::BeaconKeyMaterials::builder()",
+   "strip": "aws_crypto_mpl::types::BeaconKeyMaterials",
+   "shown": "BeaconKeyMaterials::builder()",
+   "options": [
+    {
+     "name": "beacon_key_id",
+     "setter": "beacon_key_id",
+     "set": "set_beacon_key_id",
+     "ctor": null,
+     "takes": "impl Into<String>",
+     "takes_code": "impl std::convert::Into<String>",
+     "params": 1,
+     "doc": "Set the beacon key identifier.",
+     "set_takes": "Option<String>",
+     "set_takes_code": "Option<String>",
+     "span": {
+      "file": "mpl/src/structures/beacon_key_materials.rs",
+      "line": 81,
+      "end": 84
+     },
+     "set_span": {
+      "file": "mpl/src/structures/beacon_key_materials.rs",
+      "line": 89,
+      "end": 92
+     }
+    },
+    {
+     "name": "encryption_context",
+     "setter": "encryption_context",
+     "set": "set_encryption_context",
+     "ctor": null,
+     "takes": "impl Into<String>, impl Into<String>",
+     "takes_code": "impl std::convert::Into<String>, impl std::convert::Into<String>",
+     "params": 2,
+     "doc": "Adds a key-value pair to the custom encryption context of the beacon key.",
+     "set_takes": "Option<EncryptionContext>",
+     "set_takes_code": "Option<aws_crypto_mpl::types::EncryptionContext>",
+     "span": {
+      "file": "mpl/src/structures/beacon_key_materials.rs",
+      "line": 105,
+      "end": 110
+     },
+     "set_span": {
+      "file": "mpl/src/structures/beacon_key_materials.rs",
+      "line": 115,
+      "end": 118
+     }
+    },
+    {
+     "name": "beacon_key",
+     "setter": "beacon_key",
+     "set": "set_beacon_key",
+     "ctor": null,
+     "takes": "impl Into<Vec<u8>>",
+     "takes_code": "impl std::convert::Into<Vec<u8>>",
+     "params": 1,
+     "doc": "Set the plaintext beacon key.",
+     "set_takes": "Option<Vec<u8>>",
+     "set_takes_code": "Option<Vec<u8>>",
+     "span": {
+      "file": "mpl/src/structures/beacon_key_materials.rs",
+      "line": 128,
+      "end": 131
+     },
+     "set_span": {
+      "file": "mpl/src/structures/beacon_key_materials.rs",
+      "line": 136,
+      "end": 139
+     }
+    },
+    {
+     "name": "hmac_keys",
+     "setter": "hmac_keys",
+     "set": "set_hmac_keys",
+     "ctor": null,
+     "takes": "impl Into<String>, impl Into<Vec<u8>>",
+     "takes_code": "impl std::convert::Into<String>, impl std::convert::Into<Vec<u8>>",
+     "params": 2,
+     "doc": "Adds a key-value pair to the HMAC keys derived from the beacon key, by name.",
+     "set_takes": "Option<BTreeMap<String, Vec<u8>>>",
+     "set_takes_code": "Option<std::collections::btree::map::BTreeMap<String, Vec<u8>>>",
+     "span": {
+      "file": "mpl/src/structures/beacon_key_materials.rs",
+      "line": 151,
+      "end": 156
+     },
+     "set_span": {
+      "file": "mpl/src/structures/beacon_key_materials.rs",
+      "line": 161,
+      "end": 164
+     }
+    }
+   ],
+   "values": [],
+   "span": {
+    "file": "mpl/src/structures/beacon_key_materials.rs",
+    "line": 18,
+    "end": 23
+   }
+  },
+  {
+   "lib": "mpl",
+   "id": "cache-entry",
+   "type": "CacheEntry",
+   "group": "Structures",
+   "name": "Cache entry",
+   "path": "aws_crypto_mpl::types::CacheEntry",
+   "start": "aws_crypto_mpl::types::CacheEntry::builder()",
+   "strip": "aws_crypto_mpl::types::CacheEntry",
+   "shown": "CacheEntry::builder()",
+   "options": [
+    {
+     "name": "materials",
+     "setter": "materials",
+     "set": "set_materials",
+     "ctor": null,
+     "takes": "impl Into<CachedMaterials>",
+     "takes_code": "impl std::convert::Into<aws_crypto_mpl::types::CachedMaterials>",
+     "params": 1,
+     "doc": "Set the cached materials. Required.",
+     "set_takes": "Option<CachedMaterials>",
+     "set_takes_code": "Option<aws_crypto_mpl::types::CachedMaterials>",
+     "span": {
+      "file": "mpl/src/cmc/entry.rs",
+      "line": 236,
+      "end": 239
+     },
+     "set_span": {
+      "file": "mpl/src/cmc/entry.rs",
+      "line": 243,
+      "end": 246
+     }
+    },
+    {
+     "name": "creation_time",
+     "setter": "creation_time",
+     "set": "set_creation_time",
+     "ctor": null,
+     "takes": "SystemTime",
+     "takes_code": "std::time::SystemTime",
+     "params": 1,
+     "doc": "Set the creation time. Required.",
+     "set_takes": "Option<SystemTime>",
+     "set_takes_code": "Option<std::time::SystemTime>",
+     "span": {
+      "file": "mpl/src/cmc/entry.rs",
+      "line": 256,
+      "end": 259
+     },
+     "set_span": {
+      "file": "mpl/src/cmc/entry.rs",
+      "line": 263,
+      "end": 266
+     }
+    },
+    {
+     "name": "expiry_time",
+     "setter": "expiry_time",
+     "set": "set_expiry_time",
+     "ctor": null,
+     "takes": "SystemTime",
+     "takes_code": "std::time::SystemTime",
+     "params": 1,
+     "doc": "Set the expiry time. Required.",
+     "set_takes": "Option<SystemTime>",
+     "set_takes_code": "Option<std::time::SystemTime>",
+     "span": {
+      "file": "mpl/src/cmc/entry.rs",
+      "line": 276,
+      "end": 279
+     },
+     "set_span": {
+      "file": "mpl/src/cmc/entry.rs",
+      "line": 283,
+      "end": 286
+     }
+    },
+    {
+     "name": "usage_metadata",
+     "setter": "usage_metadata",
+     "set": "set_usage_metadata",
+     "ctor": null,
+     "takes": "UsageMetadata",
+     "takes_code": "aws_crypto_mpl::types::UsageMetadata",
+     "params": 1,
+     "doc": "Set the usage metadata. Defaults to zero messages and zero bytes.",
+     "set_takes": "Option<UsageMetadata>",
+     "set_takes_code": "Option<aws_crypto_mpl::types::UsageMetadata>",
+     "span": {
+      "file": "mpl/src/cmc/entry.rs",
+      "line": 296,
+      "end": 299
+     },
+     "set_span": {
+      "file": "mpl/src/cmc/entry.rs",
+      "line": 304,
+      "end": 307
+     }
+    }
+   ],
+   "values": [],
+   "span": {
+    "file": "mpl/src/cmc/entry.rs",
+    "line": 136,
+    "end": 138
+   }
+  },
+  {
+   "lib": "mpl",
+   "id": "required-encryption-context-keys",
+   "type": "RequiredEncryptionContextKeys",
+   "group": "Structures",
+   "name": "Required encryption context keys",
+   "path": "aws_crypto_mpl::types::RequiredEncryptionContextKeys",
+   "start": "aws_crypto_mpl::types::RequiredEncryptionContextKeys",
+   "strip": "aws_crypto_mpl::types::RequiredEncryptionContextKeys",
+   "shown": "RequiredEncryptionContextKeys",
+   "options": [
+    {
+     "name": "from",
+     "setter": null,
+     "set": null,
+     "ctor": "from",
+     "takes": "&[String] | BTreeSet<String> | Vec<String> | [K; N]",
+     "takes_code": "&[String]",
+     "params": 1,
+     "doc": "",
+     "overloads": [
+      "&[String]",
+      "BTreeSet<String>",
+      "Vec<String>",
+      "[K; N]"
+     ]
+    },
+    {
+     "name": "insert",
+     "setter": "insert",
+     "set": null,
+     "ctor": null,
+     "takes": "impl Into<String>",
+     "takes_code": "impl std::convert::Into<String>",
+     "params": 1,
+     "doc": "Add a key. Returns `false` if the key was already present.",
+     "start": "aws_crypto_mpl::types::RequiredEncryptionContextKeys::new()",
+     "span": {
+      "file": "mpl/src/structures/required_encryption_context_keys.rs",
+      "line": 44,
+      "end": 46
+     }
+    }
+   ],
+   "values": [],
+   "span": {
+    "file": "mpl/src/structures/required_encryption_context_keys.rs",
+    "line": 26,
+    "end": 26
+   }
+  },
+  {
+   "lib": "mpl",
+   "id": "encryption-materials",
+   "type": "EncryptionMaterials",
+   "group": "Structures",
+   "name": "Encryption materials",
+   "path": "aws_crypto_mpl::types::EncryptionMaterials",
+   "start": "aws_crypto_mpl::types::EncryptionMaterials::builder()",
+   "strip": "aws_crypto_mpl::types::EncryptionMaterials",
+   "shown": "EncryptionMaterials::builder()",
+   "options": [
+    {
+     "name": "algorithm_suite_id",
+     "setter": "algorithm_suite_id",
+     "set": "set_algorithm_suite_id",
+     "ctor": null,
+     "takes": "impl Into<AlgorithmSuiteId>",
+     "takes_code": "impl std::convert::Into<aws_crypto_mpl::types::AlgorithmSuiteId>",
+     "params": 1,
+     "doc": "Set the algorithm suite.",
+     "set_takes": "Option<AlgorithmSuiteId>",
+     "set_takes_code": "Option<aws_crypto_mpl::types::AlgorithmSuiteId>",
+     "span": {
+      "file": "mpl/src/structures/encryption_materials.rs",
+      "line": 174,
+      "end": 177
+     },
+     "set_span": {
+      "file": "mpl/src/structures/encryption_materials.rs",
+      "line": 182,
+      "end": 185
+     }
+    },
+    {
+     "name": "encrypted_data_keys",
+     "setter": "encrypted_data_keys",
+     "set": "set_encrypted_data_keys",
+     "ctor": null,
+     "takes": "EncryptedDataKey",
+     "takes_code": "aws_crypto_mpl::types::EncryptedDataKey",
+     "params": 1,
+     "doc": "Appends an item to the encrypted data keys.",
+     "set_takes": "Option<Vec<EncryptedDataKey>>",
+     "set_takes_code": "Option<Vec<aws_crypto_mpl::types::EncryptedDataKey>>",
+     "span": {
+      "file": "mpl/src/structures/encryption_materials.rs",
+      "line": 198,
+      "end": 203
+     },
+     "set_span": {
+      "file": "mpl/src/structures/encryption_materials.rs",
+      "line": 208,
+      "end": 214
+     }
+    },
+    {
+     "name": "encryption_context",
+     "setter": "encryption_context",
+     "set": "set_encryption_context",
+     "ctor": null,
+     "takes": "impl Into<String>, impl Into<String>",
+     "takes_code": "impl std::convert::Into<String>, impl std::convert::Into<String>",
+     "params": 2,
+     "doc": "Adds a key-value pair to the encryption context.",
+     "set_takes": "Option<EncryptionContext>",
+     "set_takes_code": "Option<aws_crypto_mpl::types::EncryptionContext>",
+     "span": {
+      "file": "mpl/src/structures/encryption_materials.rs",
+      "line": 227,
+      "end": 232
+     },
+     "set_span": {
+      "file": "mpl/src/structures/encryption_materials.rs",
+      "line": 237,
+      "end": 240
+     }
+    },
+    {
+     "name": "required_encryption_context_keys",
+     "setter": "required_encryption_context_keys",
+     "set": "set_required_encryption_context_keys",
+     "ctor": null,
+     "takes": "impl Into<String>",
+     "takes_code": "impl std::convert::Into<String>",
+     "params": 1,
+     "doc": "Appends an item to the required encryption context keys.",
+     "set_takes": "Option<RequiredEncryptionContextKeys>",
+     "set_takes_code": "Option<aws_crypto_mpl::types::RequiredEncryptionContextKeys>",
+     "span": {
+      "file": "mpl/src/structures/encryption_materials.rs",
+      "line": 254,
+      "end": 259
+     },
+     "set_span": {
+      "file": "mpl/src/structures/encryption_materials.rs",
+      "line": 264,
+      "end": 270
+     }
+    },
+    {
+     "name": "plaintext_data_key",
+     "setter": "plaintext_data_key",
+     "set": "set_plaintext_data_key",
+     "ctor": null,
+     "takes": "impl Into<PlaintextDataKey>",
+     "takes_code": "impl std::convert::Into<aws_crypto_mpl::types::PlaintextDataKey>",
+     "params": 1,
+     "doc": "Set the plaintext data key.",
+     "set_takes": "Option<PlaintextDataKey>",
+     "set_takes_code": "Option<aws_crypto_mpl::types::PlaintextDataKey>",
+     "span": {
+      "file": "mpl/src/structures/encryption_materials.rs",
+      "line": 281,
+      "end": 284
+     },
+     "set_span": {
+      "file": "mpl/src/structures/encryption_materials.rs",
+      "line": 289,
+      "end": 292
+     }
+    },
+    {
+     "name": "signing_key",
+     "setter": "signing_key",
+     "set": "set_signing_key",
+     "ctor": null,
+     "takes": "impl Into<SigningKey>",
+     "takes_code": "impl std::convert::Into<aws_crypto_mpl::types::SigningKey>",
+     "params": 1,
+     "doc": "Set the signing key.",
+     "set_takes": "Option<SigningKey>",
+     "set_takes_code": "Option<aws_crypto_mpl::types::SigningKey>",
+     "span": {
+      "file": "mpl/src/structures/encryption_materials.rs",
+      "line": 302,
+      "end": 305
+     },
+     "set_span": {
+      "file": "mpl/src/structures/encryption_materials.rs",
+      "line": 310,
+      "end": 313
+     }
+    },
+    {
+     "name": "symmetric_signing_keys",
+     "setter": "symmetric_signing_keys",
+     "set": "set_symmetric_signing_keys",
+     "ctor": null,
+     "takes": "SymmetricSigningKey",
+     "takes_code": "aws_crypto_mpl::types::SymmetricSigningKey",
+     "params": 1,
+     "doc": "Appends an item to the symmetric signing keys.",
+     "set_takes": "Option<Vec<SymmetricSigningKey>>",
+     "set_takes_code": "Option<Vec<aws_crypto_mpl::types::SymmetricSigningKey>>",
+     "span": {
+      "file": "mpl/src/structures/encryption_materials.rs",
+      "line": 325,
+      "end": 330
+     },
+     "set_span": {
+      "file": "mpl/src/structures/encryption_materials.rs",
+      "line": 335,
+      "end": 341
+     }
+    }
+   ],
+   "values": [],
+   "span": {
+    "file": "mpl/src/structures/encryption_materials.rs",
+    "line": 21,
+    "end": 29
+   }
+  },
+  {
+   "lib": "mpl",
+   "id": "kms-key-arn",
+   "type": "KmsKeyArn",
+   "group": "Structures",
+   "name": "KMS key arn",
+   "path": "aws_crypto_mpl::key_store::types::KmsKeyArn",
+   "start": "aws_crypto_mpl::key_store::types::KmsKeyArn::builder()",
+   "strip": "aws_crypto_mpl::key_store::types::KmsKeyArn",
+   "shown": "KmsKeyArn::builder()",
+   "options": [
+    {
+     "name": "arn",
+     "setter": "arn",
+     "set": "set_arn",
+     "ctor": null,
+     "takes": "impl Into<String>",
+     "takes_code": "impl std::convert::Into<String>",
+     "params": 1,
+     "doc": "Set the KMS key ARN that wraps every branch key. Required.",
+     "set_takes": "Option<String>",
+     "set_takes_code": "Option<String>",
+     "span": {
+      "file": "mpl/src/key_store/config.rs",
+      "line": 147,
+      "end": 150
+     },
+     "set_span": {
+      "file": "mpl/src/key_store/config.rs",
+      "line": 154,
+      "end": 157
+     }
+    }
+   ],
+   "values": [],
+   "span": {
+    "file": "mpl/src/key_store/config.rs",
+    "line": 119,
+    "end": 121
+   }
+  },
+  {
+   "lib": "mpl",
+   "id": "kms-mr-key-arn",
+   "type": "KmsMrKeyArn",
+   "group": "Structures",
+   "name": "KMS mr key arn",
+   "path": "aws_crypto_mpl::key_store::types::KmsMrKeyArn",
+   "start": "aws_crypto_mpl::key_store::types::KmsMrKeyArn::builder()",
+   "strip": "aws_crypto_mpl::key_store::types::KmsMrKeyArn",
+   "shown": "KmsMrKeyArn::builder()",
+   "options": [
+    {
+     "name": "arn",
+     "setter": "arn",
+     "set": "set_arn",
+     "ctor": null,
+     "takes": "impl Into<String>",
+     "takes_code": "impl std::convert::Into<String>",
+     "params": 1,
+     "doc": "Set the KMS key ARN that wraps every branch key. Required.",
+     "set_takes": "Option<String>",
+     "set_takes_code": "Option<String>",
+     "span": {
+      "file": "mpl/src/key_store/config.rs",
+      "line": 212,
+      "end": 215
+     },
+     "set_span": {
+      "file": "mpl/src/key_store/config.rs",
+      "line": 219,
+      "end": 222
+     }
+    }
+   ],
+   "values": [],
+   "span": {
+    "file": "mpl/src/key_store/config.rs",
+    "line": 183,
+    "end": 185
+   }
+  },
+  {
+   "lib": "mpl",
+   "id": "mr-discovery",
+   "type": "MrDiscovery",
+   "group": "Structures",
+   "name": "Mr discovery",
+   "path": "aws_crypto_mpl::key_store::types::MrDiscovery",
+   "start": "aws_crypto_mpl::key_store::types::MrDiscovery::builder()",
+   "strip": "aws_crypto_mpl::key_store::types::MrDiscovery",
+   "shown": "MrDiscovery::builder()",
+   "options": [
+    {
+     "name": "region",
+     "setter": "region",
+     "set": "set_region",
+     "ctor": null,
+     "takes": "impl Into<String>",
+     "takes_code": "impl std::convert::Into<String>",
+     "params": 1,
+     "doc": "Set the region any discovered MRK ARN is rewritten to. Required.",
+     "set_takes": "Option<String>",
+     "set_takes_code": "Option<String>",
+     "span": {
+      "file": "mpl/src/key_store/config.rs",
+      "line": 303,
+      "end": 306
+     },
+     "set_span": {
+      "file": "mpl/src/key_store/config.rs",
+      "line": 310,
+      "end": 313
+     }
+    }
+   ],
+   "values": [],
+   "span": {
+    "file": "mpl/src/key_store/config.rs",
+    "line": 275,
+    "end": 277
+   }
+  },
+  {
+   "lib": "mpl",
+   "id": "plaintext-data-key",
+   "type": "PlaintextDataKey",
+   "group": "Structures",
+   "name": "Plaintext data key",
+   "path": "aws_crypto_mpl::types::PlaintextDataKey",
+   "start": "aws_crypto_mpl::types::PlaintextDataKey",
+   "strip": "aws_crypto_mpl::types::PlaintextDataKey",
+   "shown": "PlaintextDataKey",
+   "options": [
+    {
+     "name": "new",
+     "setter": null,
+     "set": null,
+     "ctor": "new",
+     "takes": "Vec<u8>",
+     "takes_code": "Vec<u8>",
+     "params": 1,
+     "doc": "Wrap `bytes`.",
+     "span": {
+      "file": "mpl/src/structures/algorithm_suite.rs",
+      "line": 517,
+      "end": 519
+     }
+    },
+    {
+     "name": "from",
+     "setter": null,
+     "set": null,
+     "ctor": "from",
+     "takes": "Vec<u8>",
+     "takes_code": "Vec<u8>",
+     "params": 1,
+     "doc": "",
+     "overloads": [
+      "Vec<u8>"
+     ]
+    }
+   ],
+   "values": [],
+   "span": {
+    "file": "mpl/src/structures/algorithm_suite.rs",
+    "line": 506,
+    "end": 506
+   }
+  },
+  {
+   "lib": "mpl",
+   "id": "verification-key",
+   "type": "VerificationKey",
+   "group": "Structures",
+   "name": "Verification key",
+   "path": "aws_crypto_mpl::types::VerificationKey",
+   "start": "aws_crypto_mpl::types::VerificationKey",
+   "strip": "aws_crypto_mpl::types::VerificationKey",
+   "shown": "VerificationKey",
+   "options": [
+    {
+     "name": "new",
+     "setter": null,
+     "set": null,
+     "ctor": "new",
+     "takes": "Vec<u8>",
+     "takes_code": "Vec<u8>",
+     "params": 1,
+     "doc": "Wrap `bytes`.",
+     "span": {
+      "file": "mpl/src/structures/algorithm_suite.rs",
+      "line": 631,
+      "end": 633
+     }
+    },
+    {
+     "name": "from",
+     "setter": null,
+     "set": null,
+     "ctor": "from",
+     "takes": "Vec<u8>",
+     "takes_code": "Vec<u8>",
+     "params": 1,
+     "doc": "",
+     "overloads": [
+      "Vec<u8>"
+     ]
+    }
+   ],
+   "values": [],
+   "span": {
+    "file": "mpl/src/structures/algorithm_suite.rs",
+    "line": 620,
+    "end": 620
+   }
+  },
+  {
+   "lib": "mpl",
+   "id": "symmetric-signing-key",
+   "type": "SymmetricSigningKey",
+   "group": "Structures",
+   "name": "Symmetric signing key",
+   "path": "aws_crypto_mpl::types::SymmetricSigningKey",
+   "start": "aws_crypto_mpl::types::SymmetricSigningKey",
+   "strip": "aws_crypto_mpl::types::SymmetricSigningKey",
+   "shown": "SymmetricSigningKey",
+   "options": [
+    {
+     "name": "new",
+     "setter": null,
+     "set": null,
+     "ctor": "new",
+     "takes": "Vec<u8>",
+     "takes_code": "Vec<u8>",
+     "params": 1,
+     "doc": "Wrap `bytes`.",
+     "span": {
+      "file": "mpl/src/structures/algorithm_suite.rs",
+      "line": 667,
+      "end": 669
+     }
+    },
+    {
+     "name": "from",
+     "setter": null,
+     "set": null,
+     "ctor": "from",
+     "takes": "Vec<u8>",
+     "takes_code": "Vec<u8>",
+     "params": 1,
+     "doc": "",
+     "overloads": [
+      "Vec<u8>"
+     ]
+    }
+   ],
+   "values": [],
+   "span": {
+    "file": "mpl/src/structures/algorithm_suite.rs",
+    "line": 656,
+    "end": 656
+   }
+  },
+  {
+   "lib": "mpl",
+   "id": "encryption-algorithm",
+   "type": "EncryptionAlgorithm",
+   "group": "Structures",
+   "name": "Encryption algorithm",
+   "path": "aws_crypto_mpl::types::EncryptionAlgorithm",
+   "start": "aws_crypto_mpl::types::EncryptionAlgorithm",
+   "strip": "aws_crypto_mpl::types::EncryptionAlgorithm",
+   "shown": "EncryptionAlgorithm",
+   "options": [],
+   "values": [
+    "Aes"
+   ],
+   "span": {
+    "file": "mpl/src/structures/algorithm_suite.rs",
+    "line": 460,
+    "end": 462
+   }
+  },
+  {
+   "lib": "mpl",
+   "id": "encryption-algorithm-mode",
+   "type": "EncryptionAlgorithmMode",
+   "group": "Structures",
+   "name": "Encryption algorithm mode",
+   "path": "aws_crypto_mpl::types::EncryptionAlgorithmMode",
+   "start": "aws_crypto_mpl::types::EncryptionAlgorithmMode",
+   "strip": "aws_crypto_mpl::types::EncryptionAlgorithmMode",
+   "shown": "EncryptionAlgorithmMode",
+   "options": [],
+   "values": [
+    "Gcm"
+   ],
+   "span": {
+    "file": "mpl/src/structures/algorithm_suite.rs",
+    "line": 467,
+    "end": 469
+   }
+  },
+  {
+   "lib": "mpl",
+   "id": "key-derivation-algorithm",
+   "type": "KeyDerivationAlgorithm",
+   "group": "Structures",
+   "name": "Key derivation algorithm",
+   "path": "aws_crypto_mpl::types::KeyDerivationAlgorithm",
+   "start": "aws_crypto_mpl::types::KeyDerivationAlgorithm",
+   "strip": "aws_crypto_mpl::types::KeyDerivationAlgorithm",
+   "shown": "KeyDerivationAlgorithm",
+   "options": [],
+   "values": [
+    "IdentityKdf",
+    "HkdfSha256",
+    "HkdfSha384",
+    "HkdfSha512"
+   ],
+   "span": {
+    "file": "mpl/src/structures/algorithm_suite.rs",
+    "line": 474,
+    "end": 480
+   }
+  },
+  {
+   "lib": "mpl",
+   "id": "asymmetric-signature-algorithm",
+   "type": "AsymmetricSignatureAlgorithm",
+   "group": "Structures",
+   "name": "Asymmetric signature algorithm",
+   "path": "aws_crypto_mpl::types::AsymmetricSignatureAlgorithm",
+   "start": "aws_crypto_mpl::types::AsymmetricSignatureAlgorithm",
+   "strip": "aws_crypto_mpl::types::AsymmetricSignatureAlgorithm",
+   "shown": "AsymmetricSignatureAlgorithm",
+   "options": [],
+   "values": [
+    "EcdsaP256",
+    "EcdsaP384"
+   ],
+   "span": {
+    "file": "mpl/src/structures/algorithm_suite.rs",
+    "line": 485,
+    "end": 490
+   }
+  },
+  {
+   "lib": "mpl",
+   "id": "symmetric-signature-algorithm",
+   "type": "SymmetricSignatureAlgorithm",
+   "group": "Structures",
+   "name": "Symmetric signature algorithm",
+   "path": "aws_crypto_mpl::types::SymmetricSignatureAlgorithm",
+   "start": "aws_crypto_mpl::types::SymmetricSignatureAlgorithm",
+   "strip": "aws_crypto_mpl::types::SymmetricSignatureAlgorithm",
+   "shown": "SymmetricSignatureAlgorithm",
+   "options": [],
+   "values": [
+    "HmacSha384"
+   ],
+   "span": {
+    "file": "mpl/src/structures/algorithm_suite.rs",
+    "line": 496,
+    "end": 498
+   }
+  },
+  {
+   "lib": "mpl",
+   "id": "cached-materials",
+   "type": "CachedMaterials",
+   "group": "Structures",
+   "name": "Cached materials",
+   "path": "aws_crypto_mpl::types::CachedMaterials",
+   "start": "aws_crypto_mpl::types::CachedMaterials",
+   "strip": "aws_crypto_mpl::types::CachedMaterials",
+   "shown": "CachedMaterials",
+   "options": [
+    {
+     "name": "Encryption",
+     "setter": null,
+     "set": null,
+     "ctor": "Encryption",
+     "takes": "EncryptionMaterials",
+     "takes_code": "EncryptionMaterials",
+     "params": 1,
+     "doc": ""
+    },
+    {
+     "name": "Decryption",
+     "setter": null,
+     "set": null,
+     "ctor": "Decryption",
+     "takes": "DecryptionMaterials",
+     "takes_code": "DecryptionMaterials",
+     "params": 1,
+     "doc": ""
+    },
+    {
+     "name": "BranchKey",
+     "setter": null,
+     "set": null,
+     "ctor": "BranchKey",
+     "takes": "BranchKeyMaterials",
+     "takes_code": "BranchKeyMaterials",
+     "params": 1,
+     "doc": ""
+    },
+    {
+     "name": "BeaconKey",
+     "setter": null,
+     "set": null,
+     "ctor": "BeaconKey",
+     "takes": "BeaconKeyMaterials",
+     "takes_code": "BeaconKeyMaterials",
+     "params": 1,
+     "doc": ""
+    }
+   ],
+   "values": [],
+   "span": {
+    "file": "mpl/src/cmc/entry.rs",
+    "line": 24,
+    "end": 33
+   }
+  },
+  {
+   "lib": "mpl",
+   "id": "usage-metadata",
+   "type": "UsageMetadata",
+   "group": "Structures",
+   "name": "Usage metadata",
+   "path": "aws_crypto_mpl::types::UsageMetadata",
+   "start": "aws_crypto_mpl::types::UsageMetadata::builder()",
+   "strip": "aws_crypto_mpl::types::UsageMetadata",
+   "shown": "UsageMetadata::builder()",
+   "options": [
+    {
+     "name": "messages_used",
+     "setter": "messages_used",
+     "set": "set_messages_used",
+     "ctor": null,
+     "takes": "u64",
+     "takes_code": "u64",
+     "params": 1,
+     "doc": "Set the number of messages encrypted. Defaults to 0.",
+     "set_takes": "Option<u64>",
+     "set_takes_code": "Option<u64>",
+     "span": {
+      "file": "mpl/src/cmc/entry.rs",
+      "line": 74,
+      "end": 77
+     },
+     "set_span": {
+      "file": "mpl/src/cmc/entry.rs",
+      "line": 82,
+      "end": 85
+     }
+    },
+    {
+     "name": "bytes_used",
+     "setter": "bytes_used",
+     "set": "set_bytes_used",
+     "ctor": null,
+     "takes": "u64",
+     "takes_code": "u64",
+     "params": 1,
+     "doc": "Set the number of plaintext bytes encrypted. Defaults to 0.",
+     "set_takes": "Option<u64>",
+     "set_takes_code": "Option<u64>",
+     "span": {
+      "file": "mpl/src/cmc/entry.rs",
+      "line": 95,
+      "end": 98
+     },
+     "set_span": {
+      "file": "mpl/src/cmc/entry.rs",
+      "line": 103,
+      "end": 106
+     }
+    }
+   ],
+   "values": [],
+   "span": {
+    "file": "mpl/src/cmc/entry.rs",
+    "line": 39,
+    "end": 42
+   }
+  },
+  {
+   "lib": "mpl",
+   "id": "signing-key",
+   "type": "SigningKey",
+   "group": "Structures",
+   "name": "Signing key",
+   "path": "aws_crypto_mpl::types::SigningKey",
+   "start": "aws_crypto_mpl::types::SigningKey",
+   "strip": "aws_crypto_mpl::types::SigningKey",
+   "shown": "SigningKey",
+   "options": [
+    {
+     "name": "new",
+     "setter": null,
+     "set": null,
+     "ctor": "new",
+     "takes": "Vec<u8>",
+     "takes_code": "Vec<u8>",
+     "params": 1,
+     "doc": "Wrap `bytes`.",
+     "span": {
+      "file": "mpl/src/structures/algorithm_suite.rs",
+      "line": 583,
+      "end": 585
+     }
+    },
+    {
+     "name": "from",
+     "setter": null,
+     "set": null,
+     "ctor": "from",
+     "takes": "Vec<u8>",
+     "takes_code": "Vec<u8>",
+     "params": 1,
+     "doc": "",
+     "overloads": [
+      "Vec<u8>"
+     ]
+    }
+   ],
+   "values": [],
+   "span": {
+    "file": "mpl/src/structures/algorithm_suite.rs",
+    "line": 572,
+    "end": 572
+   }
   }
  ],
  "handles": {
@@ -1145,7 +4135,6 @@
    "path": "aws_crypto_mpl::keyring::SharedKeyring",
    "group": "Keyrings",
    "members": [
-    "aws_crypto_mpl::keyring::AwsKmsKeyring",
     "aws_crypto_mpl::keyring::HierarchicalKeyring",
     "aws_crypto_mpl::keyring::RawAesKeyring"
    ]
@@ -1185,7 +4174,7 @@
     "crate": "aws-crypto-mpl",
     "path": "aws_crypto_mpl::types::AesWrappingAlg",
     "doc": "An AES-GCM wrapping algorithm, with a 12-byte IV and a 16-byte tag.\nThe wrapping key's length must match the algorithm's key size.",
-    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/e77da7789ee19d516e44d4b4b389942290b7a0b2/mpl/src/structures/aes_wrapping_alg.rs#L12",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/structures/aes_wrapping_alg.rs#L12",
     "variants": [
      "AlgAes128GcmIv12Tag16",
      "AlgAes192GcmIv12Tag16",
@@ -1193,12 +4182,60 @@
     ]
    }
   ],
-  "AwsKmsKeyring": [
+  "AlgorithmSuiteId": [
    {
     "crate": "aws-crypto-mpl",
-    "path": "aws_crypto_mpl::keyring::AwsKmsKeyring",
-    "doc": "A keyring that protects each data key with one AWS KMS key.\n\nOn encrypt, it calls AWS KMS `GenerateDataKey`,\nor `Encrypt` when the materials already have a data key.\nOn decrypt, it tries only the encrypted data keys that this KMS key wrote.\nDecrypting needs a key ARN: a keyring built with a key ID or an alias fails on decrypt.\n\n```no_run\nuse aws_crypto_mpl::keyring::AwsKmsKeyring;\n\n# async fn example() -> Result<(), aws_crypto_mpl::Error> {\nlet sdk_config = aws_crypto_mpl::aws_config::load_defaults(aws_crypto_mpl::aws_config::BehaviorVersion::latest()).await;\nlet keyring = AwsKmsKeyring::builder()\n    .kms_key_id(\"arn:aws:kms:us-west-2:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab\")\n    .kms_client(aws_crypto_mpl::aws_sdk_kms::Client::new(&sdk_config))\n    .build()\n    .await?;\n# Ok(())\n# }\n```",
-    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/e77da7789ee19d516e44d4b4b389942290b7a0b2/mpl/src/aws_kms/aws_kms_keyring.rs#L112",
+    "path": "aws_crypto_mpl::types::AlgorithmSuiteId",
+    "doc": "Union Algorithm Suite enum across all supported formats.\n\nEach variant tags a format and carries that format's Algorithm Suite ENUM.\nFor example, `ESDK.ALG_AES_256_GCM_IV12_TAG16_NO_KDF` becomes\n`AlgorithmSuiteId::Esdk(EsdkAlgorithmSuiteId::AlgAes256GcmIv12Tag16NoKdf)`.\nOnly the ESDK format is implemented.",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/structures/algorithm_suite.rs#L25",
+    "variants": []
+   }
+  ],
+  "AsymmetricSignatureAlgorithm": [
+   {
+    "crate": "aws-crypto-mpl",
+    "path": "aws_crypto_mpl::types::AsymmetricSignatureAlgorithm",
+    "doc": "Asymmetric signature algorithm.",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/structures/algorithm_suite.rs#L485",
+    "variants": [
+     "EcdsaP256",
+     "EcdsaP384"
+    ]
+   }
+  ],
+  "BeaconKeyMaterials": [
+   {
+    "crate": "aws-crypto-mpl",
+    "path": "aws_crypto_mpl::types::BeaconKeyMaterials",
+    "doc": "Materials used in structured encryption containing HMAC keys derived from a beacon key.\n\nConstruct with [`BeaconKeyMaterials::builder`].",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/structures/beacon_key_materials.rs#L18",
+    "variants": []
+   }
+  ],
+  "BranchKeyMaterials": [
+   {
+    "crate": "aws-crypto-mpl",
+    "path": "aws_crypto_mpl::types::BranchKeyMaterials",
+    "doc": "Materials for establishing a key hierarchy to reuse a data key that wraps other data keys.\n\nConstruct with [`BranchKeyMaterials::builder`].",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/structures/branch_key_materials.rs#L16",
+    "variants": []
+   }
+  ],
+  "CacheEntry": [
+   {
+    "crate": "aws-crypto-mpl",
+    "path": "aws_crypto_mpl::types::CacheEntry",
+    "doc": "A single entry in a Cryptographic Materials Cache.\n\nA CMC stores one `CacheEntry` per cache identifier.\nIts fields are the state the CMC spec's `#cache-entry` section lists.\n\nCloning is cheap and the clone shares state with the original,\nincluding the usage counters.",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/cmc/entry.rs#L136",
+    "variants": []
+   }
+  ],
+  "CachedMaterials": [
+   {
+    "crate": "aws-crypto-mpl",
+    "path": "aws_crypto_mpl::types::CachedMaterials",
+    "doc": "The cryptographic materials kept in a single CMC entry.\n\nPer the CMC spec's `#materials` section, a cache entry may carry one of\nfour material kinds: encryption, decryption, branch-key, or beacon-key\nmaterials. The variant tracks which kind of materials this entry holds.",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/cmc/entry.rs#L24",
     "variants": []
    }
   ],
@@ -1207,7 +4244,70 @@
     "crate": "aws-esdk",
     "path": "aws_esdk::client::Client",
     "doc": "The AWS Encryption SDK client.\nApplies one [`Config`] to every operation.\nBuild with [`Client::builder`], or from a [`Config`] with [`Client::from_conf`].\n\nEach operation method returns a fluent builder that takes `commitment_policy`\nand `max_encrypted_data_keys` from the client.\nSet the rest on the builder and finish with `send`.\n\n# Example\n\n```no_run\n# use aws_esdk::{types::CommitmentPolicy, types::EncryptionContext, keyring::SharedKeyring};\n# async fn example(plaintext: &[u8], ec: EncryptionContext, keyring: SharedKeyring) -> Result<(), aws_esdk::Error> {\nlet esdk = aws_esdk::Client::builder()\n    .commitment_policy(CommitmentPolicy::RequireEncryptRequireDecrypt)\n    .build()?;\nlet output = esdk\n    .encrypt()\n    .plaintext(plaintext)\n    .set_encryption_context(Some(ec))\n    .keyring(keyring)\n    .send()\n    .await?;\n# Ok(())\n# }\n```",
-    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/e77da7789ee19d516e44d4b4b389942290b7a0b2/esdk/src/client.rs#L54",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/esdk/src/client.rs#L54",
+    "variants": []
+   }
+  ],
+  "CommitmentPolicy": [
+   {
+    "crate": "aws-crypto-mpl",
+    "path": "aws_crypto_mpl::types::CommitmentPolicy",
+    "doc": "Union Commitment Policy ENUM across all supported formats. Each variant\ntags a format and carries that format's Format Commitment Policy ENUM,\nmatching the spec's `Format.FormatENUM` notation. For example,\n`ESDK.FORBID_ENCRYPT_ALLOW_DECRYPT` becomes\n`CommitmentPolicy::Esdk(EsdkCommitmentPolicy::ForbidEncryptAllowDecrypt)`.",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/structures/commitment_policy.rs#L19",
+    "variants": []
+   }
+  ],
+  "CreateKeyInput": [
+   {
+    "crate": "aws-crypto-mpl",
+    "path": "aws_crypto_mpl::key_store::operation::create_key::CreateKeyInput",
+    "doc": "Input for [`KeyStore::create_key`](super::KeyStore::create_key).",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/key_store/shapes.rs#L331",
+    "variants": []
+   }
+  ],
+  "CreateKeyOutput": [
+   {
+    "crate": "aws-crypto-mpl",
+    "path": "aws_crypto_mpl::key_store::operation::create_key::CreateKeyOutput",
+    "doc": "Output of [`KeyStore::create_key`](super::KeyStore::create_key).",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/key_store/shapes.rs#L430",
+    "variants": []
+   }
+  ],
+  "CreateKeyStoreOutput": [
+   {
+    "crate": "aws-crypto-mpl",
+    "path": "aws_crypto_mpl::key_store::operation::create_key_store::CreateKeyStoreOutput",
+    "doc": "Output of [`KeyStore::create_key_store`](super::KeyStore::create_key_store).",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/key_store/shapes.rs#L263",
+    "variants": []
+   }
+  ],
+  "DecryptMaterialsInput": [
+   {
+    "crate": "aws-crypto-mpl",
+    "path": "aws_crypto_mpl::cmm::DecryptMaterialsInput",
+    "doc": "Input for [`Cmm::decrypt_materials`](super::Cmm::decrypt_materials).",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/cmm/types.rs#L295",
+    "variants": []
+   }
+  ],
+  "DecryptMaterialsOutput": [
+   {
+    "crate": "aws-crypto-mpl",
+    "path": "aws_crypto_mpl::cmm::DecryptMaterialsOutput",
+    "doc": "Output of [`Cmm::decrypt_materials`](super::Cmm::decrypt_materials).",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/cmm/types.rs#L501",
+    "variants": []
+   }
+  ],
+  "DecryptionMaterials": [
+   {
+    "crate": "aws-crypto-mpl",
+    "path": "aws_crypto_mpl::types::DecryptionMaterials",
+    "doc": "Materials needed for decryption.",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/structures/decryption_materials.rs#L20",
     "variants": []
    }
   ],
@@ -1216,7 +4316,7 @@
     "crate": "aws-crypto-mpl",
     "path": "aws_crypto_mpl::cmc::DefaultCmc",
     "doc": "The default Cryptographic Materials Cache.\n\nA [`StormTrackingCmc`] with the defaults documented on [`StormTrackingCmcBuilder`](super::StormTrackingCmcBuilder),\nexcept for the entry capacity, which you set.\nConstruct with [`DefaultCmc::builder`].\n\nA clone refers to the same cache, not a copy of it.",
-    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/e77da7789ee19d516e44d4b4b389942290b7a0b2/mpl/src/cmc/default.rs#L26",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/cmc/default.rs#L26",
     "variants": []
    }
   ],
@@ -1225,7 +4325,25 @@
     "crate": "aws-crypto-mpl",
     "path": "aws_crypto_mpl::cmm::DefaultCmm",
     "doc": "Concrete CMM that uses a single keyring and resolves an algorithm suite\nfrom each input's commitment policy.\n\nOn `get_encryption_materials` the default CMM:\n- Resolves the algorithm suite from the request (or, if absent, from the\n  commitment policy's default).\n- For signing suites: generates an ECDSA key pair via `aws-mpl-primitives`, attaches\n  the private signing key to the materials, and inserts the\n  base64-encoded SEC1-compressed public key into a copy of the input's\n  encryption context under the reserved `aws-crypto-public-key` key.\n- Calls the wrapped keyring's `on_encrypt` to populate the plaintext data\n  key and encrypted data keys.\n\nOn `decrypt_materials` the default CMM:\n- Validates the algorithm suite against the input's commitment policy.\n- Merges the input's encryption context with its Reproduced\n  Encryption Context: shared keys must agree, and pairs present only in\n  the reproduced context are appended and reported as Required Encryption\n  Context Keys. See `merge_reproduced_encryption_context`.\n- For signing suites: extracts and base64-decodes the verification key\n  from the merged encryption context.\n- For non-signing suites: rejects requests whose merged encryption\n  context contains the reserved `aws-crypto-public-key`.\n- Calls the wrapped keyring's `on_decrypt` to populate the plaintext data\n  key.",
-    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/e77da7789ee19d516e44d4b4b389942290b7a0b2/mpl/src/cmm/default_cmm.rs#L60",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/cmm/default_cmm.rs#L60",
+    "variants": []
+   }
+  ],
+  "DeleteCacheEntryInput": [
+   {
+    "crate": "aws-crypto-mpl",
+    "path": "aws_crypto_mpl::cmc::DeleteCacheEntryInput",
+    "doc": "Input for [`Cmc::delete_cache_entry`](super::Cmc::delete_cache_entry).",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/cmc/operation.rs#L269",
+    "variants": []
+   }
+  ],
+  "Discovery": [
+   {
+    "crate": "aws-crypto-mpl",
+    "path": "aws_crypto_mpl::key_store::types::Discovery",
+    "doc": "Settings for [`KmsConfiguration::Discovery`].",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/key_store/config.rs#L18",
     "variants": []
    }
   ],
@@ -1234,8 +4352,39 @@
     "crate": "aws-crypto-mpl",
     "path": "aws_crypto_mpl::key_store::DynamoDbKeyStore",
     "doc": "A key store backed by AWS KMS and Amazon DynamoDB.\n\nEach key store operation is a method that returns a fluent builder: set the input, then call `send`.\nPass it anywhere a key store is accepted.\n\nCloning is cheap: clones share one key store.",
-    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/e77da7789ee19d516e44d4b4b389942290b7a0b2/mpl/src/key_store/branch_key_store.rs#L65",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/key_store/branch_key_store.rs#L65",
     "variants": []
+   }
+  ],
+  "EncryptedDataKey": [
+   {
+    "crate": "aws-crypto-mpl",
+    "path": "aws_crypto_mpl::types::EncryptedDataKey",
+    "doc": "An encrypted data key comprised of provider ID, provider info, and ciphertext.\n\nConstruct with [`EncryptedDataKey::builder`].",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/structures/encrypted_data_key.rs#L14",
+    "variants": []
+   }
+  ],
+  "EncryptionAlgorithm": [
+   {
+    "crate": "aws-crypto-mpl",
+    "path": "aws_crypto_mpl::types::EncryptionAlgorithm",
+    "doc": "Block cipher encryption algorithm. Always AES for every ESDK suite.",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/structures/algorithm_suite.rs#L460",
+    "variants": [
+     "Aes"
+    ]
+   }
+  ],
+  "EncryptionAlgorithmMode": [
+   {
+    "crate": "aws-crypto-mpl",
+    "path": "aws_crypto_mpl::types::EncryptionAlgorithmMode",
+    "doc": "Block cipher mode of operation.",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/structures/algorithm_suite.rs#L467",
+    "variants": [
+     "Gcm"
+    ]
    }
   ],
   "EncryptionContext": [
@@ -1243,7 +4392,16 @@
     "crate": "aws-crypto-mpl",
     "path": "aws_crypto_mpl::types::EncryptionContext",
     "doc": "A key-value mapping of arbitrary, non-secret, UTF-8 encoded strings used as AAD.\n\nIteration and [`to_bytes`](Self::to_bytes) visit keys in ascending UTF-8 byte order,\nthe order the message format requires.",
-    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/e77da7789ee19d516e44d4b4b389942290b7a0b2/mpl/src/structures/encryption_context.rs#L16",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/structures/encryption_context.rs#L16",
+    "variants": []
+   }
+  ],
+  "EncryptionMaterials": [
+   {
+    "crate": "aws-crypto-mpl",
+    "path": "aws_crypto_mpl::types::EncryptionMaterials",
+    "doc": "Materials needed for encryption.",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/structures/encryption_materials.rs#L21",
     "variants": []
    }
   ],
@@ -1252,7 +4410,7 @@
     "crate": "aws-crypto-mpl",
     "path": "aws_crypto_mpl::types::EsdkAlgorithmSuiteId",
     "doc": "ESDK Format Algorithm Suite ENUM.\nIts variants correspond 1:1 to the ESDK rows of the Supported Algorithm Suites table.\n\nConstruct an `AlgorithmSuite` from a variant via [`Self::specification`].",
-    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/e77da7789ee19d516e44d4b4b389942290b7a0b2/mpl/src/structures/algorithm_suite.rs#L69",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/structures/algorithm_suite.rs#L69",
     "variants": [
      "AlgAes128GcmIv12Tag16NoKdf",
      "AlgAes192GcmIv12Tag16NoKdf",
@@ -1273,7 +4431,7 @@
     "crate": "aws-crypto-mpl",
     "path": "aws_crypto_mpl::types::EsdkCommitmentPolicy",
     "doc": "ESDK Format Commitment Policy ENUM. Its variants correspond 1:1 to the\nrows of the ESDK Commitment Policy ENUM table in `commitment-policy.md`.",
-    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/e77da7789ee19d516e44d4b4b389942290b7a0b2/mpl/src/structures/commitment_policy.rs#L28",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/structures/commitment_policy.rs#L28",
     "variants": [
      "ForbidEncryptAllowDecrypt",
      "RequireEncryptAllowDecrypt",
@@ -1281,12 +4439,129 @@
     ]
    }
   ],
+  "GetActiveBranchKeyInput": [
+   {
+    "crate": "aws-crypto-mpl",
+    "path": "aws_crypto_mpl::key_store::operation::get_active_branch_key::GetActiveBranchKeyInput",
+    "doc": "Input for [`KeyStore::get_active_branch_key`](super::KeyStore::get_active_branch_key).",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/key_store/shapes.rs#L588",
+    "variants": []
+   }
+  ],
+  "GetActiveBranchKeyOutput": [
+   {
+    "crate": "aws-crypto-mpl",
+    "path": "aws_crypto_mpl::key_store::operation::get_active_branch_key::GetActiveBranchKeyOutput",
+    "doc": "Output of [`KeyStore::get_active_branch_key`](super::KeyStore::get_active_branch_key).",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/key_store/shapes.rs#L650",
+    "variants": []
+   }
+  ],
+  "GetBeaconKeyInput": [
+   {
+    "crate": "aws-crypto-mpl",
+    "path": "aws_crypto_mpl::key_store::operation::get_beacon_key::GetBeaconKeyInput",
+    "doc": "Input for [`KeyStore::get_beacon_key`](super::KeyStore::get_beacon_key).",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/key_store/shapes.rs#L891",
+    "variants": []
+   }
+  ],
+  "GetBeaconKeyOutput": [
+   {
+    "crate": "aws-crypto-mpl",
+    "path": "aws_crypto_mpl::key_store::operation::get_beacon_key::GetBeaconKeyOutput",
+    "doc": "Output of [`KeyStore::get_beacon_key`](super::KeyStore::get_beacon_key).",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/key_store/shapes.rs#L953",
+    "variants": []
+   }
+  ],
+  "GetBranchKeyIdInput": [
+   {
+    "crate": "aws-crypto-mpl",
+    "path": "aws_crypto_mpl::keyring::GetBranchKeyIdInput",
+    "doc": "Input for [`BranchKeyIdSupplier::get_branch_key_id`].",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/aws_kms/hierarchical_keyring.rs#L35",
+    "variants": []
+   }
+  ],
+  "GetBranchKeyIdOutput": [
+   {
+    "crate": "aws-crypto-mpl",
+    "path": "aws_crypto_mpl::keyring::GetBranchKeyIdOutput",
+    "doc": "Output of [`BranchKeyIdSupplier::get_branch_key_id`].",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/aws_kms/hierarchical_keyring.rs#L101",
+    "variants": []
+   }
+  ],
+  "GetBranchKeyVersionInput": [
+   {
+    "crate": "aws-crypto-mpl",
+    "path": "aws_crypto_mpl::key_store::operation::get_branch_key_version::GetBranchKeyVersionInput",
+    "doc": "Input for [`KeyStore::get_branch_key_version`](super::KeyStore::get_branch_key_version).",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/key_store/shapes.rs#L724",
+    "variants": []
+   }
+  ],
+  "GetBranchKeyVersionOutput": [
+   {
+    "crate": "aws-crypto-mpl",
+    "path": "aws_crypto_mpl::key_store::operation::get_branch_key_version::GetBranchKeyVersionOutput",
+    "doc": "Output of [`KeyStore::get_branch_key_version`](super::KeyStore::get_branch_key_version).",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/key_store/shapes.rs#L817",
+    "variants": []
+   }
+  ],
+  "GetCacheEntryInput": [
+   {
+    "crate": "aws-crypto-mpl",
+    "path": "aws_crypto_mpl::cmc::GetCacheEntryInput",
+    "doc": "Input for [`Cmc::get_cache_entry`](super::Cmc::get_cache_entry).",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/cmc/operation.rs#L138",
+    "variants": []
+   }
+  ],
+  "GetCacheEntryOutput": [
+   {
+    "crate": "aws-crypto-mpl",
+    "path": "aws_crypto_mpl::cmc::GetCacheEntryOutput",
+    "doc": "Output of [`Cmc::get_cache_entry`](super::Cmc::get_cache_entry).",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/cmc/operation.rs#L205",
+    "variants": []
+   }
+  ],
+  "GetEncryptionMaterialsInput": [
+   {
+    "crate": "aws-crypto-mpl",
+    "path": "aws_crypto_mpl::cmm::GetEncryptionMaterialsInput",
+    "doc": "Input for [`Cmm::get_encryption_materials`](super::Cmm::get_encryption_materials).",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/cmm/types.rs#L18",
+    "variants": []
+   }
+  ],
+  "GetEncryptionMaterialsOutput": [
+   {
+    "crate": "aws-crypto-mpl",
+    "path": "aws_crypto_mpl::cmm::GetEncryptionMaterialsOutput",
+    "doc": "Output of [`Cmm::get_encryption_materials`](super::Cmm::get_encryption_materials).",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/cmm/types.rs#L221",
+    "variants": []
+   }
+  ],
+  "GetKeyStoreInfoOutput": [
+   {
+    "crate": "aws-crypto-mpl",
+    "path": "aws_crypto_mpl::key_store::operation::get_key_store_info::GetKeyStoreInfoOutput",
+    "doc": "Output of [`KeyStore::get_key_store_info`](super::KeyStore::get_key_store_info).",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/key_store/shapes.rs#L42",
+    "variants": []
+   }
+  ],
   "HierarchicalKeyring": [
    {
     "crate": "aws-crypto-mpl",
     "path": "aws_crypto_mpl::keyring::HierarchicalKeyring",
     "doc": "AWS KMS Hierarchical Keyring.\n\nConstruct with [`HierarchicalKeyring::builder`].",
-    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/e77da7789ee19d516e44d4b4b389942290b7a0b2/mpl/src/aws_kms/hierarchical_keyring.rs#L270",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/aws_kms/hierarchical_keyring.rs#L270",
     "variants": []
    }
   ],
@@ -1295,8 +4570,22 @@
     "crate": "aws-crypto-mpl",
     "path": "aws_crypto_mpl::shared::IntoShared",
     "doc": "Converts a component into its shared handle.\n\nA value that is already the handle is returned as-is, not wrapped again.",
-    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/e77da7789ee19d516e44d4b4b389942290b7a0b2/mpl/src/shared.rs#L48",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/shared.rs#L48",
     "variants": []
+   }
+  ],
+  "KeyDerivationAlgorithm": [
+   {
+    "crate": "aws-crypto-mpl",
+    "path": "aws_crypto_mpl::types::KeyDerivationAlgorithm",
+    "doc": "Key derivation algorithm.",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/structures/algorithm_suite.rs#L474",
+    "variants": [
+     "IdentityKdf",
+     "HkdfSha256",
+     "HkdfSha384",
+     "HkdfSha512"
+    ]
    }
   ],
   "KmsConfiguration": [
@@ -1304,7 +4593,25 @@
     "crate": "aws-crypto-mpl",
     "path": "aws_crypto_mpl::key_store::types::KmsConfiguration",
     "doc": "The KMS key configuration for a key store.",
-    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/e77da7789ee19d516e44d4b4b389942290b7a0b2/mpl/src/key_store/config.rs#L12",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/key_store/config.rs#L12",
+    "variants": []
+   }
+  ],
+  "KmsKeyArn": [
+   {
+    "crate": "aws-crypto-mpl",
+    "path": "aws_crypto_mpl::key_store::types::KmsKeyArn",
+    "doc": "Settings for [`KmsConfiguration::KmsKeyArn`].\n\n[`KmsConfiguration::kms_key_arn`] builds the whole configuration in one call.",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/key_store/config.rs#L119",
+    "variants": []
+   }
+  ],
+  "KmsMrKeyArn": [
+   {
+    "crate": "aws-crypto-mpl",
+    "path": "aws_crypto_mpl::key_store::types::KmsMrKeyArn",
+    "doc": "Settings for [`KmsConfiguration::KmsMrKeyArn`].\n\n[`KmsConfiguration::kms_mr_key_arn`] builds the whole configuration in one call.",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/key_store/config.rs#L183",
     "variants": []
    }
   ],
@@ -1313,7 +4620,70 @@
     "crate": "aws-crypto-mpl",
     "path": "aws_crypto_mpl::cmc::LocalCmc",
     "doc": "Concrete in-memory LRU Cryptographic Materials Cache.\n\n`LocalCmc` is parameterised by an `entry_capacity` (caller-supplied\nupper bound on the number of stored entries) and an\n`entry_pruning_tail_size` (number of least-recently-used entries the\ncache scans for TTL-expired evictees during pruning). It implements the\nabstract [`Cmc`] trait so callers can plug it into a caching CMM.",
-    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/e77da7789ee19d516e44d4b4b389942290b7a0b2/mpl/src/cmc/local.rs#L37",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/cmc/local.rs#L37",
+    "variants": []
+   }
+  ],
+  "MrDiscovery": [
+   {
+    "crate": "aws-crypto-mpl",
+    "path": "aws_crypto_mpl::key_store::types::MrDiscovery",
+    "doc": "Settings for [`KmsConfiguration::MrDiscovery`].",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/key_store/config.rs#L21",
+    "variants": []
+   }
+  ],
+  "OnDecryptInput": [
+   {
+    "crate": "aws-crypto-mpl",
+    "path": "aws_crypto_mpl::keyring::OnDecryptInput",
+    "doc": "Input for [`Keyring::on_decrypt`](super::Keyring::on_decrypt).",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/keyring/types.rs#L149",
+    "variants": []
+   }
+  ],
+  "OnDecryptOutput": [
+   {
+    "crate": "aws-crypto-mpl",
+    "path": "aws_crypto_mpl::keyring::OnDecryptOutput",
+    "doc": "Output of [`Keyring::on_decrypt`](super::Keyring::on_decrypt).",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/keyring/types.rs#L261",
+    "variants": []
+   }
+  ],
+  "OnEncryptInput": [
+   {
+    "crate": "aws-crypto-mpl",
+    "path": "aws_crypto_mpl::keyring::OnEncryptInput",
+    "doc": "Input for [`Keyring::on_encrypt`](super::Keyring::on_encrypt).",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/keyring/types.rs#L13",
+    "variants": []
+   }
+  ],
+  "OnEncryptOutput": [
+   {
+    "crate": "aws-crypto-mpl",
+    "path": "aws_crypto_mpl::keyring::OnEncryptOutput",
+    "doc": "Output of [`Keyring::on_encrypt`](super::Keyring::on_encrypt).",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/keyring/types.rs#L81",
+    "variants": []
+   }
+  ],
+  "PlaintextDataKey": [
+   {
+    "crate": "aws-crypto-mpl",
+    "path": "aws_crypto_mpl::types::PlaintextDataKey",
+    "doc": "Plaintext data key (secret).",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/structures/algorithm_suite.rs#L506",
+    "variants": []
+   }
+  ],
+  "PutCacheEntryInput": [
+   {
+    "crate": "aws-crypto-mpl",
+    "path": "aws_crypto_mpl::cmc::PutCacheEntryInput",
+    "doc": "Input for [`Cmc::put_cache_entry`](super::Cmc::put_cache_entry).",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/cmc/operation.rs#L14",
     "variants": []
    }
   ],
@@ -1322,7 +4692,16 @@
     "crate": "aws-crypto-mpl",
     "path": "aws_crypto_mpl::keyring::RawAesKeyring",
     "doc": "A keyring that wraps and unwraps data keys with a local AES-GCM wrapping key.\n\nConstruct with [`RawAesKeyring::builder`].\nThe keyring uses the serialized encryption context as AES-GCM additional authenticated data.",
-    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/e77da7789ee19d516e44d4b4b389942290b7a0b2/mpl/src/keyring/raw_aes_keyring.rs#L59",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/keyring/raw_aes_keyring.rs#L59",
+    "variants": []
+   }
+  ],
+  "RequiredEncryptionContextKeys": [
+   {
+    "crate": "aws-crypto-mpl",
+    "path": "aws_crypto_mpl::types::RequiredEncryptionContextKeys",
+    "doc": "Encryption context keys that are left out of the message\nand must be supplied again on decrypt.\n\nEach key appears once. Iteration visits keys in ascending UTF-8 byte order,\nthe same order as [`EncryptionContext`](crate::structures::EncryptionContext).\n\nBuild it from a list or a set:\n\n```\n# use aws_crypto_mpl::types::RequiredEncryptionContextKeys;\n# use std::collections::BTreeSet;\nlet from_vec = RequiredEncryptionContextKeys::from(vec![\"a\".to_string()]);\nlet from_set = RequiredEncryptionContextKeys::from(BTreeSet::from([\"a\".to_string()]));\nlet from_array = RequiredEncryptionContextKeys::from([\"a\"]);\nassert_eq!(from_vec, from_set);\nassert_eq!(from_set, from_array);\n```",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/structures/required_encryption_context_keys.rs#L26",
     "variants": []
    }
   ],
@@ -1331,7 +4710,7 @@
     "crate": "aws-crypto-mpl",
     "path": "aws_crypto_mpl::keyring::SharedBranchKeyIdSupplier",
     "doc": "A branch key ID supplier whose concrete type is chosen at runtime.\n\nPass it anywhere a branch key ID supplier is accepted.\nCallers that know their branch key ID supplier's type pass it directly and never need this one.\n\nIts operation returns a fluent builder: set the input, then call `send`.",
-    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/e77da7789ee19d516e44d4b4b389942290b7a0b2/mpl/src/aws_kms/hierarchical_keyring.rs#L195",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/aws_kms/hierarchical_keyring.rs#L195",
     "variants": []
    }
   ],
@@ -1340,7 +4719,7 @@
     "crate": "aws-crypto-mpl",
     "path": "aws_crypto_mpl::cmc::SharedCmc",
     "doc": "A cache whose concrete type is chosen at runtime.\n\nPass it anywhere a cache is accepted.\nCallers that know their cache's type pass it directly and never need this one.\n\nEach operation returns a fluent builder: set the input, then call `send`.\n\nA clone of a `SharedCmc` refers to the same cache, not a copy of it.\nGive several keyrings clones of one handle\nand they read and write the same entries.",
-    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/e77da7789ee19d516e44d4b4b389942290b7a0b2/mpl/src/cmc/mod.rs#L93",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/cmc/mod.rs#L93",
     "variants": []
    }
   ],
@@ -1349,7 +4728,7 @@
     "crate": "aws-crypto-mpl",
     "path": "aws_crypto_mpl::cmm::SharedCmm",
     "doc": "A CMM whose concrete type is chosen at runtime.\n\nPass it anywhere a CMM is accepted.\nCallers that know their CMM's type pass it directly and never need this one.\n\nEach operation returns a fluent builder: set the input, then call `send`.",
-    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/e77da7789ee19d516e44d4b4b389942290b7a0b2/mpl/src/cmm/mod.rs#L62",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/cmm/mod.rs#L62",
     "variants": []
    }
   ],
@@ -1358,7 +4737,7 @@
     "crate": "aws-crypto-mpl",
     "path": "aws_crypto_mpl::key_store::SharedKeyStore",
     "doc": "A handle to a key store, with one method per key store operation.\n\nEach method returns a fluent builder: set the input, then call `send`.\n\n```no_run\n# async fn example(key_store: aws_crypto_mpl::key_store::SharedKeyStore) -> Result<(), aws_crypto_mpl::Error> {\nlet materials = key_store\n    .get_active_branch_key()\n    .branch_key_id(\"my-branch-key\")\n    .send()\n    .await?\n    .into_branch_key_materials();\n# Ok(())\n# }\n```\n\nCloning is cheap: clones share one key store.",
-    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/e77da7789ee19d516e44d4b4b389942290b7a0b2/mpl/src/key_store/client_impl.rs#L17",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/key_store/client_impl.rs#L17",
     "variants": []
    }
   ],
@@ -1367,7 +4746,16 @@
     "crate": "aws-crypto-mpl",
     "path": "aws_crypto_mpl::keyring::SharedKeyring",
     "doc": "A keyring whose concrete type is chosen at runtime.\n\nPass it anywhere a keyring is accepted.\nCallers that know their keyring's type pass it directly and never need this one.\n\nEach operation returns a fluent builder: set the input, then call `send`.",
-    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/e77da7789ee19d516e44d4b4b389942290b7a0b2/mpl/src/keyring/mod.rs#L178",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/keyring/mod.rs#L176",
+    "variants": []
+   }
+  ],
+  "SigningKey": [
+   {
+    "crate": "aws-crypto-mpl",
+    "path": "aws_crypto_mpl::types::SigningKey",
+    "doc": "Signing key (secret).",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/structures/algorithm_suite.rs#L572",
     "variants": []
    }
   ],
@@ -1376,7 +4764,63 @@
     "crate": "aws-crypto-mpl",
     "path": "aws_crypto_mpl::cmc::StormTrackingCmc",
     "doc": "Storm-tracking Cryptographic Materials Cache.\n\nWraps a [`LocalCmc`] and adds grace-period / grace-interval storm\nprotection.  See the module-level docs and\n`spec/framework/storm-tracking-cryptographic-materials-cache.md` for the\nfull behavioral specification.",
-    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/e77da7789ee19d516e44d4b4b389942290b7a0b2/mpl/src/cmc/storm_tracking.rs#L77",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/cmc/storm_tracking.rs#L77",
+    "variants": []
+   }
+  ],
+  "SymmetricSignatureAlgorithm": [
+   {
+    "crate": "aws-crypto-mpl",
+    "path": "aws_crypto_mpl::types::SymmetricSignatureAlgorithm",
+    "doc": "Symmetric signature algorithm. No ESDK suite uses one; the variant exists so\n`Option<SymmetricSignatureAlgorithm>` can express \"OPTIONAL\" per spec.",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/structures/algorithm_suite.rs#L496",
+    "variants": [
+     "HmacSha384"
+    ]
+   }
+  ],
+  "SymmetricSigningKey": [
+   {
+    "crate": "aws-crypto-mpl",
+    "path": "aws_crypto_mpl::types::SymmetricSigningKey",
+    "doc": "Symmetric signing key (secret).",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/structures/algorithm_suite.rs#L656",
+    "variants": []
+   }
+  ],
+  "UpdateUsageMetadataInput": [
+   {
+    "crate": "aws-crypto-mpl",
+    "path": "aws_crypto_mpl::cmc::UpdateUsageMetadataInput",
+    "doc": "Input for [`Cmc::update_usage_metadata`](super::Cmc::update_usage_metadata).",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/cmc/operation.rs#L364",
+    "variants": []
+   }
+  ],
+  "UsageMetadata": [
+   {
+    "crate": "aws-crypto-mpl",
+    "path": "aws_crypto_mpl::types::UsageMetadata",
+    "doc": "Per-entry usage metadata. The caching CMM consults these counters when\ndeciding whether the cached materials are still safe to reuse.",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/cmc/entry.rs#L39",
+    "variants": []
+   }
+  ],
+  "VerificationKey": [
+   {
+    "crate": "aws-crypto-mpl",
+    "path": "aws_crypto_mpl::types::VerificationKey",
+    "doc": "Verification key (public, not secret).",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/structures/algorithm_suite.rs#L620",
+    "variants": []
+   }
+  ],
+  "VersionKeyInput": [
+   {
+    "crate": "aws-crypto-mpl",
+    "path": "aws_crypto_mpl::key_store::operation::version_key::VersionKeyInput",
+    "doc": "Input for [`KeyStore::version_key`](super::KeyStore::version_key).",
+    "url": "https://github.com/aws/aws-crypto-tools-rust/blob/ec7657c8569d98760689780bf7d65946dbd2ed7b/mpl/src/key_store/shapes.rs#L498",
     "variants": []
    }
   ]

@@ -304,7 +304,7 @@ function buildCatalog() {
   const apiOf = a => {
     const list = (catalog[a.lib] = catalog[a.lib] || []);
     let entry = list.find(x => x.id === a.id);
-    if (!entry) list.push(entry = { lib: a.lib, id: a.id, name: a.name, group: a.group || "", calls: {}, options: [] });
+    if (!entry) list.push(entry = { lib: a.lib, id: a.id, name: a.name, group: a.group || "", calls: {}, options: [], values: {} });
     return entry;
   };
   const optionOf = (entry, key, name) => {
@@ -318,6 +318,7 @@ function buildCatalog() {
   for (const a of (rust && rust.apis) || []) {
     const entry = apiOf(a);
     entry.calls.rust = a.call;
+    if (a.values && a.values.length) entry.values.rust = a.values;
     for (const o of a.options) {
       Object.assign(optionOf(entry, o.key, o.key.split("|")[2]), { rustKey: o.rust_key, doc: o.doc || "" });
       optionIndex[o.key].option.names.rust = o.name;
@@ -327,6 +328,7 @@ function buildCatalog() {
   for (const a of (java && java.apis) || []) {
     const entry = apiOf(a);
     entry.calls["java-native"] = a.call;
+    if (a.values && a.values.length) entry.values["java-native"] = a.values;
     for (const o of a.options) {
       const opt = optionOf(entry, o.key, o.key.split("|")[2]);
       opt.names["java-native"] = o.name;
@@ -335,6 +337,7 @@ function buildCatalog() {
   }
   for (const a of (others && others.apis) || []) {
     const entry = apiOf(a);
+    Object.assign(entry.values, a.values || {});
     for (const o of a.options) {
       const opt = optionOf(entry, o.key, o.name);
       Object.assign(opt.names, o.names);
@@ -343,7 +346,7 @@ function buildCatalog() {
   }
   const rank = g => (GROUPS.includes(g) ? GROUPS.indexOf(g) : GROUPS.length);
   for (const [l, list] of Object.entries(catalog)) {
-    catalog[l] = list.filter(a => a.options.length).sort((x, y) => rank(x.group) - rank(y.group) || x.name.localeCompare(y.name));
+    catalog[l] = list.filter(a => a.options.length || Object.keys(a.values).length).sort((x, y) => rank(x.group) - rank(y.group) || x.name.localeCompare(y.name));
   }
 }
 
@@ -506,10 +509,20 @@ function hitList(hits) {
 }
 
 // ---------- the main views ----------
+// An enum's values in each language that has it, like AesWrappingAlg's, one row per language.
+function valuesHtml(a) {
+  const langs = Object.entries(a.values || {}).filter(([, v]) => v.length);
+  if (!langs.length) return "";
+  return `<table class="list"><thead><tr><th>Language</th><th>Values</th></tr></thead><tbody>`
+    + langs.map(([l, v]) => `<tr><td>${esc(langName(l))}</td><td>${v.map(x => `<code>${esc(x)}</code>`).join(" · ")}</td></tr>`).join("")
+    + "</tbody></table>";
+}
+
 function mapView() {
   const a = currentApis()[api];
   if (!a) return `<p class="note">No ${lib ? esc(libName(lib)) + " " : ""}data yet.</p>`;
-  if (!a.options.some(o => o.takes[lang])) return `<p class="note">The ${esc(a.name)} isn't in ${esc(langName(lang))} yet.</p>`;
+  const values = valuesHtml(a);
+  if (!a.options.some(o => o.takes[lang])) return values || `<p class="note">The ${esc(a.name)} isn't in ${esc(langName(lang))} yet.</p>`;
   // The options of other languages that this one doesn't offer are named once under the table, and a
   // level column no option has a type in is left out.
   const offered = a.options.filter(o => takesOf(o.key, lang)), missing = a.options.filter(o => !takesOf(o.key, lang));
@@ -524,7 +537,7 @@ function mapView() {
     + `<th title="Public ${esc(langName(lang))} code on GitHub that sets this option">Customers</th></tr></thead><tbody>`;
   for (const [o, cells] of byOption)
     html += "<tr>" + optionCell(o.key, takesOf(o.key, lang)) + levels.map(l => `<td>${cells[l]}</td>`).join("") + `<td>${custCell(o.key, conversions(o.key), { lang }, "")}</td></tr>`;
-  return html + "</tbody></table>"
+  return values + html + "</tbody></table>"
     + (missing.length ? `<p class="note">Not in ${esc(langName(lang))}: ${missing.map(o => `<code>${esc(optionName(o.key, lang))}</code>`).join(" · ")}</p>` : "")
     + (usage ? "" : `<p class="note">Customer counts didn't load.</p>`);
 }
