@@ -1,0 +1,569 @@
+{
+  "component": "aws-kms-discovery-keyring",
+  "name": "AWS KMS discovery keyring",
+  "library": "mpl",
+  "languages": {
+    "java": {
+      "reasons": [
+        {
+          "title": "The call still fails, with a different error",
+          "why": "The tests check that the call fails, not which error it returns.",
+          "mutants": [
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsDiscoveryKeyring_Compile/AwsKmsDiscoveryKeyring.java",
+              "line": 77,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "OnDecrypt_k",
+              "note": "OnDecrypt still fails when it adds the data key to materials that already hold one."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsDiscoveryKeyring_Compile/AwsKmsDiscoveryKeyring.java",
+              "line": 109,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "OnDecrypt_k",
+              "note": "With no EDK to attempt, OnDecrypt still fails, with an empty list of collected errors."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsDiscoveryKeyring_Compile/AwsKmsDiscoveryKeyring.java",
+              "line": 109,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "OnDecrypt_k",
+              "note": "With no EDK to attempt, OnDecrypt still fails, with an empty list of collected errors."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsDiscoveryKeyring_Compile/AwsKmsEncryptedDataKeyFilter.java",
+              "line": 49,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "Invoke",
+              "note": "The UTF-8 decode right after it fails on the same provider info."
+            }
+          ]
+        },
+        {
+          "title": "Same result either way",
+          "why": "The EDK transformer's constructor is empty, so skipping it changes nothing.",
+          "mutants": [
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsDiscoveryKeyring_Compile/AwsKmsDiscoveryKeyring.java",
+              "line": 97,
+              "change": "removed call to AwsKmsDiscoveryKeyring_Compile/AwsKmsEncryptedDataKeyTransformer::__ctor",
+              "method": "OnDecrypt_k"
+            }
+          ]
+        },
+        {
+          "title": "An earlier check already makes sure this passes",
+          "why": "Earlier code, or a Dafny proof, rules out the failure that this check looks for, so breaking the check changes nothing.",
+          "mutants": [
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsDiscoveryKeyring_Compile/AwsKmsDiscoveryKeyring.java",
+              "line": 103,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "OnDecrypt_k",
+              "note": "The filter passes only EDKs whose provider ID, UTF-8 and ARN the transformer accepts."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsDiscoveryKeyring_Compile/AwsKmsDiscoveryKeyring.java",
+              "line": 105,
+              "change": "replaced return value with null for AwsKmsDiscoveryKeyring_Compile/AwsKmsDiscoveryKeyring::OnDecrypt_k",
+              "method": "OnDecrypt_k",
+              "note": "Runs only when the check on line 103 fails."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsDiscoveryKeyring_Compile/AwsKmsEncryptedDataKeyDecryptor.java",
+              "line": 79,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "Invoke",
+              "note": "The materials check at the start of OnDecrypt and the Decrypt reply checks already make sure the data key can be added."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsDiscoveryKeyring_Compile/AwsKmsEncryptedDataKeyDecryptor.java",
+              "line": 81,
+              "change": "replaced return value with null for AwsKmsDiscoveryKeyring_Compile/AwsKmsEncryptedDataKeyDecryptor::Invoke",
+              "method": "Invoke",
+              "note": "Runs only when the check on line 79 fails."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsDiscoveryKeyring_Compile/AwsKmsEncryptedDataKeyFilter.java",
+              "line": 55,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "Invoke",
+              "note": "The check before it already makes sure the provider info is UTF-8, so decoding it can't fail."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsDiscoveryKeyring_Compile/AwsKmsEncryptedDataKeyFilter.java",
+              "line": 57,
+              "change": "replaced return value with null for AwsKmsDiscoveryKeyring_Compile/AwsKmsEncryptedDataKeyFilter::Invoke",
+              "method": "Invoke",
+              "note": "Runs only when the check on line 55 fails."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsDiscoveryKeyring_Compile/AwsKmsEncryptedDataKeyTransformer.java",
+              "line": 47,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "Invoke",
+              "note": "The filter already checked this for each EDK it passed."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsDiscoveryKeyring_Compile/AwsKmsEncryptedDataKeyTransformer.java",
+              "line": 49,
+              "change": "replaced return value with null for AwsKmsDiscoveryKeyring_Compile/AwsKmsEncryptedDataKeyTransformer::Invoke",
+              "method": "Invoke",
+              "note": "Runs only when the check on line 47 fails."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsDiscoveryKeyring_Compile/AwsKmsEncryptedDataKeyTransformer.java",
+              "line": 53,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "Invoke",
+              "note": "The filter already checked this for each EDK it passed."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsDiscoveryKeyring_Compile/AwsKmsEncryptedDataKeyTransformer.java",
+              "line": 55,
+              "change": "replaced return value with null for AwsKmsDiscoveryKeyring_Compile/AwsKmsEncryptedDataKeyTransformer::Invoke",
+              "method": "Invoke",
+              "note": "Runs only when the check on line 53 fails."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsDiscoveryKeyring_Compile/AwsKmsEncryptedDataKeyTransformer.java",
+              "line": 59,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "Invoke",
+              "note": "The filter already checked this for each EDK it passed."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsDiscoveryKeyring_Compile/AwsKmsEncryptedDataKeyTransformer.java",
+              "line": 61,
+              "change": "replaced return value with null for AwsKmsDiscoveryKeyring_Compile/AwsKmsEncryptedDataKeyTransformer::Invoke",
+              "method": "Invoke",
+              "note": "Runs only when the check on line 59 fails."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsDiscoveryKeyring_Compile/AwsKmsEncryptedDataKeyTransformer.java",
+              "line": 67,
+              "change": "removed conditional - replaced equality check with false",
+              "method": "Invoke",
+              "note": "The filter already checked this for each EDK it passed."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/AwsKmsDiscoveryKeyring_Compile/AwsKmsEncryptedDataKeyTransformer.java",
+              "line": 69,
+              "change": "replaced return value with null for AwsKmsDiscoveryKeyring_Compile/AwsKmsEncryptedDataKeyTransformer::Invoke",
+              "method": "Invoke",
+              "note": "Runs only when the check on line 67 fails."
+            }
+          ]
+        }
+      ]
+    },
+    "net": {
+      "reasons": [
+        {
+          "title": "The call still fails, with a different error",
+          "why": "The tests check that the call fails, not which error it returns.",
+          "mutants": [
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 29909,
+              "change": "replace the condition with false",
+              "method": "AwsKmsDiscoveryKeyring.OnDecrypt_k",
+              "note": "OnDecrypt still fails when it adds the data key to materials that already hold one."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 29941,
+              "change": "replace the condition with false",
+              "method": "AwsKmsDiscoveryKeyring.OnDecrypt_k",
+              "note": "With no EDK to attempt, OnDecrypt still fails, with an empty list of collected errors."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 30004,
+              "change": "replace the condition with false",
+              "method": "AwsKmsEncryptedDataKeyFilter.Invoke",
+              "note": "The UTF-8 decode right after it fails on the same provider info."
+            }
+          ]
+        },
+        {
+          "title": "An earlier check already makes sure this passes",
+          "why": "Earlier code, or a Dafny proof, rules out the failure that this check looks for, so breaking the check changes nothing.",
+          "mutants": [
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 29935,
+              "change": "replace the condition with false",
+              "method": "AwsKmsDiscoveryKeyring.OnDecrypt_k",
+              "note": "The filter passes only EDKs whose provider ID, UTF-8 and ARN the transformer accepts."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 30010,
+              "change": "replace the condition with false",
+              "method": "AwsKmsEncryptedDataKeyFilter.Invoke",
+              "note": "The check before it already makes sure the provider info is UTF-8, so decoding it can't fail."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 30059,
+              "change": "replace the condition with false",
+              "method": "AwsKmsEncryptedDataKeyTransformer.Invoke",
+              "note": "The filter already checked this for each EDK it passed."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 30065,
+              "change": "replace the condition with false",
+              "method": "AwsKmsEncryptedDataKeyTransformer.Invoke",
+              "note": "The filter already checked this for each EDK it passed."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 30071,
+              "change": "replace the condition with false",
+              "method": "AwsKmsEncryptedDataKeyTransformer.Invoke",
+              "note": "The filter already checked this for each EDK it passed."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 30079,
+              "change": "replace the condition with false",
+              "method": "AwsKmsEncryptedDataKeyTransformer.Invoke",
+              "note": "The filter already checked this for each EDK it passed."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/net/ImplementationFromDafny.cs",
+              "line": 30134,
+              "change": "replace the condition with false",
+              "method": "AwsKmsEncryptedDataKeyDecryptor.Invoke",
+              "note": "The materials check at the start of OnDecrypt and the Decrypt reply checks already make sure the data key can be added."
+            }
+          ]
+        }
+      ]
+    },
+    "python": {
+      "reasons": [
+        {
+          "title": "The call still fails, with a different error",
+          "why": "The tests check that the call fails, not which error it returns.",
+          "mutants": [
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsDiscoveryKeyring.py",
+              "line": 164,
+              "change": "replace the condition with false",
+              "method": "AwsKmsDiscoveryKeyring.OnDecrypt_k",
+              "note": "OnDecrypt still fails when it adds the data key to materials that already hold one."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsDiscoveryKeyring.py",
+              "line": 193,
+              "change": "replace the condition with false",
+              "method": "AwsKmsDiscoveryKeyring.OnDecrypt_k",
+              "note": "With no EDK to attempt, OnDecrypt still fails, with an empty list of collected errors."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsDiscoveryKeyring.py",
+              "line": 249,
+              "change": "replace the condition with false",
+              "method": "AwsKmsEncryptedDataKeyFilter.Invoke",
+              "note": "The UTF-8 decode right after it fails on the same provider info."
+            }
+          ]
+        },
+        {
+          "title": "An earlier check already makes sure this passes",
+          "why": "Earlier code, or a Dafny proof, rules out the failure that this check looks for, so breaking the check changes nothing.",
+          "mutants": [
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsDiscoveryKeyring.py",
+              "line": 188,
+              "change": "replace the condition with false",
+              "method": "AwsKmsDiscoveryKeyring.OnDecrypt_k",
+              "note": "The filter passes only EDKs whose provider ID, UTF-8 and ARN the transformer accepts."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsDiscoveryKeyring.py",
+              "line": 254,
+              "change": "replace the condition with false",
+              "method": "AwsKmsEncryptedDataKeyFilter.Invoke",
+              "note": "The check before it already makes sure the provider info is UTF-8, so decoding it can't fail."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsDiscoveryKeyring.py",
+              "line": 299,
+              "change": "replace the condition with false",
+              "method": "AwsKmsEncryptedDataKeyTransformer.Invoke",
+              "note": "The filter already checked this for each EDK it passed."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsDiscoveryKeyring.py",
+              "line": 304,
+              "change": "replace the condition with false",
+              "method": "AwsKmsEncryptedDataKeyTransformer.Invoke",
+              "note": "The filter already checked this for each EDK it passed."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsDiscoveryKeyring.py",
+              "line": 309,
+              "change": "replace the condition with false",
+              "method": "AwsKmsEncryptedDataKeyTransformer.Invoke",
+              "note": "The filter already checked this for each EDK it passed."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsDiscoveryKeyring.py",
+              "line": 316,
+              "change": "replace the condition with false",
+              "method": "AwsKmsEncryptedDataKeyTransformer.Invoke",
+              "note": "The filter already checked this for each EDK it passed."
+            },
+            {
+              "file": "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/AwsKmsDiscoveryKeyring.py",
+              "line": 368,
+              "change": "replace the condition with false",
+              "method": "AwsKmsEncryptedDataKeyDecryptor.Invoke",
+              "note": "The materials check at the start of OnDecrypt and the Decrypt reply checks already make sure the data key can be added."
+            }
+          ]
+        }
+      ]
+    },
+    "go": {
+      "reasons": [
+        {
+          "title": "The call still fails, with a different error",
+          "why": "The tests check that the call fails, not which error it returns.",
+          "mutants": [
+            {
+              "file": "releases/go/mpl/AwsKmsDiscoveryKeyring/AwsKmsDiscoveryKeyring.go",
+              "line": 331,
+              "change": "replace the condition with false",
+              "method": "releases/go/mpl/AwsKmsDiscoveryKeyring.AwsKmsDiscoveryKeyring.OnDecrypt_k",
+              "note": "OnDecrypt still fails when it adds the data key to materials that already hold one."
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsDiscoveryKeyring/AwsKmsDiscoveryKeyring.go",
+              "line": 373,
+              "change": "replace the condition with false",
+              "method": "releases/go/mpl/AwsKmsDiscoveryKeyring.AwsKmsDiscoveryKeyring.OnDecrypt_k",
+              "note": "With no EDK to attempt, OnDecrypt still fails, with an empty list of collected errors."
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsDiscoveryKeyring/AwsKmsDiscoveryKeyring.go",
+              "line": 506,
+              "change": "replace the condition with false",
+              "method": "releases/go/mpl/AwsKmsDiscoveryKeyring.AwsKmsEncryptedDataKeyFilter.Invoke",
+              "note": "The UTF-8 decode right after it fails on the same provider info."
+            }
+          ]
+        },
+        {
+          "title": "An earlier check already makes sure this passes",
+          "why": "Earlier code, or a Dafny proof, rules out the failure that this check looks for, so breaking the check changes nothing.",
+          "mutants": [
+            {
+              "file": "releases/go/mpl/AwsKmsDiscoveryKeyring/AwsKmsDiscoveryKeyring.go",
+              "line": 366,
+              "change": "replace the condition with false",
+              "method": "releases/go/mpl/AwsKmsDiscoveryKeyring.AwsKmsDiscoveryKeyring.OnDecrypt_k",
+              "note": "The filter passes only EDKs whose provider ID, UTF-8 and ARN the transformer accepts."
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsDiscoveryKeyring/AwsKmsDiscoveryKeyring.go",
+              "line": 517,
+              "change": "replace the condition with false",
+              "method": "releases/go/mpl/AwsKmsDiscoveryKeyring.AwsKmsEncryptedDataKeyFilter.Invoke",
+              "note": "The check before it already makes sure the provider info is UTF-8, so decoding it can't fail."
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsDiscoveryKeyring/AwsKmsDiscoveryKeyring.go",
+              "line": 630,
+              "change": "replace the condition with false",
+              "method": "releases/go/mpl/AwsKmsDiscoveryKeyring.AwsKmsEncryptedDataKeyTransformer.Invoke",
+              "note": "The filter already checked this for each EDK it passed."
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsDiscoveryKeyring/AwsKmsDiscoveryKeyring.go",
+              "line": 637,
+              "change": "replace the condition with false",
+              "method": "releases/go/mpl/AwsKmsDiscoveryKeyring.AwsKmsEncryptedDataKeyTransformer.Invoke",
+              "note": "The filter already checked this for each EDK it passed."
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsDiscoveryKeyring/AwsKmsDiscoveryKeyring.go",
+              "line": 648,
+              "change": "replace the condition with false",
+              "method": "releases/go/mpl/AwsKmsDiscoveryKeyring.AwsKmsEncryptedDataKeyTransformer.Invoke",
+              "note": "The filter already checked this for each EDK it passed."
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsDiscoveryKeyring/AwsKmsDiscoveryKeyring.go",
+              "line": 662,
+              "change": "replace the condition with false",
+              "method": "releases/go/mpl/AwsKmsDiscoveryKeyring.AwsKmsEncryptedDataKeyTransformer.Invoke",
+              "note": "The filter already checked this for each EDK it passed."
+            },
+            {
+              "file": "releases/go/mpl/AwsKmsDiscoveryKeyring/AwsKmsDiscoveryKeyring.go",
+              "line": 784,
+              "change": "replace the condition with false",
+              "method": "releases/go/mpl/AwsKmsDiscoveryKeyring.AwsKmsEncryptedDataKeyDecryptor.Invoke",
+              "note": "The materials check at the start of OnDecrypt and the Decrypt reply checks already make sure the data key can be added."
+            }
+          ]
+        }
+      ]
+    },
+    "rust-dafny": {
+      "reasons": [
+        {
+          "title": "The call still fails, with a different error",
+          "why": "The tests check that the call fails, not which error it returns.",
+          "mutants": [
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 59521,
+              "change": "replace the condition with false",
+              "method": "_OnDecrypt_k",
+              "note": "OnDecrypt still fails when it adds the data key to materials that already hold one."
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 59549,
+              "change": "replace the condition with false",
+              "method": "_OnDecrypt_k",
+              "note": "With no EDK to attempt, OnDecrypt still fails, with an empty list of collected errors."
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 59641,
+              "change": "replace the condition with false",
+              "method": "Invoke",
+              "note": "The UTF-8 decode right after it fails on the same provider info."
+            }
+          ]
+        },
+        {
+          "title": "Same result either way",
+          "why": "The EDK transformer's constructor is empty, so skipping it changes nothing.",
+          "mutants": [
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 59539,
+              "change": "skip the call to AwsKmsEncryptedDataKeyTransformer::_ctor",
+              "method": "_OnDecrypt_k"
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 59697,
+              "change": "replace the body of _ctor with ()",
+              "method": "_ctor"
+            }
+          ]
+        },
+        {
+          "title": "An earlier check already makes sure this passes",
+          "why": "Earlier code, or a Dafny proof, rules out the failure that this check looks for, so breaking the check changes nothing.",
+          "mutants": [
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 59544,
+              "change": "replace the condition with false",
+              "method": "_OnDecrypt_k",
+              "note": "The filter passes only EDKs whose provider ID, UTF-8 and ARN the transformer accepts."
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 59646,
+              "change": "replace the condition with false",
+              "method": "Invoke",
+              "note": "The check before it already makes sure the provider info is UTF-8, so decoding it can't fail."
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 59723,
+              "change": "replace the condition with false",
+              "method": "Invoke",
+              "note": "The filter already checked this for each EDK it passed."
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 59730,
+              "change": "replace the condition with false",
+              "method": "Invoke",
+              "note": "The filter already checked this for each EDK it passed."
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 59735,
+              "change": "replace the condition with false",
+              "method": "Invoke",
+              "note": "The filter already checked this for each EDK it passed."
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 59741,
+              "change": "replace the condition with false",
+              "method": "Invoke",
+              "note": "The filter already checked this for each EDK it passed."
+            },
+            {
+              "file": "releases/rust/mpl/src/implementation_from_dafny.rs",
+              "line": 59836,
+              "change": "replace the condition with false",
+              "method": "Invoke",
+              "note": "The materials check at the start of OnDecrypt and the Decrypt reply checks already make sure the data key can be added."
+            }
+          ]
+        }
+      ]
+    },
+    "rust": {
+      "reasons": [
+        {
+          "title": "The test server never calls this method",
+          "why": "The server builds the keyring and its discovery filter with the set_ methods, and never reads their settings back.",
+          "mutants": [
+            {
+              "file": "mpl/src/aws_kms/aws_kms_discovery_keyring.rs",
+              "line": 82,
+              "change": "replace the body of discovery_filter with None",
+              "method": "discovery_filter"
+            },
+            {
+              "file": "mpl/src/aws_kms/aws_kms_discovery_keyring.rs",
+              "line": 253,
+              "change": "skip the call to get_or_insert_with",
+              "method": "grant_tokens"
+            },
+            {
+              "file": "mpl/src/aws_kms/discovery_filter.rs",
+              "line": 61,
+              "change": "skip the call to get_or_insert_with",
+              "method": "account_ids"
+            }
+          ]
+        },
+        {
+          "title": "Only the error message changes",
+          "why": "The tests don't check Rust error messages, and both messages come with the same error kind.",
+          "mutants": [
+            {
+              "file": "mpl/src/aws_kms/aws_kms_discovery_keyring.rs",
+              "line": 114,
+              "change": "replace the condition with true",
+              "method": "unwrap_materials"
+            },
+            {
+              "file": "mpl/src/aws_kms/aws_kms_discovery_keyring.rs",
+              "line": 114,
+              "change": "replace the condition with false",
+              "method": "unwrap_materials"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

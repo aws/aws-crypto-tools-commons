@@ -63,6 +63,8 @@ final class MockKms implements AutoCloseable {
 
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final String TARGET_PREFIX = "TrentService.";
+    /** Every AWS SDK sends this header with the same value on each try of one call. */
+    private static final String INVOCATION_ID_HEADER = "amz-sdk-invocation-id";
 
     /** One request as the keyring sent it: the operation and its JSON body. */
     record Request(String operation, JsonNode body) {
@@ -118,6 +120,12 @@ final class MockKms implements AutoCloseable {
     private final HttpServer server;
     private final Map<String, Queue<Reply>> replies = new HashMap<>();
     private final List<Request> requests = new ArrayList<>();
+    /**
+     * The reply each KMS call got, by the SDK's ID for the call. When the SDK
+     * loses a reply and sends the call again, it gets the same reply, and the
+     * resend is not counted as a new request.
+     */
+    private final Map<String, Reply> answered = new HashMap<>();
 
     MockKms() {
         try {
@@ -295,12 +303,19 @@ final class MockKms implements AutoCloseable {
         String operation = target != null && target.startsWith(TARGET_PREFIX)
             ? target.substring(TARGET_PREFIX.length())
             : String.valueOf(target);
+        String invocationId = exchange.getRequestHeaders().getFirst(INVOCATION_ID_HEADER);
         Reply reply;
         synchronized (this) {
-            requests.add(new Request(operation, JSON.readTree(requestBody.length == 0 ? "{}".getBytes(
-                StandardCharsets.UTF_8) : requestBody)));
-            Queue<Reply> queue = replies.get(operation);
-            reply = queue == null ? null : queue.poll();
+            reply = invocationId == null ? null : answered.get(invocationId);
+            if (reply == null) {
+                requests.add(new Request(operation, JSON.readTree(requestBody.length == 0 ? "{}".getBytes(
+                    StandardCharsets.UTF_8) : requestBody)));
+                Queue<Reply> queue = replies.get(operation);
+                reply = queue == null ? null : queue.poll();
+                if (reply != null && invocationId != null) {
+                    answered.put(invocationId, reply);
+                }
+            }
         }
         if (reply == null) {
             reply = new Reply(400, Map.of("__type", "ValidationException",

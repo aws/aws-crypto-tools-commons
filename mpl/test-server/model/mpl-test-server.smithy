@@ -13,8 +13,9 @@ use smithy.protocols#rpcv2Cbor
 /// CMM materials retrieval.
 ///
 /// Scope is the MPL surface every configured Language_Server implements: the
-/// Raw AES keyring, the AWS KMS keyring, the AWS KMS Hierarchical keyring
-/// with its key store and materials cache, a static test keyring, and the
+/// Raw AES keyring, the AWS KMS keyring, the AWS KMS discovery keyring, the
+/// AWS KMS Hierarchical keyring with its key store and materials cache, a
+/// static test keyring, and the
 /// Default CMM, over ESDK algorithm suites only.
 /// Keyrings, CMMs, and suite formats a server does not implement are not
 /// modeled.
@@ -36,6 +37,7 @@ service MPLTestServer {
         CreateRawAesKeyring
         CreateStaticKeyring
         CreateAwsKmsKeyring
+        CreateAwsKmsDiscoveryKeyring
         CreateKeyStoreClient
         CreateCryptographicMaterialsCache
         CreateAwsKmsHierarchicalKeyring
@@ -79,6 +81,13 @@ operation CreateStaticKeyring {
 operation CreateAwsKmsKeyring {
     input: CreateAwsKmsKeyringRequest
     output: CreateAwsKmsKeyringResponse
+    errors: [GenericServerError, MPLClientError]
+}
+
+/// Construct and register an AWS KMS discovery keyring, returning its handle.
+operation CreateAwsKmsDiscoveryKeyring {
+    input: CreateAwsKmsDiscoveryKeyringRequest
+    output: CreateAwsKmsDiscoveryKeyringResponse
     errors: [GenericServerError, MPLClientError]
 }
 
@@ -294,6 +303,47 @@ structure CreateAwsKmsKeyringResponse {
 
 list GrantTokenList {
     member: String
+}
+
+// ===========================================================================
+// CreateAwsKmsDiscoveryKeyring shapes
+// ===========================================================================
+
+/// The server passes discoveryFilter and grantTokens to the MPL unchanged, and
+/// builds the KMS client from kmsClient. A missing kmsClient reaches the MPL as
+/// missing, so the MPL's own validation answers with MPLClientError.
+@input
+structure CreateAwsKmsDiscoveryKeyringRequest {
+    /// The keyring's KMS client.
+    /// When absent, the server gives the MPL no client.
+    kmsClient: KmsClientConfig
+
+    /// The AWS partition and accounts a KMS key must be in.
+    /// When absent, the server gives the MPL no discovery filter.
+    discoveryFilter: DiscoveryFilter
+
+    /// Grant tokens sent with every KMS request.
+    grantTokens: GrantTokenList
+}
+
+/// When a member is absent, the server gives the MPL's filter no value for it.
+structure DiscoveryFilter {
+    /// AWS account IDs, such as "658956600833".
+    accountIds: AccountIdList
+
+    /// AWS partition, such as "aws".
+    partition: String
+}
+
+list AccountIdList {
+    member: String
+}
+
+@output
+structure CreateAwsKmsDiscoveryKeyringResponse {
+    /// Handle referencing the registered keyring for subsequent operations.
+    @required
+    keyringId: ResourceId
 }
 
 // ===========================================================================
