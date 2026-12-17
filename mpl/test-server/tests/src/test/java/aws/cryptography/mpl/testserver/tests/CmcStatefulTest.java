@@ -26,6 +26,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Random;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.parallel.Isolated;
 
 /**
@@ -50,6 +52,7 @@ import org.junit.jupiter.api.parallel.Isolated;
  */
 @KeyringFeature({"cmc-types", "cmc-operations"})
 @Isolated("a language server keeps one time for every test, so no other test may send it a time")
+@Timeout(value = 5, unit = TimeUnit.MINUTES)
 public class CmcStatefulTest {
 
     static final List<String> IDENTIFIERS = List.of("a", "b", "c");
