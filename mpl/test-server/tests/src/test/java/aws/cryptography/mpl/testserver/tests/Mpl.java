@@ -8,6 +8,7 @@ import aws.cryptography.mpl.testserver.client.model.CreateAwsKmsKeyringInput;
 import aws.cryptography.mpl.testserver.client.model.CreateCryptographicMaterialsCacheInput;
 import aws.cryptography.mpl.testserver.client.model.CreateDefaultCmmInput;
 import aws.cryptography.mpl.testserver.client.model.CreateKeyStoreClientInput;
+import aws.cryptography.mpl.testserver.client.model.CreateMultiKeyringInput;
 import aws.cryptography.mpl.testserver.client.model.CreateRawAesKeyringInput;
 import aws.cryptography.mpl.testserver.client.model.CreateStaticKeyringInput;
 import aws.cryptography.mpl.testserver.client.model.DecryptionMaterials;
@@ -18,6 +19,7 @@ import aws.cryptography.mpl.testserver.client.model.StaticBranchKeyIdSupplier;
 import aws.cryptography.testserver.tests.ExpectedError;
 import aws.cryptography.testserver.tests.LanguageServerTarget;
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -67,6 +69,12 @@ final class Mpl {
     AwsKmsKeyringBuilder awsKmsKeyring() {
         throwUnresolvedFailure();
         return new AwsKmsKeyringBuilder();
+    }
+
+    /** Start building a multi-keyring over keyrings that this MPL created. */
+    MultiKeyringBuilder multiKeyring() {
+        throwUnresolvedFailure();
+        return new MultiKeyringBuilder();
     }
 
     /**
@@ -175,6 +183,45 @@ final class Mpl {
             CreateAwsKmsKeyringInput request = input.build();
             return FailureCheck.run(Mpl.this, () -> MplTestServerClients.withRetry(() ->
                 testServer.createAwsKmsKeyring(request)), expected);
+        }
+    }
+
+    /**
+     * The settings of a multi-keyring. {@link #create()} sends them to the MPL.
+     * A setting that the test does not set reaches the MPL as missing.
+     */
+    final class MultiKeyringBuilder {
+        private final CreateMultiKeyringInput.Builder input = CreateMultiKeyringInput.builder();
+        private final List<String> childKeyringIds = new ArrayList<>();
+
+        private MultiKeyringBuilder() {
+        }
+
+        /** The keyring that makes the data key. */
+        MultiKeyringBuilder generator(Keyring generator) {
+            input.generator(generator.id());
+            return this;
+        }
+
+        /** Add a keyring that wraps the data key. The multi-keyring calls its child keyrings in this order. */
+        MultiKeyringBuilder childKeyring(Keyring childKeyring) {
+            childKeyringIds.add(childKeyring.id());
+            input.childKeyrings(childKeyringIds);
+            return this;
+        }
+
+        /** Create the keyring, which must succeed. */
+        Keyring create() {
+            CreateMultiKeyringInput request = input.build();
+            return new Keyring(Mpl.this, MplTestServerClients.withRetry(() ->
+                testServer().createMultiKeyring(request)).getKeyringId());
+        }
+
+        /** Create the keyring, which must fail with {@code expected}. */
+        FailureCheck createFailsWith(ExpectedError expected) {
+            CreateMultiKeyringInput request = input.build();
+            return FailureCheck.run(Mpl.this, () -> MplTestServerClients.withRetry(() ->
+                testServer.createMultiKeyring(request)), expected);
         }
     }
 
