@@ -1214,6 +1214,22 @@
           ]
         }
       ]
+    },
+    "rust": {
+      "reasons": [
+        {
+          "title": "The test server never calls this builder method",
+          "why": "The test server passes the whole required encryption context keys list with set_required_encryption_context_keys, so it never adds one key at a time.",
+          "mutants": [
+            {
+              "file": "mpl/src/cmm/required_encryption_context_cmm.rs",
+              "line": 218,
+              "change": "skip the call to get_or_insert_with",
+              "method": "required_encryption_context_keys"
+            }
+          ]
+        }
+      ]
     }
   }
 }
