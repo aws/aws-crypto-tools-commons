@@ -1,0 +1,149 @@
+{
+  "generated_by": "api-examples/types/compile_java_types.py",
+  "java_commit": "c170e9c4d2c174096356bc0294c0384751c555b2",
+  "javac": "17.0.21",
+  "files": {
+    "trials": "api-examples/types/java_trials.java",
+    "runs": "api-examples/types/java_runs.java"
+  },
+  "note": "Native Java: 0 tries compiled and 0 calls run on aws-crypto-tools-java at c170e9c with javac 17.0.21.",
+  "apis": [],
+  "rows": {},
+  "about": {
+    "byte[]": {
+      "parts": [
+        {
+          "name": "byte[]",
+          "text": "An array of bytes.",
+          "url": "https://docs.oracle.com/javase/specs/jls/se17/html/jls-10.html"
+        }
+      ]
+    },
+    "ByteBuffer": {
+      "parts": [
+        {
+          "name": "ByteBuffer",
+          "text": "Bytes in a buffer that keeps track of where you are reading.",
+          "url": "https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/nio/ByteBuffer.html"
+        }
+      ]
+    },
+    "String": {
+      "parts": [
+        {
+          "name": "String",
+          "text": "Text. It can't be changed.",
+          "url": "https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/lang/String.html"
+        }
+      ]
+    },
+    "String (base64)": {
+      "parts": [
+        {
+          "name": "String (base64)",
+          "text": "Text that holds bytes written as base64, like a stored ciphertext.",
+          "url": "https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/util/Base64.html"
+        }
+      ]
+    },
+    "Path": {
+      "parts": [
+        {
+          "name": "Path",
+          "text": "A file path.",
+          "url": "https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/nio/file/Path.html"
+        }
+      ]
+    },
+    "InputStream": {
+      "parts": [
+        {
+          "name": "InputStream",
+          "text": "Bytes you read one piece at a time, like an open file.",
+          "url": "https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/io/InputStream.html"
+        }
+      ]
+    },
+    "Map<String, String>": {
+      "parts": [
+        {
+          "name": "Map<String, String>",
+          "text": "A lookup table from text keys to text values.",
+          "url": "https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/util/Map.html"
+        }
+      ]
+    },
+    "(String, String)": {
+      "parts": [
+        {
+          "name": "(String, String)",
+          "text": "Two strings, like one key and one value. Java has no pair type, so they are two variables.",
+          "url": null
+        }
+      ]
+    },
+    "List<String>": {
+      "parts": [
+        {
+          "name": "List<String>",
+          "text": "A list of strings.",
+          "url": "https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/util/List.html"
+        }
+      ]
+    },
+    "String[]": {
+      "parts": [
+        {
+          "name": "String[]",
+          "text": "An array of strings.",
+          "url": "https://docs.oracle.com/javase/specs/jls/se17/html/jls-10.html"
+        }
+      ]
+    },
+    "int": {
+      "parts": [
+        {
+          "name": "int",
+          "text": "A whole number from -2^31 to 2^31 - 1.",
+          "url": "https://docs.oracle.com/javase/specs/jls/se17/html/jls-4.html#jls-4.2.1"
+        }
+      ]
+    },
+    "long": {
+      "parts": [
+        {
+          "name": "long",
+          "text": "A whole number from -2^63 to 2^63 - 1.",
+          "url": "https://docs.oracle.com/javase/specs/jls/se17/html/jls-4.html#jls-4.2.1"
+        }
+      ]
+    },
+    "Duration": {
+      "parts": [
+        {
+          "name": "Duration",
+          "text": "A span of time, like 5 seconds.",
+          "url": "https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/time/Duration.html"
+        }
+      ]
+    },
+    "KmsClient": {
+      "parts": [
+        {
+          "name": "KmsClient",
+          "text": "The AWS SDK for Java client for AWS KMS.",
+          "url": "https://sdk.amazonaws.com/java/api/latest/software/amazon/awssdk/services/kms/KmsClient.html"
+        }
+      ]
+    },
+    "Region": {
+      "parts": [
+        {
+          "name": "Region",
+          "text": "An AWS Region, like us-west-2.",
+          "url": "https://sdk.amazonaws.com/java/api/latest/software/amazon/awssdk/regions/Region.html"
+        }
+      ]
+    }
+  }
+}

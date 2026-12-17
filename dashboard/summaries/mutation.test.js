@@ -97,3 +97,82 @@ test("a caught mutant never counts under a reason, even when it has one", () => 
 test("reasons sort by title on request", () => {
   assert.deepStrictEqual(M.byReason(withReasons(), "reason").groups.map(g => g.title), ["Can't fail", "Same result either way", "Unused"]);
 });
+
+// A reasons file with a section per language, and a Go run that read an older copy of it.
+const reasonsFile = () => ({
+  component: "aws-kms-keyring", name: "AWS KMS keyring",
+  languages: {
+    go: { reasons: [
+      { title: "Same result either way", why: "w1", mutants: [
+        { file: "a.go", line: 1, change: "c1" },
+        { file: "a.go", line: 1, change: "c1", note: "the second one" }] },
+      { title: "Can't fail", why: "w2", mutants: [{ file: "a.go", line: 5, change: "c5" }, { file: "a.go", line: 9, change: "c9" }] },
+    ] },
+    java: { reasons: [{ title: "Java only", why: "w3", mutants: [{ file: "a.go", line: 2, change: "c2" }] }] },
+  },
+});
+const goRun = () => ({ summary: { language: "go" }, mutants: [
+  { file: "a.go", line: 1, description: "c1", status: "survived", reason: "Old title", note: "old note" },
+  { file: "a.go", line: 1, description: "c1", status: "not_covered" },
+  { file: "a.go", line: 2, description: "c2", status: "survived" },
+  { file: "a.go", line: 5, description: "c5", status: "killed" },
+] });
+
+test("the reasons file replaces the reasons the run read, one entry per mutant", () => {
+  const r = M.joinReasons(goRun(), reasonsFile(), "mpl/x.json");
+  assert.deepStrictEqual(r.mutants.map(m => [m.line, m.reason, m.note]), [
+    [1, "Same result either way", undefined], [1, "Same result either way", "the second one"], [2, undefined, undefined], [5, undefined, undefined]]);
+  // Only the run's own language counts, so the Java entry for line 2 explains nothing here.
+  assert.deepStrictEqual(r.reasons.list, [{ title: "Same result either way", why: "w1" }, { title: "Can't fail", why: "w2" }]);
+  // Line 5's mutant is caught now, and line 9 has no mutant.
+  assert.deepStrictEqual(r.reasons.stale.map(e => [e.line, e.now]), [[5, "caught"], [9, "gone"]]);
+  assert.deepStrictEqual([r.reasons.file, r.reasons.name], ["mpl/x.json", "AWS KMS keyring"]);
+  assert.deepStrictEqual(M.byReason(r).none.map(m => m.line), [2]);
+});
+
+test("a reasons file for one language has its reasons at the top level", () => {
+  const file = { reasons: reasonsFile().languages.go.reasons };
+  assert.strictEqual(M.joinReasons(goRun(), file).mutants[0].reason, "Same result either way");
+});
+
+test("the commons path of the reasons file that a run read", () => {
+  const at = file => M.reasonsFile({ reasons: { file } });
+  const path = "mpl/test-server/config/mutation-reasons/aws-kms-keyring.json";
+  assert.strictEqual(at("/codebuild/output/src1/src/actions-runner/_work/repo/repo/commons/" + path), path);
+  assert.strictEqual(at("commons/" + path), path);
+  assert.strictEqual(M.reasonsFile({ reasons: null }), null);
+  assert.strictEqual(M.reasonsFile({}), null);
+});
+
+// load with GitHub's artifacts replaced: arts maps an artifact name to its results.json.
+async function loadWith(arts) {
+  const C = require("../checks.js");
+  const artifactFor = C.artifactFor;
+  C.artifactFor = async (repo, name) => (arts[name] ? { name, results: arts[name] } : null);
+  global.cachedArtifact = async (repo, art) => art.results;
+  // load keeps each library's data for the page's life, so each test reads a fresh copy of the summary.
+  delete require.cache[require.resolve("./mutation.js")];
+  try {
+    return await require("./mutation.js").load("MPL", "");
+  } finally {
+    C.artifactFor = artifactFor;
+    delete global.cachedArtifact;
+  }
+}
+const results = statuses => ({ summary: { scope: "full" }, mutants: statuses.map(mutant) });
+
+test("the MPL's whole-library run counts alone, without its components' runs", async () => {
+  const data = await loadWith({
+    "mutation-results-mpl-go-whole-library": results(["killed", "survived"]),
+    "mutation-results-mpl-go-aws-kms-keyring": results(["killed"]),
+  });
+  assert.deepStrictEqual(data.langs.go.counts, { killed: 1, survived: 1 });
+});
+
+test("the MPL's components' runs count until there is a whole-library run", async () => {
+  const data = await loadWith({
+    "mutation-results-mpl-go-aws-kms-keyring": results(["killed"]),
+    "mutation-results-mpl-go-raw-aes-keyring": results(["survived"]),
+  });
+  assert.deepStrictEqual(data.langs.go.counts, { killed: 1, survived: 1 });
+});
