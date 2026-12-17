@@ -1,4 +1,5 @@
 // dashboard/components/compare.js: one component, such as the AWS KMS keyring, in every implementation.
+// The Components page draws it, and All checks draws a PR that is about a component with summaryOf.
 // Load it after ../test-servers/loader.js, ../checks.js and the summaries for tests, coverage and mutation.
 //
 // components.json lists each component and, per implementation, the code that is the component there.
@@ -183,6 +184,150 @@ function rowCells(comp, impl, data) {
     mutants: mutationCell(impl, mutation), duvet: duvetCell(comp, impl) };
 }
 
+// ---------- a PR's summary on All checks ----------
+// All checks shows a PR that is about a component as one block: a row per check and a column per language.
+
+// The lines a patch adds, without their "+".
+const addedText = patch => String(patch || "").split("\n").filter(l => l.startsWith("+") && !l.startsWith("+++")).map(l => l.slice(1));
+
+// The components that a commons PR in the PR box is about, from components.json's config. A commons PR
+// is about a component when it adds the component's test server feature to a feature-set.json, adds tests
+// of that feature, or changes the component's mutation reasons file. The PRs that its Test-Server-Override
+// line names don't count: they are what its tests run on.
+async function componentsOf(config, source) {
+  const [p] = await C.prsFor(source);
+  if (!p || p.repo !== C.COMMONS_REPO) return [];
+  const files = await C.prFiles(p);
+  return config.components.filter(comp => files.some(f => {
+    const name = f.filename;
+    if (/\/test-server\/config\/mutation-reasons\//.test(name) && name.endsWith(`/${comp.id}.json`)) return true;
+    const feature = comp.feature && `"${comp.feature}"`;
+    return !!feature && /\/test-server\/(config\/feature-set\.json$|tests\/)/.test(name) && addedText(f.patch).some(l => l.includes(feature));
+  }));
+}
+
+// The component's tests on one server: the tests summary's featureTotals, or null when the run has no
+// such server or isn't read.
+function featureOn(comp, impl, tests) {
+  if (!tests || tests.state !== "done" || !tests.servers[impl.lang]) return null;
+  const S = C.summaries.tests;
+  return S.featureTotals(tests.results, S.featuresOf(tests.decl, tests.results).byFeature[comp.feature] || [], comp.feature, impl.lang);
+}
+const signed = (n, words) => `${n > 0 ? "+" : "−"}${C.fmt(Math.abs(n))} ${words}`;
+const bugWords = n => Math.abs(n) === 1 ? "known bug" : "known bugs";
+
+// The component's tests on one server, against the parent's. When the parent ran none of them, the whole
+// count is new, like "+114 passed". Otherwise the second line says what changed, or "same as main".
+// Known bugs go on the second line. A cell that failed or has nothing to show is testsCell's.
+function testsChange(comp, impl, tests, parentTests, label = "main") {
+  const cell = testsCell(comp, impl, tests);
+  if (!["pass", "warn"].includes(cell.state) || !parentTests || parentTests.state !== "done") return cell;
+  const now = featureOn(comp, impl, tests), was = featureOn(comp, impl, parentTests) || { t: [0, 0], bugs: [] };
+  const [p] = now.t, [wp, wf] = was.t, bugs = now.bugs.length - was.bugs.length;
+  const title = `${cell.title}\n${label}: ${C.countsText([[wp, "passed"], [wf, "failed"]]) || "none ran"}`;
+  if (!wp && !wf) return { ...cell, text: `+${C.fmt(p)} passed`, sub: now.bugs.length ? signed(now.bugs.length, bugWords(now.bugs.length)) : "", title };
+  if (p === wp && !bugs) return { ...cell, same: true, sub: `same as ${label}`, title };
+  return { ...cell, sub: p !== wp ? signed(p - wp, "passed") : signed(bugs, bugWords(bugs)), title };
+}
+
+// A server's other tests: its totals without the component's own tests. null when either isn't read.
+function otherOn(comp, impl, tests) {
+  const s = tests && tests.state === "done" && tests.servers[impl.lang];
+  const f = s && featureOn(comp, impl, tests);
+  return f ? { p: s.t[0] - f.t[0], f: s.t[1] - f.t[1], bugs: s.bugs.filter(b => !f.bugs.includes(b)).length } : null;
+}
+// The other tests on one server, against the parent's. null when there is nothing to compare.
+function otherCell(comp, impl, tests, parentTests, label = "main") {
+  const now = otherOn(comp, impl, tests), was = otherOn(comp, impl, parentTests);
+  if (!now || !was) return null;
+  const title = `${impl.lang}: the tests that aren't the ${comp.name}'s\nthis PR: ${C.countsText([[now.p, "passed"], [now.f, "failed"]])}`
+    + `\n${label}: ${C.countsText([[was.p, "passed"], [was.f, "failed"]])}`;
+  const sub = now.p !== was.p ? signed(now.p - was.p, "passed") : now.bugs !== was.bugs ? signed(now.bugs - was.bugs, bugWords(now.bugs - was.bugs)) : `same as ${label}`;
+  if (now.f) return { state: "fail", text: `${C.fmt(now.f)} failed`, sub, title, n: now.p };
+  const same = now.p === was.p && now.f === was.f && now.bugs === was.bugs;
+  return { state: now.bugs ? "warn" : "pass", text: `${C.fmt(now.p)} passed`, sub, same, title, n: now.p };
+}
+
+// The not caught mutants that no reason in the component's reasons file explains.
+function noReasonCell(mutation) {
+  if (!mutation || mutation.status === "load") return { state: "load", text: "" };
+  if (mutation.status !== "done") return { state: "none", text: "" };
+  let n = 0, all = 0;
+  for (const p of mutation.parts) {
+    const known = new Set(((p.results.reasons || {}).list || []).map(x => x.title));
+    for (const m of p.results.mutants || []) if (NOT_CAUGHT.has(m.status)) { all++; if (!known.has(m.reason)) n++; }
+  }
+  if (n) return { state: "fail", text: C.fmt(n), title: `${C.fmt(n)} of the ${C.fmt(all)} mutants that no test catches have no reason yet`, n };
+  return { state: "pass", text: "0", title: all ? `Each of the ${C.fmt(all)} mutants that no test catches has a reason` : "Every mutant is caught", n };
+}
+
+// The rows of a PR's component block, in order. page is the check page that a cell opens, and params
+// go with it, like the reason whose mutants the Mutation testing page opens.
+const SUMMARY_ROWS = [
+  { id: "tests", label: "Test servers", page: "test-servers", lines: 2 },
+  { id: "other", label: "Other tests", page: "test-servers", depth: 1, lines: 2 },
+  { id: "mutants", label: "Mutation testing", page: "mutation" },
+  { id: "noReason", label: "No reason yet", page: "mutation", depth: 1, params: { reason: "No reason yet" } },
+  { id: "lines", label: "Line coverage", page: "line-coverage" },
+  { id: "branches", label: "Branch coverage", page: "branch-coverage" },
+];
+// A cell with nothing to show: no check, no code, not read, or a coverage report with no line of the code.
+const NOTHING = new Set(["none", "na", "empty", "unread"]);
+const nothing = c => !c || NOTHING.has(c.state) || (c.state === "zero" && /^no (lines|branches)$/.test(c.text || ""));
+
+// One component's block for a PR on All checks, against its parent: {comp, impls, rows, added, noReason,
+// others}. data and parentData are load's on the PR and on its parent, and label names the parent, like
+// "main" or "#179". scope is the "library|language" keys of the code the PR is about (Checks.prScope's
+// all), or null for all of it.
+//   impls     the implementations in the scope with something to show, in components.json's order
+//   rows      [{...SUMMARY_ROWS entry, cells}], one cell per implementation, without a row that has
+//             nothing to show. Other tests shows only when they differ from the parent's on some server.
+//   added     [{impl, n}]: how many of the component's tests pass on each server that the parent's don't
+//   noReason  [{impl, n}]: the mutants with no reason yet, on each implementation that has some
+//   others    {lib: {same, n, langs}}: whether every server's other tests match the parent's, how many
+//             pass on each server when that is one number, and the servers. A library whose servers
+//             aren't all read is left out.
+function summaryOf(comp, data, parentData, label = "main", scope = null) {
+  const impls = comp.implementations.filter(i => !i.missing && (!scope || scope.has(i.lib + "|" + i.lang)))
+    .map(i => ({ ...i, repo: (C.implementationOf(i.lib, i.lang) || {}).repo }));
+  const cols = impls.map(impl => {
+    const base = data ? rowCells(comp, impl, data) : {};
+    const tests = data && data.tests[impl.lib], parentTests = parentData && parentData.tests[impl.lib];
+    const mutation = data && data.mutation[impl.lib + "|" + impl.lang];
+    const load = { state: "load", text: "" };
+    return { impl, cells: {
+      tests: data ? testsChange(comp, impl, tests, parentTests, label) : load,
+      other: impl.noTestServer || !data ? null : otherCell(comp, impl, tests, parentTests, label),
+      mutants: base.mutants ? { ...base.mutants, sub: "" } : load,
+      noReason: data && impl.mutation && impl.mutation.length ? noReasonCell(mutation) : { state: "none", text: "" },
+      lines: base.lines || load,
+      branches: base.branches || load,
+    } };
+  }).filter(col => !Object.values(col.cells).every(nothing));
+  const rows = SUMMARY_ROWS.map(r => ({ ...r, cells: cols.map(col => col.cells[r.id] || { state: "none", text: "" }) }))
+    .filter(r => r.id === "other" ? r.cells.some(c => c.state !== "none" && !c.same) : !r.cells.every(nothing));
+  const added = cols.filter(col => !col.impl.noTestServer).flatMap(col => {
+    const now = featureOn(comp, col.impl, data && data.tests[col.impl.lib]), was = featureOn(comp, col.impl, parentData && parentData.tests[col.impl.lib]);
+    const n = now && parentData && parentData.tests[col.impl.lib] && parentData.tests[col.impl.lib].state === "done" ? now.t[0] - (was ? was.t[0] : 0) : 0;
+    return n > 0 ? [{ impl: col.impl, n }] : [];
+  });
+  const noReason = cols.filter(col => col.cells.noReason.n).map(col => ({ impl: col.impl, n: col.cells.noReason.n }));
+  const others = {};
+  for (const lib of new Set(cols.filter(col => !col.impl.noTestServer).map(col => col.impl.lib))) {
+    const mine = cols.filter(col => col.impl.lib === lib && !col.impl.noTestServer);
+    const cells = mine.map(col => col.cells.other);
+    if (cells.some(c => !c)) continue;
+    const ns = new Set(cells.map(c => c.n));
+    others[lib] = { same: cells.every(c => c.same), n: ns.size === 1 ? [...ns][0] : null, langs: mine.map(col => col.impl.lang) };
+  }
+  return { comp, impls: cols.map(col => col.impl), rows, added, noReason, others };
+}
+
+// The words for the other tests that match the parent's, from summaryOf's others, like
+// ["the 1,211 other MPL tests on every server"] or ["the other ESDK tests on rust"].
+const sameTestsWords = others => Object.entries(others).filter(([, o]) => o.same)
+  .map(([lib, o]) => `the ${o.n ? C.fmt(o.n) + " " : ""}other ${lib} tests on ${o.langs.length > 1 ? "every server" : o.langs[0]}`);
+
 // ---------- loading ----------
 async function readResults(repo, art) {
   return cachedArtifact(repo, art, () => {}, async (zip, entries) => {
@@ -229,7 +374,8 @@ function load(comp, source, onUpdate = () => {}) {
 }
 
 const api = { COLUMNS, NO_BRANCHES, inFiles, scopeStats, scopeOf, forComponent, testsCell, coverageCells, mutationCell, reasonRows,
-  duvetCell, rowCells, load };
+  duvetCell, rowCells, load, addedText, componentsOf, featureOn, testsChange, otherCell, noReasonCell, SUMMARY_ROWS, summaryOf,
+  sameTestsWords };
 if (node) module.exports = api;
 else window.Compare = api;
 })();

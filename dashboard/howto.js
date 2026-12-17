@@ -10,7 +10,8 @@ const PAGES = {
     "Green is all good, amber has known bugs, red failed. Grey is not set up, no run yet, or doesn't apply.",
     "A percent is the share of that check's items that pass. Hover a cell to see the counts.",
     "Click a cell to open that check's page for that library and language.",
-    "With a PR pasted, you see only the code the PR changes, compared with the branch it merges into.",
+    "With a PR pasted, <b>Changed in this PR</b> shows only what differs from the branch it merges into. <b>All code</b> shows everything.",
+    "A commons PR that adds tests for a component, like the AWS KMS keyring, gets one block for that component's code.",
   ],
   "test-servers": [
     "One shared set of tests runs against every language's test server.",

@@ -100,3 +100,80 @@ test("not caught mutants by reason: one row per title in every implementation, N
   ]);
   assert.strictEqual(rows[1].why, "w2");
 });
+
+// ---------- a PR's summary on All checks ----------
+require("../summaries/tests.js");
+
+// A test server run on go and rust with kms tests of the aws-kms feature, other tests of no feature,
+// and a known bug that skips one kms test on go.
+const run = (kms, other, bug = null) => ({ state: "done",
+  decl: { catalog: ["aws-kms"], bugCatalog: {} },
+  results: { langs: ["go", "rust"], cases: [
+    { id: 1, c: "AwsKmsKeyringTest", n: "a", f: ["aws-kms"], r: [[kms, 0, 0, 0, bug ? 1 : 0], [kms, 0, 0, 0, 0]], why: bug ? { ["KNOWN BUG " + bug]: { go: 1 } } : {} },
+    { id: 2, c: "RawAesKeyringTest", n: "b", f: [], r: [[other, 0, 0, 0, 0], [other, 0, 0, 0, 0]], why: {} },
+  ] },
+  servers: { go: { t: [kms + other, 0, 0, 0, bug ? 1 : 0], bugs: bug ? [bug] : [] }, rust: { t: [kms + other, 0, 0, 0, 0], bugs: [] } } });
+const kms = { id: "k", name: "K keyring", feature: "aws-kms", implementations: [
+  { lib: "MPL", lang: "go", files: ["lib/"], mutation: ["m-go"] }, { lib: "MPL", lang: "rust", files: ["src/"] },
+  { lib: "MPL", lang: "java-native", missing: "No K keyring yet." }] };
+const go = kms.implementations[0];
+
+test("a component's tests on a server are new when the parent ran none of them, else compared with the parent's", () => {
+  const now = run(114, 1211, "bug-1");
+  assert.deepStrictEqual(Object.entries(Compare.testsChange(kms, go, now, run(0, 1211))).filter(([k]) => k !== "title"),
+    [["state", "warn"], ["text", "+114 passed"], ["sub", "+1 known bug"]]);
+  const same = Compare.testsChange(kms, go, now, now);
+  assert.deepStrictEqual([same.text, same.sub, same.same], ["114 passed", "same as main", true]);
+  assert.strictEqual(Compare.testsChange(kms, go, now, run(100, 1211, "bug-1"), "#179").sub, "+14 passed");
+  // Until the parent's run is read, the cell is the PR's own.
+  assert.strictEqual(Compare.testsChange(kms, go, now, { state: "load" }).text, "114 passed");
+});
+
+test("a server's other tests are its tests without the component's, against the parent's", () => {
+  assert.ok(Compare.otherCell(kms, go, run(114, 1211), run(0, 1211)).same);
+  const fewer = Compare.otherCell(kms, go, run(114, 1200), run(0, 1211));
+  assert.deepStrictEqual([fewer.same, fewer.text, fewer.sub], [false, "1,200 passed", "−11 passed"]);
+  assert.strictEqual(Compare.otherCell(kms, go, run(114, 1211), { state: "load" }), null);
+});
+
+test("a component's block shows only rows with something to show, and says what is new and what is the same", () => {
+  const mutation = { status: "done", counts: { killed: 1, survived: 2 }, parts: [{ results: {
+    reasons: { list: [{ title: "Can't fail", why: "w" }] },
+    mutants: [{ status: "killed" }, { status: "survived", reason: "Can't fail" }, { status: "survived" }] } }] };
+  const data = { tests: { MPL: run(114, 1211, "bug-1") }, coverage: { MPL: { phase: "done", covs: [] } }, mutation: { "MPL|go": mutation } };
+  const s = Compare.summaryOf(kms, data, { tests: { MPL: run(0, 1211) } });
+  // java-native has no K keyring, and no row of coverage has anything to show.
+  assert.deepStrictEqual(s.impls.map(i => i.lang), ["go", "rust"]);
+  assert.deepStrictEqual(s.rows.map(r => [r.id, r.cells.map(c => c.text || "")]),
+    [["tests", ["+114 passed", "+114 passed"]], ["mutants", ["33%", ""]], ["noReason", ["1", ""]]]);
+  assert.deepStrictEqual(s.added.map(a => [a.impl.lang, a.n]), [["go", 114], ["rust", 114]]);
+  assert.deepStrictEqual(s.noReason.map(a => [a.impl.lang, a.n]), [["go", 1]]);
+  assert.deepStrictEqual(Compare.sameTestsWords(s.others), ["the 1,211 other MPL tests on every server"]);
+  // Only the code that the PR is about shows. Other tests that differ get a row.
+  const one = Compare.summaryOf(kms, { ...data, tests: { MPL: run(114, 1200) } }, { tests: { MPL: run(0, 1211) } }, "main", new Set(["MPL|go"]));
+  assert.deepStrictEqual(one.impls.map(i => i.lang), ["go"]);
+  assert.deepStrictEqual(one.rows.find(r => r.id === "other").cells.map(c => c.sub), ["−11 passed"]);
+  assert.deepStrictEqual(Compare.sameTestsWords(one.others), []);
+  assert.deepStrictEqual(Compare.sameTestsWords({ ESDK: { same: true, n: null, langs: ["rust"] } }), ["the other ESDK tests on rust"]);
+});
+
+test("a commons PR is about a component when it adds the component's feature or tests, or changes its reasons", async () => {
+  const { prsFor, prFiles } = Checks;
+  const prs = { "#1": Checks.COMMONS_REPO, "aws/aws-crypto-tools-rust#2": "aws/aws-crypto-tools-rust" };
+  let files = [];
+  Checks.prsFor = async source => [{ repo: prs[source], n: 1 }];
+  Checks.prFiles = async () => files;
+  try {
+    const about = async f => { files = f; return (await Compare.componentsOf(config, "#1")).map(c => c.id); };
+    assert.deepStrictEqual(await about([{ filename: "mpl/test-server/config/feature-set.json", patch: '@@ -1 +1,2 @@\n   "raw-aes",\n+  "aws-kms",' }]), ["aws-kms-keyring"]);
+    assert.deepStrictEqual(await about([{ filename: "mpl/test-server/tests/src/test/java/K.java", patch: '+  @KeyringTest(feature = "aws-kms")' }]), ["aws-kms-keyring"]);
+    assert.deepStrictEqual(await about([{ filename: "mpl/test-server/config/mutation-reasons/aws-kms-keyring.json" }]), ["aws-kms-keyring"]);
+    // A feature on a line the PR doesn't add, or another feature that starts the same, isn't the component's.
+    assert.deepStrictEqual(await about([{ filename: "mpl/test-server/config/feature-set.json", patch: '   "aws-kms",\n+  "aws-kms-discovery",' }]), []);
+    // A PR in a language's repository is about its own code, not a component's block.
+    files = [{ filename: "mpl/test-server/config/mutation-reasons/aws-kms-keyring.json" }];
+    assert.deepStrictEqual(await Compare.componentsOf(config, "aws/aws-crypto-tools-rust#2"), []);
+  } finally {
+    Object.assign(Checks, { prsFor, prFiles });
+  }
+});

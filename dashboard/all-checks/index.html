@@ -29,6 +29,7 @@
 <script src="../summaries/proofs.js"></script>
 <script src="../summaries/conformance.js"></script>
 <script src="../summaries/examples.js"></script>
+<script src="../components/compare.js"></script>
 <script src="../code/tree.js"></script>
 <script src="../code/pane.js"></script>
 <script src="../code/lines.js"></script>
@@ -55,12 +56,16 @@ const ui = { lib: Checks.readLibrary(), lang: Checks.readLanguage(), source: rea
 // runs check only what it changes, so those cells show main's whole-library run. On a PR into main, it
 // is mains.
 let datas = {}, mains = {}, fulls = {}, parent = null, loadKey = null, scope = null, scopeError = null, wait = null;
+// comps: the components that a PR is about (Compare.componentsOf). compDatas and compMains: what
+// Compare.load read for each of them, by id, on the PR and on its parent.
+let comps = [], compDatas = {}, compMains = {};
 
 async function load() {
   const key = ui.lib + "|" + ui.lang + "|" + ui.source;
   if (key === loadKey) return draw();
   loadKey = key;
   datas = {}; mains = {}; fulls = {}; parent = null;
+  comps = []; compDatas = {}; compMains = {};
   scope = ui.source ? undefined : null;
   scopeError = null;
   wait = null;
@@ -73,6 +78,15 @@ async function load() {
     if (scope) parent = await Checks.parentOf(ui.source).catch(() => ({ source: "", label: "main" }));
     if (loadKey !== key) return;
     Checks.ciWaitFor(ui.source).then(w => { if (loadKey === key) { wait = w; later(); } }, () => {});
+    if (scope) {
+      comps = await componentsFor(ui.source).catch(() => []);
+      if (loadKey !== key) return;
+      for (const comp of comps) {
+        const into = (to, d) => { if (loadKey === key) { to[comp.id] = d; later(); } };
+        Compare.load(comp, ui.source, d => into(compDatas, d)).then(d => into(compDatas, d), () => {});
+        Compare.load(comp, parent.source, d => into(compMains, d)).then(d => into(compMains, d), () => {});
+      }
+    }
   }
   for (const lib of grid().libs) {
     datas[lib] = {};
@@ -96,6 +110,13 @@ async function load() {
 // The libraries and languages the grid shows.
 const grid = () => Checks.gridOf(scope ? scope.all : null, ui.lib, ui.lang);
 
+// components.json, read once.
+let config = null;
+const componentsFor = async source =>
+  Compare.componentsOf(await (config ||= fetch("../components/components.json", { cache: "no-store" }).then(r => r.json())), source);
+// Each component's block for the PR, against its parent.
+const summaries = () => comps.map(c => Compare.summaryOf(c, compDatas[c.id], compMains[c.id], Checks.labelOf(parent), scope && scope.all));
+
 // Summaries report often while they load; draw at most once a frame.
 let pending = false;
 function later() {
@@ -116,29 +137,80 @@ function drawPage() {
   // The toggle shows as soon as the PR is known, so the page doesn't jump when its files arrive.
   const toggle = ui.source ? Checks.allToggleHtml(ui.all) : "";
   if (scope === undefined) return void ($("body").innerHTML = toggle + `<div class="note"><i class="spin"></i>Reading what the PR changes…</div>`);
-  $("body").innerHTML = toggle + (scopeError ? `<div class="errors">Couldn't read what the PR changes: ${escHtml(scopeError)}</div>` : "") + gridHtml();
-  $("side").innerHTML = Side.html({ source: ui.source, lang: ui.lang, impls: grid().impls, datas, mains, parent, onRead: later });
+  const sums = scope ? summaries() : [];
+  $("body").innerHTML = toggle + (scopeError ? `<div class="errors">Couldn't read what the PR changes: ${escHtml(scopeError)}</div>` : "")
+    + (scope && !ui.all ? changedHtml(sums) : gridHtml());
+  $("side").innerHTML = Side.html({ source: ui.source, lang: ui.lang, impls: grid().impls, datas, mains, parent, components: sums, onRead: later });
 }
 
+// One check's cell for one library and language: on a PR, against the PR's parent.
+const cellAt = (lib, lang, row) => Checks.prCellOf(Checks.summaries, datas[lib] || {}, mains[lib], lib, lang, row, scope, wait,
+  parent || "main", { all: ui.all, fulls: fulls[lib] });
+// One check's row of a library's block. cells are the row's cells in the order of langs.
+const rowOf = (lib, langs, row, cells = langs.map(lang => cellAt(lib, lang, row))) => ({
+  label: row.name, lines: scope ? 2 : row.lines, attrs: `data-open="${row.page}" data-lib="${escHtml(lib)}"`,
+  cells: cells.map(cell => ({ cell, attrs: `data-open="${row.page}"` })),
+});
+
+// Every check of the code: on main, or on a PR with All code picked.
 function gridHtml() {
   const { libs, langs } = grid();
   if (!libs.length) return `<div class="note">${ui.source ? "This PR changes none of the libraries' code." : "No code of this library in this language."}</div>`;
-  // On a PR, a library's block shows the checks that matter for the code the PR changes or tests, each
-  // against the PR's parent; a line stands for the rest, and a click on it shows them.
-  const changes = lib => langs.some(l => scope.changed.has(lib + "|" + l));
-  const blocks = libs.map(lib => {
-    const { rows, hidden } = Checks.prRowsOf(lib, langs, ui.all ? null : scope);
-    const out = rows.map(row => ({
-      label: row.name, lines: scope ? 2 : row.lines, attrs: `data-open="${row.page}" data-lib="${escHtml(lib)}"`,
-      cells: langs.map(lang => ({ cell: Checks.prCellOf(Checks.summaries, datas[lib] || {}, mains[lib], lib, lang, row, scope, wait,
-        parent || "main", { all: ui.all, fulls: fulls[lib] }), attrs: `data-open="${row.page}"` })),
-    }));
-    // The fold says why its rows are hidden in its tooltip only.
-    const why = () => changes(lib) ? "This PR doesn't touch what they check." : `This PR changes no ${lib} code, so only its test servers and fuzz matter.`;
-    if (hidden) out.push({ fold: `▸ ${Checks.plural(hidden, "more check")}`, attrs: `data-toggle="all" title="${escHtml(why())}"` });
-    return { lib, rows: out };
-  });
+  const blocks = libs.map(lib => ({ lib, rows: Checks.rowsOf(lib, langs).map(row => rowOf(lib, langs, row)) }));
   return Checks.gridHtml({ langs, lang: ui.lang, named: libs.length > 1 || !ui.lib, blocks });
+}
+
+// ---------- Changed in this PR ----------
+// Only what differs from the PR's parent, in one table.
+// A component that a commons PR is about comes first, as one block with a row per check
+// (Compare.summaryOf). Then each library's checks that differ from the parent. A row, a column or a
+// library with nothing that differs is left out. With a component block, a library's check shows only
+// where it fails, because the block already says what the PR changes.
+// A commons PR changes tests, so only its test servers, fuzz and duvet test reach count. The other checks
+// count the code of the language PRs that it names, and those PRs' own pages show them.
+// The last line says what is the same as the parent. A click on it shows every check of all the code.
+const COMMONS_ROWS = new Set(["tests", "fuzz", "reach"]);
+const QUIET = new Set(["none", "na", "empty", "unread"]);
+// A cell that shows no difference: the same as the parent's, nothing to show, or no changed line to check.
+const quiet = c => c.same || QUIET.has(c.state) || (c.state === "zero" && c.text === "no changes");
+// ["a", "b", "c"] as "a, b and c".
+const listWords = ws => ws.length < 2 ? ws.join("") : `${ws.slice(0, -1).join(", ")} and ${ws[ws.length - 1]}`;
+
+function changedHtml(sums) {
+  const { libs, langs } = grid();
+  const label = Checks.labelOf(parent);
+  // The libraries whose test servers run the components' tests. The component block shows their tests.
+  const tested = new Set(sums.flatMap(s => s.impls.filter(i => !i.noTestServer).map(i => i.lib)));
+  const commons = Checks.parsePR(ui.source).repo === Checks.COMMONS_REPO;
+  const others = [], same = [];
+  for (const lib of libs) {
+    const rows = Checks.prRowsOf(lib, langs, scope).rows
+      .filter(row => (!commons || COMMONS_ROWS.has(row.id)) && !(row.id === "tests" && tested.has(lib)))
+      .map(row => ({ row, cells: langs.map(lang => cellAt(lib, lang, row)) }));
+    const shown = rows.filter(r => sums.length ? r.cells.some(c => c.state === "fail" && !c.same) : r.cells.some(c => !quiet(c)));
+    if (shown.length) others.push({ lib, rows: shown });
+    else if (!tested.has(lib) && rows.every(r => r.cells.every(quiet))) same.push(lib);
+  }
+  // A column for each language with something to show.
+  const used = new Set(sums.flatMap(s => s.impls.map(i => i.lang)));
+  for (const b of others) for (const r of b.rows) r.cells.forEach((c, i) => { if (!quiet(c)) used.add(langs[i]); });
+  const cols = [...used].sort();
+  const at = (list, l) => list.indexOf(l);
+  const blocks = [
+    ...sums.map(s => ({ lib: s.comp.name, pick: false, rows: s.rows.map(r => ({ label: r.label, depth: r.depth, lines: r.lines,
+      cells: cols.map(l => {
+        const i = s.impls.findIndex(x => x.lang === l);
+        if (i < 0) return { cell: { state: "empty" } };
+        const reason = r.params && r.params.reason ? ` data-reason="${escHtml(r.params.reason)}"` : "";
+        return { cell: r.cells[i], attrs: `data-open="${r.page}" data-impl-lib="${escHtml(s.impls[i].lib)}"${reason}` };
+      }) })) })),
+    ...others.map(b => ({ lib: b.lib, rows: b.rows.map(r => rowOf(b.lib, cols, r.row, cols.map(l => at(langs, l) < 0 ? { state: "empty" } : r.cells[at(langs, l)]))) })),
+  ];
+  const claims = [...sums.flatMap(s => Compare.sameTestsWords(s.others)), ...(same.length ? [`the ${listWords(same)}`] : [])];
+  const words = claims.length ? `Same as ${label}: ${claims.join(", and ")}` : "";
+  if (!blocks.length) return `<div class="note">${escHtml(words || `Nothing differs from ${label}.`)}</div>`;
+  blocks[blocks.length - 1].rows.push({ fold: `▸ ${words || "Every check"}`, attrs: `data-toggle="all" title="Show every check, on all the code"` });
+  return Checks.gridHtml({ langs: cols, lang: ui.lang, named: true, blocks });
 }
 
 // ---------- events ----------
@@ -154,7 +226,9 @@ $("body").addEventListener("click", e => {
 Checks.gridClicks($("body"), {
   pickLang: lang => pick(ui.lib, lang),
   pickLib: lib => pick(lib, ui.lang),
-  cell: td => Checks.openCheck(td.dataset.open, { lib: td.dataset.lib, lang: td.dataset.lang }),
+  // A component block's cell names its implementation's library, and can name a reason to open.
+  cell: td => Checks.openCheck(td.dataset.open, { lib: td.dataset.implLib || td.dataset.lib, lang: td.dataset.lang,
+    ...(td.dataset.reason ? { reason: td.dataset.reason } : {}) }),
   row: th => Checks.openCheck(th.dataset.open, { lib: th.dataset.lib, lang: ui.lang }),
 });
 $("source").addEventListener("change", () => {

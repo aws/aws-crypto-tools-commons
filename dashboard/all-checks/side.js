@@ -4,6 +4,8 @@
 // no finding explains. Above those, two warnings ask a person to review what passing checks don't judge:
 // each public API the PR adds, changes or removes, and each difference from the Smithy model that the PR
 // documents and its parent doesn't.
+// A commons PR's card says which tests it adds, whether CI passes on it and on the PRs it names, and what
+// it still has to do.
 // With one language picked, or a PR, each repository of the code that the grid shows gets a card of its
 // problems: its main branch's failed checks, daily CI that failed or stopped, and for each library the
 // known bugs, missing test server features and spec requirements not done.
@@ -301,10 +303,39 @@ function findingHtml(f, repo, sha, onRead) {
   return `<li class="finding">${at}${src}${factsOf(f).join("")}</li>`;
 }
 
+// ---------- a commons PR ----------
+// One line per component that says which tests a commons PR adds, like "Adds 114 to 120 AWS KMS keyring
+// tests to every MPL test server." components is Compare.summaryOf's answer for each.
+function addsHtml(components) {
+  return components.map(s => {
+    if (!s.added.length) return "";
+    const ns = s.added.map(a => a.n), lo = Math.min(...ns), hi = Math.max(...ns);
+    const servers = s.impls.filter(i => !i.noTestServer);
+    const langs = s.added.map(a => esc(a.impl.lang));
+    const where = s.added.length === servers.length ? `every ${[...new Set(servers.map(i => i.lib))].join(" and ")} test server`
+      : langs.length === 1 ? `the ${langs[0]} test server` : `the ${langs.slice(0, -1).join(", ")} and ${langs[langs.length - 1]} test servers`;
+    return `<p>Adds ${C.fmt(lo)}${hi > lo ? ` to ${C.fmt(hi)}` : ""} ${esc(s.comp.name)} tests to ${where}.</p>`;
+  }).join("");
+}
+// What a commons PR still has to do, one line each: the mutants that no test catches and no reason
+// explains, a base branch with no open PR, and the PRs its Test-Server-Override line names that are merged
+// or closed. "" when there is nothing to do.
+function todoHtml(components, p, parent, stale) {
+  const items = [];
+  for (const s of components) for (const x of s.noReason) items.push(`${C.fmt(x.n)} ${esc(x.impl.lang)} ${x.n === 1 ? "mutant has" : "mutants have"} no reason yet`);
+  if (parent && parent.fallback) items.push(`Its base branch, <code>${esc(p.pr.base.ref)}</code>, has no open PR`);
+  if (stale.length) {
+    const what = stale.every(q => q.pr.merged_at) ? "merged" : "merged or closed";
+    items.push(`Test-Server-Override names ${C.plural(stale.length, `${what} PR`)}: ${stale.map(q => prLink(q.repo, q.n)).join(", ")}`);
+  }
+  return items.length ? bad("To do", `<ul class="findings">${items.map(i => `<li>${i}</li>`).join("")}</ul>`) : "";
+}
+
 // The card of the PR in the PR box. impls is the code the grid shows, and datas and mains All checks' data
-// by library, on the PR and on its parent (parent, Checks.parentOf's answer).
-function prCard(prs, source, impls, datas, mains, parent, onRead) {
-  const [p, ...named] = prs, pr = p.pr, repo = p.repo, sha = pr.head.sha;
+// by library, on the PR and on its parent (parent, Checks.parentOf's answer). components is
+// Compare.summaryOf's answer for each component the PR is about.
+function prCard(prs, source, impls, datas, mains, parent, components, onRead) {
+  const [p] = prs, pr = p.pr, repo = p.repo, sha = pr.head.sha;
   const state = pr.merged_at ? "merged" : pr.state === "closed" ? "closed" : pr.draft ? "draft" : "open";
   // A commons PR has no library code, so no public API of its own.
   const all = repo === C.COMMONS_REPO ? null : read(`findings:${repo}#${p.n}`, findingsOf(p, source), onRead);
@@ -336,21 +367,26 @@ function prCard(prs, source, impls, datas, mains, parent, onRead) {
   const wait = read("wait:" + source, () => C.ciWaitFor(source), onRead);
   const waitOf = q => wait instanceof Map ? wait.get(q.repo) : undefined;
 
-  // A commons PR's changes are the tests that every language runs: what fails is in its language PRs.
+  // A commons PR's changes are the tests that every language runs: what fails is in it or in the
+  // language PRs it names.
   if (repo === C.COMMONS_REPO) {
-    const red = named.map(q => [q, read(`ci:${q.repo}#${q.n}`, () => C.ciFor(`${q.repo}#${q.n}`), onRead)]);
+    h += addsHtml(components);
+    const red = prs.map(q => [q, read(`ci:${q.repo}#${q.n}`, () => C.ciFor(`${q.repo}#${q.n}`), onRead)]);
     const lines = red.map(([q, cis]) => {
       const ci = Array.isArray(cis) && cis[0] && cis[0].ci;
-      return !ci ? `<li>${prLink(q.repo, q.n)} ${reading}</li>` : ci.failed.length
-        ? `<li><span title="${esc(q.pr.title)}">${prLink(q.repo, q.n)}</span>: ${C.plural(ci.failed.length, "failed check")}</li>` : "";
+      return !ci ? `<li>${prLink(q.repo, q.n, repo)} ${reading}</li>` : ci.failed.length
+        ? `<li><span title="${esc(q.pr.title)}">${prLink(q.repo, q.n, repo)}</span>: ${C.plural(ci.failed.length, "failed check")}</li>` : "";
     }).filter(Boolean);
-    const running = named.filter(q => waitOf(q) && !waitOf(q).done && !waitOf(q).never);
-    const never = named.filter(q => waitOf(q) && waitOf(q).never);
+    const running = prs.filter(q => waitOf(q) && !waitOf(q).done && !waitOf(q).never);
+    const never = prs.filter(q => waitOf(q) && waitOf(q).never);
     const link = q => `<a href="${esc(waitOf(q).url)}" target="_blank">${esc(short(q.repo))}#${q.n}</a>`;
-    if (lines.length) h += bad("Language PRs with failed checks", `<ul class="findings">${lines.join("")}</ul>`);
-    if (never.length) h += bad("Language PRs whose CI didn't run", `<ul class="findings">${never.map(q => `<li>${link(q)}: ${esc(waitOf(q).never)}</li>`).join("")}</ul>`);
+    if (lines.length) h += bad("PRs with failed checks", `<ul class="findings">${lines.join("")}</ul>`);
+    if (never.length) h += bad("PRs whose CI didn't run", `<ul class="findings">${never.map(q => `<li>${link(q)}: ${esc(waitOf(q).never)}</li>`).join("")}</ul>`);
     if (running.length) h += `<p class="dim">CI is still running on ${running.map(link).join(", ")}.</p>`;
-    else if (!lines.length && !never.length) h += wait === undefined ? `<p>${reading}</p>` : ok("No language PR has a failed check.");
+    else if (!lines.length && !never.length) h += wait === undefined ? `<p>${reading}</p>`
+      : ok(`CI passes: ${prs.map(q => prLink(q.repo, q.n, repo)).join(" · ")}`);
+    const stale = read("stale:" + source, () => C.staleOverridesFor(source), onRead);
+    h += todoHtml(components, p, parent, Array.isArray(stale) ? stale : []);
     return h + `</section>`;
   }
 
@@ -449,13 +485,14 @@ function repoCard(repo, impls, datas, onRead) {
 // The column's HTML. source is the PR box when it holds a PR, else "". lang is the Language box. impls is
 // the code the grid shows, and datas All checks' data for each library, by summary id.
 // mains is All checks' data on the PR's parent, and parent Checks.parentOf's answer; both are empty on main.
-function html({ source, lang, impls, datas, mains = {}, parent = null, onRead }) {
+// components is Compare.summaryOf's answer for each component the PR is about.
+function html({ source, lang, impls, datas, mains = {}, parent = null, components = [], onRead }) {
   const out = [];
   if (source) {
     const prs = read("prs:" + source, () => C.prsFor(source), onRead);
     out.push(prs === undefined ? `<section class="card"><p>${reading}</p></section>`
       : prs.error ? `<section class="card"><p class="errors">Couldn't read the PR: ${esc(prs.error)}</p></section>`
-      : prCard(prs, source, impls, datas, mains, parent, onRead));
+      : prCard(prs, source, impls, datas, mains, parent, components, onRead));
   }
   const repos = [...new Set(impls.map(i => i.repo))];
   // Every language's code at once spans a dozen repositories, too many cards to read.
@@ -504,7 +541,8 @@ const findingsRead = source => {
   return { prs, findings: Array.isArray(fs) ? fs : [] };
 };
 
-const Side = { html, codePane, findingsRead, findingHtml, dailyCi, runCell, checksCell, lastLine, groupFindings, unexplained, knownBugs, apiReviewHtml, newDocs, smithyReviewHtml };
+const Side = { html, codePane, findingsRead, findingHtml, dailyCi, runCell, checksCell, lastLine, groupFindings, unexplained, knownBugs, apiReviewHtml, newDocs, smithyReviewHtml,
+  addsHtml, todoHtml };
 if (node) module.exports = Side;
 else window.Side = Side;
 })();

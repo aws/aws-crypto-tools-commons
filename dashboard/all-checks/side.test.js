@@ -129,3 +129,18 @@ test("a finding about the whole PR has no place line", () => {
   assert.doesNotMatch(h, /the whole PR|class="at"/);
   assert.match(h, /mpl: <code>B<\/code> has no <code>get_x<\/code>/);
 });
+
+test("a commons PR's card says which tests it adds and what it still has to do", () => {
+  const impl = (lib, lang, more = {}) => ({ lib, lang, ...more });
+  const comps = [{ comp: { name: "AWS KMS keyring" }, impls: [impl("MPL", "go"), impl("MPL", "rust"), impl("ESDK", "javascript", { noTestServer: "x" })],
+    added: [{ impl: impl("MPL", "go"), n: 114 }, { impl: impl("MPL", "rust"), n: 120 }], noReason: [{ impl: impl("ESDK", "javascript"), n: 56 }] }];
+  assert.strictEqual(S.addsHtml(comps), "<p>Adds 114 to 120 AWS KMS keyring tests to every MPL test server.</p>");
+  assert.strictEqual(S.addsHtml([{ ...comps[0], added: [comps[0].added[0]] }]), "<p>Adds 114 AWS KMS keyring tests to the go test server.</p>");
+  const p = { pr: { base: { ref: "lucmcdon/old" } } };
+  const todo = S.todoHtml(comps, p, { fallback: true }, [{ repo: "aws/aws-encryption-sdk-c", n: 841, pr: { merged_at: "2026-12-15T00:00:00Z" } }]);
+  assert.match(todo, /<h3>✗ To do<\/h3>/);
+  assert.match(todo, /<li>56 javascript mutants have no reason yet<\/li>/);
+  assert.match(todo, /<li>Its base branch, <code>lucmcdon\/old<\/code>, has no open PR<\/li>/);
+  assert.match(todo, /<li>Test-Server-Override names 1 merged PR: <a href="https:\/\/github.com\/aws\/aws-encryption-sdk-c\/pull\/841" target="_blank">aws-encryption-sdk-c#841<\/a><\/li>/);
+  assert.strictEqual(S.todoHtml([], p, { fallback: false }, []), "");
+});

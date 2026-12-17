@@ -15,7 +15,8 @@ const inline = html.split("<script>")[1].split("</script>")[0];
 const SUMMARY_STUB = cells => `for (const id of ${JSON.stringify(C.SUMMARIES)}) Checks.summaries[id] = {
   load: async () => ({ ready: true }), cells: (data, lang) => (${JSON.stringify(cells)}[lang] || {}) };`;
 
-async function open(cells, query = "", replies = {}) {
+// extra is JavaScript that runs just before the page's own script, like stand-ins for Compare.
+async function open(cells, query = "", replies = {}, extra = "") {
   const posted = [];
   const fetch = async url => {
     const reply = replies[url.replace("https://api.github.com/", "")];
@@ -30,7 +31,8 @@ async function open(cells, query = "", replies = {}) {
   const code = read("../test-servers/loader.js") + "\n" + read("../checks.js") + "\nconst Checks = window.Checks;\n" + SUMMARY_STUB(cells)
     + "\n" + read("../code/tree.js") + "\n" + read("../code/pane.js")
     + "\n" + read("../conformance/suggest.js") + "\nconst Suggest = window.Suggest;\n"
-    + "\n" + read("side.js") + "\nconst Side = window.Side;\n" + inline;
+    + "\n" + read("side.js") + "\nconst Side = window.Side;\n"
+    + read("../components/compare.js") + "\nconst Compare = window.Compare;\n" + extra + "\n" + inline;
   new Function("window", "document", "fetch", "location", "localStorage", "sessionStorage", "history", "requestAnimationFrame", code)(
     win, { getElementById: el }, fetch, { search: query, origin: "http://x" }, storage(), storage(), { replaceState() {} }, f => setTimeout(f, 0));
   await new Promise(r => setTimeout(r, 50));
@@ -138,4 +140,52 @@ test("while a PR's CI workflow waits in its queue, the side column says so and e
 test("on main there is no toggle", async () => {
   const { els } = await open({}, "?lib=MPL&run=");
   assert.doesNotMatch(els.body.innerHTML, /all-toggle/);
+});
+
+test("a commons PR about a component shows that component's block and one line for what is the same", async () => {
+  const sha = "c".repeat(40), C = "repos/aws/aws-crypto-tools-commons", R = "repos/aws/aws-crypto-tools-rust";
+  const pr = (n, more) => ({ html_url: `https://github.com/x/pull/${n}`, title: `pr ${n}`, head: { sha, ref: `b${n}` }, base: { ref: "main" },
+    body: "", state: "open", user: { login: "l" }, ...more });
+  // Compare's answers for the PR: a K keyring block with new tests on go and rust, and mutants with no reason on go.
+  const extra = `
+    const cell = (state, text, sub = "") => ({ state, text, sub });
+    Compare.componentsOf = async () => [{ id: "k", name: "K keyring" }];
+    Compare.load = async () => ({});
+    Compare.summaryOf = () => ({ comp: { id: "k", name: "K keyring" },
+      impls: [{ lib: "MPL", lang: "go" }, { lib: "MPL", lang: "rust" }],
+      rows: [{ id: "tests", label: "Test servers", page: "test-servers", lines: 2, cells: [cell("warn", "+114 passed", "+3 known bugs"), cell("pass", "+120 passed")] },
+        { id: "noReason", label: "No reason yet", page: "mutation", depth: 1, params: { reason: "No reason yet" }, cells: [cell("fail", "5"), cell("pass", "0")] }],
+      added: [{ impl: { lib: "MPL", lang: "go" }, n: 114 }, { impl: { lib: "MPL", lang: "rust" }, n: 120 }],
+      noReason: [{ impl: { lib: "MPL", lang: "go" }, n: 5 }],
+      others: { MPL: { same: true, n: 1211, langs: ["go", "rust"] } } });`;
+  const { els, posted } = await open({}, "?lib=&lang=&run=%235", {
+    [`${C}/pulls/5`]: pr(5, { base: { ref: "lucmcdon/old" }, body: "```\nTest-Server-Override: aws/aws-crypto-tools-rust#7, aws/aws-crypto-tools-rust#8\n```\n" }),
+    [`${C}/pulls/5/files?per_page=100&page=1`]: [{ filename: "mpl/test-server/config/feature-set.json" }],
+    [`${R}/pulls/7`]: pr(7),
+    [`${R}/pulls/7/files?per_page=100&page=1`]: [{ filename: "mpl/src/k.rs" }],
+    [`${R}/pulls/8`]: pr(8, { state: "closed", merged_at: "2026-12-15T00:00:00Z" }),
+    "repos/aws/aws-crypto-tools-commons": { default_branch: "main" },
+    [`${C}/pulls?head=aws:lucmcdon%2Fold&state=open&per_page=5`]: [],
+    [`${C}/commits/${sha}/check-runs?per_page=100&page=1`]: { check_runs: [] },
+    [`${R}/commits/${sha}/check-runs?per_page=100&page=1`]: { check_runs: [] },
+  }, extra);
+  await new Promise(r => setTimeout(r, 100));
+  const body = els.body.innerHTML;
+  // The block is named after the component, and a click on its name picks no library.
+  assert.match(body, /<th class="group" colspan="3">K keyring<\/th>/);
+  assert.match(body, /<span class="cell v-warn"[^>]*>\+114 passed<small>\+3 known bugs<\/small>/);
+  // The MPL's own test server row is the block's, and its other checks don't differ.
+  assert.doesNotMatch(body, /data-pick-lib="MPL"/);
+  assert.match(body, /data-toggle="all" title="Show every check, on all the code"><div class="fit">▸ Same as main: the 1,211 other MPL tests on every server<\/div>/);
+  // A cell opens its check's page for its implementation, and No reason yet opens that reason.
+  const td = { open: "mutation", lib: "K keyring", implLib: "MPL", lang: "go", reason: "No reason yet" };
+  els.body.on.click.forEach(f => f({ target: { closest: s => s.includes("td[data-lib]") ? { tagName: "TD", dataset: td } : null } }));
+  assert.deepStrictEqual(posted.at(-1), { type: "open-check", section: "mutation", params: { lib: "MPL", lang: "go", reason: "No reason yet" } });
+  // The side column says what the PR adds, that CI passes on it and the open PR it names, and what is left.
+  const side = els.side.innerHTML;
+  assert.match(side, /<p>Adds 114 to 120 K keyring tests to every MPL test server\.<\/p>/);
+  assert.match(side, /✓ CI passes: <a [^>]*>#5<\/a> · <a [^>]*>aws-crypto-tools-rust#7<\/a>/);
+  assert.match(side, /<li>5 go mutants have no reason yet<\/li>/);
+  assert.match(side, /<li>Its base branch, <code>lucmcdon\/old<\/code>, has no open PR<\/li>/);
+  assert.match(side, /<li>Test-Server-Override names 1 merged PR: <a [^>]*>aws-crypto-tools-rust#8<\/a><\/li>/);
 });
