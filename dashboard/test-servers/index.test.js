@@ -230,3 +230,35 @@ test("with Duvet annotation only, a test that cites nothing is left out, and one
   assert.doesNotMatch(els.pane.innerHTML, /data-case="0"/);
   assert.match(els.pane.innerHTML, /<div class="note">No tests.<\/div>/);
 });
+
+test("gh asks again with the kept answer's ETag and keeps it on a 304, and asks once about one commit", async () => {
+  const sent = [];
+  const fetch = async (url, { headers }) => {
+    sent.push([url.replace("https://api.github.com/", ""), headers["If-None-Match"] || ""]);
+    if (headers["If-None-Match"] === 'W/"1"') return new Response(null, { status: 304 });
+    return new Response('{"n":1}', { status: 200, headers: { etag: 'W/"1"', "content-type": "application/json" } });
+  };
+  // IndexedDB in memory, enough for loader.js's cacheGet and cachePut.
+  const store = new Map();
+  const later = f => setTimeout(f, 0);
+  const indexedDB = { open() {
+    const req = {}, db = { createObjectStore() {}, transaction() {
+      const t = {};
+      t.objectStore = () => ({ get(k) { const q = {}; later(() => { q.result = store.get(k); q.onsuccess(); }); return q; },
+        put(v, k) { store.set(k, v); later(() => t.oncomplete && t.oncomplete()); } });
+      return t;
+    } };
+    later(() => { req.result = db; req.onsuccess(); });
+    return req;
+  } };
+  const L = new Function("fetch", "indexedDB", "localStorage", read("loader.js") + "\nreturn { ghJson, ghRaw };")(fetch, indexedDB, { getItem: () => "t" });
+  const settle = () => new Promise(r => setTimeout(r, 10));
+  assert.deepStrictEqual(await L.ghJson("repos/a/b/pulls/1"), { n: 1 });
+  await settle();
+  assert.deepStrictEqual(await L.ghJson("repos/a/b/pulls/1"), { n: 1 });
+  const sha = "c".repeat(40);
+  assert.strictEqual(await L.ghRaw("a/b", "f.json", sha), '{"n":1}');
+  await settle();
+  assert.strictEqual(await L.ghRaw("a/b", "f.json", sha), '{"n":1}');
+  assert.deepStrictEqual(sent, [["repos/a/b/pulls/1", ""], ["repos/a/b/pulls/1", 'W/"1"'], [`repos/a/b/contents/f.json?ref=${sha}`, ""]]);
+});

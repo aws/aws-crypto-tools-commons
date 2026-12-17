@@ -12,8 +12,10 @@ const read = f => fs.readFileSync(path.join(__dirname, f), "utf8");
 const html = read("index.html");
 const inline = html.split("<script>")[1].split("</script>")[0];
 // The stand-in summaries replace ../summaries/*.js: every language gets the cells given here.
+// Each load the page starts goes in window.loads as "summary library source".
 const SUMMARY_STUB = cells => `for (const id of ${JSON.stringify(C.SUMMARIES)}) Checks.summaries[id] = {
-  load: async () => ({ ready: true }), cells: (data, lang) => (${JSON.stringify(cells)}[lang] || {}) };`;
+  load: async (lib, source) => { (window.loads ??= []).push(id + " " + lib + " " + source); return { ready: true }; },
+  cells: (data, lang) => (${JSON.stringify(cells)}[lang] || {}) };`;
 
 // extra is JavaScript that runs just before the page's own script, like stand-ins for Compare.
 async function open(cells, query = "", replies = {}, extra = "") {
@@ -41,7 +43,7 @@ async function open(cells, query = "", replies = {}, extra = "") {
     const hit = Object.entries(matches).find(([k]) => s.includes(k));
     return hit ? { tagName: hit[1].tagName || "TD", dataset: hit[1] } : null;
   } } }));
-  return { els, posted, click };
+  return { els, posted, click, win };
 }
 
 test("the grid shows each summary's cell, and no row for a check that applies to none of a library's languages", async () => {
@@ -158,7 +160,7 @@ test("a commons PR about a component shows that component's block and one line f
       added: [{ impl: { lib: "MPL", lang: "go" }, n: 114 }, { impl: { lib: "MPL", lang: "rust" }, n: 120 }],
       noReason: [{ impl: { lib: "MPL", lang: "go" }, n: 5 }],
       others: { MPL: { same: true, n: 1211, langs: ["go", "rust"] } } });`;
-  const { els, posted } = await open({}, "?lib=&lang=&run=%235", {
+  const { els, posted, win, click } = await open({}, "?lib=&lang=&run=%235", {
     [`${C}/pulls/5`]: pr(5, { base: { ref: "lucmcdon/old" }, body: "```\nTest-Server-Override: aws/aws-crypto-tools-rust#7, aws/aws-crypto-tools-rust#8\n```\n" }),
     [`${C}/pulls/5/files?per_page=100&page=1`]: [{ filename: "mpl/test-server/config/feature-set.json" }],
     [`${R}/pulls/7`]: pr(7),
@@ -188,4 +190,10 @@ test("a commons PR about a component shows that component's block and one line f
   assert.match(side, /<li>5 go mutants have no reason yet<\/li>/);
   assert.match(side, /<li>Its base branch, <code>lucmcdon\/old<\/code>, has no open PR<\/li>/);
   assert.match(side, /<li>Test-Server-Override names 1 merged PR: <a [^>]*>aws-crypto-tools-rust#8<\/a><\/li>/);
+  // A commons PR's Changed in this PR reads only the checks it shows: its test servers, fuzz and duvet test
+  // reach, and the parent's test servers and fuzz to compare with. All code reads the rest.
+  assert.deepStrictEqual([...new Set(win.loads)].sort(), ["duvet MPL #5", "fuzz MPL ", "fuzz MPL #5", "tests MPL ", "tests MPL #5"]);
+  click({ "data-toggle": { want: "1" } });
+  await new Promise(r => setTimeout(r, 50));
+  assert.ok(win.loads.includes("mutation MPL #5") && win.loads.includes("mutation MPL "));
 });

@@ -84,7 +84,7 @@ async function load() {
       for (const comp of comps) {
         const into = (to, d) => { if (loadKey === key) { to[comp.id] = d; later(); } };
         Compare.load(comp, ui.source, d => into(compDatas, d)).then(d => into(compDatas, d), () => {});
-        Compare.load(comp, parent.source, d => into(compMains, d)).then(d => into(compMains, d), () => {});
+        Compare.load(comp, parent.source, d => into(compMains, d), { testsOnly: true }).then(d => into(compMains, d), () => {});
       }
     }
   }
@@ -92,19 +92,41 @@ async function load() {
     datas[lib] = {};
     mains[lib] = {};
     fulls[lib] = scope && parent.source ? {} : mains[lib];
-    for (const id of Checks.SUMMARIES) {
-      const update = data => { if (loadKey === key) { datas[lib][id] = data; later(); } };
-      Checks.summaries[id].load(lib, ui.source, update).then(update, e => update({ error: e.message || String(e) }));
-      // The parent's results of the same code, to say which of the PR's results are new.
-      if (!scope) continue;
-      const main = data => { if (loadKey === key) { mains[lib][id] = data; later(); } };
-      Checks.summaries[id].load(lib, parent.source, main).then(main, () => {});
-      if (!parent.source || !Checks.summaries[id].wholeRun) continue;
-      const full = data => { if (loadKey === key) { fulls[lib][id] = data; later(); } };
-      Checks.summaries[id].load(lib, "", full).then(full, () => {});
-    }
   }
+  started = new Set();
+  more();
   draw();
+}
+
+// Each GitHub call counts against the user's limit of 5,000 an hour, so the page reads only the checks
+// that the view shows: started holds what it has read since load. On main, and with All code, that is
+// every check. With Changed in this PR, it reads the parent's results only for the checks it compares
+// (Checks.versusMain), and main's whole-library runs not at all. A commons PR's Changed in this PR shows
+// only its test servers, fuzz and duvet test reach, so it reads only those.
+// A click on All code reads the rest.
+let started = new Set();
+const COMMONS_SUMMARIES = new Set(["tests", "fuzz", "duvet"]);
+const COMPARED_SUMMARIES = new Set(["tests", "fuzz", "duvet", "conformance", "proofs"]);
+const COMMONS_COMPARED = new Set(["tests", "fuzz"]);
+function more() {
+  const key = loadKey;
+  if (scope === undefined) return;
+  const changed = scope && !ui.all, commons = changed && Checks.parsePR(ui.source).repo === Checks.COMMONS_REPO;
+  const read = (into, lib, id, source) => {
+    const k = `${into === datas ? "pr" : into === mains ? "parent" : "main"}|${lib}|${id}`;
+    if (started.has(k)) return;
+    started.add(k);
+    const put = data => { if (loadKey === key) { into[lib][id] = data; later(); } };
+    Checks.summaries[id].load(lib, source, put).then(put, into === datas ? e => put({ error: e.message || String(e) }) : () => {});
+  };
+  for (const lib of grid().libs) for (const id of Checks.SUMMARIES) {
+    if (commons && !COMMONS_SUMMARIES.has(id)) continue;
+    read(datas, lib, id, ui.source);
+    // The parent's results of the same code, to say which of the PR's results are new.
+    if (!scope || (changed && !(commons ? COMMONS_COMPARED : COMPARED_SUMMARIES).has(id))) continue;
+    read(mains, lib, id, parent.source);
+    if (!changed && parent.source && Checks.summaries[id].wholeRun) read(fulls, lib, id, "");
+  }
 }
 
 // The libraries and languages the grid shows.
@@ -221,7 +243,7 @@ function pick(lib, lang) {
 }
 $("body").addEventListener("click", e => {
   const t = e.target.closest('[data-toggle="all"]');
-  if (t) { ui.all = Checks.pickAll(t); draw(); }
+  if (t) { ui.all = Checks.pickAll(t); more(); draw(); }
 });
 Checks.gridClicks($("body"), {
   pickLang: lang => pick(ui.lib, lang),

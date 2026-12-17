@@ -15,10 +15,27 @@ const PRODUCTS = { "ESDK":"esdk", "MPL":"mpl", "DB-ESDK":"dbesdk", "Primitives":
 // ---------- GitHub ----------
 const token = () => localStorage.getItem("github-dashboard-token") || "";
 
+// GitHub allows 5,000 calls an hour per user, and one page can make hundreds. So gh keeps each answer in
+// IndexedDB with its ETag, and asks again with If-None-Match. When nothing changed, GitHub answers 304 Not
+// Modified, which doesn't count against the limit, and gh returns the kept answer.
+// An answer about one commit, like a file at a commit SHA, never changes, so gh doesn't ask again.
+// An artifact's zip is left out: cachedArtifact keeps what is read from it.
+const AT_COMMIT = /[?&]ref=[0-9a-f]{40}(&|$)|\/git\/trees\/[0-9a-f]{40}|\/commits\/[0-9a-f]{40}$/;
 async function gh(path, accept = "application/vnd.github+json") {
-  const res = await fetch("https://api.github.com/" + path, {
-    headers: { Accept: accept, Authorization: "Bearer " + token() } });
+  const key = `gh1:${accept} ${path}`, zip = /\/zip$/.test(path);
+  const kept = zip ? undefined : await cacheGet(key).catch(() => undefined);
+  const again = () => new Response(kept.body, { status: 200, headers: { "content-type": kept.type } });
+  if (kept && AT_COMMIT.test(path)) return again();
+  const headers = { Accept: accept, Authorization: "Bearer " + token() };
+  if (kept && kept.etag) headers["If-None-Match"] = kept.etag;
+  const res = await fetch("https://api.github.com/" + path, { headers });
+  if (res.status === 304 && kept) return again();
   if (!res.ok) throw new Error(`GitHub ${res.status} for ${path}: ${(await res.text()).slice(0, 200)}`);
+  const etag = res.headers && res.headers.get("etag");
+  if (!zip && res.clone && (etag || AT_COMMIT.test(path))) {
+    const body = await res.clone().text();
+    cachePut(key, { etag, body, type: res.headers.get("content-type") || "" }).catch(() => {});
+  }
   return res;
 }
 const ghJson = async path => (await gh(path)).json();
@@ -156,8 +173,10 @@ async function resolveRun(product, text) {
 }
 
 // ---------- cache ----------
+// The database is opened once a page: gh reads it before every call to GitHub.
+let dbOnce = null;
 function idb() {
-  return new Promise((ok, bad) => {
+  return dbOnce ||= new Promise((ok, bad) => {
     const req = indexedDB.open("test-server-dashboard", 1);
     req.onupgradeneeded = () => req.result.createObjectStore("results");
     req.onsuccess = () => ok(req.result);

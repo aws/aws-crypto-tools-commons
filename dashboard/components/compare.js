@@ -352,8 +352,9 @@ async function loadMutation(impl, source) {
 }
 
 // Reads what the page needs for one component: {tests: {lib: data}, coverage: {lib: data}, mutation:
-// {"lib|lang": result}}. onUpdate(data) is called as parts arrive.
-function load(comp, source, onUpdate = () => {}) {
+// {"lib|lang": result}}. onUpdate(data) is called as parts arrive. testsOnly reads only the tests, which is
+// all that All checks compares with a PR's parent.
+function load(comp, source, onUpdate = () => {}, { testsOnly = false } = {}) {
   const data = { tests: {}, coverage: {}, mutation: {} };
   const tell = () => onUpdate(data);
   const impls = comp.implementations.filter(i => !i.missing)
@@ -362,9 +363,10 @@ function load(comp, source, onUpdate = () => {}) {
   const jobs = [];
   for (const lib of libs) {
     jobs.push(C.summaries.tests.load(lib, source, d => { data.tests[lib] = d; tell(); }).then(d => { data.tests[lib] = d; tell(); }));
+    if (testsOnly) continue;
     jobs.push(C.summaries.coverage.load(lib, source, d => { data.coverage[lib] = d; tell(); }).then(d => { data.coverage[lib] = d; tell(); }));
   }
-  for (const impl of impls.filter(i => i.mutation && i.mutation.length && i.repo)) {
+  for (const impl of impls.filter(i => !testsOnly && i.mutation && i.mutation.length && i.repo)) {
     const key = impl.lib + "|" + impl.lang;
     data.mutation[key] = { status: "load" };
     jobs.push(loadMutation(impl, source).then(r => { data.mutation[key] = r; tell(); },
