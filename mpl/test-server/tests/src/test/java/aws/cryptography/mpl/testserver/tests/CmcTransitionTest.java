@@ -61,8 +61,8 @@ import org.junit.jupiter.api.parallel.Isolated;
 @Timeout(value = 2, unit = TimeUnit.MINUTES)
 public class CmcTransitionTest {
 
-    /** How long one call may take, in real time, before the test calls it blocked. */
-    static final Duration CALL_LIMIT = Duration.ofSeconds(5);
+    /** How long a get that blocks may take, in real time, after the test moves the clock. */
+    static final Duration CALL_LIMIT = Duration.ofSeconds(2);
 
     /** How long the test waits, in real time, for a get that blocks to reach the server before it moves the clock. */
     static final Duration BEFORE_CLOCK_STEP = Duration.ofMillis(500);
@@ -403,12 +403,13 @@ public class CmcTransitionTest {
                 }
             }
             if (reply == null) {
-                reply = future.get(CALL_LIMIT.toMillis(), TimeUnit.MILLISECONDS);
+                reply = future.get((call.blocks() ? CALL_LIMIT : RETURNS_AT_ONCE).toMillis(), TimeUnit.MILLISECONDS);
             }
         } catch (TimeoutException blocked) {
             future.cancel(true);
-            throw new AssertionError(call.text() + " was still blocked after " + CALL_LIMIT.toSeconds() + " s"
-                + (call.blocks() ? ", after the clock moved" : ""));
+            throw new AssertionError(call.blocks()
+                ? call.text() + " was still blocked " + CALL_LIMIT.toSeconds() + " s after the clock moved"
+                : call.text() + " blocked for more than " + RETURNS_AT_ONCE.toMillis() + " ms, but in its state the spec says it returns at once");
         } catch (ExecutionException e) {
             error = e.getCause();
         } catch (InterruptedException e) {
