@@ -301,7 +301,12 @@ public class CmcTransitionTest {
         if (netClock && cell.cell().expectsHit()) {
             KnownBugGate.gateDeclared(CmcStatefulTest.NET_CLOCK_BUG, server, () -> run(mpl, clock, cell, !realClock));
         } else if (realClock && cell.cell().needsClock()) {
-            KnownBugGate.gateDeclared(CmcStatefulTest.CUSTOM_CLOCK_BUG, server, () -> run(mpl, clock, cell, false));
+            // Some cells whose path moves the clock end in a call that never shows the time, like a put.
+            // So the check first shows that the server's MPL does not follow the test clock, which is the bug.
+            KnownBugGate.gateDeclared(CmcStatefulTest.CUSTOM_CLOCK_BUG, server, () -> {
+                followsTheTestClock(mpl, clock);
+                run(mpl, clock, cell, false);
+            });
         } else {
             run(mpl, clock, cell, !realClock);
         }
@@ -424,6 +429,25 @@ public class CmcTransitionTest {
                 + " ms, but in its state the spec says it returns at once");
         }
         return new Event<>(0, index, op, reply, error, times[2], endNanos, times[1], endMillis, times[0], clock.millis());
+    }
+
+    /**
+     * Put an entry that expires in an hour, which a get must return, then move the clock two hours, after which a get
+     * must miss. A server whose MPL reads its own clock fails one of the two.
+     */
+    static void followsTheTestClock(Mpl mpl, TestClock clock) {
+        MaterialsCache cache = mpl.materialsCache(CmcStatefulTest.multiThreaded());
+        long now = clock.millis() / 1000;
+        cache.put("clock", "expires in an hour", now - 60, now + CmcStatefulTest.HOUR, 0, 0);
+        // entry expires in an hour: succeeds
+        if (cache.get("clock").isEmpty()) {
+            throw new AssertionError("the cache missed an entry that expires in an hour by the test clock");
+        }
+        clock.advance(Duration.ofHours(2));
+        // the clock moved past the entry's expiry: fails
+        if (cache.get("clock").isPresent()) {
+            throw new AssertionError("the cache returned an entry an hour after its expiry by the test clock");
+        }
     }
 
     /** Move the clock and send a request that carries the new time. */
