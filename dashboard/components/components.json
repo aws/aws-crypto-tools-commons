@@ -85,7 +85,10 @@
             "modules/kms-keyring/src/arn_parsing.ts",
             "modules/kms-keyring/src/helpers.ts"
           ],
-          "noTestServer": "The ESDK for JavaScript has no MPL test server. Its own tests' coverage is shown."
+          "noTestServer": "The ESDK for JavaScript has no MPL test server. Its own tests' coverage is shown.",
+          "mutation": [
+            "mutation-results-esdk-javascript-aws-kms-keyring"
+          ]
         },
         {
           "lib": "ESDK",
