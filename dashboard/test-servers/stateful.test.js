@@ -185,7 +185,7 @@ test("every tab draws words for a passing run, a failed run and its shrunk run",
   const smallest = p.smallestHtml(runs);
   assert.strictEqual(p.ui.run, small.key, "the Smallest failure tab opens the shrunk run first");
   assert.match(smallest, /Open the full run \(3 calls\)/);
-  assert.match(smallest, /Shrunk from 3 calls/);
+  assert.match(smallest, /3 calls of 3/);
   assert.match(p.compareHtml(runs), /Every server gave every call the same result|differ/);
   assert.match(p.stateHtml({ entries:{} }, { entries:{} }), /none/, "an empty map says none, not a blank");
 });

@@ -54,6 +54,10 @@ function runTitle(run) {
 const sortRuns = runs => [...runs].sort((a, b) => a.test.localeCompare(b.test) || a.lang.localeCompare(b.lang)
   || a.mode.localeCompare(b.mode) || (a.shrunk ? 1 : 0) - (b.shrunk ? 1 : 0));
 
+// How many calls the driver sent in a run. A test can split one call into two, like a get and then a put on a
+// miss, and those two are one call of the driver.
+const driverCalls = run => new Set(run.calls.map(c => c.wave + "." + c.lane)).size;
+
 // ---------- coverage map ----------
 // A row per model rule, grouped by component, a column per server. Each cell counts the calls that matched the rule,
 // across every run, and keeps where: [{run, step}] for a call in an order, [{run, call}] for a call a failed run
@@ -230,7 +234,7 @@ function failures(runs) {
     shrunk:runs.find(r => r.shrunk && r.shrunk.from === full.file && r.label === full.label && r.lib === full.lib) || null }));
 }
 
-const Stateful = { SCHEMA, RUN_FILE, langOf, parseRun, runsInZip, runTitle, sortRuns, coverage, coverageCell, neverReached,
+const Stateful = { SCHEMA, RUN_FILE, langOf, parseRun, driverCalls, runsInZip, runTitle, sortRuns, coverage, coverageCell, neverReached,
   timeline, opText, resultText, resultsOf, stateDiff, compare, comparable, failures };
 if (typeof module !== "undefined") module.exports = Stateful;
 else window.Stateful = Stateful;

@@ -132,8 +132,8 @@ function draw() {
   if (!token()) { $("view").innerHTML = ""; return; }
   if (!runs.length) { $("view").innerHTML = emptyHtml(); return; }
   $("view").innerHTML = ui.tab === "coverage" ? coverageHtml(runs)
-    : ui.tab === "timeline" ? runPickerHtml(runs) + timelineHtml(pickedRun(runs), true) + callHtml(pickedRun(runs))
-    : ui.tab === "step" ? runPickerHtml(runs) + stepHtml(pickedRun(runs))
+    : ui.tab === "timeline" ? (run => runPickerHtml(runs) + timelineHtml(run, true) + callHtml(run))(pickedRun(runs))
+    : ui.tab === "step" ? (run => runPickerHtml(runs) + stepHtml(run))(pickedRun(runs))
     : ui.tab === "compare" ? compareHtml(runs)
     : smallestHtml(runs);
   writeQuery();
@@ -251,7 +251,7 @@ function timelineHtml(run, zoom, width = 1080) {
       + `${c.start.toFixed(2)} to ${c.end.toFixed(2)} ms; test clock ${new Date(c.clock).toISOString()}${c.clockEnd !== c.clock ? " to " + new Date(c.clockEnd).toISOString() : ""}`
       + (b.step != null ? `\nstep ${b.step + 1} of the order` : rejected.has(c.id) ? "\nno order fits this call" : "");
     svg += `<rect class="bar${cls}${c.id === selId ? " sel" : ""}" x="${b.x}" y="${y}" width="${b.w}" height="${LANE - 6}" rx="3"${step} data-call="${escHtml(c.id)}"><title>${escHtml(tip)}</title></rect>`;
-    if (b.w > 60) svg += `<text x="${b.x + 4}" y="${y + 13}">${escHtml(label.slice(0, Math.floor(b.w / 6.2)))}</text>`;
+    if (b.w > 18) svg += `<text x="${b.x + 4}" y="${y + 13}">${escHtml(label.slice(0, Math.floor(b.w / 6.2)))}</text>`;
   }
   if (t.order.length) {
     svg += `<polyline class="order" points="${t.order.map(p => `${p.x},${TOP + p.lane * LANE + (LANE - 6) / 2}`).join(" ")}"><title>the order the checker found</title></polyline>`;
@@ -278,8 +278,12 @@ function failureHtml(run) {
     + `<div class="sub">The order above fits as far as step ${run.steps.length}. The model could be in ${Checks.plural(f.statesBefore, "state")} before the wave. These calls fit after none of them:</div><ul>`;
   for (const r of f.rejected) {
     const c = r.call;
+    // A call whose outcome the model allows after the order is left out because the search for an order stops at
+    // the calls that break a rule.
     h += `<li>call ${escHtml(c ? c.id : "?")}: ${escHtml(c ? `${S.opText(c)}, ${S.resultText(c)}` : "")}: `
-      + (r.rule ? `<b class="bad">${escHtml(r.rule.text)}</b>${r.rule.quote ? `<div class="q">${escHtml(r.rule.quote)}</div>` : ""} ${ruleLinkHtml(run.lib, r.rule)}` : "no rule named")
+      + (!r.rule ? "no rule named"
+        : r.rule.allowed ? `<span class="sub">allowed on its own (${escHtml(r.rule.text)}), but no order of the wave gets past the calls that break a rule</span>`
+        : `<b class="bad">${escHtml(r.rule.text)}</b>${r.rule.quote ? `<div class="q">${escHtml(r.rule.quote)}</div>` : ""} ${ruleLinkHtml(run.lib, r.rule)}`)
       + `</li>`;
   }
   return h + `</ul></div>`;
@@ -302,14 +306,14 @@ function ruleHtml(run, s) {
 function stepHtml(run) {
   if (!run.steps.length) return timelineHtml(run, false, 900) + `<div class="note">No call of this run fits the model, so there is no step to show.</div>`;
   const s = run.steps[ui.step], c = s.call;
-  const meta = run.shrunk ? `<div class="sub">Shrunk from ${run.shrunk.callsBefore} calls to ${run.calls.length} in ${Checks.plural(run.shrunk.tries, "try", "tries")}.</div>` : "";
+  const meta = run.shrunk && ui.tab !== "smallest" ? `<div class="sub">Shrunk from ${run.shrunk.callsBefore} calls to ${S.driverCalls(run)} in ${Checks.plural(run.shrunk.tries, "try", "tries")}.</div>` : "";
   let h = meta + timelineHtml(run, false, 900)
     + `<div class="stepbar"><button class="btn" data-move="-1">◀ Back</button>`
     + `<input type="range" id="slider" min="0" max="${run.steps.length - 1}" value="${ui.step}">`
     + `<button class="btn" data-move="1">Next ▶</button><span>Step ${ui.step + 1} of ${run.steps.length} · arrow keys move</span></div>`;
   const results = S.resultsOf(run);
   h += `<div class="panes"><div class="box"><h3>Call ${escHtml(c.id)}: ${escHtml(S.opText(c))}</h3>`
-    + `<div>Result: <b>${escHtml(results.get(c.id))}</b>${c.error ? "" : ` <span class="sub">${escHtml(c.result.length > 80 ? c.result.slice(0, 80) + "…" : c.result)}</span>`}</div>`
+    + `<div>Result: <b>${escHtml(results.get(c.id))}</b>${c.error || c.result === results.get(c.id) ? "" : ` <span class="sub">${escHtml(c.result.length > 80 ? c.result.slice(0, 80) + "…" : c.result)}</span>`}</div>`
     + `<div class="sub">Caller ${c.lane}${c.part ? ` (${c.part} part of its call)` : ""}, wave ${c.wave}. Real time ${c.start.toFixed(2)} to ${c.end.toFixed(2)} ms. `
     + `Test clock ${new Date(c.clock).toISOString()}${c.clockEnd !== c.clock ? " to " + new Date(c.clockEnd).toISOString() : ""}.</div>`
     + `<div class="sub">Input: <code>${escHtml(JSON.stringify(c.input))}</code></div>`
@@ -390,9 +394,9 @@ function smallestHtml(runs) {
   const show = picked.shrunk || picked.full;
   if (ui.run !== show.key) { ui.run = show.key; ui.step = 0; }
   let h = `<div class="picker"><label>Failed run <select id="fail">${fails.map(f => `<option value="${escHtml(f.full.key)}"${f === picked ? " selected" : ""}>${escHtml(S.runTitle(f.full))}</option>`).join("")}</select></label>`
-    + `<a href="#" data-open="${escHtml(picked.full.key)}" data-step="0">Open the full run (${Checks.plural(picked.full.calls.length, "call")}) ↗</a></div>`;
+    + `<a href="#" data-open="${escHtml(picked.full.key)}" data-step="0">Open the full run (${Checks.plural(S.driverCalls(picked.full), "call")}) ↗</a></div>`;
   h += picked.shrunk
-    ? `<div class="note">The smallest run that still fails: ${Checks.plural(picked.shrunk.calls.length, "call")} of ${picked.shrunk.shrunk.callsBefore}, found in ${Checks.plural(picked.shrunk.shrunk.tries, "try", "tries")}. Its calls are the ones the seed made, in the seed's order.</div>`
+    ? `<div class="note">The smallest run that still fails: ${Checks.plural(S.driverCalls(picked.shrunk), "call")} of ${picked.shrunk.shrunk.callsBefore}, found in ${Checks.plural(picked.shrunk.shrunk.tries, "try", "tries")}. Its calls are the ones the seed made, in the seed's order.</div>`
     : `<div class="note">Shrinking found no smaller run that fails, so this is the full run.</div>`;
   return h + stepHtml(show);
 }
