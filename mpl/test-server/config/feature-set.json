@@ -33,7 +33,6 @@
     "    store's own operations are not modeled.",
     "  - The keyring's own cache configuration: a keyring uses either its default",
     "    cache or a cache passed by handle.",
-    "    Default cache passed by handle.",
     "",
     "cmc-types: CreateCryptographicMaterialsCache takes each cache type.",
     "cmc-operations: PutCacheEntry, GetCacheEntry, DeleteCacheEntry and",

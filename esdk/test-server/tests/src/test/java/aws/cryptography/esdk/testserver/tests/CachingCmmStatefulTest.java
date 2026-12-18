@@ -84,10 +84,28 @@ class CachingCmmStatefulTest {
             Driver driver = Driver.forTest(test.getTestMethod().orElseThrow(), clock);
             boolean followsClock = FeatureDeclarations.shared().isSupported(
                 target.language(), target.majorVersion(), target.repo(), "test-clock");
+            reusesADataKey(target);
             Checker.assertOneAtATimeThenParallel(driver,
                 () -> clients(target),
                 (run, clients) -> Checker.check(new CachingCmmModel(followsClock),
                     encrypts(run, target, clients, movingClock)));
+        }
+    }
+
+    /**
+     * Check that a second encrypt by one client reuses the first one's data key.
+     * The model allows a new data key every time, so a caching CMM that never caches would pass it while checking nothing.
+     */
+    private static void reusesADataKey(LanguageServerTarget target) {
+        String client = clients(target).get("first");
+        String first = dataKeyOf(target, client, 10);
+        //= spec/framework/caching-cmm.md#get-encryption-materials
+        //= type=test
+        //# If a cache entry is found, the caching CMM MUST return the encryption materials retrieved.
+        // a cache entry is found: succeeds
+        String second = dataKeyOf(target, client, 10);
+        if (!first.equals(second)) {
+            throw new AssertionError("a second encrypt within the limits used a new data key, so the cache never hit");
         }
     }
 

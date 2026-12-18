@@ -16,10 +16,10 @@ import org.junit.jupiter.api.parallel.Isolated;
 /**
  * Two hierarchical keyrings with different TTLs share one cache, and the test clock moves past the shorter TTL.
  *
- * <p>The long-TTL keyring fills the cache. The short-TTL keyring's key store can't reach KMS,
- * so its OnEncrypt and OnDecrypt succeed only when they use the cached branch key materials.
- * After the clock moves past the short TTL, the cache still holds the entry, because the long-TTL keyring set its expiry,
- * but the short-TTL keyring must treat it as expired.
+ * <p>The long-TTL keyring fills the cache. A second long-TTL keyring and the short-TTL keyring have key stores
+ * that can't reach KMS, so their OnEncrypt and OnDecrypt succeed only when they use the cached branch key materials.
+ * After the clock moves past the short TTL, the second long-TTL keyring shows that the cache still holds the entry,
+ * and the short-TTL keyring must treat it as expired.
  *
  * <p>A server whose MPL reads the real clock still finds the entry within the short TTL,
  * so the last checks fail there under the known bug {@value CmcStatefulTest#CUSTOM_CLOCK_BUG}.
@@ -49,6 +49,13 @@ public class HierarchicalKeyringCacheTtlTest implements KeyringTestDefaults {
         String cacheId = mpl.sharedCache(100);
         Keyring longTtl = mpl.hierarchicalKeyring()
             .keyStoreId(keyStore(mpl, KEY_STORE_REGION, LOGICAL_KEY_STORE_NAME))
+            .branchKeyId(BRANCH_KEY_ID)
+            .ttlSeconds(LONG_TTL_SECONDS)
+            .cacheId(cacheId)
+            .partitionId(PARTITION_ID)
+            .create();
+        Keyring longTtlWithoutKms = mpl.hierarchicalKeyring()
+            .keyStoreId(keyStore(mpl, MISMATCHED_KMS_REGION, LOGICAL_KEY_STORE_NAME))
             .branchKeyId(BRANCH_KEY_ID)
             .ttlSeconds(LONG_TTL_SECONDS)
             .cacheId(cacheId)
@@ -91,8 +98,8 @@ public class HierarchicalKeyringCacheTtlTest implements KeyringTestDefaults {
         //# valid for TTL of the Hierarchical Keyring getting the cache entry.
         //# If this is NOT true, then we MUST treat the cache entry as expired.
         // `time.now() - cacheEntryCreationTime <= ttlSeconds` is true: succeeds
-        longTtl.onEncrypt(mpl.newEncryptionMaterials());
-        longTtl.onDecrypt(mpl.newDecryptionMaterials(), encrypted.getEncryptedDataKeys());
+        longTtlWithoutKms.onEncrypt(mpl.newEncryptionMaterials());
+        longTtlWithoutKms.onDecrypt(mpl.newDecryptionMaterials(), encrypted.getEncryptedDataKeys());
 
         // `time.now() - cacheEntryCreationTime <= ttlSeconds` is NOT true: fails
         shortTtlWithoutKms.onEncryptFails(mpl.newEncryptionMaterials())
