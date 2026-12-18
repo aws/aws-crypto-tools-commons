@@ -62,6 +62,9 @@ function problemsOf(links) {
     if (p.waitsOn) add({ kind: "merge", thing: pr, where: "waits", pr: p.id, url: `https://github.com/${p.waitsOn.repo}/pull/${p.waitsOn.n}`,
       text: `${p.name} waits on ${L.short(p.waitsOn.repo)}#${p.waitsOn.n}, which isn't merged`, facts: [["Waits on", `${p.waitsOn.repo}#${p.waitsOn.n} ${p.waitsOn.title || ""}`.trim()]] });
     if (p.wait && p.wait.never) add({ kind: "merge", thing: pr, where: "no-ci", pr: p.id, url: `${p.url}/checks`, text: `${p.name}: ${p.wait.never}` });
+    // GitHub blocks a merge it needs an approving review or a required check for, and doesn't say which.
+    if (p.mergeableState === "blocked" && !((p.ci || {}).failed || []).length) add({ kind: "merge", thing: pr, where: "blocked", pr: p.id, url: p.url,
+      text: `GitHub blocks ${p.name} from merging: it needs an approving review or a required check` });
     const failed = ((p.ci || {}).failed || []).filter(c => !/all-required/.test(c.name));
     if (failed.length) add({ kind: "merge", thing: pr, where: "checks", pr: p.id,
       url: `${p.url}/checks`, text: failed.length === 1 ? `${p.name}: the check ${cut(failed[0].name, 90)} failed`
@@ -255,7 +258,7 @@ function linesOf(problems, links) {
   const out = [], byKey = new Map();
   for (const p of problems) {
     // The same thing stops several PRs, like "is a draft": one line that names them all.
-    if (p.kind === "merge" && ["draft", "conflicts"].includes(p.where)) {
+    if (p.kind === "merge" && ["draft", "conflicts", "blocked"].includes(p.where)) {
       const key = `merge|${p.where}`;
       if (!byKey.has(key)) { const x = { key, merge: p.where, problems: [] }; byKey.set(key, x); out.push(x); }
       byKey.get(key).problems.push(p);
@@ -280,6 +283,7 @@ function linesOf(problems, links) {
       const every = x.problems.length === links.prs.filter(p => p.state === "open").length && names.length > 2;
       Object.assign(x, { thing: x.problems[0].thing, text: x.merge === "draft"
         ? every ? `All ${names.length} PRs are drafts` : `${andList(names)} are drafts`
+        : x.merge === "blocked" ? `GitHub blocks ${andList(names)} from merging: they need an approving review or a required check`
         : `${andList(names)} have merge conflicts` });
       continue;
     }

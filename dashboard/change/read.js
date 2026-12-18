@@ -153,8 +153,13 @@ async function read(text, progress = () => {}) {
       const run = { state: stateOf(tests.state, w), why: tests.reason || tests.error || "", url: tests.run ? tests.run.url : "" };
       if (tests.state === "done") {
         Object.assign(run, { repo: tests.run.repo, sha: tests.run.headSha, note: tests.run.note || "", langs: tests.results.langs, cases: tests.results.cases,
-          bugCatalog: tests.decl.bugCatalog, servers: tests.decl.servers.map(s => ({ language: s.language, repo: s.repo, bugPath: s.bugPath,
-            bugs: s.bugs || [], unsupported: s.unsupported || [], supported: s.supported || [] })) });
+          bugCatalog: tests.decl.bugCatalog, servers: await Promise.all(tests.decl.servers.map(async s => {
+            // A server in a repository the change has a PR in declares the bugs of that PR's head, which the
+            // run's Override line built it from.
+            const pr = raw.find(p => p.repo === s.repo);
+            const bugs = pr ? await ghRaw(s.repo, s.bugPath, pr.pr.head.sha).then(JSON.parse).catch(() => s.bugs || []) : s.bugs || [];
+            return { language: s.language, repo: s.repo, bugPath: s.bugPath, bugs, unsupported: s.unsupported || [], supported: s.supported || [] };
+          })) });
         const sha = tests.run.repo === C.COMMONS_REPO ? tests.run.headSha : "main";
         const changed = files.filter(f => f.repo === C.COMMONS_REPO).map(f => f.path);
         inputs.sources.push(...await sourcesOf(product, sha, new Set(tests.results.cases.map(c => c.c)), changed));
