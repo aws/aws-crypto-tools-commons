@@ -31,9 +31,11 @@ function itemHtml(i) {
   return `<li class="it ${esc(i.state)}"><span class="mk">${MARK[i.state] || "·"}</span><${tag}${openAttrs(i.open)}>${words(i.text)}</${tag}>`
     + (i.sub ? ` <small>${words(i.sub)}</small>` : "") + `</li>`;
 }
-// A list whose items that need a look show, and the rest fold under "N more".
-function foldedList(items, cap = 8) {
+// A list whose items that need a look show, and the rest fold under one line. A short list shows whole.
+// all shows every item, what needs a look first: the change view's folds, which the reader opened to see them.
+function foldedList(items, cap = 8, all = false) {
   const bad = items.filter(i => ["bad", "warn", "ci"].includes(i.state)), rest = items.filter(i => !bad.includes(i));
+  if (all || (!bad.length && rest.length <= 3)) return `<ul class="its">${[...bad, ...rest].map(itemHtml).join("")}</ul>`;
   const shown = bad.slice(0, cap), hidden = [...bad.slice(cap), ...rest];
   return `<ul class="its">${shown.map(itemHtml).join("")}</ul>`
     + (hidden.length ? `<details class="more"><summary>${!shown.length ? `✓ ${hidden.length}, ${hidden.every(i => i.state === "ok") ? "all fine" : "nothing wrong"}` : `${hidden.length} more${bad.length > cap ? "" : ", nothing wrong"}`}</summary><ul class="its">${hidden.map(itemHtml).join("")}</ul></details>` : "");
@@ -80,6 +82,16 @@ function prsHtml(links, merge) {
 // The files of the change, by PR and then by folder. A click opens the file at the PR's head, with the lines the
 // PR adds or edits marked.
 function filesHtml(links) {
+  // The line a file's link opens: the first changed line that a test runs, else the line a test runs that is
+  // nearest a changed line, like the code under a changed annotation, else the first changed line.
+  const lineOf = f => {
+    const lines = f.lines || [], ran = Object.keys(links.testsOnLine).filter(k => k.startsWith(L.fileId(f.repo, f.path) + ":")).map(k => +k.split(":").pop());
+    const hit = lines.find(n => ran.includes(n));
+    if (hit || !ran.length || !lines.length) return hit || lines[0];
+    // A line under a rule's annotation comes first, so the link shows the line's rule as well as its tests.
+    const gap = n => Math.min(...lines.map(m => Math.abs(m - n))) + (T.rulesAt(links, f.repo, f.path, n).length ? 0 : 1e6);
+    return ran.reduce((a, b) => gap(b) < gap(a) ? b : a);
+  };
   let h = "";
   for (const p of links.prs) {
     const fs = links.files.filter(f => f.pr === p.id);
@@ -90,7 +102,7 @@ function filesHtml(links) {
     for (const [d, list] of [...dirs].sort()) h += `<div class="fdir">${esc(d)}/</div><ul class="its">${list.map(f =>
       `<li class="it info"><a class="code-link" data-code="${esc(f.path)}" data-repo="${esc(f.repo)}" data-sha="${esc(f.sha)}" data-line="${(f.lines || [])[0] || 1}" data-marks="${esc((f.lines || []).join(","))}">${esc(f.path.split("/").pop())}</a>`
       + ` <small>${esc(f.status === "added" ? "new" : `${(f.lines || []).length} lines changed`)} · ${esc(f.kind)}</small> <a class="small"${thingAttr({ kind: "code", id: f.id })}>the file's problems</a>`
-      + ((f.lines || []).length ? ` · <a class="small"${thingAttr({ kind: "code", id: L.lineId(f.repo, f.path, f.lines[0]) })}>line ${f.lines[0]}: its tests and rule</a>` : "") + `</li>`).join("")}</ul>`;
+      + (lineOf(f) ? ` · <a class="small"${thingAttr({ kind: "code", id: L.lineId(f.repo, f.path, lineOf(f)) })}>line ${lineOf(f)}: its tests and rule</a>` : "") + `</li>`).join("")}</ul>`;
     h += `</details>`;
   }
   return h;
@@ -104,7 +116,7 @@ function rulesAndTestsHtml(links, problems) {
   const comps = links.components.filter(c => c.mine).map(c => ({ text: c.title, sub: c.id, state: "info", open: { kind: "component", id: c.id } }));
   const libs = links.libraries.map(l => ({ text: `${l.lib} ${l.lang}`, sub: [l.from === "main" ? "from main" : L.short(l.pr || ""), l.edited && "the change edits its code"].filter(Boolean).join(" · "), state: "info",
     open: { kind: "library", id: l.id } }));
-  return `<h4>Components</h4>${foldedList(comps, 20)}<h4>Rules</h4>${foldedList(rules)}<h4>Tests</h4>${foldedList(tests)}<h4>Libraries</h4>${foldedList(libs, 20)}`;
+  return `<h4>Components</h4>${foldedList(comps, 0, true)}<h4>Rules</h4>${foldedList(rules, 0, true)}<h4>Tests</h4>${foldedList(tests, 0, true)}<h4>Libraries</h4>${foldedList(libs, 0, true)}`;
 }
 
 // ---------- view 2: one thing ----------

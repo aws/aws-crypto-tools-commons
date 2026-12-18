@@ -144,7 +144,12 @@ function testsInSource(text) {
   const merged = [];
   for (const x of out) {
     const same = merged.find(y => y.name === x.name && /\{\d+\}/.test(x.name));
-    if (same) { same.method += `, ${x.method}`; same.end = Math.max(same.end, x.end); same.rules.push(...x.rules); }
+    if (same) {
+      same.method += `, ${x.method}`; same.end = Math.max(same.end, x.end); same.rules.push(...x.rules);
+      // Its name says its methods, since the pattern alone, like "[cmc]", says nothing.
+      const methods = same.method.split(", ");
+      same.label = `${same.name.replace(/\s*\{\d+\}/g, "").trim()} ${methods[0]} and ${methods.length - 1} more`;
+    }
     else merged.push(x);
   }
   return merged;
@@ -283,7 +288,7 @@ function build(inputs) {
     if (!tests.has(id)) {
       const file = t.path ? fileAt.get(fileId(t.repo, t.path)) : null;
       const added = !!file && (file.status === "added" || (file.lines || []).some(n => n >= t.line - 3 && n <= (t.end || t.line)));
-      tests.set(id, { id, kind, product, lib, cls: t.cls, method: t.method || "", name: (t.name || t.method || "").replace(/\s*\{\d+\}/g, "").trim(),
+      tests.set(id, { id, kind, product, lib, cls: t.cls, method: t.method || "", name: t.label || (t.name || t.method || "").replace(/\s*\{\d+\}/g, "").trim(),
         repo: t.repo || null, sha: t.sha || null, path: t.path || null, line: t.line || 0, end: t.end || 0, added, rules: [], results: {}, runs: 0 });
     }
     return tests.get(id);

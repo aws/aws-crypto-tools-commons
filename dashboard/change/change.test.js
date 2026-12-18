@@ -93,7 +93,7 @@ test("a test's name comes from its annotation, over lines, else the class's feat
 
 test("methods that share one name pattern are one test, because the report can't tell their runs apart", () => {
   const src = ["class X {", "  @KeyringTest(name = \"[cmc] {0} {1}\")", "  void a(Mpl m) {}", "  @KeyringTest(name = \"[cmc] {0} {1}\")", "  void b(Mpl m) {}", "}"].join("\n");
-  assert.deepStrictEqual(L.testsInSource(src).map(t => t.method), ["a, b"]);
+  assert.deepStrictEqual(L.testsInSource(src).map(t => [t.method, t.label]), [["a, b", "[cmc] a and 1 more"]]);
 });
 
 test("a run's name fits its test's pattern without the last argument, and a contract's test under any features", () => {
