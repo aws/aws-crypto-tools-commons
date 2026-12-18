@@ -34,7 +34,12 @@ async function open(cells, query = "", replies = {}, extra = "") {
     + "\n" + read("../code/tree.js") + "\n" + read("../code/pane.js")
     + "\n" + read("../conformance/suggest.js") + "\nconst Suggest = window.Suggest;\n"
     + "\n" + read("side.js") + "\nconst Side = window.Side;\n"
-    + read("../components/compare.js") + "\nconst Compare = window.Compare;\n" + extra + "\n" + inline;
+    + read("../components/compare.js") + "\nconst Compare = window.Compare;\n"
+    + ["links", "read", "problems", "things", "ask", "view"].map(f => read(`../change/${f}.js`)).join("\n")
+    // The change is read with ../change/read.js, which change.test.js tests; here it never answers, so the page
+    // shows that it is reading the change above the grid.
+    + "\nwindow.ChangeRead = { ...window.ChangeRead, read: () => new Promise(() => {}), prsOf: () => new Promise(() => {}) };"
+    + "\nconst { ChangeLinks, ChangeRead, ChangeProblems, ChangeThings, ChangeView } = window;\n" + extra + "\n" + inline;
   new Function("window", "document", "fetch", "location", "localStorage", "sessionStorage", "history", "requestAnimationFrame", code)(
     win, { getElementById: el }, fetch, { search: query, origin: "http://x" }, storage(), storage(), { replaceState() {} }, f => setTimeout(f, 0));
   await new Promise(r => setTimeout(r, 50));
@@ -107,7 +112,7 @@ test("a PR's page has the toggle, and its second button shows the checks the PR 
   });
   await new Promise(r => setTimeout(r, 50));
   const rows = () => [...els.body.innerHTML.matchAll(/<th[^>]*data-open="([^"]+)" data-lib="ESDK"/g)].map(m => m[1]);
-  assert.match(els.body.innerHTML, /^<div class="all-toggle"><button data-toggle="all" data-want="" class="on">/);
+  assert.match(els.body.innerHTML, /^(?:<div class="note"><i class="spin"><\/i>Reading the change…<\/div>)?<div class="all-toggle"><button data-toggle="all" data-want="" class="on">/);
   assert.deepStrictEqual(rows(), ["test-servers", "fuzz"]);
   assert.match(els.body.innerHTML, /hidden-rows/);
   click({ "data-toggle": { want: "1" } });
