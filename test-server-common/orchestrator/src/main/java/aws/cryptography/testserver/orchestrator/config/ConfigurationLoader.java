@@ -264,7 +264,8 @@ public final class ConfigurationLoader {
             stringList(n.get("supportedFeatures")),
             stringList(n.get("unsupportedFeatures")),
             stringList(n.get("rawRsaPaddingSchemes")),
-            text(n, "configPath"));
+            text(n, "configPath"),
+            stringList(n.get("pipRequirements")));
     }
 
     private static RepositoryCoordinates coordinates(JsonNode node) {

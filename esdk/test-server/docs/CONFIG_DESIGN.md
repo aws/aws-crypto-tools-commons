@@ -605,7 +605,7 @@ The Orchestrator turns Configuration into a run through a **fail-closed** pipeli
 1. **Determine run mode and own language** — Commons_Run (no own language) or Language_Repository_Run (the invoking repo's language).
 2. **Load + validate commons Configuration** from `config/`:
 
-   - `server-config.json` → `product` + `entries` (each entry's `configPath`, `libraryRepository`, `serverLocation`, port, majorVersion),
+   - `server-config.json` → `product` + `entries` (each entry's `configPath`, `libraryRepository`, `serverLocation`, port, majorVersion, and for a Python server the optional `pipRequirements` it installs with the server),
    - `feature-set.json` → the Feature_Catalog,
    - `bug-list.json` → the bug ledger. Structural validation runs here (unique ports, catalog well-formed, ledger ids unique + non-blank). Pure — nothing is cloned yet.
 3. **Apply** `configurationOverrides` from the invoking repo's `server-config.json`: each override is a complete entry that *replaces* the commons-stored entry for another language. (An override naming the own language, or a language with no stored entry, is rejected.)

@@ -30,6 +30,7 @@ class PythonLaunchPlanTest {
     private static final Path VENV = PythonLaunchPlan.venvDirectory(WORK);
     private static final Path LIBRARY = Path.of("/scratch/clones/aws-encryption-sdk-python");
     private static final Path SERVER = Path.of("/repo/esdk/test-server/servers/python");
+    private static final String MPL = "aws-cryptographic-material-providers>=1.7.4,<=1.11.2";
 
     // ------------------------------------------------------------------
     // Pure command construction (the Makefile flow, resolved sources).
@@ -55,32 +56,38 @@ class PythonLaunchPlanTest {
     }
 
     @Test
-    @DisplayName("one editable install: -e <materialized library>, MPL, cbor2, -e <server> in setup-python order")
+    @DisplayName("one editable install: -e <materialized library>, pipRequirements, cbor2, -e <server> in setup-python order")
     void pipInstall() {
-        List<String> command = PythonLaunchPlan.pipInstallCommand(VENV, LIBRARY, SERVER);
+        List<String> command = PythonLaunchPlan.pipInstallCommand(VENV, LIBRARY, List.of(MPL), SERVER);
         assertEquals(
             List.of(VENV.resolve("bin").resolve("pip").toString(), "install", "--quiet",
                 "-e", LIBRARY.toString(),
-                PythonLaunchPlan.MPL_REQUIREMENT,
+                MPL,
                 PythonLaunchPlan.CBOR2_REQUIREMENT,
                 "-e", SERVER.toString()),
             command);
         assertTrue(command.indexOf(LIBRARY.toString()) < command.indexOf(SERVER.toString()),
             "the resolved library installs before the server package, like setup-python");
-        assertEquals("aws-cryptographic-material-providers>=1.7.4,<=1.11.2",
-            PythonLaunchPlan.MPL_REQUIREMENT,
-            "the MPL version range matches the Makefile pin");
     }
 
     @Test
-    @DisplayName("a smithy-dafny library installs without the pinned MPL, its path dependencies bringing the sibling runtimes")
-    void dafnyPipInstallCommand() {
+    @DisplayName("without pipRequirements the install is only the library, cbor2, and the server")
+    void pipInstallWithoutRequirements() {
         assertEquals(
             List.of(VENV.resolve("bin").resolve("pip").toString(), "install", "--quiet",
                 "-e", LIBRARY.toString(),
                 PythonLaunchPlan.CBOR2_REQUIREMENT,
                 "-e", SERVER.toString()),
-            PythonLaunchPlan.dafnyPipInstallCommand(VENV, LIBRARY, SERVER));
+            PythonLaunchPlan.pipInstallCommand(VENV, LIBRARY, List.of(), SERVER));
+    }
+
+    @Test
+    @DisplayName("pipRequirements come from the entry, and an entry without them installs none")
+    void pipRequirementsFromEntry() {
+        ConfigurationEntry withMpl = new ConfigurationEntry(
+            "python", 4, 8092, null, null, null, null, null, null, List.of(MPL));
+        assertEquals(List.of(MPL), PythonLaunchPlan.pipRequirements(withMpl));
+        assertEquals(List.of(), PythonLaunchPlan.pipRequirements(pythonEntry()));
     }
 
     @Test

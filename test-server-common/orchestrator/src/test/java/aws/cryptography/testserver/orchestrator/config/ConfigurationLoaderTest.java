@@ -139,6 +139,20 @@ class ConfigurationLoaderTest {
         assertNull(entry.serverLocation());
         assertNull(entry.supportedFeatures());
         assertNull(entry.rawRsaPaddingSchemes());
+        assertNull(entry.pipRequirements());
+    }
+
+    @Test
+    @DisplayName("pipRequirements parses on a commons entry")
+    void parsesPipRequirements(@TempDir Path dir) {
+        write(dir, "server-config.json", """
+            { "entries": [ { "language": "python",
+                             "pipRequirements": ["aws-cryptographic-material-providers>=1.7.4,<=1.11.2"] } ] }
+            """);
+        write(dir, "feature-set.json", "{}");
+        CommonsConfiguration set = ConfigurationLoader.loadCommonsConfiguration(dir);
+        assertEquals(List.of("aws-cryptographic-material-providers>=1.7.4,<=1.11.2"),
+            set.entries().get(0).pipRequirements());
     }
 
     // ------------------------------------------------------------------

@@ -31,6 +31,10 @@ import java.util.List;
  *                            feature-config.json, bug-config.json); {@code null}
  *                            means the default location applies (a
  *                            Language_Repository whose layout differs sets this)
+ * @param pipRequirements     extra pip requirements the Python launch plan
+ *                            installs with the server, for example the Material
+ *                            Providers Library that the ESDK's Python server
+ *                            imports; {@code null} when absent, which installs none
  */
 public record ConfigurationEntry(
     String language,
@@ -41,7 +45,8 @@ public record ConfigurationEntry(
     List<String> supportedFeatures,
     List<String> unsupportedFeatures,
     List<String> rawRsaPaddingSchemes,
-    String configPath
+    String configPath,
+    List<String> pipRequirements
 ) {
     public ConfigurationEntry {
         // Defensive copies; null is preserved to mean "absent from the JSON".
@@ -49,6 +54,20 @@ public record ConfigurationEntry(
         unsupportedFeatures = unsupportedFeatures == null ? null : List.copyOf(unsupportedFeatures);
         rawRsaPaddingSchemes =
             rawRsaPaddingSchemes == null ? null : List.copyOf(rawRsaPaddingSchemes);
+        pipRequirements = pipRequirements == null ? null : List.copyOf(pipRequirements);
+    }
+
+    /**
+     * Convenience constructor for an entry with no {@code pipRequirements}.
+     * Preserves the {@code (…, rawRsaPaddingSchemes, configPath)} shape so
+     * existing call sites keep compiling.
+     */
+    public ConfigurationEntry(String language, Integer majorVersion, Integer port,
+            RepositoryCoordinates libraryRepository, ServerLocation serverLocation,
+            List<String> supportedFeatures, List<String> unsupportedFeatures,
+            List<String> rawRsaPaddingSchemes, String configPath) {
+        this(language, majorVersion, port, libraryRepository, serverLocation,
+            supportedFeatures, unsupportedFeatures, rawRsaPaddingSchemes, configPath, null);
     }
 
     /**
