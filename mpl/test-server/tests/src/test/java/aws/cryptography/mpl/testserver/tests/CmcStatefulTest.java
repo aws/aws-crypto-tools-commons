@@ -533,7 +533,7 @@ public class CmcStatefulTest {
                 case Get get -> event.result().got()
                     .map(entry -> afterHit(state, get.identifier(), entry, event))
                     .orElseGet(() -> afterMiss(state, get.identifier(), event));
-                case Delete delete -> List.of(afterDelete(state, delete.identifier()));
+                case Delete delete -> afterDeletes(state, delete.identifier());
                 case UpdateUsage update -> List.of(afterUpdateUsage(state, update));
                 case GetOrFetch getOrFetch -> throw new IllegalArgumentException("split the history first");
             };
@@ -573,8 +573,9 @@ public class CmcStatefulTest {
             return List.of(state.withHits(hits));
         }
 
-        CacheState afterDelete(CacheState state, String identifier) {
-            return removed(state, identifier);
+        /** The states a delete may leave. */
+        List<CacheState> afterDeletes(CacheState state, String identifier) {
+            return List.of(removed(state, identifier));
         }
 
         CacheState afterUpdateUsage(CacheState state, UpdateUsage update) {
@@ -723,6 +724,21 @@ public class CmcStatefulTest {
             //# PutCacheEntry MUST mark the key as not in flight.
             inflight.remove(put.identifier());
             return super.afterPut(state, put, event).withInflight(inflight);
+        }
+
+        /**
+         * The spec does not say whether DeleteCacheEntry marks the key as not in flight.
+         * The Dafny MPL does, and the native Rust MPL does not, so either is allowed.
+         */
+        @Override
+        List<CacheState> afterDeletes(CacheState state, String identifier) {
+            CacheState removed = removed(state, identifier);
+            if (!state.inflight().containsKey(identifier)) {
+                return List.of(removed);
+            }
+            Map<String, Inflight> inflight = new HashMap<>(state.inflight());
+            inflight.remove(identifier);
+            return List.of(removed, removed.withInflight(inflight));
         }
 
         @Override
