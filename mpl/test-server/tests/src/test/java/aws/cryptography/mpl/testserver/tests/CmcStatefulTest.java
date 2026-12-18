@@ -82,6 +82,9 @@ public class CmcStatefulTest {
     /** The known bug of a server whose MPL reads the real clock, not the test clock. */
     static final String CUSTOM_CLOCK_BUG = "custom-clock-not-supported";
 
+    /** The known bug of a server whose MPL clock does not count Unix time, so every entry the tests put has expired. */
+    static final String NET_CLOCK_BUG = "net-clock-not-unix-time";
+
     // -----------------------------------------------------------------------
     // Tests
     // -----------------------------------------------------------------------
@@ -89,6 +92,7 @@ public class CmcStatefulTest {
     @KeyringTest(name = "[cmc] a SingleThreaded cache follows the local CMC rules, one call at a time {0}")
     @NotConcurrent(reason = "cryptographic-materials-cache.md: the local CMC is NOT thread safe")
     void singleThreadedCacheFollowsLocalCmcRules(Mpl mpl, Driver driver) {
+        hitsAnEntryThatExpiresInAnHour(mpl, driver, singleThreaded());
         Checker.assertOneAtATimeThenParallel(driver,
             () -> mpl.materialsCache(singleThreaded()),
             (run, cache) -> Checker.check(new LocalCmcModel(ENTRY_CAPACITY, followsClock(mpl.languageServer())),
@@ -97,6 +101,7 @@ public class CmcStatefulTest {
 
     @KeyringTest(name = "[cmc] a MultiThreaded cache follows the local CMC rules under parallel calls {0}")
     void multiThreadedCacheFollowsLocalCmcRules(Mpl mpl, Driver driver) {
+        hitsAnEntryThatExpiresInAnHour(mpl, driver, multiThreaded());
         Checker.assertOneAtATimeThenParallel(driver,
             () -> mpl.materialsCache(multiThreaded()),
             (run, cache) -> Checker.check(new SynchronizedLocalCmcModel(ENTRY_CAPACITY, followsClock(mpl.languageServer())),
@@ -105,6 +110,7 @@ public class CmcStatefulTest {
 
     @KeyringTest(name = "[cmc] a StormTracking cache tells one caller per grace interval to fetch {0}")
     void stormTrackingCacheFollowsStormTrackingRules(Mpl mpl, Driver driver) {
+        hitsAnEntryThatExpiresInAnHour(mpl, driver, stormTracking());
         Checker.assertOneAtATimeThenParallel(withClockSteps(mpl, driver, GRACE_INTERVAL_MILLIS),
             () -> mpl.materialsCache(stormTracking()),
             (run, cache) -> Checker.check(
@@ -115,6 +121,7 @@ public class CmcStatefulTest {
 
     @KeyringTest(name = "[cmc] a Default cache tracks storms like a StormTracking cache {0}")
     void defaultCacheFollowsStormTrackingRules(Mpl mpl, Driver driver) {
+        hitsAnEntryThatExpiresInAnHour(mpl, driver, defaultCache());
         Checker.assertOneAtATimeThenParallel(withClockSteps(mpl, driver, DEFAULT_GRACE_INTERVAL_MILLIS),
             () -> mpl.materialsCache(defaultCache()),
             (run, cache) -> Checker.check(new DefaultCmcModel(followsClock(mpl.languageServer())),
@@ -179,6 +186,22 @@ public class CmcStatefulTest {
     static Driver withClockSteps(Mpl mpl, Driver driver, int graceIntervalMillis) {
         MaterialsCache clockStep = mpl.materialsCache(CacheType.builder().no(NoCache.builder().build()).build());
         return driver.withClockSteps(Duration.ofMillis(graceIntervalMillis), () -> clockStep.get("clock step"));
+    }
+
+    /**
+     * Put an entry that expires in an hour, and check that a get returns it, under {@value #NET_CLOCK_BUG}.
+     * Every miss is allowed by the models, so a cache that never hits would pass them while checking nothing.
+     */
+    static void hitsAnEntryThatExpiresInAnHour(Mpl mpl, Driver driver, CacheType type) {
+        KnownBugGate.gateDeclared(NET_CLOCK_BUG, mpl.languageServer(), () -> {
+            MaterialsCache cache = mpl.materialsCache(type);
+            long now = driver.clock().millis() / 1000;
+            put(cache, new Put("hit", "expires in an hour", now - 60, now + HOUR, 0, 0));
+            // entry expires in an hour: succeeds
+            if (cache.get("hit").isEmpty()) {
+                throw new AssertionError("the cache missed an entry that expires in an hour");
+            }
+        });
     }
 
     /**

@@ -8,6 +8,10 @@
   ],
   "product": "mpl",
   "bugs": {
+    "net-clock-not-unix-time": {
+      "description": "The .NET MPL clock counts from year 1 (DateTime.MinValue), not from 1970, so a cache entry put with a Unix creation and expiry time has already expired and every get misses.",
+      "ticketId": null
+    },
     "custom-clock-not-supported": {
       "description": "The Dafny MPL caches and hierarchical keyring read the real clock, and take no custom clock.",
       "ticketId": null
