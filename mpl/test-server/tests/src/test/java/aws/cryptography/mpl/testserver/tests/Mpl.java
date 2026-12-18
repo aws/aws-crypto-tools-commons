@@ -12,6 +12,7 @@ import aws.cryptography.mpl.testserver.client.model.CreateRawAesKeyringInput;
 import aws.cryptography.mpl.testserver.client.model.CreateStaticKeyringInput;
 import aws.cryptography.mpl.testserver.client.model.DecryptionMaterials;
 import aws.cryptography.mpl.testserver.client.model.EncryptionMaterials;
+import aws.cryptography.mpl.testserver.client.model.GetProcessCpuTimeInput;
 import aws.cryptography.mpl.testserver.client.model.KmsConfiguration;
 import aws.cryptography.mpl.testserver.client.model.StaticBranchKeyIdSupplier;
 import aws.cryptography.testserver.tests.ExpectedError;
@@ -239,6 +240,12 @@ final class Mpl {
             .build();
         return MplTestServerClients.withRetry(() ->
             testServer().createCryptographicMaterialsCache(request)).getCacheId();
+    }
+
+    /** The CPU time that this language's test server process has used, in milliseconds. */
+    long processCpuTimeMillis() {
+        return MplTestServerClients.withRetry(() ->
+            testServer().getProcessCpuTime(GetProcessCpuTimeInput.builder().build())).getCpuTimeMillis();
     }
 
     /** Create a materials cache of type {@code cache}, which must succeed. */

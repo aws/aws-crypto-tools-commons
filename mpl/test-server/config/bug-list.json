@@ -15,6 +15,10 @@
     "custom-clock-not-supported": {
       "description": "The Dafny MPL caches and hierarchical keyring read the real clock, and take no custom clock.",
       "ticketId": null
+    },
+    "go-storm-sleep-nanoseconds": {
+      "description": "The Dafny Go storm tracking cache sleeps SleepMilli nanoseconds, not milliseconds, so a blocked get spins the CPU.",
+      "ticketId": null
     }
   }
 }
