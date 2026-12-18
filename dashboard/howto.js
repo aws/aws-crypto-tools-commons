@@ -46,6 +46,13 @@ const PAGES = {
     "A case skipped for a known bug, or for a feature the language doesn't have, is not a fail.",
     "Pick a library and a language to see each family, its lists and each value it made.",
   ],
+  "stateful": [
+    "The stateful cache tests send waves of calls to one cache on a server, at the same time.",
+    "A checker then finds an order of the calls, one at a time, that a model of the spec rules accepts.",
+    "<b>Coverage map</b>: how many times each rule matched a call. <b>never reached</b> means no run tested it.",
+    "<b>Timeline</b> and <b>Step through</b>: one run's calls, the order found, and the model's state after each call.",
+    "<b>Compare languages</b> lines up one test's calls on each server. <b>Smallest failure</b> opens a failed run cut down to the fewest calls that still fail.",
+  ],
   "upset": [
     "Each row is one exact set of features that some tests needed.",
     "Each cell shows how those tests did on one test server, in the Test servers page's words.",
