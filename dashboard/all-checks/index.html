@@ -35,6 +35,12 @@
 <script src="../code/lines.js"></script>
 <script src="../conformance/suggest.js"></script>
 <script src="side.js"></script>
+<script src="../change/links.js"></script>
+<script src="../change/read.js"></script>
+<script src="../change/problems.js"></script>
+<script src="../change/things.js"></script>
+<script src="../change/ask.js"></script>
+<script src="../change/view.js"></script>
 <script>
 // Every check, for each library's code in every language, on one page: a block of rows per library, a
 // row per check and a column per language. Each row's cells come from that check's summary in
@@ -56,6 +62,11 @@ const ui = { lib: Checks.readLibrary(), lang: Checks.readLanguage(), source: rea
 // runs check only what it changes, so those cells show main's whole-library run. On a PR into main, it
 // is mains.
 let datas = {}, mains = {}, fulls = {}, parent = null, loadKey = null, scope = null, scopeError = null, wait = null;
+// change: the change that the PR is in (../change/): {key, links, problems, prs, error, step}, or null on main.
+// thing: the thing the side column shows (../change/things.js), as [kind, id], or null for side.js's column.
+// folds: the folded parts of the change view that the reader opened.
+let change = null, thing = null;
+const folds = new Set();
 // comps: the components that a PR is about (Compare.componentsOf). compDatas and compMains: what
 // Compare.load read for each of them, by id, on the PR and on its parent.
 let comps = [], compDatas = {}, compMains = {};
@@ -69,8 +80,10 @@ async function load() {
   scope = ui.source ? undefined : null;
   scopeError = null;
   wait = null;
+  change = null; thing = null;
   draw();
   if (!token()) return;
+  if (ui.source && Checks.parsePR(ui.source)) readChange(key);
   if (ui.source && !Checks.parsePR(ui.source)) return draw();
   if (ui.source) {
     // Without the PR's files, the grid shows all the code.
@@ -129,6 +142,19 @@ function more() {
   }
 }
 
+// Reads the change the PR is in, and what is wrong with it.
+function readChange(key) {
+  change = { key, step: "Reading the change…" };
+  const mine = () => loadKey === key && change && change.key === key;
+  ChangeRead.prsOf(ui.source).then(r => { if (mine()) change.prs = r.prs; }, () => {});
+  ChangeRead.read(ui.source, step => { if (mine()) { change.step = step; later(); } }).then(inputs => {
+    if (!mine()) return;
+    const links = ChangeLinks.build(inputs);
+    Object.assign(change, { links, problems: ChangeProblems.problemsOf(links), step: "" });
+    later();
+  }, e => { if (mine()) { change.error = e.message || String(e); later(); } });
+}
+
 // The libraries and languages the grid shows.
 const grid = () => Checks.gridOf(scope ? scope.all : null, ui.lib, ui.lang);
 
@@ -160,10 +186,26 @@ function drawPage() {
   const toggle = ui.source ? Checks.allToggleHtml(ui.all) : "";
   if (scope === undefined) return void ($("body").innerHTML = toggle + `<div class="note"><i class="spin"></i>Reading what the PR changes…</div>`);
   const sums = scope ? summaries() : [];
-  $("body").innerHTML = toggle + (scopeError ? `<div class="errors">Couldn't read what the PR changes: ${escHtml(scopeError)}</div>` : "")
+  const checks = toggle + (scopeError ? `<div class="errors">Couldn't read what the PR changes: ${escHtml(scopeError)}</div>` : "")
     + (scope && !ui.all ? changedHtml(sums) : gridHtml());
-  $("side").innerHTML = Side.html({ source: ui.source, lang: ui.lang, impls: grid().impls, datas, mains, parent, components: sums, onRead: later });
+  // With a PR, the change comes first and the grid folds under it.
+  $("body").innerHTML = !change ? checks : change.links ? ChangeView.changeHtml(change.links, change.problems, { grid: checks })
+    : `<div class="note">${change.error ? `Couldn't read the change: ${escHtml(change.error)}` : `<i class="spin"></i>${escHtml(change.step)}`}</div>` + checks;
+  for (const d of $("body").querySelectorAll("details[data-fold]")) if (folds.has(d.dataset.fold)) d.open = true;
+  $("side").innerHTML = thing && change && change.links
+    ? ChangeView.thingHtml(ChangeThings.viewOf(change.links, change.problems, thing[0], thing[1]), { back: thing[2] })
+    : Side.html({ source: ui.source, lang: ui.lang, impls: grid().impls, datas, mains, parent, components: sums, onRead: later });
 }
+// A fold of the change view that the reader opens stays open when the page draws again.
+$("body").addEventListener("toggle", e => {
+  const d = e.target;
+  if (d.dataset && d.dataset.fold) d.open ? folds.add(d.dataset.fold) : folds.delete(d.dataset.fold);
+}, true);
+// A click on a problem, a rule, a test or another thing of the change shows it in the side column.
+ChangeView.attach($("split"), {
+  state: () => change && change.links ? change : { links: null, problems: [] },
+  show: (html, kind, id) => { thing = kind ? [kind, id, html.includes('data-back=""')] : null; draw(); },
+});
 
 // One check's cell for one library and language: on a PR, against the PR's parent.
 const cellAt = (lib, lang, row) => Checks.prCellOf(Checks.summaries, datas[lib] || {}, mains[lib], lib, lang, row, scope, wait,
@@ -261,7 +303,11 @@ $("source").addEventListener("change", () => {
 
 Suggest.attach($("side"), draw);
 // A "code" link in the side column opens its file in the code pane, marked with what the checks found.
-Side.codePane($("side"), $("codePane"), () => ({ impls: grid().impls, datas, ...Side.findingsRead(ui.source) }));
+// The change view's files open the same way, with the lines each PR changes marked.
+const paneOf = () => ({ impls: grid().impls, datas, ...Side.findingsRead(ui.source),
+  ...(change && change.prs ? { prs: change.prs, findings: change.links ? change.links.findings : [] } : {}) });
+Side.codePane($("side"), $("codePane"), paneOf);
+Side.codePane($("body"), $("codePane"), paneOf);
 // The edge between the grid and the side column sets the column's width. While it is dragged, the
 // column's right side stays where it was (right) and the grid's part takes the rest, so the edge stays
 // under the pointer. The grid's part is never narrower than the grid.
