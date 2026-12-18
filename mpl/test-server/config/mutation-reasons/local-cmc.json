@@ -1,0 +1,13 @@
+{
+  "component": "local-cmc",
+  "name": "Local CMC",
+  "library": "mpl",
+  "languages": {
+    "rust": {"reasons": []},
+    "java": {"reasons": []},
+    "rust-dafny": {"reasons": []},
+    "go": {"reasons": []},
+    "python": {"reasons": []},
+    "net": {"reasons": []}
+  }
+}

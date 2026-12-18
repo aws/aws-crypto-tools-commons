@@ -1,0 +1,519 @@
+{
+  "schema" : 1,
+  "component" : "LocalCmc",
+  "operations" : [ "get", "put", "delete", "update usage", "clock step" ],
+  "states" : [ "no entry", "fresh entry", "expired entry", "evicted entry" ],
+  "cells" : [ {
+    "id" : "no entry | get",
+    "state" : "no entry",
+    "operation" : "get",
+    "rules" : [ {
+      "text" : "no entry put: miss",
+      "id" : "miss-no-entry"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ ],
+    "call" : {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "miss-no-entry" ],
+      "text" : "get a"
+    },
+    "probe" : null
+  }, {
+    "id" : "no entry | put",
+    "state" : "no entry",
+    "operation" : "put",
+    "rules" : [ {
+      "text" : "PutCacheEntry stores the entry",
+      "id" : "put"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ ],
+    "call" : {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "put" ],
+      "text" : "put a, expires in an hour"
+    },
+    "probe" : null
+  }, {
+    "id" : "no entry | delete",
+    "state" : "no entry",
+    "operation" : "delete",
+    "rules" : [ {
+      "text" : "DeleteCacheEntry removes the entry",
+      "id" : "delete"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ ],
+    "call" : {
+      "op" : "delete",
+      "key" : "a",
+      "expect" : [ "delete" ],
+      "text" : "delete a"
+    },
+    "probe" : null
+  }, {
+    "id" : "no entry | update usage",
+    "state" : "no entry",
+    "operation" : "update usage",
+    "rules" : [ {
+      "text" : "UpdateUsageMetadata with no entry: nothing changes",
+      "id" : "update-no-entry"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ ],
+    "call" : {
+      "op" : "update usage",
+      "key" : "a",
+      "expect" : [ "update-no-entry" ],
+      "text" : "update usage of a by 10 bytes"
+    },
+    "probe" : null
+  }, {
+    "id" : "no entry | clock step",
+    "state" : "no entry",
+    "operation" : "clock step",
+    "rules" : [ ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ ],
+    "call" : {
+      "op" : "clock step",
+      "millis" : 7200000,
+      "expect" : [ ],
+      "text" : "move the clock 2 hours"
+    },
+    "probe" : null
+  }, {
+    "id" : "fresh entry | get",
+    "state" : "fresh entry",
+    "operation" : "get",
+    "rules" : [ {
+      "text" : "the latest put, before its TTL: hit",
+      "id" : "hit"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : true,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "put" ],
+      "text" : "put a, expires in an hour"
+    } ],
+    "call" : {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "hit" ],
+      "text" : "get a"
+    },
+    "probe" : null
+  }, {
+    "id" : "fresh entry | put",
+    "state" : "fresh entry",
+    "operation" : "put",
+    "rules" : [ {
+      "text" : "PutCacheEntry stores the entry",
+      "id" : "put"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "put" ],
+      "text" : "put a, expires in an hour"
+    } ],
+    "call" : {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "put" ],
+      "text" : "put a, expires in an hour"
+    },
+    "probe" : null
+  }, {
+    "id" : "fresh entry | delete",
+    "state" : "fresh entry",
+    "operation" : "delete",
+    "rules" : [ {
+      "text" : "DeleteCacheEntry removes the entry",
+      "id" : "delete"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "put" ],
+      "text" : "put a, expires in an hour"
+    } ],
+    "call" : {
+      "op" : "delete",
+      "key" : "a",
+      "expect" : [ "delete" ],
+      "text" : "delete a"
+    },
+    "probe" : null
+  }, {
+    "id" : "fresh entry | update usage",
+    "state" : "fresh entry",
+    "operation" : "update usage",
+    "rules" : [ {
+      "text" : "UpdateUsageMetadata adds to the entry's usage",
+      "id" : "update"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "put" ],
+      "text" : "put a, expires in an hour"
+    } ],
+    "call" : {
+      "op" : "update usage",
+      "key" : "a",
+      "expect" : [ "update" ],
+      "text" : "update usage of a by 10 bytes"
+    },
+    "probe" : null
+  }, {
+    "id" : "fresh entry | clock step",
+    "state" : "fresh entry",
+    "operation" : "clock step",
+    "rules" : [ ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "put" ],
+      "text" : "put a, expires in an hour"
+    } ],
+    "call" : {
+      "op" : "clock step",
+      "millis" : 7200000,
+      "expect" : [ ],
+      "text" : "move the clock 2 hours"
+    },
+    "probe" : {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "miss-expired" ],
+      "text" : "get a"
+    }
+  }, {
+    "id" : "expired entry | get",
+    "state" : "expired entry",
+    "operation" : "get",
+    "rules" : [ {
+      "text" : "past TTL: miss",
+      "id" : "miss-expired"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "expired",
+      "expect" : [ "put" ],
+      "text" : "put a, expired an hour ago"
+    } ],
+    "call" : {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "miss-expired" ],
+      "text" : "get a"
+    },
+    "probe" : null
+  }, {
+    "id" : "expired entry | put",
+    "state" : "expired entry",
+    "operation" : "put",
+    "rules" : [ {
+      "text" : "PutCacheEntry stores the entry",
+      "id" : "put"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "expired",
+      "expect" : [ "put" ],
+      "text" : "put a, expired an hour ago"
+    } ],
+    "call" : {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "put" ],
+      "text" : "put a, expires in an hour"
+    },
+    "probe" : null
+  }, {
+    "id" : "expired entry | delete",
+    "state" : "expired entry",
+    "operation" : "delete",
+    "rules" : [ {
+      "text" : "DeleteCacheEntry removes the entry",
+      "id" : "delete"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "expired",
+      "expect" : [ "put" ],
+      "text" : "put a, expired an hour ago"
+    } ],
+    "call" : {
+      "op" : "delete",
+      "key" : "a",
+      "expect" : [ "delete" ],
+      "text" : "delete a"
+    },
+    "probe" : null
+  }, {
+    "id" : "expired entry | update usage",
+    "state" : "expired entry",
+    "operation" : "update usage",
+    "rules" : [ {
+      "text" : "UpdateUsageMetadata adds to the entry's usage",
+      "id" : "update"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "expired",
+      "expect" : [ "put" ],
+      "text" : "put a, expired an hour ago"
+    } ],
+    "call" : {
+      "op" : "update usage",
+      "key" : "a",
+      "expect" : [ "update" ],
+      "text" : "update usage of a by 10 bytes"
+    },
+    "probe" : null
+  }, {
+    "id" : "expired entry | clock step",
+    "state" : "expired entry",
+    "operation" : "clock step",
+    "rules" : [ ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "expired",
+      "expect" : [ "put" ],
+      "text" : "put a, expired an hour ago"
+    } ],
+    "call" : {
+      "op" : "clock step",
+      "millis" : 7200000,
+      "expect" : [ ],
+      "text" : "move the clock 2 hours"
+    },
+    "probe" : null
+  }, {
+    "id" : "evicted entry | get",
+    "state" : "evicted entry",
+    "operation" : "get",
+    "rules" : [ {
+      "text" : "entry stored, may have been evicted: miss",
+      "id" : "miss-evicted"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "put" ],
+      "text" : "put a, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k0",
+      "expiry" : "fresh",
+      "expect" : [ "put" ],
+      "text" : "put k0, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k1",
+      "expiry" : "fresh",
+      "expect" : [ "put" ],
+      "text" : "put k1, expires in an hour"
+    } ],
+    "call" : {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "miss-evicted" ],
+      "text" : "get a"
+    },
+    "probe" : null
+  }, {
+    "id" : "evicted entry | put",
+    "state" : "evicted entry",
+    "operation" : "put",
+    "rules" : [ {
+      "text" : "PutCacheEntry stores the entry",
+      "id" : "put"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "put" ],
+      "text" : "put a, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k0",
+      "expiry" : "fresh",
+      "expect" : [ "put" ],
+      "text" : "put k0, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k1",
+      "expiry" : "fresh",
+      "expect" : [ "put" ],
+      "text" : "put k1, expires in an hour"
+    } ],
+    "call" : {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "put" ],
+      "text" : "put a, expires in an hour"
+    },
+    "probe" : null
+  }, {
+    "id" : "evicted entry | delete",
+    "state" : "evicted entry",
+    "operation" : "delete",
+    "rules" : [ {
+      "text" : "DeleteCacheEntry removes the entry",
+      "id" : "delete"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "put" ],
+      "text" : "put a, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k0",
+      "expiry" : "fresh",
+      "expect" : [ "put" ],
+      "text" : "put k0, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k1",
+      "expiry" : "fresh",
+      "expect" : [ "put" ],
+      "text" : "put k1, expires in an hour"
+    } ],
+    "call" : {
+      "op" : "delete",
+      "key" : "a",
+      "expect" : [ "delete" ],
+      "text" : "delete a"
+    },
+    "probe" : null
+  }, {
+    "id" : "evicted entry | update usage",
+    "state" : "evicted entry",
+    "operation" : "update usage",
+    "rules" : [ {
+      "text" : "UpdateUsageMetadata adds to the entry's usage",
+      "id" : "update"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "put" ],
+      "text" : "put a, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k0",
+      "expiry" : "fresh",
+      "expect" : [ "put" ],
+      "text" : "put k0, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k1",
+      "expiry" : "fresh",
+      "expect" : [ "put" ],
+      "text" : "put k1, expires in an hour"
+    } ],
+    "call" : {
+      "op" : "update usage",
+      "key" : "a",
+      "expect" : [ "update" ],
+      "text" : "update usage of a by 10 bytes"
+    },
+    "probe" : null
+  }, {
+    "id" : "evicted entry | clock step",
+    "state" : "evicted entry",
+    "operation" : "clock step",
+    "rules" : [ ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "put" ],
+      "text" : "put a, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k0",
+      "expiry" : "fresh",
+      "expect" : [ "put" ],
+      "text" : "put k0, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k1",
+      "expiry" : "fresh",
+      "expect" : [ "put" ],
+      "text" : "put k1, expires in an hour"
+    } ],
+    "call" : {
+      "op" : "clock step",
+      "millis" : 7200000,
+      "expect" : [ ],
+      "text" : "move the clock 2 hours"
+    },
+    "probe" : {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "miss-expired" ],
+      "text" : "get a"
+    }
+  } ]
+}
