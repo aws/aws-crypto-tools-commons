@@ -1,0 +1,95 @@
+{
+  "schema" : 1,
+  "component" : "NoCache",
+  "operations" : [ "get", "put", "delete", "update usage", "clock step" ],
+  "states" : [ "no entry" ],
+  "cells" : [ {
+    "id" : "no entry | get",
+    "state" : "no entry",
+    "operation" : "get",
+    "rules" : [ {
+      "text" : "a No cache: miss",
+      "id" : "no-cache-miss"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ ],
+    "call" : {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "no-cache-miss" ],
+      "text" : "get a"
+    },
+    "probe" : null
+  }, {
+    "id" : "no entry | put",
+    "state" : "no entry",
+    "operation" : "put",
+    "rules" : [ {
+      "text" : "a No cache: put, delete or update changes nothing",
+      "id" : "no-cache-other"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ ],
+    "call" : {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "no-cache-other" ],
+      "text" : "put a, expires in an hour"
+    },
+    "probe" : null
+  }, {
+    "id" : "no entry | delete",
+    "state" : "no entry",
+    "operation" : "delete",
+    "rules" : [ {
+      "text" : "a No cache: put, delete or update changes nothing",
+      "id" : "no-cache-other"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ ],
+    "call" : {
+      "op" : "delete",
+      "key" : "a",
+      "expect" : [ "no-cache-other" ],
+      "text" : "delete a"
+    },
+    "probe" : null
+  }, {
+    "id" : "no entry | update usage",
+    "state" : "no entry",
+    "operation" : "update usage",
+    "rules" : [ {
+      "text" : "a No cache: put, delete or update changes nothing",
+      "id" : "no-cache-other"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ ],
+    "call" : {
+      "op" : "update usage",
+      "key" : "a",
+      "expect" : [ "no-cache-other" ],
+      "text" : "update usage of a by 10 bytes"
+    },
+    "probe" : null
+  }, {
+    "id" : "no entry | clock step",
+    "state" : "no entry",
+    "operation" : "clock step",
+    "rules" : [ ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ ],
+    "call" : {
+      "op" : "clock step",
+      "millis" : 7200000,
+      "expect" : [ ],
+      "text" : "move the clock 2 hours"
+    },
+    "probe" : null
+  } ]
+}

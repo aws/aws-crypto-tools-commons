@@ -60,14 +60,14 @@ class CmcModelTest {
 
     @Test
     void stormTrackingRejectsASecondMissInsideTheGraceInterval() {
-        StormTrackingCmcModel model = new StormTrackingCmcModel(2, true, 60_000, 2_000, 10_000);
+        StormTrackingCmcModel model = new StormTrackingCmcModel(2, true, 60_000, 2_000, 20, 10_000);
         assertTrue(passes(model, call(new Get("a"), MISS), call(new Get("a"), MISS).at(NOW + 2_000)));
         assertFalse(passes(model, call(new Get("a"), MISS), call(new Get("a"), MISS).at(NOW + 1_999)));
     }
 
     @Test
     void stormTrackingRejectsAGetThatFailsBeforeItBlockedForTheInFlightTtl() {
-        StormTrackingCmcModel model = new StormTrackingCmcModel(2, true, 60_000, 2_000, 10_000);
+        StormTrackingCmcModel model = new StormTrackingCmcModel(2, true, 60_000, 2_000, 20, 10_000);
         MPLClientError throttled = MPLClientError.builder().message("in-flight TTL exceeded").kind("Throttling").build();
         assertTrue(passes(model, call(new Get("a"), MISS), call(new Get("a"), throttled).at(NOW, NOW + 10_000)));
         // A key whose fetch was abandoned long ago: the get fails at once, without blocking.

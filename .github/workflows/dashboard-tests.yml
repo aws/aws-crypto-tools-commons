@@ -60,6 +60,8 @@ jobs:
         run: node --test dashboard/test-servers/index.test.js
       - name: Fuzz page
         run: node --test dashboard/test-servers/fuzz.test.js
+      - name: Stateful runs page
+        run: node --test dashboard/test-servers/stateful.test.js
       - name: Line and branch coverage page
         run: node --test dashboard/test-servers/coverage.test.js
       - name: Mutation testing page

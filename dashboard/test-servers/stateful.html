@@ -1,0 +1,654 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Stateful runs · Crypto Tools Dashboard</title>
+<link rel="stylesheet" href="../checks.css">
+<style>
+  #status { margin-bottom:8px; }
+  .sub { color:var(--dim); font-size:12px; }
+  .picker { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin:4px 0 10px; font-size:13px; color:var(--dim); }
+  .picker select { max-width:640px; }
+
+  /* Coverage map: a row per rule, its quote under it, a cell per server. */
+  .cov th.rule { max-width:520px; white-space:normal; font-weight:400; }
+  .cov th.rule .q { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;
+    color:var(--dim); font-size:11px; white-space:pre-line; margin-top:2px; }
+  .cov th.rule a { font-size:11px; }
+  .cov th.rule .none { color:var(--faint); font-size:11px; }
+  .cov td[data-cell] { cursor:pointer; }
+  .cov td[data-cell] > .cell:hover, .cov td.picked > .cell { outline:2px solid var(--blue); outline-offset:-2px; }
+  .cov th.kind { padding-top:8px; font-size:11px; color:var(--faint); text-transform:uppercase; letter-spacing:.04em; }
+
+  /* Timeline: a lane per caller, a bar per call, the order as a line through the bars. */
+  .tl-wrap { overflow-x:auto; border:1px solid var(--line); border-radius:6px; background:var(--panel); }
+  svg.tl text { font:11px system-ui, sans-serif; fill:var(--text); pointer-events:none; }
+  svg.tl .lane-name { fill:var(--dim); }
+  svg.tl rect.bar { fill:#2b3a55; stroke:#3b4f74; cursor:pointer; }
+  svg.tl rect.bar.err { fill:#4a3a1a; stroke:var(--amber); }
+  svg.tl rect.bar.rejected { fill:#5a1f1f; stroke:var(--red); }
+  svg.tl rect.bar.sel { stroke:var(--blue); stroke-width:3; }
+  svg.tl rect.band { fill:rgba(255,255,255,.03); }
+  svg.tl rect.band.failed { fill:rgba(218,54,51,.15); }
+  svg.tl line.step { stroke:var(--purple); stroke-dasharray:4 3; }
+  svg.tl polyline.order { fill:none; stroke:var(--green); stroke-width:1.5; opacity:.8; }
+  svg.tl circle.pt { fill:var(--green); }
+  svg.tl circle.pt.sel { fill:var(--blue); r:5; }
+  .zoom { display:flex; gap:6px; align-items:center; margin:0 0 6px; flex-wrap:wrap; font-size:12px; color:var(--dim); }
+  .zoom button { font-size:12px; padding:2px 8px; }
+  .zoom button.failed { border-color:var(--red); }
+
+  /* Step through: the slider, the call, its rule, and the model's state with what the call changed. */
+  .stepbar { display:flex; gap:10px; align-items:center; margin:10px 0; font-size:13px; }
+  .stepbar input[type=range] { flex:1; }
+  .panes { display:grid; grid-template-columns:minmax(320px, 1fr) minmax(320px, 1fr); gap:14px; }
+  .box { background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:10px 12px; font-size:13px; }
+  .box h3 { margin:0 0 6px; font-size:13px; }
+  .box .q { white-space:pre-line; color:var(--dim); font-size:12px; margin:4px 0; }
+  .box .bad { color:#ffa198; }
+  table.state { border-collapse:collapse; width:100%; font-size:12px; margin:2px 0 8px; }
+  table.state td, table.state th { border-bottom:1px solid #1c2029; padding:2px 6px; text-align:left; vertical-align:top; }
+  table.state th { color:var(--dim); font-weight:500; }
+  table.state tr.added td { background:rgba(46,160,67,.18); }
+  table.state tr.changed td { background:rgba(210,153,34,.18); }
+  table.state tr.removed td { background:rgba(218,54,51,.15); text-decoration:line-through; color:var(--dim); }
+  .mark { font-size:11px; padding:0 5px; border-radius:7px; border:1px solid var(--line); color:var(--dim); margin-left:4px; }
+  .mark.added { color:#7ee787; border-color:var(--green); } .mark.changed { color:#e3b341; border-color:var(--amber); }
+  .mark.removed { color:#ffa198; border-color:var(--red); }
+
+  /* Compare languages. */
+  table.cmp td, table.cmp th { font-size:12px; white-space:nowrap; }
+  table.cmp tr.differs td, table.cmp tr.differs th { background:rgba(218,54,51,.12); }
+  table.cmp td.diff { color:#ffa198; }
+  table.cmp td[data-open] { cursor:pointer; }
+  table.cmp td[data-open]:hover { text-decoration:underline; }
+  .runs-list td { font-size:12px; }
+  table.space td[data-open] { cursor:pointer; }
+  table.space td[data-open] > .cell:hover { outline:2px solid var(--blue); outline-offset:-2px; }
+  table.space th.rule { max-width:340px; white-space:normal; font-weight:400; font-size:12px; }
+  table.space.small th { font-size:11px; }
+  .runs-list tr[data-open] { cursor:pointer; }
+  .runs-list tr[data-open]:hover td { background:rgba(56,139,253,.08); }
+</style>
+</head>
+<body>
+<header class="bar">
+  <h1>Stateful runs</h1>
+  <label>Library <select id="lib"></select></label>
+  <label>Language <select id="lang"></select></label>
+  <label>PR <input type="text" id="source" placeholder="main, or paste a PR"></label>
+  <span class="from" id="from"></span>
+</header>
+<div class="page">
+  <div id="status"></div>
+  <div class="tabs" id="tabs"></div>
+  <div id="view"></div>
+</div>
+
+<script src="loader.js"></script>
+<script src="../checks.js"></script>
+<script src="stateful.js"></script>
+<script src="../howto.js" data-page="stateful"></script>
+<script>
+// The stateful cache tests' runs, read from each library's test server report: a file per run (StatefulRunLog in
+// commons tests-support). Five tabs show them: which model rules the runs reached, a run's calls on a timeline,
+// the run one call at a time with the model's state, one test's runs on several servers side by side, and the
+// smallest run that still fails. stateful.js works out what each tab draws.
+
+const $ = id => document.getElementById(id);
+const S = window.Stateful;
+const LIBS = ["ESDK", "MPL"];
+const TABS = [["coverage", "Coverage map"], ["space", "Input space"], ["timeline", "Timeline"], ["step", "Step through"],
+  ["compare", "Compare languages"], ["smallest", "Smallest failure"]];
+const Q = new URLSearchParams(location.search);
+
+// tab: the open tab. run: the key of the run the Timeline and Step through tabs show, and step the selected step of
+// its order. view: the Timeline's [from, to] in ms, or null for the whole run. cell: the coverage map cell whose
+// runs are listed. cmp: the Compare tab's test, and diffOnly whether it shows only the calls that differ.
+// fail: the Smallest failure tab's failed run.
+const ui = { source:readSource(), lib:Checks.readLibrary(), lang:Checks.readLanguage(),
+  tab:TABS.some(t => t[0] === Q.get("tab")) ? Q.get("tab") : "coverage", run:Q.get("runKey") || "", step:+(Q.get("step") || 0),
+  view:null, cell:null, cmp:"", diffOnly:false, fail:"", component:"StormTrackingCmc", spaceLang:"" };
+// DATA: library -> {phase: "loading" | "done" | "error", run, runs, error, progress}. ci: whether CI on the PR is
+// still running, and how many of its workflows are not finished.
+const DATA = {};
+let ci = null;
+
+const libsShown = () => ui.lib && LIBS.includes(ui.lib) ? [ui.lib] : LIBS;
+const allRuns = () => libsShown().flatMap(l => (DATA[l] && DATA[l].runs) || []);
+const runsShown = () => S.sortRuns(allRuns().filter(r => !ui.lang || r.lang === ui.lang));
+const runByKey = key => allRuns().find(r => r.key === key) || null;
+
+function writeQuery() {
+  const q = new URLSearchParams(location.search);
+  q.set("tab", ui.tab);
+  ui.run ? q.set("runKey", ui.run) : q.delete("runKey");
+  ui.step ? q.set("step", ui.step) : q.delete("step");
+  history.replaceState(null, "", "?" + q + location.hash);
+}
+
+// ---------- drawing ----------
+function draw() {
+  $("from").innerHTML = Checks.sourceHtml(ui.source);
+  $("tabs").innerHTML = TABS.map(([id, name]) => `<button data-tab="${id}"${ui.tab === id ? ' class="on"' : ""}>${name}</button>`).join("");
+  $("status").innerHTML = statusHtml();
+  const runs = runsShown();
+  if (!token()) { $("view").innerHTML = ""; return; }
+  if (!runs.length) { $("view").innerHTML = emptyHtml(); return; }
+  $("view").innerHTML = ui.tab === "coverage" ? coverageHtml(runs)
+    : ui.tab === "space" ? spaceHtml(runs)
+    : ui.tab === "timeline" ? (run => runPickerHtml(pickable(runs)) + timelineHtml(run, true) + callHtml(run))(pickedRun(pickable(runs)))
+    : ui.tab === "step" ? (run => runPickerHtml(pickable(runs)) + stepHtml(run))(pickedRun(pickable(runs)))
+    : ui.tab === "compare" ? compareHtml(runs)
+    : smallestHtml(runs);
+  writeQuery();
+}
+
+// Where the runs come from, one line per library, and "CI running" while the PR's CI has not finished.
+function statusHtml() {
+  if (!token()) return `<div class="note">Add a GitHub token on the dashboard's Settings page.</div>`;
+  const lines = libsShown().map(lib => {
+    const d = DATA[lib];
+    if (!d || d.phase === "loading") return `<div class="note"><i class="spin"></i>${escHtml(lib)}: ${escHtml((d && d.progress) || "finding the run…")}</div>`;
+    if (d.phase === "error") return `<div class="errors">${escHtml(lib)}: couldn't read the runs: ${escHtml(d.error)}</div>`;
+    const n = d.runs.length;
+    return `<div class="note">${escHtml(lib)}: ${n ? Checks.plural(n, "run") : "no stateful runs"} from ${runLine(d.run)}</div>`;
+  });
+  if (ci && ci.waiting) lines.unshift(`<div class="note"><span class="cell v-ci">CI running</span> ${Checks.plural(ci.waiting, "workflow")} on this PR not finished, so these may be older runs.</div>`);
+  return lines.join("");
+}
+
+function emptyHtml() {
+  if (libsShown().some(l => !DATA[l] || DATA[l].phase === "loading")) return "";
+  if (ci && ci.waiting) return `<div class="note"><span class="cell v-ci">CI running</span> No stateful runs yet. They show here once the test server run uploads its reports.</div>`;
+  return `<div class="note">No stateful runs${ui.lang ? " on " + escHtml(ui.lang) : ""} in this run. A test server run writes them once its tests include the stateful cache tests.</div>`;
+}
+
+const ruleLinkHtml = (lib, rule) => rule.target
+  ? `<a href="#" data-duvet="${escHtml(lib)}" data-spec="${escHtml(rule.target)}" data-quote="${escHtml(rule.quote.split("\n")[0])}" title="Open this rule on the Duvet page">${escHtml(rule.target.replace(/^spec\//, ""))} ↗</a>`
+  : `<span class="none">no spec rule says this</span>`;
+
+// ---------- Coverage map ----------
+function coverageHtml(runs) {
+  let h = `<div class="sub">How many times each model rule matched a call, across every run. A rule no run reached is red. Click a cell for its runs.</div>`;
+  for (const lib of libsShown()) {
+    const libRuns = runs.filter(r => r.lib === lib);
+    if (!libRuns.length) continue;
+    const cov = S.coverage(libRuns);
+    h += `<h2>${escHtml(lib)}</h2><table class="grid cov"><thead><tr><th></th>${cov.langs.map(l => `<th>${escHtml(l)}</th>`).join("")}</tr></thead><tbody>`;
+    for (const g of cov.groups) {
+      h += `<tr><th class="group" colspan="${cov.langs.length + 1}">${escHtml(g.component)}</th></tr>`;
+      let kind = null;
+      for (const row of g.rows) {
+        if (row.rule.allowed !== kind) {
+          kind = row.rule.allowed;
+          h += `<tr><th class="kind" colspan="${cov.langs.length + 1}">${kind ? "Rules a call may match" : "Rules a call may break"}</th></tr>`;
+        }
+        h += `<tr><th class="rule">${escHtml(row.rule.text)}${row.rule.quote ? `<div class="q" title="${escHtml(row.rule.quote)}">${escHtml(row.rule.quote)}</div>` : ""}${ruleLinkHtml(lib, row.rule)}</th>`;
+        for (const lang of cov.langs) {
+          const key = [lib, g.component, row.rule.id, lang].join("|");
+          const cell = S.coverageCell(row, g.ran, lang);
+          h += Checks.cellHtml({ ...cell, title:`${row.rule.text}\n${lang}: ${cell.text}` },
+            `data-cell="${escHtml(key)}"${ui.cell === key ? ' class="picked"' : ""}`);
+        }
+        h += `</tr>`;
+      }
+    }
+    h += `</tbody></table>`;
+    if (ui.cell && ui.cell.startsWith(lib + "|")) h += cellRunsHtml(cov);
+  }
+  return h;
+}
+
+// The runs where the picked cell's rule matched, each opening in Step through at the first call that matched it.
+function cellRunsHtml(cov) {
+  const [, component, id, lang] = ui.cell.split("|");
+  const g = cov.groups.find(x => x.component === component), row = g && g.rows.find(r => r.rule.id === id);
+  if (!row) return "";
+  const at = row.at[lang] || [];
+  let h = `<h3>${escHtml(row.rule.text)} · ${escHtml(lang)}</h3>`;
+  if (!at.length) return h + `<div class="note">${g.ran.has(lang) ? `No run on ${escHtml(lang)} ${row.rule.allowed ? "reached" : "broke"} this rule.` : `No run of ${escHtml(component)} ran on ${escHtml(lang)}.`}</div>`;
+  const byRun = new Map();
+  for (const a of at) (byRun.get(a.run.key) || byRun.set(a.run.key, { run:a.run, at:[] }).get(a.run.key)).at.push(a);
+  h += `<table class="list runs-list"><tr><th>run</th><th>seed</th><th>times</th><th>first call</th></tr>`;
+  for (const { run, at: list } of byRun.values()) {
+    const first = list[0], step = first.step != null ? first.step : run.steps.length - 1;
+    const call = first.step != null ? run.steps[first.step].call : run.callById.get(first.call);
+    h += `<tr data-open="${escHtml(run.key)}" data-step="${step}"><td>${escHtml(S.runTitle(run))}</td><td>${escHtml(run.seed)}</td>`
+      + `<td>${list.length}</td><td>${escHtml(call ? `call ${call.id}: ${S.opText(call)}, ${S.resultText(call)}` : "—")}</td></tr>`;
+  }
+  return h + `</table>`;
+}
+
+// The runs the run picker lists: every random run, and a fixed test's run only once the Input space view opened it,
+// since each server has hundreds of fixed tests.
+const pickable = runs => runs.filter(r => r.mode !== "fixed" || r.key === ui.run);
+
+// ---------- Input space ----------
+// Each cache type's cells come from its saved transition map at the run's commit, and each run file says which cells
+// it hit. MAPS: component -> map, or {error}. HISTORY: library -> the recent CI runs, oldest first, or {error}.
+const COMPONENTS = ["StormTrackingCmc", "DefaultCmc", "LocalCmc", "SynchronizedLocalCmc", "NoCache"];
+const MAP_PATH = c => `mpl/test-server/tests/src/test/resources/transition-maps/${c}.json`;
+const MAPS = {}, HISTORY = {};
+
+function spaceHtml(runs) {
+  const d = DATA.MPL;
+  if (!d || d.phase !== "done") return `<div class="note"><i class="spin"></i>Reading the MPL runs…</div>`;
+  loadSpace();
+  const mplRuns = runs.filter(r => r.lib === "MPL");
+  const langs = [...new Set(mplRuns.map(r => r.lang))].sort();
+  const lang = langs.includes(ui.spaceLang) ? ui.spaceLang : langs[0];
+  ui.spaceLang = lang;
+  let h = `<div class="picker"><label>Cache type <select id="component">${COMPONENTS.map(c => `<option${c === ui.component ? " selected" : ""}>${c}</option>`).join("")}</select></label>`
+    + `<label>Server <select id="spaceLang">${langs.map(l => `<option${l === lang ? " selected" : ""}>${escHtml(l)}</option>`).join("")}</select></label></div>`;
+  const map = MAPS[ui.component];
+  if (!map) return h + `<div class="note"><i class="spin"></i>Reading the map of ${escHtml(ui.component)}'s cells…</div>`;
+  if (map.error) return h + `<div class="errors">Couldn't read the map of ${escHtml(ui.component)}'s cells: ${escHtml(map.error)}</div>`;
+  const hits = mplRuns.map(S.cellsOfRun);
+  const space = S.inputSpace(map, hits, lang);
+  const pct = n => space.total ? Math.floor(100 * n / space.total) + "%" : "–";
+  h += `<div class="note">Each row is what the model's state says about one key, and each column is one kind of call on it. `
+    + `In this run, the <b>fixed tests</b> passed ${space.fixedHit} of ${space.total} cells (${pct(space.fixedHit)}), and the `
+    + `<b>random runs</b> hit ${space.randomHit} (${pct(space.randomHit)}). Click a cell to open a run that hit it.</div>`;
+  h += historyHtml(map, lang);
+  h += `<table class="grid space"><thead><tr><th></th>${space.operations.map(o => `<th>${escHtml(o)}</th>`).join("")}</tr></thead><tbody>`;
+  for (const st of space.states) {
+    h += `<tr><th class="rule">${escHtml(st)}</th>`;
+    for (const op of space.operations) {
+      const c = space.cells.get(st + " | " + op);
+      const cell = S.inputCell(c);
+      const title = c ? [`${st} | ${op}`, `rule: ${c.cell.rules.map(r => r.text).join(" or ") || "none, the clock only moves"}`,
+        `${cell.text}, ${cell.sub}`, "calls:", ...c.cell.path.map(p => p.text), c.cell.call.text].join("\n") : "no list of calls reaches this cell";
+      h += Checks.cellHtml({ ...cell, title }, c && c.at ? `data-open="${escHtml(c.at.key)}" data-step="${c.at.step}"` : "");
+    }
+    h += `</tr>`;
+  }
+  return h + `</tbody></table>` + overlapHtml(hits, map, lang);
+}
+
+// Pairs of calls on one key that overlapped in a parallel run, by what the model's state said about the key first.
+function overlapHtml(hits, map, lang) {
+  const o = S.overlapSpace(hits, map.component, lang, map.states, map.operations);
+  let h = `<h3>Calls that overlapped</h3><div class="sub">Two calls on the same key that ran at the same time in a parallel run. `
+    + `${o.hit} of ${o.rows.length * o.pairs.length} combinations seen. Each cell counts the parallel runs that had that pair.</div>`
+    + `<div style="overflow-x:auto"><table class="grid space small"><thead><tr><th></th>${o.pairs.map(p => `<th>${escHtml(p)}</th>`).join("")}</tr></thead><tbody>`;
+  for (const row of o.rows) {
+    h += `<tr><th class="rule">${escHtml(row)}</th>`;
+    for (const p of o.pairs) {
+      const c = o.cells.get(row + " | " + p);
+      h += Checks.cellHtml(c ? { state:"pass", text:`${c.count} run${c.count === 1 ? "" : "s"}`, title:`${row} | ${p}` }
+        : { state:"zero", text:"not seen", title:`${row} | ${p}` }, c ? `data-open="${escHtml(c.at.key)}" data-step="${c.at.step}"` : "");
+    }
+    h += `</tr>`;
+  }
+  return h + `</tbody></table></div>`;
+}
+
+// The share of cells that random runs hit, across the recent CI runs, as a line.
+function historyHtml(map, lang) {
+  const runs = HISTORY.MPL;
+  if (!runs) return `<div class="note"><i class="spin"></i>Reading the recent CI runs for random-run coverage over time…</div>`;
+  if (runs.error) return `<div class="errors">Couldn't read the recent CI runs: ${escHtml(runs.error)}</div>`;
+  const points = S.coverageOverTime(map, runs, lang);
+  if (!points.length) return `<div class="note">No recent CI run has stateful run files.</div>`;
+  const W = 640, H = 120;
+  const x = i => 50 + (points.length === 1 ? W / 2 : i * W / (points.length - 1));
+  const y = p => H - 10 - (p.total ? p.hit / p.total : 0) * (H - 30);
+  let svg = `<svg class="tl" width="${W + 100}" height="${H + 20}"><text x="0" y="${y({ hit:1, total:1 }) + 4}">100%</text>`
+    + `<text x="12" y="${y({ hit:0, total:1 }) + 4}">0%</text>`
+    + `<polyline class="order" points="${points.map((p, i) => `${x(i)},${y(p)}`).join(" ")}"></polyline>`;
+  points.forEach((p, i) => {
+    const pct = p.total ? Math.floor(100 * p.hit / p.total) : 0;
+    svg += `<circle class="pt" cx="${x(i)}" cy="${y(p)}" r="4"><title>${escHtml(p.at.slice(0, 16).replace("T", " "))} UTC: the random runs so far hit ${p.hit} of ${p.total} cells</title></circle>`
+      + `<text x="${x(i) - 16}" y="${H + 14}">${escHtml(p.at.slice(5, 16).replace("T", " "))}</text><text x="${x(i) - 10}" y="${y(p) - 8}">${pct}%</text>`;
+  });
+  return `<div class="sub">Random-run coverage over the last ${Checks.plural(points.length, "CI run")} on ${escHtml(runs.branch)}, `
+    + `counting every cell that any run so far hit:</div>${svg}</svg>`;
+}
+
+// The maps and the recent runs, read once per PR box value.
+let spaceKey = null;
+function loadSpace() {
+  const run = DATA.MPL.run, key = ui.source;
+  if (spaceKey === key) return;
+  spaceKey = key;
+  const ref = run.repo === COMMONS ? run.headSha : "main";
+  for (const c of COMPONENTS) {
+    ghRaw(COMMONS, MAP_PATH(c), ref).then(JSON.parse).then(m => { MAPS[c] = m; }, e => { MAPS[c] = { error:e.message || String(e) }; })
+      .then(() => { if (spaceKey === key) draw(); });
+  }
+  loadHistory(run).then(h => { HISTORY.MPL = h; }, e => { HISTORY.MPL = { error:e.message || String(e) }; })
+    .then(() => { if (spaceKey === key) draw(); });
+}
+
+// The newest finished MPL test server runs on the run's branch, up to 10, with the cells that their run files hit.
+// A report artifact never changes, so each one's cells are cached by its id.
+async function loadHistory(run) {
+  const list = run.repo === COMMONS
+    ? (await ghJson(`repos/${COMMONS}/actions/workflows/mpl-test-server.yml/runs?branch=${encodeURIComponent(run.branch)}&status=completed&per_page=10`)).workflow_runs
+    : [];
+  const runs = list.length ? list.map(r => ({ id:r.id, at:r.created_at, url:r.html_url }))
+    : [{ id:run.databaseId, at:run.createdAt, url:run.url }];
+  const out = [];
+  for (const r of runs.reverse()) {
+    const arts = await reportArtifacts(run.repo, r.id, "mpl");
+    const parts = await Promise.all(arts.map(art => cachedArtifact(run.repo, art, () => {}, async (zip, entries) => {
+      const hits = [];
+      for (const e of entries) {
+        const m = e.name.match(S.RUN_FILE);
+        const parsed = m && S.parseRun(JSON.parse(await zipText(zip, e)), m[2], "MPL");
+        if (parsed) hits.push(S.cellsOfRun(parsed));
+      }
+      return hits;
+    }, "statefulcells1")));
+    const hits = parts.flat();
+    if (hits.length) out.push({ at:r.at, url:r.url, hits });
+  }
+  out.branch = run.branch;
+  return out;
+}
+
+// ---------- Timeline ----------
+function pickedRun(runs) {
+  let run = runs.find(r => r.key === ui.run);
+  if (!run) { run = runs.find(r => !r.passed) || runs[0]; ui.run = run.key; ui.step = 0; ui.view = null; }
+  ui.step = Math.max(0, Math.min(ui.step, run.steps.length - 1));
+  return run;
+}
+function runPickerHtml(runs, picked = ui.run) {
+  return `<div class="picker"><label>Run <select id="run">${runs.map(r =>
+    `<option value="${escHtml(r.key)}"${r.key === picked ? " selected" : ""}>${escHtml(S.runTitle(r))}</option>`).join("")}</select></label>`
+    + `<span id="runinfo"></span></div>`;
+}
+
+const LANE = 24, TOP = 22, LEFT = 70;
+// The run's calls on a timeline. With zoom, the buttons and wave links to zoom in; without, a short strip for
+// Step through. The selected step's bar and point are outlined.
+function timelineHtml(run, zoom, width = 1080, range = null) {
+  const view = range || (run.key === ui.viewRun && ui.view) || [0, null];
+  const t = S.timeline(run, { from:view[0], to:view[1], width });
+  const rejected = new Set(run.failure ? run.failure.rejected.map(r => r.call && r.call.id) : []);
+  const sel = run.steps[ui.step], selId = sel && sel.call && sel.call.id;
+  const height = TOP + Math.max(1, run.lanes) * LANE + 10;
+  const results = S.resultsOf(run);
+  let svg = `<svg class="tl" width="${width + LEFT + 10}" height="${height}" data-run="${escHtml(run.key)}"><g transform="translate(${LEFT},0)">`;
+  for (const b of t.bands) svg += `<rect class="band${b.failed ? " failed" : ""}" x="${b.x}" y="${TOP - 4}" width="${b.w}" height="${height - TOP}"><title>wave ${b.wave}${b.failed ? ": no order explains this wave" : ""}</title></rect>`
+    + `<text x="${b.x + 2}" y="12">wave ${b.wave}${b.failed ? " · failed" : ""}</text>`;
+  for (const s of t.steps) svg += `<line class="step" x1="${s.x}" x2="${s.x}" y1="${TOP - 4}" y2="${height}"><title>clock step in wave ${s.wave}: clock moved to ${new Date(s.clock).toISOString()}</title></line>`;
+  for (const b of t.bars) {
+    const c = b.call, y = TOP + b.lane * LANE;
+    const cls = rejected.has(c.id) ? " rejected" : c.error ? " err" : "";
+    const label = `${S.opText(c)}: ${results.get(c.id)}`;
+    const step = b.step != null ? ` data-step="${b.step}"` : "";
+    const tip = `call ${c.id} (lane ${c.lane}${c.part ? ", " + c.part + " part" : ""})\n${label}\ninput: ${JSON.stringify(c.input)}\nresult: ${c.result}\n`
+      + `${c.start.toFixed(2)} to ${c.end.toFixed(2)} ms; test clock ${new Date(c.clock).toISOString()}${c.clockEnd !== c.clock ? " to " + new Date(c.clockEnd).toISOString() : ""}`
+      + (b.step != null ? `\nstep ${b.step + 1} of the order` : rejected.has(c.id) ? "\nno order fits this call" : "");
+    svg += `<rect class="bar${cls}${c.id === selId ? " sel" : ""}" x="${b.x}" y="${y}" width="${b.w}" height="${LANE - 6}" rx="3"${step} data-call="${escHtml(c.id)}"><title>${escHtml(tip)}</title></rect>`;
+    if (b.w > 18) svg += `<text x="${b.x + 4}" y="${y + 13}">${escHtml(label.slice(0, Math.floor(b.w / 6.2)))}</text>`;
+  }
+  if (t.order.length) {
+    svg += `<polyline class="order" points="${t.order.map(p => `${p.x},${TOP + p.lane * LANE + (LANE - 6) / 2}`).join(" ")}"><title>the order the checker found</title></polyline>`;
+    for (const p of t.order) svg += `<circle class="pt${p.step === ui.step ? " sel" : ""}" cx="${p.x}" cy="${TOP + p.lane * LANE + (LANE - 6) / 2}" r="3" data-step="${p.step}"><title>step ${p.step + 1}</title></circle>`;
+  }
+  svg += `</g>`;
+  for (let l = 0; l < run.lanes; l++) svg += `<text class="lane-name" x="6" y="${TOP + l * LANE + 13}">caller ${l}</text>`;
+  svg += `</svg>`;
+  let h = "";
+  if (zoom) {
+    const waves = t.bands.map(b => `<button class="btn${b.failed ? " failed" : ""}" data-zoom-wave="${b.wave}">wave ${b.wave}</button>`).join("");
+    h += `<div class="zoom"><button class="btn" data-zoom="in">Zoom in</button><button class="btn" data-zoom="out">Zoom out</button>`
+      + `<button class="btn" data-zoom="fit">Whole run</button><span>Show</span>${waves}`
+      + `<span>${t.to - t.from < 1 ? (t.to - t.from).toFixed(3) : Math.round(t.to - t.from)} ms shown · green line: the order the checker found · purple: clock steps · ctrl + wheel zooms</span></div>`;
+  }
+  return h + (range ? `<div class="sub">Wave ${escHtml(range.wave)} of ${run.waves}. The Timeline tab shows the whole run.</div>` : "")
+    + `<div class="tl-wrap" id="tl">${svg}</div>` + failureHtml(run);
+}
+
+// For a failed run: the wave no order explains, and the rule each call left out breaks.
+function failureHtml(run) {
+  if (!run.failure) return "";
+  const f = run.failure;
+  let h = `<div class="box" style="margin-top:10px"><h3 class="bad">Wave ${f.wave}: no one-at-a-time order of its calls fits the model</h3>`
+    + `<div class="sub">The order above fits as far as step ${run.steps.length}. The model could be in ${Checks.plural(f.statesBefore, "state")} before the wave. These calls fit after none of them:</div><ul>`;
+  for (const r of f.rejected) {
+    const c = r.call;
+    // A call whose outcome the model allows after the order is left out because the search for an order stops at
+    // the calls that break a rule.
+    h += `<li>call ${escHtml(c ? c.id : "?")}: ${escHtml(c ? `${S.opText(c)}, ${S.resultText(c)}` : "")}: `
+      + (!r.rule ? "no rule named"
+        : r.rule.allowed ? `<span class="sub">allowed on its own (${escHtml(r.rule.text)}), but no order of the wave gets past the calls that break a rule</span>`
+        : `<b class="bad">${escHtml(r.rule.text)}</b>${r.rule.quote ? `<div class="q">${escHtml(r.rule.quote)}</div>` : ""} ${ruleLinkHtml(run.lib, r.rule)}`)
+      + `</li>`;
+  }
+  return h + `</ul></div>`;
+}
+
+// The Timeline's selected call, under the timeline.
+function callHtml(run) {
+  const s = run.steps[ui.step];
+  if (!s || !s.call) return "";
+  return `<div class="box" style="margin-top:10px"><h3>Step ${ui.step + 1} of ${run.steps.length}: call ${escHtml(s.call.id)}, ${escHtml(S.opText(s.call))}: ${escHtml(S.resultText(s.call))}</h3>`
+    + ruleHtml(run, s) + `<div class="sub">Open Step through to see the model's state before and after it.</div></div>`;
+}
+
+// ---------- Step through ----------
+function ruleHtml(run, s) {
+  if (!s.rule) return `<div class="sub">The model names no rule for this call.</div>`;
+  return `<div>Rule: <b>${escHtml(s.rule.text)}</b></div>${s.rule.quote ? `<div class="q">${escHtml(s.rule.quote)}</div>` : ""}${ruleLinkHtml(run.lib, s.rule)}`;
+}
+
+function stepHtml(run) {
+  if (!run.steps.length) return timelineHtml(run, false, 900) + `<div class="note">No call of this run fits the model, so there is no step to show.</div>`;
+  const s = run.steps[ui.step], c = s.call;
+  const meta = run.shrunk && ui.tab !== "smallest" ? `<div class="sub">Shrunk from ${run.shrunk.callsBefore} calls to ${S.driverCalls(run)} in ${Checks.plural(run.shrunk.tries, "try", "tries")}.</div>` : "";
+  // The strip shows the selected call's wave, since one slow wave can squeeze the others to a few pixels.
+  let h = meta + timelineHtml(run, false, 900, S.waveRange(run, c.wave))
+    + `<div class="stepbar"><button class="btn" data-move="-1">◀ Back</button>`
+    + `<input type="range" id="slider" min="0" max="${run.steps.length - 1}" value="${ui.step}">`
+    + `<button class="btn" data-move="1">Next ▶</button><span>Step ${ui.step + 1} of ${run.steps.length} · arrow keys move</span></div>`;
+  const results = S.resultsOf(run);
+  h += `<div class="panes"><div class="box"><h3>Call ${escHtml(c.id)}: ${escHtml(S.opText(c))}</h3>`
+    + `<div>Result: <b>${escHtml(results.get(c.id))}</b>${c.error || c.result === results.get(c.id) ? "" : ` <span class="sub">${escHtml(c.result.length > 80 ? c.result.slice(0, 80) + "…" : c.result)}</span>`}</div>`
+    + `<div class="sub">Caller ${c.lane}${c.part ? ` (${c.part} part of its call)` : ""}, wave ${c.wave}. Real time ${c.start.toFixed(2)} to ${c.end.toFixed(2)} ms. `
+    + `Test clock ${new Date(c.clock).toISOString()}${c.clockEnd !== c.clock ? " to " + new Date(c.clockEnd).toISOString() : ""}.</div>`
+    + `<div class="sub">Input: <code>${escHtml(JSON.stringify(c.input))}</code></div>`
+    + `<div style="margin-top:8px">${ruleHtml(run, s)}</div></div>`
+    + `<div class="box"><h3>Model state after this call</h3>${stateHtml(s.before, s.after, results.keys)}</div></div>`;
+  return h + (ui.step === run.steps.length - 1 ? failureHtml(run) : "");
+}
+
+// The model's state, with what the step changed marked: a table per map, a line per list or value.
+function stateHtml(before, after, dataKeys = null) {
+  const d = S.stateDiff(before, after);
+  const mark = key => d.added.has(key) ? "added" : d.removed.has(key) ? "removed" : d.changed.has(key) ? "changed" : "";
+  const markHtml = m => m ? `<span class="mark ${m}">${m}</span>` : "";
+  const fields = v => v && typeof v === "object" && !Array.isArray(v) ? Object.entries(v).map(([k, x]) => `${k}=${JSON.stringify(x)}`).join(", ") : JSON.stringify(v);
+  const isMap = v => v && typeof v === "object" && !Array.isArray(v);
+  const top = isMap(after) ? after : isMap(before) ? before : null;
+  if (!top) return `<div>${escHtml(JSON.stringify(after))} ${markHtml(mark(""))}</div>`;
+  let h = "";
+  const keys = [...new Set([...Object.keys(before || {}), ...Object.keys(after || {})])];
+  for (const k of keys) {
+    const a = after && after[k], b = before && before[k];
+    if (isMap(a) || isMap(b)) {
+      const subs = [...new Set([...Object.keys(b || {}), ...Object.keys(a || {})])].sort();
+      h += `<div><b title="${escHtml(k)}">${escHtml(S.keyText(k, dataKeys))}</b> ${markHtml(mark(k))}</div>`;
+      if (!subs.length) { h += `<div class="sub">none</div>`; continue; }
+      h += `<table class="state">`;
+      for (const sk of subs) {
+        const m = mark(k + "." + sk), v = a && sk in a ? a[sk] : b[sk];
+        h += `<tr class="${m}"><th title="${escHtml(sk)}">${escHtml(S.keyText(sk, dataKeys))}</th><td>${escHtml(fields(v))}${markHtml(m)}</td></tr>`;
+      }
+      h += `</table>`;
+    } else {
+      const shown = Array.isArray(a) ? (a.length ? a.join(", ") : "none") : JSON.stringify(a);
+      h += `<div><b title="${escHtml(k)}">${escHtml(S.keyText(k, dataKeys))}</b>: ${escHtml(shown)} ${markHtml(mark(k))}</div>`;
+    }
+  }
+  return h || `<div class="sub">empty</div>`;
+}
+
+// ---------- Compare languages ----------
+function compareHtml(runs) {
+  const tests = S.comparable(runs).filter(t => t.runs.length > 1);
+  if (!tests.length) return `<div class="note">No test ran in the same mode on two servers${ui.lang ? ". Pick All languages to compare" : ""}.</div>`;
+  const picked = tests.find(t => t.key === ui.cmp) || tests[0];
+  ui.cmp = picked.key;
+  const cmp = S.compare(picked.runs);
+  let h = `<div class="picker"><label>Test <select id="cmp">${tests.map(t => `<option value="${escHtml(t.key)}"${t === picked ? " selected" : ""}>${escHtml(t.test)} · ${escHtml(t.mode)} · ${t.runs.length} servers</option>`).join("")}</select></label>`
+    + `<label><input type="checkbox" id="diffOnly"${ui.diffOnly ? " checked" : ""}> Only calls whose results differ</label></div>`;
+  h += `<div class="sub">Seed ${cmp.seeds.length === 1 ? escHtml(cmp.seeds[0]) : `differs between servers (${cmp.seeds.map(escHtml).join(", ")}), so the calls don't match`}. `
+    + `${cmp.differing ? `<b class="warn">${Checks.plural(cmp.differing, "call")} differ.</b>` : "Every server gave every call the same result."} `
+    + `A data key is numbered by the order the run first used it. Click a cell to open that call in Step through.</div>`;
+  h += `<table class="list cmp"><thead><tr><th>wave.caller</th><th>call</th>${cmp.langs.map(l => `<th>${escHtml(l)}</th>`).join("")}<th></th></tr></thead><tbody>`;
+  for (const row of cmp.rows) {
+    if (ui.diffOnly && !row.differs) continue;
+    const texts = cmp.langs.map(l => row.cells[l] ? row.cells[l].text : null);
+    const common = mostCommon(texts.filter(Boolean));
+    h += `<tr class="${row.differs ? "differs" : ""}"><th>${escHtml(row.key)}</th><td>${escHtml(row.op)}</td>`;
+    for (const [i, l] of cmp.langs.entries()) {
+      const cell = row.cells[l], run = picked.runs[i];
+      h += cell ? `<td class="${row.differs && cell.text !== common ? "diff" : ""}" data-open="${escHtml(run.key)}" data-step="${cell.step ?? ""}">${escHtml(cell.text)}</td>` : `<td class="dim">not sent</td>`;
+    }
+    h += `<td>${row.differs ? `<span class="mark removed">differs</span>` : `<span class="dim">same</span>`}</td></tr>`;
+  }
+  return h + `</tbody></table>`;
+}
+function mostCommon(xs) {
+  const n = new Map();
+  xs.forEach(x => n.set(x, (n.get(x) || 0) + 1));
+  return [...n].sort((a, b) => b[1] - a[1])[0]?.[0];
+}
+
+// ---------- Smallest failure ----------
+function smallestHtml(runs) {
+  const fails = S.failures(runs);
+  if (!fails.length) return `<div class="note">No run failed, so there is nothing to shrink. A failed run shows here with the smallest run that still fails.</div>`;
+  const picked = fails.find(f => f.full.key === ui.fail) || fails[0];
+  ui.fail = picked.full.key;
+  const show = picked.shrunk || picked.full;
+  if (ui.run !== show.key) { ui.run = show.key; ui.step = 0; }
+  let h = `<div class="picker"><label>Failed run <select id="fail">${fails.map(f => `<option value="${escHtml(f.full.key)}"${f === picked ? " selected" : ""}>${escHtml(S.runTitle(f.full))}</option>`).join("")}</select></label>`
+    + `<a href="#" data-open="${escHtml(picked.full.key)}" data-step="0">Open the full run (${Checks.plural(S.driverCalls(picked.full), "call")}) ↗</a></div>`;
+  h += picked.shrunk
+    ? `<div class="note">The smallest run that still fails: ${Checks.plural(S.driverCalls(picked.shrunk), "call")} of ${picked.shrunk.shrunk.callsBefore}, found in ${Checks.plural(picked.shrunk.shrunk.tries, "try", "tries")}. Its calls are the ones the seed made, in the seed's order.</div>`
+    : `<div class="note">Shrinking found no smaller run that fails, so this is the full run.</div>`;
+  return h + stepHtml(show);
+}
+
+// ---------- loading ----------
+// Each library's newest run on main, or the PR's newest finished run, and the run files in its report artifacts.
+// A report artifact never changes, so its run files are cached by artifact id.
+let loadKey = null;
+async function load() {
+  const key = ui.source;
+  loadKey = key;
+  for (const k in DATA) delete DATA[k];
+  ci = null;
+  draw();
+  if (!token()) return;
+  if (Checks.parsePR(ui.source)) Checks.ciWaitFor(ui.source).then(w => {
+    if (loadKey !== key) return;
+    const waiting = [...w.values()].reduce((n, x) => n + (x.done ? 0 : x.waiting), 0);
+    ci = { waiting }; draw();
+  }).catch(() => {});
+  await Promise.all(LIBS.map(async lib => {
+    const set = d => { if (loadKey === key) { DATA[lib] = { ...(DATA[lib] || {}), ...d }; draw(); } };
+    set({ phase:"loading" });
+    try {
+      const product = PRODUCTS[lib];
+      const run = ui.source ? await resolveRun(product, ui.source) : await latestGreenRun(product);
+      if (!run) throw new Error(`no ${product}-test-server.yml run`);
+      const arts = await reportArtifacts(run.repo, run.databaseId, product);
+      const parts = await Promise.all(arts.map(art => cachedArtifact(run.repo, art, p => set({ progress:p }), async (zip, entries) => {
+        const out = [];
+        for (const e of entries) {
+          const m = e.name.match(S.RUN_FILE);
+          if (m) out.push({ file:m[2], json:JSON.parse(await zipText(zip, e)) });
+        }
+        return out;
+      }, "stateful1")));
+      // The newest artifact comes first, so it wins when two hold the same run.
+      const seen = new Set(), runs = [];
+      for (const part of parts) for (const f of part) {
+        const r = S.parseRun(f.json, f.file, lib);
+        if (r && !seen.has(r.key)) { seen.add(r.key); runs.push(r); }
+      }
+      set({ phase:"done", run, runs });
+    } catch (e) {
+      set({ phase:"error", error:e.message || String(e) });
+    }
+  }));
+}
+
+// ---------- events ----------
+function openRun(key, step) {
+  ui.run = key; ui.step = +step || 0; ui.tab = "step"; ui.view = null;
+  draw();
+}
+document.addEventListener("click", e => {
+  const tab = e.target.closest("[data-tab]");
+  if (tab) { ui.tab = tab.dataset.tab; draw(); return; }
+  const duvet = e.target.closest("[data-duvet]");
+  if (duvet) { e.preventDefault(); Checks.openCheck("duvet", { lib:duvet.dataset.duvet, spec:duvet.dataset.spec, quote:duvet.dataset.quote }); return; }
+  const cell = e.target.closest("td[data-cell]");
+  if (cell) { ui.cell = ui.cell === cell.dataset.cell ? null : cell.dataset.cell; draw(); return; }
+  const open = e.target.closest("[data-open]");
+  if (open) { e.preventDefault(); openRun(open.dataset.open, open.dataset.step); return; }
+  const z = e.target.closest("[data-zoom], [data-zoom-wave]");
+  if (z) { zoom(z.dataset.zoom, z.dataset.zoomWave); return; }
+  const mv = e.target.closest("[data-move]");
+  if (mv) { move(+mv.dataset.move); return; }
+  const bar = e.target.closest("svg.tl [data-step]");
+  if (bar) { ui.step = +bar.dataset.step; draw(); }
+});
+document.addEventListener("change", e => {
+  if (e.target.id === "run") { ui.run = e.target.value; ui.step = 0; ui.view = null; draw(); }
+  if (e.target.id === "cmp") { ui.cmp = e.target.value; draw(); }
+  if (e.target.id === "fail") { ui.fail = e.target.value; ui.run = ""; draw(); }
+  if (e.target.id === "diffOnly") { ui.diffOnly = e.target.checked; draw(); }
+  if (e.target.id === "component") { ui.component = e.target.value; draw(); }
+  if (e.target.id === "spaceLang") { ui.spaceLang = e.target.value; draw(); }
+});
+document.addEventListener("input", e => { if (e.target.id === "slider") { ui.step = +e.target.value; draw(); $("slider") && $("slider").focus(); } });
+// Arrow keys step through the order on the Timeline, Step through and Smallest failure tabs.
+document.addEventListener("keydown", e => {
+  if (!["timeline", "step", "smallest"].includes(ui.tab) || e.target.tagName === "INPUT" && e.target.type === "text" || e.target.tagName === "SELECT") return;
+  if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); move(e.key === "ArrowRight" ? 1 : -1); }
+});
+function move(by) {
+  const run = runByKey(ui.run);
+  if (!run) return;
+  ui.step = Math.max(0, Math.min(run.steps.length - 1, ui.step + by));
+  draw();
+}
+// Zoom the timeline by half or twice around its middle, to one wave, or back to the whole run.
+function zoom(how, wave) {
+  const run = runByKey(ui.run);
+  if (!run) return;
+  const t = S.timeline(run, { from:(ui.viewRun === run.key && ui.view) ? ui.view[0] : 0, to:(ui.viewRun === run.key && ui.view) ? ui.view[1] : null });
+  if (wave != null) {
+    const b = t.bands.find(x => x.wave === +wave), pad = (b.end - b.start) * 0.05 + 0.01;
+    ui.view = [Math.max(0, b.start - pad), b.end + pad];
+  } else if (how === "fit") ui.view = null;
+  else {
+    const mid = (t.from + t.to) / 2, half = (t.to - t.from) / (how === "in" ? 4 : 1);
+    ui.view = [Math.max(0, mid - half), mid + half];
+  }
+  ui.viewRun = run.key;
+  draw();
+}
+document.addEventListener("wheel", e => {
+  if (!e.ctrlKey || !e.target.closest("#tl")) return;
+  e.preventDefault();
+  zoom(e.deltaY < 0 ? "in" : "out");
+}, { passive:false });
+Checks.libraryBox($("lib"), lib => { ui.lib = lib; draw(); }, LIBS);
+Checks.languageBox($("lang"), lang => { ui.lang = lang; draw(); });
+$("source").value = ui.source;
+$("source").addEventListener("change", () => { ui.source = $("source").value.trim(); writeSource(ui.source); load(); });
+
+load();
+</script>
+</body>
+</html>
