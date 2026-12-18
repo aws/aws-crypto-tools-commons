@@ -547,6 +547,16 @@ public class CmcStatefulTest {
         }
 
         @Override
+        public Checker.Rule rule(CacheState before, Event<CacheOp, CacheReply> event, CacheState after) {
+            return CmcRules.rule(this, before, event, after);
+        }
+
+        @Override
+        public List<Checker.Rule> rules() {
+            return CmcRules.rules(this);
+        }
+
+        @Override
         public List<CacheState> next(CacheState state, Event<CacheOp, CacheReply> event) {
             if (event.error() != null) {
                 return afterError(state, event);
@@ -880,6 +890,16 @@ public class CmcStatefulTest {
             boolean hit = event.operation() instanceof Get && event.result().got().isPresent();
             // nothing should ever be cached: a hit fails
             return hit ? List.of() : List.of(state);
+        }
+
+        @Override
+        public Checker.Rule rule(CacheState before, Event<CacheOp, CacheReply> event, CacheState after) {
+            return CmcRules.noCacheRule(event, after);
+        }
+
+        @Override
+        public List<Checker.Rule> rules() {
+            return CmcRules.NO_CACHE_RULES;
         }
     }
 }

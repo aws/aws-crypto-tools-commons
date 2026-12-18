@@ -228,7 +228,9 @@ final class KeyringTestExtension implements TestTemplateInvocationContextProvide
                 return clock;
             }
             if (parameter.getType() == Driver.class) {
-                return Driver.forTest(testMethod, clock);
+                return languageServer instanceof LanguageServerTarget target
+                    ? Driver.forTest(testMethod, clock, target)
+                    : Driver.forTest(testMethod, clock);
             }
             if (parameter.getType() != Mpl.class) {
                 return inputValues.get(inputValueIndex(parameterContext.getIndex()));
