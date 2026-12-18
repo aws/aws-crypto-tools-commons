@@ -82,6 +82,9 @@ test("the timeline's order line goes through each call's bar, never back in time
     last = p.x;
   }
   assert.strictEqual(t.steps[0].x, 7 / 9 * 1000);
+  const w1 = S.waveRange(run, 1);
+  assert.strictEqual(w1.wave, 1);
+  assert.ok(w1[0] < 4 && w1[0] > 2 && w1[1] > 9, "wave 1's calls run from 4 to 9 ms");
   // Zoomed to wave 1, the put of wave 0 is left of the view.
   assert.ok(S.timeline(run, { from:4, to:9, width:1000 }).bars[0].x < 0);
 });

@@ -231,8 +231,8 @@ function runPickerHtml(runs, picked = ui.run) {
 const LANE = 24, TOP = 22, LEFT = 70;
 // The run's calls on a timeline. With zoom, the buttons and wave links to zoom in; without, a short strip for
 // Step through. The selected step's bar and point are outlined.
-function timelineHtml(run, zoom, width = 1080) {
-  const view = (run.key === ui.viewRun && ui.view) || [0, null];
+function timelineHtml(run, zoom, width = 1080, range = null) {
+  const view = range || (run.key === ui.viewRun && ui.view) || [0, null];
   const t = S.timeline(run, { from:view[0], to:view[1], width });
   const rejected = new Set(run.failure ? run.failure.rejected.map(r => r.call && r.call.id) : []);
   const sel = run.steps[ui.step], selId = sel && sel.call && sel.call.id;
@@ -267,7 +267,8 @@ function timelineHtml(run, zoom, width = 1080) {
       + `<button class="btn" data-zoom="fit">Whole run</button><span>Show</span>${waves}`
       + `<span>${t.to - t.from < 1 ? (t.to - t.from).toFixed(3) : Math.round(t.to - t.from)} ms shown · green line: the order the checker found · purple: clock steps · ctrl + wheel zooms</span></div>`;
   }
-  return h + `<div class="tl-wrap" id="tl">${svg}</div>` + failureHtml(run);
+  return h + (range ? `<div class="sub">Wave ${escHtml(range.wave)} of ${run.waves}. The Timeline tab shows the whole run.</div>` : "")
+    + `<div class="tl-wrap" id="tl">${svg}</div>` + failureHtml(run);
 }
 
 // For a failed run: the wave no order explains, and the rule each call left out breaks.
@@ -307,7 +308,8 @@ function stepHtml(run) {
   if (!run.steps.length) return timelineHtml(run, false, 900) + `<div class="note">No call of this run fits the model, so there is no step to show.</div>`;
   const s = run.steps[ui.step], c = s.call;
   const meta = run.shrunk && ui.tab !== "smallest" ? `<div class="sub">Shrunk from ${run.shrunk.callsBefore} calls to ${S.driverCalls(run)} in ${Checks.plural(run.shrunk.tries, "try", "tries")}.</div>` : "";
-  let h = meta + timelineHtml(run, false, 900)
+  // The strip shows the selected call's wave, since one slow wave can squeeze the others to a few pixels.
+  let h = meta + timelineHtml(run, false, 900, S.waveRange(run, c.wave))
     + `<div class="stepbar"><button class="btn" data-move="-1">◀ Back</button>`
     + `<input type="range" id="slider" min="0" max="${run.steps.length - 1}" value="${ui.step}">`
     + `<button class="btn" data-move="1">Next ▶</button><span>Step ${ui.step + 1} of ${run.steps.length} · arrow keys move</span></div>`;

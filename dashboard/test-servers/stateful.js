@@ -132,6 +132,14 @@ function timeline(run, { from = 0, to = null, width = 1000 } = {}) {
   return { bars, order, bands, steps, from, to:end };
 }
 
+// The real time [from, to] that one wave's calls ran in, with a little room on each side, and its wave number.
+function waveRange(run, wave) {
+  const calls = run.calls.filter(c => c.wave === wave);
+  if (!calls.length) return null;
+  const start = Math.min(...calls.map(c => c.start)), end = Math.max(...calls.map(c => c.end)), pad = (end - start) * 0.03 + 0.01;
+  return Object.assign([Math.max(0, start - pad), end + pad], { wave });
+}
+
 // A call in a few words, like "get a", "put a: wave 2 call 3" or "encrypt first, 40 bytes".
 function opText(call) {
   const i = call.input || {}, op = String(call.op || "").replace(/^GetOrFetch$/, "Get");
@@ -241,7 +249,7 @@ function failures(runs) {
 }
 
 const Stateful = { SCHEMA, RUN_FILE, langOf, parseRun, driverCalls, runsInZip, runTitle, sortRuns, coverage, coverageCell, neverReached,
-  timeline, opText, resultText, resultsOf, keyText, DATA_KEY, stateDiff, compare, comparable, failures };
+  timeline, waveRange, opText, resultText, resultsOf, keyText, DATA_KEY, stateDiff, compare, comparable, failures };
 if (typeof module !== "undefined") module.exports = Stateful;
 else window.Stateful = Stateful;
 })();
