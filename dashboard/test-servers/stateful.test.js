@@ -63,7 +63,7 @@ test("the coverage map counts each rule per server, and says never reached for a
   assert.deepStrictEqual(S.coverageCell(rows["miss-expired"], ran, "rust"), { state:"fail", text:"never reached" });
   assert.deepStrictEqual(S.coverageCell(rows["broken-not-latest-put"], ran, "go"), { state:"fail", text:"broken 1 time" });
   assert.deepStrictEqual(S.coverageCell(rows["broken-not-latest-put"], ran, "rust"), { state:"pass", text:"never broken" });
-  assert.deepStrictEqual(S.coverageCell(rows.hit, ran, "java"), { state:"na", text:"not run" });
+  assert.deepStrictEqual(S.coverageCell(rows.hit, ran, "java"), { state:"zero", text:"not run" });
   // Rules a call may match come before the rules a call may break.
   assert.strictEqual(cov.groups[0].rows[cov.groups[0].rows.length - 1].rule.allowed, false);
   assert.deepStrictEqual(S.neverReached(cov).map(n => [n.rule.id, n.langs]), [["miss-expired", ["go", "rust"]]]);
@@ -100,9 +100,12 @@ test("results are words two servers can compare, and data keys are numbered by f
   assert.strictEqual(S.resultText({ result:"miss" }), "miss");
   assert.strictEqual(S.resultText({ result:"threw InFlightTTLExceeded: waited", error:true }), "threw InFlightTTLExceeded");
   const keys = new Map(), k1 = "ab".repeat(20), k2 = "cd".repeat(20);
-  assert.deepStrictEqual([k1, k2, k1].map(r => S.resultText({ result:r }, keys)), ["data key #1", "data key #2", "data key #1"]);
+  assert.deepStrictEqual([k1, k2, k1, "sha256:0123456789ab"].map(r => S.resultText({ result:r }, keys)),
+    ["data key #1", "data key #2", "data key #1", "data key #3"]);
+  assert.strictEqual(S.keyText(k2, keys), "data key #2");
+  assert.strictEqual(S.keyText("a", keys), "a");
   assert.strictEqual(S.opText({ op:"UpdateUsage", input:{ identifier:"b", bytesUsed:5 } }), "update b +5 bytes");
-  assert.strictEqual(S.opText({ op:"Encrypt", input:{ client:"first", length:40 } }), "encrypt by first, 40 bytes");
+  assert.strictEqual(S.opText({ op:"Encrypt", input:{ client:"first", length:40 } }), "encrypt first 40B");
 });
 
 test("a step's change is the keys that it added, removed or changed", () => {

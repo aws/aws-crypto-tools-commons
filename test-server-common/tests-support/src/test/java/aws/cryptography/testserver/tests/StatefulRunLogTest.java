@@ -141,6 +141,11 @@ class StatefulRunLogTest {
         assertEquals(Map.of("a", Map.of("put", "p")), StatefulRunLog.value(Map.of("a", new Stored("p", 5))));
         assertEquals(List.of("a", "b"), StatefulRunLog.value(java.util.Set.of("b", "a")));
         assertNull(StatefulRunLog.value(java.util.Optional.empty()));
+        // A long hex value, like a message's encrypted data keys, gets a short name from its hash.
+        String key = "ab".repeat(40);
+        assertEquals(Map.of(StatefulRunLog.shortened(key), 1), StatefulRunLog.value(Map.of(key, 1)));
+        assertTrue(StatefulRunLog.shortened(key).matches("sha256:[0-9a-f]{12}"));
+        assertEquals("Entry[put=p, creationTime=1]", StatefulRunLog.shortened("Entry[put=p, creationTime=1]"));
     }
 
     private static String withDir(Path dir, java.util.function.Supplier<String> body) throws Exception {

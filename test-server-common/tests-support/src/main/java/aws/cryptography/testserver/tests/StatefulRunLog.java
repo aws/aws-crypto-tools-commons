@@ -156,7 +156,7 @@ public final class StatefulRunLog {
         }
         out.put("op", e.operation() == null ? null : e.operation().getClass().getSimpleName());
         out.put("input", value(e.operation()));
-        out.put("result", e.error() != null ? errorText(e.error()) : String.valueOf(e.result()));
+        out.put("result", e.error() != null ? errorText(e.error()) : shortened(String.valueOf(e.result())));
         out.put("error", e.error() != null);
         out.put("start", ms(e.startNanos() - base));
         out.put("end", ms(e.endNanos() - base));
@@ -217,7 +217,10 @@ public final class StatefulRunLog {
      * Components that hold nanosecond times are left out; the call's own times say when it ran.
      */
     static Object value(Object v) {
-        if (v == null || v instanceof String || v instanceof Number || v instanceof Boolean) {
+        if (v instanceof String text) {
+            return shortened(text);
+        }
+        if (v == null || v instanceof Number || v instanceof Boolean) {
             return v;
         }
         if (v instanceof Enum<?> e) {
@@ -231,7 +234,7 @@ public final class StatefulRunLog {
         }
         if (v instanceof Map<?, ?> m) {
             Map<String, Object> out = new TreeMap<>();
-            m.forEach((k, x) -> out.put(String.valueOf(k), value(x)));
+            m.forEach((k, x) -> out.put(shortened(String.valueOf(k)), value(x)));
             return out;
         }
         if (v instanceof Collection<?> c) {
@@ -258,6 +261,22 @@ public final class StatefulRunLog {
             return out;
         }
         return v.toString();
+    }
+
+    /**
+     * A long hex string, like a message's encrypted data keys, as {@code sha256:} and the first 12 hex digits of its
+     * hash. The same value gets the same name in every file, and a run's file stays small.
+     */
+    static String shortened(String text) {
+        if (text.length() <= 64 || !text.chars().allMatch(c -> Character.digit(c, 16) >= 0)) {
+            return text;
+        }
+        try {
+            byte[] hash = java.security.MessageDigest.getInstance("SHA-256").digest(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            return "sha256:" + java.util.HexFormat.of().formatHex(hash).substring(0, 12);
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private static String shortClass(String name) {

@@ -53,3 +53,4 @@ The mode is `one-at-a-time`, `parallel`, `one-at-a-time-shrunk` or `parallel-shr
 
 A state is the model's own record as JSON: records as objects, maps as objects with sorted keys, sets as sorted lists.
 Components whose names end in `Nanos` are left out, since the call's times already say when it ran.
+A hex string longer than 64 characters, like a message's encrypted data keys, is written as `sha256:` and the first 12 hex digits of its SHA-256 hash, in states, inputs and results alike.

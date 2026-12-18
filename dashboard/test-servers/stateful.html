@@ -318,12 +318,12 @@ function stepHtml(run) {
     + `Test clock ${new Date(c.clock).toISOString()}${c.clockEnd !== c.clock ? " to " + new Date(c.clockEnd).toISOString() : ""}.</div>`
     + `<div class="sub">Input: <code>${escHtml(JSON.stringify(c.input))}</code></div>`
     + `<div style="margin-top:8px">${ruleHtml(run, s)}</div></div>`
-    + `<div class="box"><h3>Model state after this call</h3>${stateHtml(s.before, s.after)}</div></div>`;
+    + `<div class="box"><h3>Model state after this call</h3>${stateHtml(s.before, s.after, results.keys)}</div></div>`;
   return h + (ui.step === run.steps.length - 1 ? failureHtml(run) : "");
 }
 
 // The model's state, with what the step changed marked: a table per map, a line per list or value.
-function stateHtml(before, after) {
+function stateHtml(before, after, dataKeys = null) {
   const d = S.stateDiff(before, after);
   const mark = key => d.added.has(key) ? "added" : d.removed.has(key) ? "removed" : d.changed.has(key) ? "changed" : "";
   const markHtml = m => m ? `<span class="mark ${m}">${m}</span>` : "";
@@ -337,17 +337,17 @@ function stateHtml(before, after) {
     const a = after && after[k], b = before && before[k];
     if (isMap(a) || isMap(b)) {
       const subs = [...new Set([...Object.keys(b || {}), ...Object.keys(a || {})])].sort();
-      h += `<div><b>${escHtml(k)}</b> ${markHtml(mark(k))}</div>`;
+      h += `<div><b title="${escHtml(k)}">${escHtml(S.keyText(k, dataKeys))}</b> ${markHtml(mark(k))}</div>`;
       if (!subs.length) { h += `<div class="sub">none</div>`; continue; }
       h += `<table class="state">`;
       for (const sk of subs) {
         const m = mark(k + "." + sk), v = a && sk in a ? a[sk] : b[sk];
-        h += `<tr class="${m}"><th>${escHtml(sk)}</th><td>${escHtml(fields(v))}${markHtml(m)}</td></tr>`;
+        h += `<tr class="${m}"><th title="${escHtml(sk)}">${escHtml(S.keyText(sk, dataKeys))}</th><td>${escHtml(fields(v))}${markHtml(m)}</td></tr>`;
       }
       h += `</table>`;
     } else {
       const shown = Array.isArray(a) ? (a.length ? a.join(", ") : "none") : JSON.stringify(a);
-      h += `<div><b>${escHtml(k)}</b>: ${escHtml(shown)} ${markHtml(mark(k))}</div>`;
+      h += `<div><b title="${escHtml(k)}">${escHtml(S.keyText(k, dataKeys))}</b>: ${escHtml(shown)} ${markHtml(mark(k))}</div>`;
     }
   }
   return h || `<div class="sub">empty</div>`;

@@ -90,7 +90,7 @@ function coverage(runs) {
 
 // A coverage map cell: {state, text}. state picks the dashboard's cell color, and text always says it in words.
 function coverageCell(row, ran, lang) {
-  if (!ran.has(lang)) return { state:"na", text:"not run" };
+  if (!ran.has(lang)) return { state:"zero", text:"not run" };
   const n = (row.at[lang] || []).length;
   if (row.rule.allowed) return n ? { state:"pass", text:`${n} time${n === 1 ? "" : "s"}` } : { state:"fail", text:"never reached" };
   return n ? { state:"fail", text:`broken ${n} time${n === 1 ? "" : "s"}` } : { state:"pass", text:"never broken" };
@@ -141,10 +141,13 @@ function opText(call) {
     case "Get": return `get${id}`;
     case "Delete": return `delete${id}`;
     case "UpdateUsage": return `update${id} +${i.bytesUsed} bytes`;
-    case "Encrypt": return `encrypt by ${i.client}, ${i.length} bytes`;
+    case "Encrypt": return `encrypt ${i.client} ${i.length}B`;
     default: return op.toLowerCase() + id;
   }
 }
+
+// A message's encrypted data keys: the hex, or the run file's short name for it, sha256:<12 hex digits>.
+const DATA_KEY = /^(?:[0-9a-f]{32,}|sha256:[0-9a-f]{12})$/;
 
 // What a call returned, in a word or two that two servers can compare: "miss", "hit <put>", "ok", "threw <error>",
 // or for a data key, "data key #n" by the order this run first used it, since each server makes its own keys.
@@ -154,7 +157,7 @@ function resultText(call, keys = null) {
   const hit = r.match(/^Entry\[put=(.*?), creationTime=/);
   if (hit) return "hit " + hit[1];
   if (r === "miss" || r === "ok" || r === "null") return r === "null" ? "ok" : r;
-  if (keys && /^[0-9a-f]{32,}$/.test(r)) {
+  if (keys && DATA_KEY.test(r)) {
     if (!keys.has(r)) keys.set(r, keys.size + 1);
     return "data key #" + keys.get(r);
   }
@@ -165,8 +168,11 @@ function resultText(call, keys = null) {
 function resultsOf(run) {
   const keys = new Map(), out = new Map();
   for (const c of [...run.calls].sort((a, b) => a.start - b.start)) out.set(c.id, resultText(c, keys));
+  out.keys = keys;
   return out;
 }
+// A state's map key in words: a data key by its number in the run, anything else as it is.
+const keyText = (key, keys) => keys && keys.has(key) ? "data key #" + keys.get(key) : key;
 
 // ---------- step through ----------
 // What a step changed, as the keys of the state that differ: top-level keys, and "key.sub" inside a map.
@@ -235,7 +241,7 @@ function failures(runs) {
 }
 
 const Stateful = { SCHEMA, RUN_FILE, langOf, parseRun, driverCalls, runsInZip, runTitle, sortRuns, coverage, coverageCell, neverReached,
-  timeline, opText, resultText, resultsOf, stateDiff, compare, comparable, failures };
+  timeline, opText, resultText, resultsOf, keyText, DATA_KEY, stateDiff, compare, comparable, failures };
 if (typeof module !== "undefined") module.exports = Stateful;
 else window.Stateful = Stateful;
 })();
