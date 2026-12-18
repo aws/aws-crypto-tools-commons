@@ -4,6 +4,7 @@ import aws.cryptography.mpl.testserver.client.client.MPLTestServerClient;
 import aws.cryptography.mpl.testserver.client.model.AesWrappingAlg;
 import aws.cryptography.mpl.testserver.client.model.AlgorithmSuiteId;
 import aws.cryptography.mpl.testserver.client.model.CreateAwsKmsHierarchicalKeyringInput;
+import aws.cryptography.mpl.testserver.client.model.CreateCachingCmmInput;
 import aws.cryptography.mpl.testserver.client.model.CreateCryptographicMaterialsCacheInput;
 import aws.cryptography.mpl.testserver.client.model.CreateDefaultCmmInput;
 import aws.cryptography.mpl.testserver.client.model.CreateKeyStoreClientInput;
@@ -11,6 +12,7 @@ import aws.cryptography.mpl.testserver.client.model.CreateRawAesKeyringInput;
 import aws.cryptography.mpl.testserver.client.model.CreateStaticKeyringInput;
 import aws.cryptography.mpl.testserver.client.model.DecryptionMaterials;
 import aws.cryptography.mpl.testserver.client.model.EncryptionMaterials;
+import aws.cryptography.mpl.testserver.client.model.GetCacheEntryInput;
 import aws.cryptography.mpl.testserver.client.model.KmsConfiguration;
 import aws.cryptography.mpl.testserver.client.model.StaticBranchKeyIdSupplier;
 import aws.cryptography.testserver.tests.ExpectedError;
@@ -179,13 +181,92 @@ final class Mpl {
      * Every language builds the same keyring this way, so one language's CMM decrypts another's EDKs.
      */
     Cmm defaultCmm() {
-        Keyring keyring = rawAesKeyring()
+        return defaultCmm(cmmKeyring());
+    }
+
+    /** A new Raw AES keyring with {@link Cmm}'s fixed wrapping key, as {@link #defaultCmm()} uses. */
+    Keyring cmmKeyring() {
+        return rawAesKeyring()
             .keyNamespace(Cmm.NAMESPACE)
             .keyName(Cmm.KEY_NAME)
             .wrappingKey(Cmm.WRAPPING_KEY)
             .wrappingAlg(AesWrappingAlg.ALG_AES256_GCM_IV12_TAG16)
             .create();
-        return defaultCmm(keyring);
+    }
+
+    /** Start building a Caching CMM. */
+    CachingCmmBuilder cachingCmm() {
+        throwUnresolvedFailure();
+        return new CachingCmmBuilder();
+    }
+
+    /** Whether the cache {@code cacheId} holds an entry for {@code identifier}. */
+    boolean cacheHasEntry(String cacheId, byte[] identifier) {
+        GetCacheEntryInput request = GetCacheEntryInput.builder()
+            .cacheId(cacheId)
+            .identifier(ByteBuffer.wrap(identifier))
+            .build();
+        return MplTestServerClients.withRetry(() -> testServer().getCacheEntry(request)).isFound();
+    }
+
+    /** The settings of a Caching CMM. {@link #create()} sends them to the MPL. */
+    final class CachingCmmBuilder {
+        private final CreateCachingCmmInput.Builder input = CreateCachingCmmInput.builder();
+
+        private CachingCmmBuilder() {
+        }
+
+        /** The CMM to call on a cache miss, which this MPL created. */
+        CachingCmmBuilder underlyingCmm(Cmm underlyingCmm) {
+            input.underlyingCmmId(underlyingCmm.id());
+            return this;
+        }
+
+        /** The keyring for a Default CMM to call on a cache miss, which this MPL created. */
+        CachingCmmBuilder keyring(Keyring keyring) {
+            input.keyringId(keyring.id());
+            return this;
+        }
+
+        /** The ID that {@link Mpl#sharedCache} returned. */
+        CachingCmmBuilder cacheId(String cacheId) {
+            input.cacheId(cacheId);
+            return this;
+        }
+
+        CachingCmmBuilder cacheLimitTtlSeconds(long cacheLimitTtlSeconds) {
+            input.cacheLimitTtlSeconds(cacheLimitTtlSeconds);
+            return this;
+        }
+
+        CachingCmmBuilder partitionId(String partitionId) {
+            input.partitionId(partitionId);
+            return this;
+        }
+
+        CachingCmmBuilder limitBytes(long limitBytes) {
+            input.limitBytes(limitBytes);
+            return this;
+        }
+
+        CachingCmmBuilder limitMessages(long limitMessages) {
+            input.limitMessages(limitMessages);
+            return this;
+        }
+
+        /** Create the CMM, which must succeed. */
+        Cmm create() {
+            CreateCachingCmmInput request = input.build();
+            return new Cmm(Mpl.this, MplTestServerClients.withRetry(() ->
+                testServer().createCachingCmm(request)).getCmmId());
+        }
+
+        /** Create the CMM, which must fail with {@code expected}. */
+        FailureCheck createFailsWith(ExpectedError expected) {
+            CreateCachingCmmInput request = input.build();
+            return FailureCheck.run(Mpl.this, () -> MplTestServerClients.withRetry(() ->
+                testServer.createCachingCmm(request)), expected);
+        }
     }
 
     /** A new Default CMM over {@code keyring}, which this MPL created. */
