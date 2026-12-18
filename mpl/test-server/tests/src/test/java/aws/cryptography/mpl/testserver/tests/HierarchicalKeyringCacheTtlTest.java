@@ -21,10 +21,11 @@ import org.junit.jupiter.api.parallel.Isolated;
  * After the clock moves past the short TTL, the cache still holds the entry, because the long-TTL keyring set its expiry,
  * but the short-TTL keyring must treat it as expired.
  *
- * <p>Only servers that give their MPL the test clock run it ({@code test-clock}).
+ * <p>A server whose MPL reads the real clock still finds the entry within the short TTL,
+ * so the last checks fail there under the known bug {@value CmcStatefulTest#CUSTOM_CLOCK_BUG}.
  * A server keeps one time for every test, so this class runs alone.
  */
-@KeyringFeature({"hierarchical", "test-clock"})
+@KeyringFeature("hierarchical")
 @UsesRealKms
 @Isolated("a language server keeps one time for every test, so no other test may send it a time")
 public class HierarchicalKeyringCacheTtlTest implements KeyringTestDefaults {
@@ -94,7 +95,9 @@ public class HierarchicalKeyringCacheTtlTest implements KeyringTestDefaults {
         longTtl.onDecrypt(mpl.newDecryptionMaterials(), encrypted.getEncryptedDataKeys());
 
         // `time.now() - cacheEntryCreationTime <= ttlSeconds` is NOT true: fails
-        shortTtlWithoutKms.onEncryptFails(mpl.newEncryptionMaterials());
-        shortTtlWithoutKms.onDecryptFails(mpl.newDecryptionMaterials(), encrypted.getEncryptedDataKeys());
+        shortTtlWithoutKms.onEncryptFails(mpl.newEncryptionMaterials())
+            .unlessKnownBug(CmcStatefulTest.CUSTOM_CLOCK_BUG);
+        shortTtlWithoutKms.onDecryptFails(mpl.newDecryptionMaterials(), encrypted.getEncryptedDataKeys())
+            .unlessKnownBug(CmcStatefulTest.CUSTOM_CLOCK_BUG);
     }
 }

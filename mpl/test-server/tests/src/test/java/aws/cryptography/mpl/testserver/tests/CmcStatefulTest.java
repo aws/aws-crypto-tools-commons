@@ -13,7 +13,8 @@ import aws.cryptography.testserver.tests.Checker.Model;
 import aws.cryptography.testserver.tests.Driver;
 import aws.cryptography.testserver.tests.Driver.Event;
 import aws.cryptography.testserver.tests.Driver.History;
-import aws.cryptography.testserver.tests.FeatureDeclarations;
+import aws.cryptography.testserver.tests.KnownBugDeclarations;
+import aws.cryptography.testserver.tests.KnownBugGate;
 import aws.cryptography.testserver.tests.LanguageServerTarget;
 import aws.cryptography.testserver.tests.NotConcurrent;
 import aws.cryptography.testserver.tests.TestClock;
@@ -44,10 +45,15 @@ import org.junit.jupiter.api.parallel.Isolated;
  * Each test runs its calls one at a time first, then in parallel.
  * A failure only in the parallel run is a {@code CONCURRENCY BUG}; neither run is retried.
  *
- * <p>A server whose MPL reads the real clock gets entries that expire an hour away or expired an hour ago,
- * so a slow run cannot move an entry across its expiry.
- * The tests whose names end "as time moves" run only on servers that follow the test clock ({@code test-clock}).
- * They move the clock between waves, so entries cross their expiry and grace period.
+ * <p>A server's clock is the newest Test-Server-Now it got, and never moves on its own.
+ * So a storm tracking get that waits for another caller waits until the driver moves the clock
+ * ({@link Driver#withClockSteps}): each step is one grace interval, so the next get may fetch.
+ * The tests whose names end "as time moves" also move the clock between waves,
+ * so entries cross their expiry and grace period.
+ * A server whose MPL reads the real clock has the known bug {@value #CUSTOM_CLOCK_BUG}:
+ * the other tests give it entries that expire an hour away or expired an hour ago,
+ * so a slow run cannot move an entry across its expiry,
+ * and the "as time moves" tests run on it under that bug.
  * A server keeps one time for all tests, so this class runs alone.
  */
 @KeyringFeature({"cmc-types", "cmc-operations"})
@@ -73,6 +79,9 @@ public class CmcStatefulTest {
     /** How far a moving clock moves between waves: well under the 25 second life of a soon entry. */
     static final Duration CLOCK_STEP = Duration.ofSeconds(10);
 
+    /** The known bug of a server whose MPL reads the real clock, not the test clock. */
+    static final String CUSTOM_CLOCK_BUG = "custom-clock-not-supported";
+
     // -----------------------------------------------------------------------
     // Tests
     // -----------------------------------------------------------------------
@@ -96,7 +105,7 @@ public class CmcStatefulTest {
 
     @KeyringTest(name = "[cmc] a StormTracking cache tells one caller per grace interval to fetch {0}")
     void stormTrackingCacheFollowsStormTrackingRules(Mpl mpl, Driver driver) {
-        Checker.assertOneAtATimeThenParallel(driver,
+        Checker.assertOneAtATimeThenParallel(withClockSteps(mpl, driver, GRACE_INTERVAL_MILLIS),
             () -> mpl.materialsCache(stormTracking()),
             (run, cache) -> Checker.check(
                 new StormTrackingCmcModel(ENTRY_CAPACITY, followsClock(mpl.languageServer()),
@@ -106,7 +115,7 @@ public class CmcStatefulTest {
 
     @KeyringTest(name = "[cmc] a Default cache tracks storms like a StormTracking cache {0}")
     void defaultCacheFollowsStormTrackingRules(Mpl mpl, Driver driver) {
-        Checker.assertOneAtATimeThenParallel(driver,
+        Checker.assertOneAtATimeThenParallel(withClockSteps(mpl, driver, DEFAULT_GRACE_INTERVAL_MILLIS),
             () -> mpl.materialsCache(defaultCache()),
             (run, cache) -> Checker.check(new DefaultCmcModel(followsClock(mpl.languageServer())),
                 runStorm(run, cache, false, DEFAULT_GRACE_PERIOD_MILLIS)));
@@ -119,50 +128,79 @@ public class CmcStatefulTest {
             (run, cache) -> Checker.check(new NoCacheModel(), runLocal(run, cache, false)));
     }
 
-    // With a moving clock: only servers that follow the test clock.
+    // With a moving clock: a server whose MPL reads the real clock fails these, under CUSTOM_CLOCK_BUG.
 
-    @KeyringTest(feature = {"cmc-types", "cmc-operations", "test-clock"},
-        name = "[cmc] a SingleThreaded cache follows the local CMC rules as time moves {0}")
+    @KeyringTest(name = "[cmc] a SingleThreaded cache follows the local CMC rules as time moves {0}")
     @NotConcurrent(reason = "cryptographic-materials-cache.md: the local CMC is NOT thread safe")
     void singleThreadedCacheFollowsLocalCmcRulesAsTimeMoves(Mpl mpl, Driver driver) {
-        Checker.assertOneAtATimeThenParallel(driver,
+        asTimeMoves(mpl, driver, singleThreaded(), () -> Checker.assertOneAtATimeThenParallel(driver,
             () -> mpl.materialsCache(singleThreaded()),
             (run, cache) -> Checker.check(new LocalCmcModel(ENTRY_CAPACITY, true),
-                runLocal(run, cache, true)));
+                runLocal(run, cache, true))));
     }
 
-    @KeyringTest(feature = {"cmc-types", "cmc-operations", "test-clock"},
-        name = "[cmc] a MultiThreaded cache follows the local CMC rules as time moves {0}")
+    @KeyringTest(name = "[cmc] a MultiThreaded cache follows the local CMC rules as time moves {0}")
     void multiThreadedCacheFollowsLocalCmcRulesAsTimeMoves(Mpl mpl, Driver driver) {
-        Checker.assertOneAtATimeThenParallel(driver,
+        asTimeMoves(mpl, driver, multiThreaded(), () -> Checker.assertOneAtATimeThenParallel(driver,
             () -> mpl.materialsCache(multiThreaded()),
             (run, cache) -> Checker.check(new SynchronizedLocalCmcModel(ENTRY_CAPACITY, true),
-                runLocal(run, cache, true)));
+                runLocal(run, cache, true))));
     }
 
-    @KeyringTest(feature = {"cmc-types", "cmc-operations", "test-clock"},
-        name = "[cmc] a StormTracking cache tracks storms as time moves {0}")
+    @KeyringTest(name = "[cmc] a StormTracking cache tracks storms as time moves {0}")
     void stormTrackingCacheFollowsStormTrackingRulesAsTimeMoves(Mpl mpl, Driver driver) {
-        Checker.assertOneAtATimeThenParallel(driver,
+        asTimeMoves(mpl, driver, stormTracking(), () -> Checker.assertOneAtATimeThenParallel(
+            withClockSteps(mpl, driver, GRACE_INTERVAL_MILLIS),
             () -> mpl.materialsCache(stormTracking()),
             (run, cache) -> Checker.check(
                 new StormTrackingCmcModel(ENTRY_CAPACITY, true, GRACE_PERIOD_MILLIS, GRACE_INTERVAL_MILLIS),
-                runStorm(run, cache, true, GRACE_PERIOD_MILLIS)));
+                runStorm(run, cache, true, GRACE_PERIOD_MILLIS))));
     }
 
-    @KeyringTest(feature = {"cmc-types", "cmc-operations", "test-clock"},
-        name = "[cmc] a Default cache tracks storms as time moves {0}")
+    @KeyringTest(name = "[cmc] a Default cache tracks storms as time moves {0}")
     void defaultCacheFollowsStormTrackingRulesAsTimeMoves(Mpl mpl, Driver driver) {
-        Checker.assertOneAtATimeThenParallel(driver,
+        asTimeMoves(mpl, driver, defaultCache(), () -> Checker.assertOneAtATimeThenParallel(
+            withClockSteps(mpl, driver, DEFAULT_GRACE_INTERVAL_MILLIS),
             () -> mpl.materialsCache(defaultCache()),
             (run, cache) -> Checker.check(new DefaultCmcModel(true),
-                runStorm(run, cache, true, DEFAULT_GRACE_PERIOD_MILLIS)));
+                runStorm(run, cache, true, DEFAULT_GRACE_PERIOD_MILLIS))));
     }
 
     /** Whether {@code target}'s server gives its MPL the test clock. */
     static boolean followsClock(LanguageServerTarget target) {
-        return FeatureDeclarations.shared().isSupported(
-            target.language(), target.majorVersion(), target.repo(), "test-clock");
+        return !KnownBugDeclarations.shared().exhibits(
+            target.language(), target.majorVersion(), target.repo(), CUSTOM_CLOCK_BUG);
+    }
+
+    /**
+     * The same driver, moving the clock one grace interval whenever a get is blocked.
+     * Each step reaches the server through a get on a No cache, which nothing else uses.
+     */
+    static Driver withClockSteps(Mpl mpl, Driver driver, int graceIntervalMillis) {
+        MaterialsCache clockStep = mpl.materialsCache(CacheType.builder().no(NoCache.builder().build()).build());
+        return driver.withClockSteps(Duration.ofMillis(graceIntervalMillis), () -> clockStep.get("clock step"));
+    }
+
+    /**
+     * Run the checks of a test that moves the clock, under {@value #CUSTOM_CLOCK_BUG}.
+     * First a cache of {@code type} gets an entry that expires in an hour, and the clock moves two hours:
+     * the get after that must miss, on every server, so a server with the bug always fails.
+     */
+    static void asTimeMoves(Mpl mpl, Driver driver, CacheType type, Runnable checks) {
+        KnownBugGate.gateDeclared(CUSTOM_CLOCK_BUG, mpl.languageServer(), () -> {
+            TestClock clock = driver.clock();
+            MaterialsCache cache = mpl.materialsCache(type);
+            long now = clock.millis() / 1000;
+            put(cache, new Put("expiry", "expires in an hour", now - 60, now + HOUR, 0, 0));
+            clock.advance(Duration.ofSeconds(2 * HOUR));
+            // the clock moved past the entry's expiry, so a hit means the MPL read the real clock: fails
+            Optional<Entry> got = cache.get("expiry");
+            if (got.isPresent()) {
+                throw new AssertionError("the cache returned an entry an hour after its expiry, so its MPL "
+                    + "does not read the test clock: " + got.get());
+            }
+            checks.run();
+        });
     }
 
     // -----------------------------------------------------------------------
@@ -308,22 +346,26 @@ public class CmcStatefulTest {
                 if (!(e.operation() instanceof GetOrFetch getOrFetch) || e.error() != null) {
                     CacheOp op = e.operation() instanceof GetOrFetch g ? new Get(g.identifier()) : e.operation();
                     events.add(new Event<>(e.wave(), events.size(), op, e.result(), e.error(),
-                        e.startNanos(), e.endNanos(), e.startMillis(), e.endMillis(), e.clockMillis()));
+                        e.startNanos(), e.endNanos(), e.startMillis(), e.endMillis(),
+                        e.clockMillis(), e.clockEndMillis()));
                     continue;
                 }
+                // A clock step may come during the get or the put, so each half keeps the call's whole clock range.
                 CacheReply reply = e.result();
                 events.add(new Event<>(e.wave(), events.size(), new Get(getOrFetch.identifier()),
                     CacheReply.got(reply.got()), null,
-                    e.startNanos(), reply.getEndNanos(), e.startMillis(), reply.getEndMillis(), e.clockMillis()));
+                    e.startNanos(), reply.getEndNanos(), e.startMillis(), reply.getEndMillis(),
+                    e.clockMillis(), e.clockEndMillis()));
                 if (reply.got().isEmpty()) {
                     events.add(new Event<>(e.wave(), events.size(), getOrFetch.fetch(), CacheReply.NONE,
                         reply.putError(),
-                        reply.putStartNanos(), e.endNanos(), reply.putStartMillis(), e.endMillis(), e.clockMillis()));
+                        reply.putStartNanos(), e.endNanos(), reply.putStartMillis(), e.endMillis(),
+                        e.clockMillis(), e.clockEndMillis()));
                 }
             }
             waves.add(events);
         }
-        return new History<>(history.seed(), history.parallel(), waves);
+        return new History<>(history.seed(), history.parallel(), waves, history.steps());
     }
 
     // -----------------------------------------------------------------------

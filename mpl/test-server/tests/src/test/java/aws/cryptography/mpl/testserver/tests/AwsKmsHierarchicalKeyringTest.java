@@ -15,8 +15,11 @@ import aws.cryptography.mpl.testserver.client.model.EncryptionMaterials;
 import aws.cryptography.mpl.testserver.client.model.KmsConfiguration;
 import aws.cryptography.mpl.testserver.client.model.MRDiscovery;
 import aws.cryptography.mpl.testserver.client.model.StaticBranchKeyIdSupplier;
+import aws.cryptography.testserver.tests.ClockSteps;
+import aws.cryptography.testserver.tests.TestClock;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -258,13 +261,20 @@ public class AwsKmsHierarchicalKeyringTest implements KeyringTestDefaults, Keyri
     // -----------------------------------------------------------------------
 
     @KeyringTest(name = "[hierarchical] shared cache, same partition, same logical name: hit {0}")
-    void sharedCacheSamePartitionSameLogicalNameHits(Mpl mpl) {
+    void sharedCacheSamePartitionSameLogicalNameHits(Mpl mpl, TestClock clock) {
         String cacheId = mpl.sharedCache(100);
         Keyring hk1 = sharedCacheKeyring(mpl, KEY_STORE_REGION, LOGICAL_KEY_STORE_NAME, cacheId, "partitionId");
         Keyring hk2 = sharedCacheKeyring(mpl, MISMATCHED_KMS_REGION, LOGICAL_KEY_STORE_NAME, cacheId, "partitionId");
 
         hk2.onEncryptFails(mpl.newEncryptionMaterials());
-        roundTripOnOneTarget(mpl, hk1);
+        // HK2's miss left the branch key in flight in the storm tracking cache, so HK1's get waits
+        // until the server's clock passes the grace interval. The server's clock moves only with a clock step.
+        new ClockSteps(clock, Duration.ofMillis(CmcStatefulTest.DEFAULT_GRACE_INTERVAL_MILLIS),
+            mpl::newEncryptionMaterials)
+            .run(() -> {
+                roundTripOnOneTarget(mpl, hk1);
+                return null;
+            });
         roundTripOnOneTarget(mpl, hk2);
     }
 

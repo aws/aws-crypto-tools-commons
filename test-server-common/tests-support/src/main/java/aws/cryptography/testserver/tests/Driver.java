@@ -1,6 +1,7 @@
 package aws.cryptography.testserver.tests;
 
 import java.lang.reflect.Method;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
@@ -9,6 +10,8 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.IntConsumer;
 
 /**
@@ -19,6 +22,12 @@ import java.util.function.IntConsumer;
  * A one-at-a-time driver sends the same calls in list order.
  * The test may change things between waves, such as advancing its {@link TestClock}, but never during one.
  * {@link Checker} then judges the {@link History}.
+ *
+ * <p>A language server's clock does not move on its own, so a call that waits for time to pass,
+ * such as a storm tracking get waiting for another caller, waits until the test moves the clock.
+ * A driver made {@link #withClockSteps} does that: when a call has not returned after {@link #STALL},
+ * it advances the clock by one step and sends a request that carries the new time.
+ * The history records each step, and each call records the clock when it started and when it returned.
  *
  * <p>{@value #CONCURRENCY_ENV} sets how many calls a wave has (default {@value #DEFAULT_CONCURRENCY}),
  * and {@value #SEED_ENV} sets the seed. Without one, a test sends the same calls on every run,
@@ -33,10 +42,19 @@ public final class Driver {
     public static final String SEED_PROPERTY = "testserver.statefulSeed";
     public static final int DEFAULT_CONCURRENCY = 8;
 
+    /** How long a driver with clock steps waits for a call before it moves the clock. */
+    public static final Duration STALL = Duration.ofSeconds(2);
+    /** The most clock steps one wave takes; a wave that needs more is stuck. */
+    static final int MAX_STEPS_PER_WAVE = 30;
+
     private final long seed;
     private final int callsPerWave;
     private final boolean parallel;
     private final TestClock clock;
+    /** How far each clock step moves the clock, or null for a driver that never moves it. */
+    private final Duration step;
+    /** Sends one request that carries the clock's time, so the server sees a step at once. */
+    private final Runnable tick;
 
     /**
      * @param seed the seed every wave's {@link Random} comes from
@@ -45,6 +63,10 @@ public final class Driver {
      * @param clock the clock each call sends, bound to the thread that sends it
      */
     public Driver(long seed, int callsPerWave, boolean parallel, TestClock clock) {
+        this(seed, callsPerWave, parallel, clock, null, null);
+    }
+
+    private Driver(long seed, int callsPerWave, boolean parallel, TestClock clock, Duration step, Runnable tick) {
         if (callsPerWave < 1) {
             throw new IllegalArgumentException("a wave needs at least one call, not " + callsPerWave);
         }
@@ -52,6 +74,16 @@ public final class Driver {
         this.callsPerWave = callsPerWave;
         this.parallel = parallel;
         this.clock = clock;
+        this.step = step;
+        this.tick = tick;
+    }
+
+    /**
+     * The same driver, moving the clock by {@code step} whenever a call has not returned after {@link #STALL}.
+     * {@code tick} sends one request, with the clock bound to its thread, so the server applies the new time at once.
+     */
+    public Driver withClockSteps(Duration step, Runnable tick) {
+        return new Driver(seed, callsPerWave, parallel, clock, step, tick);
     }
 
     /**
@@ -88,7 +120,7 @@ public final class Driver {
 
     /** The same driver, sending each wave's calls one at a time. */
     public Driver oneAtATime() {
-        return new Driver(seed, callsPerWave, false, clock);
+        return new Driver(seed, callsPerWave, false, clock, step, tick);
     }
 
     /** The calls of one wave. */
@@ -113,46 +145,76 @@ public final class Driver {
     public <O, R> History<O, R> run(int waves, Plan<O> plan, Call<O, R> call, IntConsumer betweenWaves) {
         Random random = new Random(seed);
         List<List<Event<O, R>>> recorded = new ArrayList<>();
-        for (int wave = 0; wave < waves; wave++) {
-            List<O> operations = plan.wave(wave, callsPerWave, random);
-            recorded.add(parallel ? parallelWave(wave, operations, call) : oneAtATimeWave(wave, operations, call));
-            if (wave < waves - 1) {
-                betweenWaves.accept(wave);
-            }
-        }
-        return new History<>(seed, parallel, recorded);
-    }
-
-    private <O, R> List<Event<O, R>> oneAtATimeWave(int wave, List<O> operations, Call<O, R> call) {
-        List<Event<O, R>> events = new ArrayList<>();
-        for (int i = 0; i < operations.size(); i++) {
-            events.add(send(wave, i, operations.get(i), call, null));
-        }
-        return events;
-    }
-
-    private <O, R> List<Event<O, R>> parallelWave(int wave, List<O> operations, Call<O, R> call) {
-        ExecutorService threads = Executors.newFixedThreadPool(operations.size());
-        // Every thread waits here until all are ready, so the calls start together.
-        CyclicBarrier start = new CyclicBarrier(operations.size());
+        List<ClockStep> steps = new ArrayList<>();
+        ExecutorService threads = Executors.newCachedThreadPool();
         try {
+            for (int wave = 0; wave < waves; wave++) {
+                List<O> operations = plan.wave(wave, callsPerWave, random);
+                recorded.add(runWave(threads, wave, operations, call, steps));
+                if (wave < waves - 1) {
+                    betweenWaves.accept(wave);
+                }
+            }
+        } finally {
+            threads.shutdownNow();
+        }
+        return new History<>(seed, parallel, recorded, steps);
+    }
+
+    /** Send a wave's calls, together or one at a time, and move the clock while one is blocked. */
+    private <O, R> List<Event<O, R>> runWave(ExecutorService threads, int wave, List<O> operations,
+            Call<O, R> call, List<ClockStep> steps) {
+        List<Event<O, R>> events = new ArrayList<>();
+        int[] stepsTaken = {0};
+        if (parallel) {
+            // Every thread waits here until all are ready, so the calls start together.
+            CyclicBarrier start = new CyclicBarrier(operations.size());
             List<Future<Event<O, R>>> futures = new ArrayList<>();
             for (int i = 0; i < operations.size(); i++) {
                 int index = i;
                 futures.add(threads.submit(() -> send(wave, index, operations.get(index), call, start)));
             }
-            List<Event<O, R>> events = new ArrayList<>();
             for (Future<Event<O, R>> future : futures) {
-                events.add(future.get());
+                events.add(await(future, wave, steps, stepsTaken));
             }
-            return events;
+        } else {
+            for (int i = 0; i < operations.size(); i++) {
+                int index = i;
+                events.add(await(threads.submit(() -> send(wave, index, operations.get(index), call, null)),
+                    wave, steps, stepsTaken));
+            }
+        }
+        return events;
+    }
+
+    /** The call's event. A driver with clock steps moves the clock each time the call is still blocked after {@link #STALL}. */
+    private <O, R> Event<O, R> await(Future<Event<O, R>> future, int wave, List<ClockStep> steps, int[] stepsTaken) {
+        try {
+            while (true) {
+                if (step == null) {
+                    return future.get();
+                }
+                try {
+                    return future.get(STALL.toMillis(), TimeUnit.MILLISECONDS);
+                } catch (TimeoutException blocked) {
+                    if (++stepsTaken[0] > MAX_STEPS_PER_WAVE) {
+                        future.cancel(true);
+                        throw new IllegalStateException("wave " + wave + " is still blocked after "
+                            + MAX_STEPS_PER_WAVE + " clock steps of " + step);
+                    }
+                    clock.advance(step);
+                    long sentNanos = System.nanoTime();
+                    try (TestClock.Binding binding = clock.bind()) {
+                        tick.run();
+                    }
+                    steps.add(new ClockStep(wave, sentNanos, clock.millis()));
+                }
+            }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("interrupted during wave " + wave, e);
         } catch (ExecutionException e) {
             throw new IllegalStateException("wave " + wave + " could not run", e.getCause());
-        } finally {
-            threads.shutdownNow();
         }
     }
 
@@ -174,7 +236,7 @@ public final class Driver {
             long endNanos = System.nanoTime();
             long endMillis = System.currentTimeMillis();
             return new Event<>(wave, index, operation, result, error,
-                startNanos, endNanos, startMillis, endMillis, clockMillis);
+                startNanos, endNanos, startMillis, endMillis, clockMillis, clock.millis());
         }
     }
 
@@ -202,10 +264,20 @@ public final class Driver {
      *
      * @param result what the call returned, or null when it threw
      * @param error what the call threw, or null when it returned
-     * @param clockMillis the {@link TestClock}'s time, which every call in the wave sent
+     * @param clockMillis the {@link TestClock}'s time when the call started
+     * @param clockEndMillis the {@link TestClock}'s time when the call returned,
+     *     later than {@code clockMillis} only when a clock step moved it while the call was blocked
      */
     public record Event<O, R>(int wave, int index, O operation, R result, Throwable error,
-            long startNanos, long endNanos, long startMillis, long endMillis, long clockMillis) {
+            long startNanos, long endNanos, long startMillis, long endMillis, long clockMillis,
+            long clockEndMillis) {
+
+        /** A call that no clock step moved under. */
+        public Event(int wave, int index, O operation, R result, Throwable error,
+                long startNanos, long endNanos, long startMillis, long endMillis, long clockMillis) {
+            this(wave, index, operation, result, error, startNanos, endNanos, startMillis, endMillis,
+                clockMillis, clockMillis);
+        }
 
         /** Whether this call ended before {@code other} started, so any order must put it first. */
         public boolean precedes(Event<?, ?> other) {
@@ -219,22 +291,33 @@ public final class Driver {
 
         /** The latest time the call could have taken effect, by the test clock or by the real clock. */
         public long latestMillis(boolean followsClock) {
-            return followsClock ? clockMillis : endMillis;
+            return followsClock ? clockEndMillis : endMillis;
         }
 
         @Override
         public String toString() {
             String outcome = error != null ? "threw " + error : "returned " + result;
+            String clocks = clockEndMillis == clockMillis ? "" + clockMillis : clockMillis + ".." + clockEndMillis;
             return "call " + wave + "." + index + " [" + startMillis + ".." + endMillis + " ms, clock "
-                + clockMillis + "] " + operation + " " + outcome;
+                + clocks + "] " + operation + " " + outcome;
         }
     }
 
-    /** Every call of a run, wave by wave. */
-    public record History<O, R>(long seed, boolean parallel, List<List<Event<O, R>>> waves) {
+    /** During {@code wave}, the driver moved the clock to {@code clockMillis}, and sent it at {@code sentNanos}. */
+    public record ClockStep(int wave, long sentNanos, long clockMillis) {
+    }
+
+    /** Every call of a run, wave by wave, and every clock step the driver took during a wave. */
+    public record History<O, R>(long seed, boolean parallel, List<List<Event<O, R>>> waves, List<ClockStep> steps) {
 
         public History {
             waves = waves.stream().map(List::copyOf).toList();
+            steps = List.copyOf(steps);
+        }
+
+        /** A history with no clock steps. */
+        public History(long seed, boolean parallel, List<List<Event<O, R>>> waves) {
+            this(seed, parallel, waves, List.of());
         }
 
         @Override
@@ -245,6 +328,10 @@ public final class Driver {
                 for (Event<O, R> event : wave) {
                     text.append("  ").append(event).append('\n');
                 }
+            }
+            for (ClockStep clockStep : steps) {
+                text.append("  clock step in wave ").append(clockStep.wave())
+                    .append(" to ").append(clockStep.clockMillis()).append('\n');
             }
             return text.toString();
         }

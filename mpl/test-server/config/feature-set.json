@@ -38,8 +38,10 @@
     "cmc-types: CreateCryptographicMaterialsCache takes each cache type.",
     "cmc-operations: PutCacheEntry, GetCacheEntry, DeleteCacheEntry and",
     "UpdateUsageMetadata on a created cache.",
-    "test-clock: the server gives its MPL a clock that reads the Test-Server-Now",
-    "header, so a test can move time."
+    "",
+    "Every server gives its MPL a clock that reads the Test-Server-Now header,",
+    "so a test can move time. A server whose MPL reads the real clock declares",
+    "the known bug custom-clock-not-supported (bug-list.json)."
   ],
   "product": "mpl",
   "features": [
@@ -48,7 +50,6 @@
     "default-cmm",
     "static-keyring",
     "cmc-types",
-    "cmc-operations",
-    "test-clock"
+    "cmc-operations"
   ]
 }

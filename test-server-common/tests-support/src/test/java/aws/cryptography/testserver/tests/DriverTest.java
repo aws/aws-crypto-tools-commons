@@ -113,6 +113,30 @@ class DriverTest {
         assertTrue(Driver.forTest(test, TestClock.start()).seed() != Driver.forTest(other, TestClock.start()).seed());
     }
 
+    @Test
+    void aBlockedCallIsWokenByAClockStep() {
+        // The server's time: the newest request's clock, as a language server keeps it.
+        java.util.concurrent.atomic.AtomicLong serverMillis = new java.util.concurrent.atomic.AtomicLong();
+        TestClock clock = TestClock.start();
+        long startMillis = clock.millis();
+        Driver driver = new Driver(1, 2, true, clock)
+            .withClockSteps(Duration.ofSeconds(5), () -> serverMillis.set(TestClock.requestMillis()));
+        Driver.Call<Integer, Long> waitForTime = op -> {
+            serverMillis.accumulateAndGet(TestClock.requestMillis(), Math::max);
+            while (serverMillis.get() < startMillis + 5_000) {
+                Thread.sleep(10);
+            }
+            return serverMillis.get();
+        };
+        History<Integer, Long> history = driver.run(1, DriverTest::randomWave, waitForTime, w -> { });
+        assertEquals(1, history.steps().size());
+        assertEquals(startMillis + 5_000, history.steps().get(0).clockMillis());
+        for (Event<Integer, Long> event : history.waves().get(0)) {
+            assertEquals(startMillis, event.clockMillis());
+            assertEquals(startMillis + 5_000, event.clockEndMillis());
+        }
+    }
+
     @NotConcurrent(reason = "fixture for notConcurrentTestGetsAOneAtATimeDriver")
     void notConcurrentFixture() {
     }
