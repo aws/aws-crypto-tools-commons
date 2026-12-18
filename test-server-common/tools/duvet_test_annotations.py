@@ -17,7 +17,9 @@ An annotation is dropped when:
     (duvet fails the whole report on such a quote).
 
 An annotation in a helper method counts for the tests in the same file that
-call that helper. An annotation in a default test method of an interface, such
+call that helper. An annotation in a method of a nested class, such as a model
+that a stateful test checks calls against, counts for the tests in the same
+file that create that class or a subclass of it with `new`. An annotation in a default test method of an interface, such
 as KeyringContract, counts for each test class that implements the interface
 and does not override that method. When the class overrides it, the override's
 annotations count, and the default method's count only if the override calls it.
@@ -52,6 +54,8 @@ CALL = re.compile(r"\b(\w+)\s*\(")
 GATE_ID_SEGMENT = re.compile(r"\[(\w[\w-]*):([^\]]*)\]")
 TEST_SEGMENTS = {"method", "test-template", "test-factory", "property", "example"}
 CLASS = re.compile(r"\bclass\s+(\w+)\b([^{]*)\{")
+NESTED_CLASS = re.compile(r"\b(?:class|record|enum|interface)\s+(\w+)(?:\s+extends\s+(\w+))?")
+NEW = re.compile(r"\bnew\s+(\w+)\s*[(<]")
 IMPLEMENTS = re.compile(r"\bimplements\s+(.*)$", re.S)
 
 
@@ -79,8 +83,8 @@ class Block:
 
 
 class Method:
-    def __init__(self, name, is_test, start):
-        self.name, self.is_test, self.start = name, is_test, start
+    def __init__(self, name, is_test, start, owner=None):
+        self.name, self.is_test, self.start, self.owner = name, is_test, start, owner
         self.end = None
         self.body = []  # code with literals blanked, for calls
         self.raw = []   # source lines, for bug ids
@@ -98,6 +102,8 @@ def parse_java(path):
     text = path.read_text(encoding="utf-8").splitlines()
     methods, blocks, stack = [], [], []
     depth, pending, block = 0, [], None
+    # [class name, depth its body opens at, whether its body has opened], innermost last.
+    classes = []
     # Open parentheses of an annotation whose arguments continue on the next lines.
     annotation_parens = 0
     in_block_comment = False
@@ -138,10 +144,14 @@ def parse_java(path):
             annotation_parens = code.count("(") - code.count(")")
             if annotation_parens > 0:
                 continue
+        declared = NESTED_CLASS.search(code)
+        if declared and not stack:
+            classes.append([declared.group(1), depth + 1, False])
         match = METHOD.match(code)
         if match and not NOT_METHOD.match(code) and "=" not in code.split("(")[0] \
-                and not code.rstrip().endswith(";"):
-            method = Method(match.group(1), bool(TEST_ANNOTATIONS & set(pending)), number)
+                and not code.rstrip().endswith(";") and not declared:
+            owner = classes[-1][0] if classes else None
+            method = Method(match.group(1), bool(TEST_ANNOTATIONS & set(pending)), number, owner)
             methods.append(method)
             # [method, depth its body opens at, whether its body has opened]
             stack.append([method, depth + 1, False])
@@ -154,13 +164,15 @@ def parse_java(path):
         for char in code:
             if char == "{":
                 depth += 1
-                for entry in stack:
+                for entry in stack + classes:
                     if not entry[2] and depth == entry[1]:
                         entry[2] = True
             elif char == "}":
                 depth -= 1
                 while stack and stack[-1][2] and depth < stack[-1][1]:
                     stack.pop()[0].end = number
+                while classes and classes[-1][2] and depth < classes[-1][1]:
+                    classes.pop()
             elif char == ";":
                 # A statement ended before the match opened a body: not a method.
                 while stack and not stack[-1][2] and depth + 1 == stack[-1][1]:
@@ -206,14 +218,36 @@ def enclosing(methods, line):
     return max(inside, key=lambda m: m.start) if inside else None
 
 
-def calls(method, names):
+def calls(method, names, owned=None):
+    """The methods `method` calls, by name, plus every method of each nested class it creates with `new`."""
     found = set()
     for code in method.body:
         found |= {name for name in CALL.findall(code) if name in names}
+        for created in NEW.findall(code):
+            found |= (owned or {}).get(created, set())
     return found - {method.name}
 
 
-def tests_reaching(method, methods):
+def class_methods(path, methods):
+    """Nested class name -> the names of its methods and those of the nested classes it extends."""
+    code = "\n".join(strip_code(line) for line in path.read_text(encoding="utf-8").splitlines())
+    parents = dict(NESTED_CLASS.findall(code))
+    own = {}
+    for m in methods:
+        if m.owner:
+            own.setdefault(m.owner, set()).add(m.name)
+    owned = {}
+    for name in set(parents) | set(own):
+        seen, cls, names = set(), name, set()
+        while cls and cls not in seen:
+            seen.add(cls)
+            names |= own.get(cls, set())
+            cls = parents.get(cls) or None
+        owned[name] = names
+    return owned
+
+
+def tests_reaching(method, methods, owned=None):
     """The test methods in this file that are, or call (transitively), `method`."""
     if method.is_test:
         return {method.name}
@@ -223,7 +257,7 @@ def tests_reaching(method, methods):
     names = set(by_name)
     reached, frontier = {method.name}, {method.name}
     while frontier:
-        callers = {m.name for m in methods if calls(m, names) & frontier} - reached
+        callers = {m.name for m in methods if calls(m, names, owned) & frontier} - reached
         reached |= callers
         frontier = callers
     return {name for name in reached if any(m.is_test for m in by_name[name])}
@@ -344,7 +378,7 @@ def main(argv=None):
                 else:
                     kept.append((block, path.stem, method.name))
                 continue
-            tests = tests_reaching(method, methods)
+            tests = tests_reaching(method, methods, class_methods(path, methods))
             if not tests:
                 errors.append(f"{where}: no test in {path.name} calls {method.name}")
                 continue
