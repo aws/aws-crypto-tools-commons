@@ -90,12 +90,7 @@
       "expect" : [ ],
       "text" : "move the clock 2 hours"
     },
-    "probe" : {
-      "op" : "get",
-      "key" : "a",
-      "expect" : [ "miss-no-entry" ],
-      "text" : "get a"
-    }
+    "probe" : null
   }, {
     "id" : "fresh entry | get",
     "state" : "fresh entry",
@@ -336,12 +331,7 @@
       "expect" : [ ],
       "text" : "move the clock 2 hours"
     },
-    "probe" : {
-      "op" : "get",
-      "key" : "a",
-      "expect" : [ "miss-expired" ],
-      "text" : "get a"
-    }
+    "probe" : null
   }, {
     "id" : "evicted entry | get",
     "state" : "evicted entry",

@@ -90,11 +90,6 @@
       "expect" : [ ],
       "text" : "move the clock 2 hours"
     },
-    "probe" : {
-      "op" : "get",
-      "key" : "a",
-      "expect" : [ "no-cache-miss" ],
-      "text" : "get a"
-    }
+    "probe" : null
   } ]
 }

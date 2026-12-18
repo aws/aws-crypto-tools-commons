@@ -90,12 +90,7 @@
       "expect" : [ ],
       "text" : "move the clock 2 s"
     },
-    "probe" : {
-      "op" : "get",
-      "key" : "a",
-      "expect" : [ "storm-miss-no-entry" ],
-      "text" : "get a"
-    }
+    "probe" : null
   }, {
     "id" : "no entry, in flight, inside grace interval, fan-out has room | get",
     "state" : "no entry, in flight, inside grace interval, fan-out has room",
@@ -321,7 +316,7 @@
     "operation" : "clock step",
     "rules" : [ ],
     "needsClock" : true,
-    "expectsHit" : true,
+    "expectsHit" : false,
     "path" : [ {
       "op" : "put",
       "key" : "a",
@@ -335,12 +330,7 @@
       "expect" : [ ],
       "text" : "move the clock 2 s"
     },
-    "probe" : {
-      "op" : "get",
-      "key" : "a",
-      "expect" : [ "storm-hit" ],
-      "text" : "get a"
-    }
+    "probe" : null
   }, {
     "id" : "entry in grace period, not in flight, fan-out has room | get",
     "state" : "entry in grace period, not in flight, fan-out has room",
@@ -458,12 +448,7 @@
       "expect" : [ ],
       "text" : "move the clock 2 s"
     },
-    "probe" : {
-      "op" : "get",
-      "key" : "a",
-      "expect" : [ "storm-miss-not-in-flight" ],
-      "text" : "get a"
-    }
+    "probe" : null
   }, {
     "id" : "expired entry, not in flight, fan-out has room | get",
     "state" : "expired entry, not in flight, fan-out has room",
@@ -581,12 +566,7 @@
       "expect" : [ ],
       "text" : "move the clock 2 s"
     },
-    "probe" : {
-      "op" : "get",
-      "key" : "a",
-      "expect" : [ "miss-expired" ],
-      "text" : "get a"
-    }
+    "probe" : null
   }, {
     "id" : "no entry, in flight, in-flight TTL passed, fan-out has room | get",
     "state" : "no entry, in flight, in-flight TTL passed, fan-out has room",
@@ -735,12 +715,7 @@
       "expect" : [ ],
       "text" : "move the clock 2 s"
     },
-    "probe" : {
-      "op" : "get",
-      "key" : "a",
-      "expect" : [ "storm-in-flight-ttl", "storm-miss-no-entry-interval-passed" ],
-      "text" : "get a"
-    }
+    "probe" : null
   }, {
     "id" : "no entry, in flight, grace interval passed, fan-out has room | get",
     "state" : "no entry, in flight, grace interval passed, fan-out has room",
@@ -881,12 +856,7 @@
       "expect" : [ ],
       "text" : "move the clock 2 s"
     },
-    "probe" : {
-      "op" : "get",
-      "key" : "a",
-      "expect" : [ "storm-miss-no-entry-interval-passed" ],
-      "text" : "get a"
-    }
+    "probe" : null
   }, {
     "id" : "no entry, in flight, inside grace interval, fan-out full | get",
     "state" : "no entry, in flight, inside grace interval, fan-out full",
@@ -1815,12 +1785,7 @@
       "expect" : [ ],
       "text" : "move the clock 2 s"
     },
-    "probe" : {
-      "op" : "get",
-      "key" : "a",
-      "expect" : [ "storm-miss-before-grace-period" ],
-      "text" : "get a"
-    }
+    "probe" : null
   }, {
     "id" : "fresh entry, not in flight, fan-out full | get",
     "state" : "fresh entry, not in flight, fan-out full",
@@ -1964,7 +1929,7 @@
     "operation" : "clock step",
     "rules" : [ ],
     "needsClock" : true,
-    "expectsHit" : true,
+    "expectsHit" : false,
     "path" : [ {
       "op" : "put",
       "key" : "a",
@@ -1988,12 +1953,7 @@
       "expect" : [ ],
       "text" : "move the clock 2 s"
     },
-    "probe" : {
-      "op" : "get",
-      "key" : "a",
-      "expect" : [ "storm-hit" ],
-      "text" : "get a"
-    }
+    "probe" : null
   }, {
     "id" : "entry in grace period, in flight, grace interval passed, fan-out has room | get",
     "state" : "entry in grace period, in flight, grace interval passed, fan-out has room",
@@ -2164,12 +2124,7 @@
       "expect" : [ ],
       "text" : "move the clock 2 s"
     },
-    "probe" : {
-      "op" : "get",
-      "key" : "a",
-      "expect" : [ "storm-miss-interval-passed" ],
-      "text" : "get a"
-    }
+    "probe" : null
   }, {
     "id" : "entry in grace period, in flight, in-flight TTL passed, fan-out has room | get",
     "state" : "entry in grace period, in flight, in-flight TTL passed, fan-out has room",
@@ -2340,12 +2295,7 @@
       "expect" : [ ],
       "text" : "move the clock 2 s"
     },
-    "probe" : {
-      "op" : "get",
-      "key" : "a",
-      "expect" : [ "storm-miss-interval-passed" ],
-      "text" : "get a"
-    }
+    "probe" : null
   }, {
     "id" : "entry in grace period, in flight, inside grace interval, fan-out full | get",
     "state" : "entry in grace period, in flight, inside grace interval, fan-out full",
@@ -2665,7 +2615,7 @@
     "operation" : "clock step",
     "rules" : [ ],
     "needsClock" : true,
-    "expectsHit" : true,
+    "expectsHit" : false,
     "path" : [ {
       "op" : "put",
       "key" : "a",
@@ -2689,12 +2639,7 @@
       "expect" : [ ],
       "text" : "move the clock 2 s"
     },
-    "probe" : {
-      "op" : "get",
-      "key" : "a",
-      "expect" : [ "storm-hit-fan-out-full" ],
-      "text" : "get a"
-    }
+    "probe" : null
   }, {
     "id" : "expired entry, in flight, in-flight TTL passed, fan-out has room | get",
     "state" : "expired entry, in flight, in-flight TTL passed, fan-out has room",
@@ -2873,12 +2818,7 @@
       "expect" : [ ],
       "text" : "move the clock 2 s"
     },
-    "probe" : {
-      "op" : "get",
-      "key" : "a",
-      "expect" : [ "storm-in-flight-ttl", "miss-expired" ],
-      "text" : "get a"
-    }
+    "probe" : null
   }, {
     "id" : "expired entry, in flight, grace interval passed, fan-out has room | get",
     "state" : "expired entry, in flight, grace interval passed, fan-out has room",
@@ -3049,12 +2989,7 @@
       "expect" : [ ],
       "text" : "move the clock 2 s"
     },
-    "probe" : {
-      "op" : "get",
-      "key" : "a",
-      "expect" : [ "miss-expired" ],
-      "text" : "get a"
-    }
+    "probe" : null
   }, {
     "id" : "expired entry, in flight, inside grace interval, fan-out full | get",
     "state" : "expired entry, in flight, inside grace interval, fan-out full",
@@ -3974,7 +3909,7 @@
     "operation" : "clock step",
     "rules" : [ ],
     "needsClock" : true,
-    "expectsHit" : true,
+    "expectsHit" : false,
     "path" : [ {
       "op" : "put",
       "key" : "a",
@@ -4003,12 +3938,7 @@
       "expect" : [ ],
       "text" : "move the clock 2 s"
     },
-    "probe" : {
-      "op" : "get",
-      "key" : "a",
-      "expect" : [ "storm-hit-fan-out-full" ],
-      "text" : "get a"
-    }
+    "probe" : null
   }, {
     "id" : "expired entry, in flight, grace interval passed, fan-out full | get",
     "state" : "expired entry, in flight, grace interval passed, fan-out full",
@@ -4444,12 +4374,7 @@
       "expect" : [ ],
       "text" : "move the clock 2 s"
     },
-    "probe" : {
-      "op" : "get",
-      "key" : "a",
-      "expect" : [ "storm-in-flight-ttl", "storm-miss-before-grace-period" ],
-      "text" : "get a"
-    }
+    "probe" : null
   }, {
     "id" : "evicted entry, in flight, grace interval passed, fan-out has room | get",
     "state" : "evicted entry, in flight, grace interval passed, fan-out has room",
@@ -4680,12 +4605,7 @@
       "expect" : [ ],
       "text" : "move the clock 2 s"
     },
-    "probe" : {
-      "op" : "get",
-      "key" : "a",
-      "expect" : [ "storm-miss-before-grace-period" ],
-      "text" : "get a"
-    }
+    "probe" : null
   }, {
     "id" : "evicted entry, in flight, inside grace interval, fan-out full | get",
     "state" : "evicted entry, in flight, inside grace interval, fan-out full",
@@ -5333,7 +5253,7 @@
     "operation" : "clock step",
     "rules" : [ ],
     "needsClock" : true,
-    "expectsHit" : true,
+    "expectsHit" : false,
     "path" : [ {
       "op" : "put",
       "key" : "a",
@@ -5367,12 +5287,7 @@
       "expect" : [ ],
       "text" : "move the clock 2 s"
     },
-    "probe" : {
-      "op" : "get",
-      "key" : "a",
-      "expect" : [ "storm-hit-fan-out-full" ],
-      "text" : "get a"
-    }
+    "probe" : null
   }, {
     "id" : "expired entry, in flight, in-flight TTL passed, fan-out full | get",
     "state" : "expired entry, in flight, in-flight TTL passed, fan-out full",

@@ -352,8 +352,10 @@ final class CmcCells {
                 if (!cells.containsKey(id) && !steps.isEmpty()) {
                     Call call = steps.get(0).call(steps);
                     Call probe = null;
-                    if (t.op() == null) {
-                        Node after = steps.get(0).node();
+                    Node after = steps.get(0).node();
+                    // A get after a clock step shows the state it moved to. A step that leaves the state as it was
+                    // needs none: the cell of a get in that state checks it.
+                    if (t.op() == null && !state(model, after.state(), KEY, after.millis()).equals(state)) {
                         List<Step> probes = step(model, after, new Try(new Get(KEY), null, 0, "get " + KEY));
                         if (!probes.isEmpty() && !probes.get(0).call(probes).blocks()) {
                             probe = probes.get(0).call(probes);
