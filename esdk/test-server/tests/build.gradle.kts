@@ -72,6 +72,11 @@ tasks.withType<Test>().configureEach {
         "testserver.fuzzLog",
         layout.buildDirectory.file("test-results/fuzz-log.jsonl").get().asFile.path,
     )
+    // StatefulRunLog writes each stateful test run here, for the dashboard's Stateful runs page.
+    systemProperty(
+        "testserver.statefulRuns",
+        layout.buildDirectory.dir("test-results/stateful-runs").get().asFile.path,
+    )
     // The vector suites hold ~260k dynamic tests and their messages; the 512 MiB
     // default leaves the test JVM spending most of its time in GC.
     maxHeapSize = "3g"
