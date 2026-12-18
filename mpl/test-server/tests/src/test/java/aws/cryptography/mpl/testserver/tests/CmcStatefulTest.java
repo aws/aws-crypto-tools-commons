@@ -183,8 +183,9 @@ public class CmcStatefulTest {
 
     /**
      * Run the checks of a test that moves the clock, under {@value #CUSTOM_CLOCK_BUG}.
-     * First a cache of {@code type} gets an entry that expires in an hour, and the clock moves two hours:
-     * the get after that must miss, on every server, so a server with the bug always fails.
+     * First a cache of {@code type} gets an entry that expires in an hour, which a get must return,
+     * and then the clock moves two hours, after which a get must miss.
+     * A server whose MPL reads its own clock fails one of the two, so a server with the bug always fails.
      */
     static void asTimeMoves(Mpl mpl, Driver driver, CacheType type, Runnable checks) {
         KnownBugGate.gateDeclared(CUSTOM_CLOCK_BUG, mpl.languageServer(), () -> {
@@ -192,6 +193,12 @@ public class CmcStatefulTest {
             MaterialsCache cache = mpl.materialsCache(type);
             long now = clock.millis() / 1000;
             put(cache, new Put("expiry", "expires in an hour", now - 60, now + HOUR, 0, 0));
+            // .NET's clock counts from year 1, not 1970, so every entry the tests put has expired for it
+            // and every get misses: that MPL reads its own clock, not the test clock.
+            if (cache.get("expiry").isEmpty()) {
+                throw new AssertionError("the cache missed an entry that expires in an hour by the test clock, "
+                    + "so its MPL does not read the test clock");
+            }
             clock.advance(Duration.ofSeconds(2 * HOUR));
             // the clock moved past the entry's expiry, so a hit means the MPL read the real clock: fails
             Optional<Entry> got = cache.get("expiry");
