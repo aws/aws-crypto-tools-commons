@@ -19,6 +19,10 @@
     "go-storm-sleep-nanoseconds": {
       "description": "The Dafny Go storm tracking cache sleeps SleepMilli nanoseconds, not milliseconds, so a blocked get spins the CPU.",
       "ticketId": null
+    },
+    "rust-storm-abandoned-fetch": {
+      "description": "The native Rust storm tracking cache fails a get at once when its key went in flight more than the in-flight TTL ago, so after a fetch that never puts, every get of that key fails until a get of another key prunes it.",
+      "ticketId": null
     }
   }
 }

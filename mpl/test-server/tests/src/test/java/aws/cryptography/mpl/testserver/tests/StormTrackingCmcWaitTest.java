@@ -23,7 +23,7 @@ import org.junit.jupiter.api.parallel.Isolated;
  * A storm tracking cache's GetCacheEntry that waits for another caller to fetch the key.
  *
  * <p>Each test misses a key once, so the key is in flight, and then sends a second get on its own thread.
- * That get blocks while the key is in flight within the grace interval.
+ * That get blocks while the key is in flight within the grace interval, and fetches after it.
  * A server's clock is the newest Test-Server-Now it got and never moves on its own,
  * so the test moves the {@link TestClock} itself and sends a get on a No cache to carry the new time.
  * The checks of how long the get waits are by that clock, so they run under the known bug
@@ -54,6 +54,9 @@ public class StormTrackingCmcWaitTest {
     /** The known bug of the Dafny Go MPL, whose blocked get spins instead of sleeping. */
     static final String GO_SLEEP_BUG = "go-storm-sleep-nanoseconds";
 
+    /** The known bug of the native Rust MPL, which fails every get of a key whose fetch was abandoned past the in-flight TTL. */
+    static final String ABANDONED_FETCH_BUG = "rust-storm-abandoned-fetch";
+
     @KeyringTest(name = "[cmc] a blocked StormTracking get sleeps SleepMilli milliseconds of the clock {0}")
     void blockedGetSleepsSleepMilli(Mpl mpl, TestClock clock) {
         int sleepMilli = 500;
@@ -73,14 +76,15 @@ public class StormTrackingCmcWaitTest {
                 long now = clock.millis() / 1000;
                 cache.put(KEY, "fetched", now, now + CmcStatefulTest.HOUR, 0, 0);
 
-                //= spec/framework/storm-tracking-cryptographic-materials-cache.md#sleepmilli
-                //= type=test
-                //# SleepMilli MUST NOT be affected by [timeUnits](#time units)
-                // key appears in the cache, SleepMilli has not passed: blocks
+                // The spec lets a cache wake its waiters on a put. The Rust and Dafny caches check the cache
+                // every SleepMilli instead, so these two steps check that the server sleeps by the test clock.
                 blocked.assertStillBlocked("after the key appears in the cache, before the clock moves");
                 moveClock(clock, clockStep, Duration.ofMillis(sleepMilli - 1));
                 blocked.assertStillBlocked("one millisecond before SleepMilli has passed");
 
+                //= spec/framework/storm-tracking-cryptographic-materials-cache.md#sleepmilli
+                //= type=test
+                //# SleepMilli MUST NOT be affected by [timeUnits](#time units)
                 // key appears in the cache, SleepMilli has passed with timeUnits Seconds: succeeds
                 moveClock(clock, clockStep, Duration.ofMillis(1));
                 Optional<Entry> got = blocked.result();
@@ -116,6 +120,29 @@ public class StormTrackingCmcWaitTest {
         }
     }
 
+    @KeyringTest(name = "[cmc] a StormTracking get after an abandoned fetch fetches, past the in-flight TTL {0}")
+    void getAfterAbandonedFetchFetches(Mpl mpl, TestClock clock) {
+        MaterialsCache cache = mpl.materialsCache(stormTracking(20));
+        // The caller told to fetch never puts, so the key stays in flight.
+        cache.get(KEY);
+        clock.advance(Duration.ofSeconds(IN_FLIGHT_TTL_SECONDS + 1));
+        try (BlockedGet next = BlockedGet.start(cache, clock)) {
+            KnownBugGate.gateDeclared(CmcStatefulTest.CUSTOM_CLOCK_BUG, mpl.languageServer(), () ->
+                KnownBugGate.gateDeclared(ABANDONED_FETCH_BUG, mpl.languageServer(), () -> {
+                    //= spec/framework/storm-tracking-cryptographic-materials-cache.md#getcacheentry
+                    //= type=test
+                    //# - If the key _is_ inflight
+                    //#   and the current time _is not_ [within the grace interval](#within-grace-interval)
+                    //#   GetCacheEntry MUST return NoSuchEntry and update the key as inflight at the current time.
+                    // the key _is_ inflight and the current time _is not_ within the grace interval: succeeds
+                    Optional<Entry> got = next.result();
+                    if (got.isPresent()) {
+                        throw new AssertionError("the get returned an entry that was never put: " + got.get());
+                    }
+                }));
+        }
+    }
+
     @KeyringTest(name = "[cmc] a blocked StormTracking get sleeps instead of spinning {0}")
     void blockedGetDoesNotSpin(Mpl mpl, TestClock clock) {
         MaterialsCache cache = mpl.materialsCache(stormTracking(20));
@@ -123,18 +150,15 @@ public class StormTrackingCmcWaitTest {
         cache.get(KEY);
         try (BlockedGet blocked = BlockedGet.start(cache, clock)) {
             try {
-                long cpuStart = mpl.processCpuTimeMillis();
-                long realStart = System.nanoTime();
-                blocked.assertStillBlocked("while the test measures the server's CPU time");
-                long cpuMillis = mpl.processCpuTimeMillis() - cpuStart;
-                long realMillis = Duration.ofNanos(System.nanoTime() - realStart).toMillis();
-
                 // A get that spins uses about one core for the whole wait.
                 // One that sleeps between checks of the cache uses almost none.
+                // A JVM or .NET server may spend one span on JIT or GC, so the get spins only if two spans in a row are busy.
+                String busy = busySpan(mpl, blocked);
+                String busyAgain = busy == null ? null : busySpan(mpl, blocked);
                 KnownBugGate.gateDeclared(GO_SLEEP_BUG, mpl.languageServer(), () -> {
-                    if (cpuMillis * 2 >= realMillis) {
-                        throw new AssertionError("the server used " + cpuMillis + " ms of CPU time in the "
-                            + realMillis + " ms that one get was blocked, so the get spins instead of sleeping");
+                    if (busyAgain != null) {
+                        throw new AssertionError("the server used " + busy + " and then " + busyAgain
+                            + " while one get was blocked, so the get spins instead of sleeping");
                     }
                 });
             } finally {
@@ -144,6 +168,20 @@ public class StormTrackingCmcWaitTest {
                 moveClock(clock, clockStep, Duration.ofSeconds(1));
             }
         }
+    }
+
+    /**
+     * Measure the server's CPU time over {@link #STILL_BLOCKED} while {@code blocked} stays blocked.
+     *
+     * @return "N ms of CPU time in M ms" when the server used at least half the span, or null
+     */
+    static String busySpan(Mpl mpl, BlockedGet blocked) {
+        long cpuStart = mpl.processCpuTimeMillis();
+        long realStart = System.nanoTime();
+        blocked.assertStillBlocked("while the test measures the server's CPU time");
+        long cpuMillis = mpl.processCpuTimeMillis() - cpuStart;
+        long realMillis = Duration.ofNanos(System.nanoTime() - realStart).toMillis();
+        return cpuMillis * 2 >= realMillis ? cpuMillis + " ms of CPU time in " + realMillis + " ms" : null;
     }
 
     /** Move the clock by {@code by}, and send a request that carries the new time. */

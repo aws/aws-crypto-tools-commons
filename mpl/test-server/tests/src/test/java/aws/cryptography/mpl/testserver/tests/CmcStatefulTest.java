@@ -2,6 +2,7 @@ package aws.cryptography.mpl.testserver.tests;
 
 import aws.cryptography.mpl.testserver.client.model.CacheType;
 import aws.cryptography.mpl.testserver.client.model.DefaultCache;
+import aws.cryptography.mpl.testserver.client.model.MPLClientError;
 import aws.cryptography.mpl.testserver.client.model.MultiThreadedCache;
 import aws.cryptography.mpl.testserver.client.model.NoCache;
 import aws.cryptography.mpl.testserver.client.model.SingleThreadedCache;
@@ -50,10 +51,10 @@ import org.junit.jupiter.api.parallel.Isolated;
  * ({@link Driver#withClockSteps}): each step is one grace interval, so the next get may fetch.
  * The tests whose names end "as time moves" also move the clock between waves,
  * so entries cross their expiry and grace period.
- * A server whose MPL reads the real clock has the known bug {@value #CUSTOM_CLOCK_BUG}:
- * the other tests give it entries that expire an hour away or expired an hour ago,
- * so a slow run cannot move an entry across its expiry,
- * and the "as time moves" tests run on it under that bug.
+ * A server whose MPL reads the real clock has the known bug {@value #CUSTOM_CLOCK_BUG}.
+ * For it, the models judge each call by the real time it started and ended,
+ * with 2 seconds of slack on an expiry and 100 ms on a grace period or grace interval,
+ * and the "as time moves" tests skip under that bug.
  * A server keeps one time for all tests, so this class runs alone.
  */
 @KeyringFeature({"cmc-types", "cmc-operations"})
@@ -73,7 +74,10 @@ public class CmcStatefulTest {
     static final int IN_FLIGHT_TTL_MILLIS = 10_000;
     static final int FAN_OUT = 20;
 
-    /** The MPL's Default cache: storm tracking with a 10 second grace period and a 1 second grace interval. */
+    /**
+     * The MPL's Default cache: storm tracking with a 10 second grace period, a 1 second grace interval
+     * and a 10 second in-flight TTL.
+     */
     static final int DEFAULT_GRACE_PERIOD_MILLIS = 10_000;
     static final int DEFAULT_GRACE_INTERVAL_MILLIS = 1_000;
     static final int DEFAULT_FAN_OUT = 20;
@@ -105,15 +109,25 @@ public class CmcStatefulTest {
     @KeyringTest(name = "[cmc] a MultiThreaded cache follows the local CMC rules under parallel calls {0}")
     void multiThreadedCacheFollowsLocalCmcRules(Mpl mpl, Driver driver) {
         hitsAnEntryThatExpiresInAnHour(mpl, driver, multiThreaded());
+        //= spec/framework/synchronized-local-cryptographic-materials-cache.md#behaviors
+        //= type=test
+        //# All behaviors MUST be exactly the same as a [Local CMC](local-cryptographic-materials-cache.md),
+        //# even if used in a multi-threaded context.
+        // parallel calls follow the local CMC rules: succeeds
         Checker.assertOneAtATimeThenParallel(driver,
             () -> mpl.materialsCache(multiThreaded()),
-            (run, cache) -> Checker.check(new SynchronizedLocalCmcModel(ENTRY_CAPACITY, followsClock(mpl.languageServer())),
+            (run, cache) -> Checker.check(new LocalCmcModel(ENTRY_CAPACITY, followsClock(mpl.languageServer())),
                 runLocal(run, cache, false)));
     }
 
     @KeyringTest(name = "[cmc] a StormTracking cache tells one caller per grace interval to fetch {0}")
     void stormTrackingCacheFollowsStormTrackingRules(Mpl mpl, Driver driver) {
         hitsAnEntryThatExpiresInAnHour(mpl, driver, stormTracking());
+        //= spec/framework/storm-tracking-cryptographic-materials-cache.md#behaviors
+        //= type=test
+        //# The interface MUST be exactly the same as a [Local CMC](local-cryptographic-materials-cache.md),
+        //# even if used in a multi-threaded context, with two exceptions
+        // parallel calls follow the local CMC rules, with the storm tracking exceptions: succeeds
         Checker.assertOneAtATimeThenParallel(withClockSteps(mpl, driver, GRACE_INTERVAL_MILLIS),
             () -> mpl.materialsCache(stormTracking()),
             (run, cache) -> Checker.check(
@@ -153,7 +167,7 @@ public class CmcStatefulTest {
     void multiThreadedCacheFollowsLocalCmcRulesAsTimeMoves(Mpl mpl, Driver driver) {
         asTimeMoves(mpl, driver, multiThreaded(), () -> Checker.assertOneAtATimeThenParallel(driver,
             () -> mpl.materialsCache(multiThreaded()),
-            (run, cache) -> Checker.check(new SynchronizedLocalCmcModel(ENTRY_CAPACITY, true),
+            (run, cache) -> Checker.check(new LocalCmcModel(ENTRY_CAPACITY, true),
                 runLocal(run, cache, true))));
     }
 
@@ -209,10 +223,11 @@ public class CmcStatefulTest {
     }
 
     /**
-     * Run the checks of a test that moves the clock, under {@value #CUSTOM_CLOCK_BUG}.
-     * First a cache of {@code type} gets an entry that expires in an hour, which a get must return,
-     * and then the clock moves two hours, after which a get must miss.
-     * A server whose MPL reads its own clock fails one of the two, so a server with the bug always fails.
+     * Run the checks of a test that moves the clock, after a probe under {@value #CUSTOM_CLOCK_BUG}.
+     * The probe gives a cache of {@code type} an entry that expires in an hour, which a get must return,
+     * and then moves the clock two hours, after which a get must miss.
+     * A server whose MPL reads its own clock fails one of the two, so the test skips there.
+     * The checks run only after the probe passes, so a failed check is never taken for the known bug.
      */
     static void asTimeMoves(Mpl mpl, Driver driver, CacheType type, Runnable checks) {
         KnownBugGate.gateDeclared(CUSTOM_CLOCK_BUG, mpl.languageServer(), () -> {
@@ -233,8 +248,8 @@ public class CmcStatefulTest {
                 throw new AssertionError("the cache returned an entry an hour after its expiry, so its MPL "
                     + "does not read the test clock: " + got.get());
             }
-            checks.run();
         });
+        checks.run();
     }
 
     // -----------------------------------------------------------------------
@@ -511,7 +526,7 @@ public class CmcStatefulTest {
      * What the cache may hold.
      *
      * @param entries the latest put of each identifier that no miss or delete has removed since
-     * @param hitSincePut the identifiers a get has returned since the latest put of any identifier
+     * @param hitSincePut the identifier of the latest put of any identifier, and the identifiers a get has returned since
      * @param inflight the in-flight identifiers of a storm tracking cache
      * @param recent the stored identifiers, most recently put or hit first, so the least recently used is last
      */
@@ -541,8 +556,8 @@ public class CmcStatefulTest {
     }
 
     /**
-     * The local CMC (SingleThreaded), from local-cryptographic-materials-cache.md
-     * and cryptographic-materials-cache.md.
+     * The local CMC (SingleThreaded, and MultiThreaded, whose behaviors are the same),
+     * from local-cryptographic-materials-cache.md and cryptographic-materials-cache.md.
      */
     static class LocalCmcModel implements Model<CacheState, CacheOp, CacheReply> {
 
@@ -603,7 +618,8 @@ public class CmcStatefulTest {
             //# The CMC MUST create a new cache entry for the specified cache ID.
             entries.put(put.identifier(), new Stored(put.put(), put.creationTime(), put.expiryTime(),
                 put.messagesUsed(), put.bytesUsed(), event.endNanos()));
-            return state.withEntries(entries).withHits(Set.of()).used(put.identifier());
+            // The cache evicts the least-recently used entries, so the entry just put is still stored.
+            return state.withEntries(entries).withHits(Set.of(put.identifier())).used(put.identifier());
         }
 
         /** A local cache misses only when it holds no entry, so the entry is gone. */
@@ -695,7 +711,8 @@ public class CmcStatefulTest {
         }
 
         /**
-         * Puts are the only calls that add entries, so the entries hit since the latest put were all stored at once.
+         * Puts are the only calls that add entries,
+         * so the latest put's entry and the entries hit since that put were all stored at once.
          */
         boolean fitsEntryCapacity(Set<String> hitSincePut) {
             //= spec/framework/local-cryptographic-materials-cache.md#entry-capacity
@@ -717,23 +734,6 @@ public class CmcStatefulTest {
             Set<String> hits = new HashSet<>(state.hitSincePut());
             hits.remove(identifier);
             return state.withEntries(entries).withHits(hits);
-        }
-    }
-
-    /** The synchronized local CMC (MultiThreaded): the local CMC's rules, under parallel calls. */
-    static class SynchronizedLocalCmcModel extends LocalCmcModel {
-
-        SynchronizedLocalCmcModel(int entryCapacity, boolean followsClock) {
-            super(entryCapacity, followsClock);
-        }
-
-        @Override
-        public CacheState initial() {
-            //= spec/framework/synchronized-local-cryptographic-materials-cache.md#behaviors
-            //= type=test
-            //# All behaviors MUST be exactly the same as a [Local CMC](local-cryptographic-materials-cache.md),
-            //# even if used in a multi-threaded context.
-            return super.initial();
         }
     }
 
@@ -768,19 +768,21 @@ public class CmcStatefulTest {
             return live >= fanOut;
         }
 
-        @Override
-        public CacheState initial() {
-            //= spec/framework/storm-tracking-cryptographic-materials-cache.md#behaviors
-            //= type=test
-            //# The interface MUST be exactly the same as a [Local CMC](local-cryptographic-materials-cache.md),
-            //# even if used in a multi-threaded context, with two exceptions
-            return super.initial();
-        }
-
-        /** A get that waited longer than the in-flight TTL fails with InFlightTTLExceeded, and changes nothing. */
+        /**
+         * Only a get that blocked for the in-flight TTL may fail, with a Throttling error, and it changes nothing.
+         * A server that sends no error kind may send any MPL error.
+         */
         @Override
         List<CacheState> afterError(CacheState state, Event<CacheOp, CacheReply> event) {
-            return event.operation() instanceof Get ? List.of(state) : List.of();
+            if (!(event.operation() instanceof Get) || !(event.error() instanceof MPLClientError error)
+                    || (error.getKind() != null && !"Throttling".equals(error.getKind()))) {
+                return List.of();
+            }
+            // Native Rust fails a get that has blocked for exactly the in-flight TTL, so a wait equal to it is allowed.
+            long blockedMillis = event.latestMillis(followsClock) - event.earliestMillis(followsClock);
+            long slack = followsClock ? 0 : 100;
+            // a get fails before the time spent so far exceeds the Inflight TTL: fails
+            return blockedMillis >= inFlightTtlMillis - slack ? List.of(state) : List.of();
         }
 
         @Override
