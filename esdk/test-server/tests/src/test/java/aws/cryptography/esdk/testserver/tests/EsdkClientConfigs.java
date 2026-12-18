@@ -595,6 +595,30 @@ public final class EsdkClientConfigs {
             .build();
     }
 
+    /**
+     * @return a {@code REQUIRE_ENCRYPT_REQUIRE_DECRYPT} client whose Caching CMM wraps a
+     *     Default CMM / Raw-AES keyring, uses the server's materials cache named
+     *     {@code sharedCacheName} under the partition {@code partitionId}, and lets one data
+     *     key encrypt {@code limitMessages} messages and {@code limitBytes} bytes for
+     *     {@code ttlSeconds} seconds.
+     */
+    public static ESDKClientConfig rawAesSharedCaching(String sharedCacheName, String partitionId,
+                                                       int ttlSeconds, long limitMessages, long limitBytes) {
+        return ESDKClientConfig.builder()
+            .commitmentPolicy(ESDKCommitmentPolicy.REQUIRE_ENCRYPT_REQUIRE_DECRYPT)
+            .cmm(CryptographicMaterialsManager.builder()
+                .caching(CachingCmmConfig.builder()
+                    .underlyingCMM(defaultCmm(rawAesKeyring()))
+                    .cacheLimitTtlSeconds(ttlSeconds)
+                    .sharedCacheName(sharedCacheName)
+                    .partitionId(partitionId)
+                    .limitMessages(limitMessages)
+                    .limitBytes(limitBytes)
+                    .build())
+                .build())
+            .build();
+    }
+
     private static Keyring rawEcdhKeyring(RawEcdhKeyAgreementScheme scheme) {
         return Keyring.builder()
             .rawEcdh(RawEcdhKeyringConfig.builder()

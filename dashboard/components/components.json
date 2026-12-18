@@ -99,6 +99,167 @@
           "noTestServer": "The ESDK for C has no MPL test server. Its own tests' coverage is shown."
         }
       ]
+    },
+    {
+      "id": "local-cmc",
+      "name": "Local and synchronized local CMC",
+      "feature": "cmc-operations",
+      "spec": "framework/local-cryptographic-materials-cache.md",
+      "implementations": [
+        {
+          "lib": "MPL",
+          "lang": "rust",
+          "label": "rust (native)",
+          "files": [
+            "mpl/src/cmc/local.rs",
+            "mpl/src/cmc/entry.rs"
+          ],
+          "mutation": [
+            "mutation-results-mpl-local-cmc"
+          ]
+        },
+        {
+          "lib": "MPL",
+          "lang": "go",
+          "files": [
+            "releases/go/mpl/LocalCMC/"
+          ],
+          "mutation": [
+            "mutation-results-mpl-go-local-cmc"
+          ]
+        },
+        {
+          "lib": "MPL",
+          "lang": "java",
+          "files": [
+            "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/LocalCMC_Compile/"
+          ],
+          "mutation": [
+            "mutation-results-mpl-java-local-cmc"
+          ]
+        },
+        {
+          "lib": "MPL",
+          "lang": "net",
+          "unscoped": "The .NET MPL's generated code is one file, ImplementationFromDafny.cs. Its mutation results name the cache's lines, and none are read yet.",
+          "mutation": [
+            "mutation-results-mpl-net-local-cmc"
+          ]
+        },
+        {
+          "lib": "MPL",
+          "lang": "python",
+          "files": [
+            "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/LocalCMC.py"
+          ],
+          "mutation": [
+            "mutation-results-mpl-python-local-cmc"
+          ]
+        },
+        {
+          "lib": "MPL",
+          "lang": "rust-dafny",
+          "unscoped": "The rust-dafny MPL's generated code is one file, implementation_from_dafny.rs. Its mutation results name the cache's lines, and none are read yet.",
+          "mutation": [
+            "mutation-results-mpl-rust-dafny-local-cmc"
+          ]
+        },
+        {
+          "lib": "ESDK",
+          "lang": "javascript",
+          "files": [
+            "modules/cache-material/src/get_local_cryptographic_materials_cache.ts"
+          ],
+          "noTestServer": "The ESDK for JavaScript has no MPL test server. Its cache is tested through the caching CMM on the ESDK test server (CachingCmmStatefulTest)."
+        }
+      ]
+    },
+    {
+      "id": "storm-tracking-cmc",
+      "name": "Storm tracking CMC",
+      "feature": "cmc-operations",
+      "spec": "framework/storm-tracking-cryptographic-materials-cache.md",
+      "implementations": [
+        {
+          "lib": "MPL",
+          "lang": "rust",
+          "label": "rust (native)",
+          "files": [
+            "mpl/src/cmc/storm_tracking.rs",
+            "mpl/src/cmc/default.rs"
+          ],
+          "mutation": [
+            "mutation-results-mpl-storm-tracking-cmc"
+          ]
+        },
+        {
+          "lib": "MPL",
+          "lang": "go",
+          "files": [
+            "releases/go/mpl/StormTracker/"
+          ],
+          "mutation": [
+            "mutation-results-mpl-go-storm-tracking-cmc"
+          ]
+        },
+        {
+          "lib": "MPL",
+          "lang": "java",
+          "files": [
+            "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/StormTracker_Compile/"
+          ],
+          "mutation": [
+            "mutation-results-mpl-java-storm-tracking-cmc"
+          ]
+        },
+        {
+          "lib": "MPL",
+          "lang": "net",
+          "unscoped": "The .NET MPL's generated code is one file, ImplementationFromDafny.cs. Its mutation results name the cache's lines, and none are read yet.",
+          "mutation": [
+            "mutation-results-mpl-net-storm-tracking-cmc"
+          ]
+        },
+        {
+          "lib": "MPL",
+          "lang": "python",
+          "files": [
+            "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/StormTracker.py"
+          ],
+          "mutation": [
+            "mutation-results-mpl-python-storm-tracking-cmc"
+          ]
+        },
+        {
+          "lib": "MPL",
+          "lang": "rust-dafny",
+          "unscoped": "The rust-dafny MPL's generated code is one file, implementation_from_dafny.rs. Its mutation results name the cache's lines, and none are read yet.",
+          "mutation": [
+            "mutation-results-mpl-rust-dafny-storm-tracking-cmc"
+          ]
+        },
+        {
+          "lib": "ESDK",
+          "lang": "javascript",
+          "missing": "The ESDK for JavaScript has no storm tracking cache."
+        }
+      ]
+    },
+    {
+      "id": "caching-cmm",
+      "name": "Caching CMM",
+      "feature": "caching-stateful",
+      "spec": "framework/caching-cmm.md",
+      "implementations": [
+        {
+          "lib": "ESDK",
+          "lang": "javascript",
+          "files": [
+            "modules/cache-material/src/caching_cryptographic_materials_decorators.ts",
+            "modules/cache-material/src/get_local_cryptographic_materials_cache.ts"
+          ]
+        }
+      ]
     }
   ]
 }
