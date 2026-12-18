@@ -162,7 +162,8 @@ function page() {
   const doc = { getElementById:id => els[id] || (els[id] = el()), addEventListener() {} };
   const inline = read("stateful.html").split("<script>")[1].split("</script>")[0];
   const code = read("loader.js") + "\n" + read("../checks.js") + "\nconst Checks = window.Checks;\nwindow.Stateful = Stateful;\n" + inline
-    + "\nreturn { ui, DATA, draw, coverageHtml, stepHtml, compareHtml, smallestHtml, timelineHtml, stateHtml, els:document };";
+    + "\nreturn { ui, DATA, draw, coverageHtml, stepHtml, compareHtml, smallestHtml, timelineHtml, stateHtml, spaceHtml,"
+    + " MAPS, HISTORY, loaded: () => { spaceKey = ui.source; }, els:document };";
   return new Function("window", "document", "location", "localStorage", "sessionStorage", "history", "Stateful", code)(
     {}, doc, { search:"", origin:"http://x", hash:"" }, storage, storage, { replaceState() {} }, S);
 }
@@ -194,4 +195,73 @@ test("every tab draws words for a passing run, a failed run and its shrunk run",
   assert.match(smallest, /3 calls of 3/);
   assert.match(p.compareHtml(runs), /Every server gave every call the same result|differ/);
   assert.match(p.stateHtml({ entries:{} }, { entries:{} }), /none/, "an empty map says none, not a blank");
+});
+
+// A transition map of one cache type with three cells, and run files that hit some of them.
+const MAP = { schema:1, component:"StormTrackingCmc", operations:["get", "put"], states:["no entry", "fresh entry"],
+  cells:[
+    { id:"no entry | get", state:"no entry", operation:"get", rules:[{ id:"storm-miss-no-entry", text:"no entry put: miss" }],
+      path:[], call:{ op:"get", key:"a", expect:["storm-miss-no-entry"], text:"get a" } },
+    { id:"no entry | put", state:"no entry", operation:"put", rules:[{ id:"storm-put", text:"put" }],
+      path:[], call:{ op:"put", key:"a", expect:["storm-put"], text:"put a" } },
+    { id:"fresh entry | get", state:"fresh entry", operation:"get", rules:[{ id:"storm-hit", text:"hit" }],
+      path:[{ op:"put", key:"a", text:"put a" }], call:{ op:"get", key:"a", expect:["storm-hit"], text:"get a" } },
+  ] };
+// A run of the map's component whose steps hit the cells given, and whose calls 1.0 and 1.1 overlapped on "no entry".
+function cellRun({ mode = "parallel", cells = [], fixedCell, language = "rust-v1", passed = true, file = mode + ".json" } = {}) {
+  const json = runJson({ language, mode });
+  json.component = "StormTrackingCmc";
+  json.passed = passed;
+  json.order = json.order.map((s, i) => ({ ...s, cell:cells[i] }));
+  json.overlaps = mode === "parallel" ? [{ cell:"no entry | get + get", calls:["1.0", "1.1"] }] : [];
+  json.clockCells = [];
+  if (fixedCell) json.fixedCell = fixedCell;
+  return S.parseRun(json, file, "MPL");
+}
+
+test("the input space counts the cells that fixed tests passed and random runs hit, for one server", () => {
+  const fixed = cellRun({ mode:"fixed", cells:["no entry | put", "fresh entry | get"], fixedCell:"fresh entry | get", file:"f1.json" });
+  const failed = cellRun({ mode:"fixed", cells:["no entry | get"], fixedCell:"no entry | get", passed:false, file:"f2.json" });
+  const random = cellRun({ cells:["no entry | put", "fresh entry | get", "fresh entry | get"] });
+  const other = cellRun({ cells:["no entry | get"], language:"go-v1" });
+  const space = S.inputSpace(MAP, [fixed, failed, random, other].map(S.cellsOfRun), "rust");
+  assert.strictEqual(space.total, 3);
+  assert.strictEqual(space.fixedHit, 1, "only the passing fixed test of its own cell counts");
+  assert.strictEqual(space.randomHit, 2);
+  assert.deepStrictEqual(space.cells.get("fresh entry | get").at, { key:fixed.key, step:1 }, "a cell opens its fixed test first");
+  assert.deepStrictEqual(S.inputCell(space.cells.get("no entry | get")), { state:"fail", text:"fixed test failed", sub:"no random run", f:0.15 });
+  assert.strictEqual(S.inputCell(space.cells.get("fresh entry | get")).state, "pass");
+  assert.deepStrictEqual(S.inputCell(undefined), { state:"na", text:"can't be reached" });
+});
+
+test("overlap cells count the parallel runs that had two calls on one key at the same time", () => {
+  const hits = [cellRun({}), cellRun({ file:"b.json" }), cellRun({ mode:"one-at-a-time" })].map(S.cellsOfRun);
+  const o = S.overlapSpace(hits, "StormTrackingCmc", "rust", MAP.states, MAP.operations);
+  assert.deepStrictEqual(o.pairs, ["get + get", "get + put", "put + put"]);
+  assert.strictEqual(o.cells.get("no entry | get + get").count, 2);
+  assert.strictEqual(o.hit, 1);
+});
+
+test("random-run coverage over time counts every cell any run up to then hit", () => {
+  const day = cells => ({ at:"2026-12-18T00:00:00Z", hits:[S.cellsOfRun(cellRun({ cells }))] });
+  const points = S.coverageOverTime(MAP, [day(["no entry | get"]), day(["no entry | put"]), day([])], "rust");
+  assert.deepStrictEqual(points.map(p => p.hit), [1, 2, 2]);
+  assert.strictEqual(points[0].total, 3);
+});
+
+test("the Input space view draws words in every cell and links each hit cell to a run", () => {
+  const p = page();
+  const random = cellRun({ cells:["no entry | put", "fresh entry | get"] });
+  p.DATA.MPL = { phase:"done", runs:[random], run:{ repo:"aws/aws-crypto-tools-commons", headSha:"0".repeat(40), branch:"b" } };
+  p.loaded();
+  p.MAPS.StormTrackingCmc = MAP;
+  p.HISTORY.MPL = Object.assign([{ at:"2026-12-18T00:00:00Z", hits:[S.cellsOfRun(random)] }], { branch:"b" });
+  const h = p.spaceHtml([random]);
+  assert.match(h, /random runs<\/b> hit 2 \(66%\)/);
+  assert.match(h, /no fixed test ran/);
+  assert.match(h, /data-open="MPL\/rust-v1\/parallel.json" data-step="1"/);
+  assert.match(h, /Calls that overlapped/);
+  assert.match(h, /not seen/);
+  assert.match(h, /66%<\/text>/, "the line's point says its share");
+  assert.doesNotMatch(h, /<span class="cell[^"]*"[^>]*><\/span>/, "no cell is blank");
 });

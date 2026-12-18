@@ -1,0 +1,6154 @@
+{
+  "schema" : 1,
+  "component" : "StormTrackingCmc",
+  "operations" : [ "get", "put", "delete", "update usage", "clock step" ],
+  "states" : [ "no entry, not in flight, fan-out has room", "no entry, in flight, inside grace interval, fan-out has room", "fresh entry, not in flight, fan-out has room", "entry in grace period, not in flight, fan-out has room", "expired entry, not in flight, fan-out has room", "no entry, in flight, in-flight TTL passed, fan-out has room", "no entry, in flight, grace interval passed, fan-out has room", "no entry, in flight, inside grace interval, fan-out full", "entry in grace period, in flight, inside grace interval, fan-out has room", "expired entry, in flight, inside grace interval, fan-out has room", "no entry, not in flight, fan-out full", "no entry, in flight, grace interval passed, fan-out full", "evicted entry, not in flight, fan-out has room", "fresh entry, not in flight, fan-out full", "entry in grace period, in flight, grace interval passed, fan-out has room", "entry in grace period, in flight, in-flight TTL passed, fan-out has room", "entry in grace period, in flight, inside grace interval, fan-out full", "entry in grace period, not in flight, fan-out full", "expired entry, in flight, in-flight TTL passed, fan-out has room", "expired entry, in flight, grace interval passed, fan-out has room", "expired entry, in flight, inside grace interval, fan-out full", "expired entry, not in flight, fan-out full", "no entry, in flight, in-flight TTL passed, fan-out full", "evicted entry, in flight, inside grace interval, fan-out has room", "entry in grace period, in flight, grace interval passed, fan-out full", "expired entry, in flight, grace interval passed, fan-out full", "evicted entry, in flight, in-flight TTL passed, fan-out has room", "evicted entry, in flight, grace interval passed, fan-out has room", "evicted entry, in flight, inside grace interval, fan-out full", "evicted entry, not in flight, fan-out full", "entry in grace period, in flight, in-flight TTL passed, fan-out full", "expired entry, in flight, in-flight TTL passed, fan-out full", "evicted entry, in flight, grace interval passed, fan-out full", "evicted entry, in flight, in-flight TTL passed, fan-out full" ],
+  "cells" : [ {
+    "id" : "no entry, not in flight, fan-out has room | get",
+    "state" : "no entry, not in flight, fan-out has room",
+    "operation" : "get",
+    "rules" : [ {
+      "id" : "storm-miss-no-entry",
+      "text" : "no entry put: miss, key now in flight"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ ],
+    "call" : {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get a"
+    },
+    "probe" : null
+  }, {
+    "id" : "no entry, not in flight, fan-out has room | put",
+    "state" : "no entry, not in flight, fan-out has room",
+    "operation" : "put",
+    "rules" : [ {
+      "id" : "storm-put",
+      "text" : "PutCacheEntry stores the entry and marks the key not in flight"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ ],
+    "call" : {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    },
+    "probe" : null
+  }, {
+    "id" : "no entry, not in flight, fan-out has room | delete",
+    "state" : "no entry, not in flight, fan-out has room",
+    "operation" : "delete",
+    "rules" : [ {
+      "id" : "delete",
+      "text" : "DeleteCacheEntry removes the entry"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ ],
+    "call" : {
+      "op" : "delete",
+      "key" : "a",
+      "expect" : [ "delete" ],
+      "text" : "delete a"
+    },
+    "probe" : null
+  }, {
+    "id" : "no entry, not in flight, fan-out has room | update usage",
+    "state" : "no entry, not in flight, fan-out has room",
+    "operation" : "update usage",
+    "rules" : [ {
+      "id" : "update-no-entry",
+      "text" : "UpdateUsageMetadata with no entry: nothing changes"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ ],
+    "call" : {
+      "op" : "update usage",
+      "key" : "a",
+      "expect" : [ "update-no-entry" ],
+      "text" : "update usage of a by 10 bytes"
+    },
+    "probe" : null
+  }, {
+    "id" : "no entry, not in flight, fan-out has room | clock step",
+    "state" : "no entry, not in flight, fan-out has room",
+    "operation" : "clock step",
+    "rules" : [ ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ ],
+    "call" : {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    },
+    "probe" : {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get a"
+    }
+  }, {
+    "id" : "no entry, in flight, inside grace interval, fan-out has room | get",
+    "state" : "no entry, in flight, inside grace interval, fan-out has room",
+    "operation" : "get",
+    "rules" : [ {
+      "id" : "storm-in-flight-ttl",
+      "text" : "in flight longer than the in-flight TTL: error"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get a"
+    } ],
+    "call" : {
+      "op" : "get",
+      "key" : "a",
+      "millis" : 11000,
+      "expect" : [ "storm-in-flight-ttl" ],
+      "text" : "get a, which blocks until the clock moves 11 s"
+    },
+    "probe" : null
+  }, {
+    "id" : "no entry, in flight, inside grace interval, fan-out has room | put",
+    "state" : "no entry, in flight, inside grace interval, fan-out has room",
+    "operation" : "put",
+    "rules" : [ {
+      "id" : "storm-put",
+      "text" : "PutCacheEntry stores the entry and marks the key not in flight"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get a"
+    } ],
+    "call" : {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    },
+    "probe" : null
+  }, {
+    "id" : "no entry, in flight, inside grace interval, fan-out has room | delete",
+    "state" : "no entry, in flight, inside grace interval, fan-out has room",
+    "operation" : "delete",
+    "rules" : [ {
+      "id" : "storm-delete-keeps-in-flight",
+      "text" : "DeleteCacheEntry of a key in flight: key stays in flight"
+    }, {
+      "id" : "storm-delete-clears-in-flight",
+      "text" : "DeleteCacheEntry of a key in flight: key no longer in flight"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get a"
+    } ],
+    "call" : {
+      "op" : "delete",
+      "key" : "a",
+      "expect" : [ "storm-delete-keeps-in-flight", "storm-delete-clears-in-flight" ],
+      "text" : "delete a"
+    },
+    "probe" : null
+  }, {
+    "id" : "no entry, in flight, inside grace interval, fan-out has room | update usage",
+    "state" : "no entry, in flight, inside grace interval, fan-out has room",
+    "operation" : "update usage",
+    "rules" : [ {
+      "id" : "update-no-entry",
+      "text" : "UpdateUsageMetadata with no entry: nothing changes"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get a"
+    } ],
+    "call" : {
+      "op" : "update usage",
+      "key" : "a",
+      "expect" : [ "update-no-entry" ],
+      "text" : "update usage of a by 10 bytes"
+    },
+    "probe" : null
+  }, {
+    "id" : "no entry, in flight, inside grace interval, fan-out has room | clock step",
+    "state" : "no entry, in flight, inside grace interval, fan-out has room",
+    "operation" : "clock step",
+    "rules" : [ ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get a"
+    } ],
+    "call" : {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    },
+    "probe" : {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-no-entry-interval-passed" ],
+      "text" : "get a"
+    }
+  }, {
+    "id" : "fresh entry, not in flight, fan-out has room | get",
+    "state" : "fresh entry, not in flight, fan-out has room",
+    "operation" : "get",
+    "rules" : [ {
+      "id" : "storm-hit",
+      "text" : "before the grace period: hit"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : true,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    } ],
+    "call" : {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-hit" ],
+      "text" : "get a"
+    },
+    "probe" : null
+  }, {
+    "id" : "fresh entry, not in flight, fan-out has room | put",
+    "state" : "fresh entry, not in flight, fan-out has room",
+    "operation" : "put",
+    "rules" : [ {
+      "id" : "storm-put",
+      "text" : "PutCacheEntry stores the entry and marks the key not in flight"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    } ],
+    "call" : {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    },
+    "probe" : null
+  }, {
+    "id" : "fresh entry, not in flight, fan-out has room | delete",
+    "state" : "fresh entry, not in flight, fan-out has room",
+    "operation" : "delete",
+    "rules" : [ {
+      "id" : "delete",
+      "text" : "DeleteCacheEntry removes the entry"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    } ],
+    "call" : {
+      "op" : "delete",
+      "key" : "a",
+      "expect" : [ "delete" ],
+      "text" : "delete a"
+    },
+    "probe" : null
+  }, {
+    "id" : "fresh entry, not in flight, fan-out has room | update usage",
+    "state" : "fresh entry, not in flight, fan-out has room",
+    "operation" : "update usage",
+    "rules" : [ {
+      "id" : "update",
+      "text" : "UpdateUsageMetadata adds to the entry's usage"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    } ],
+    "call" : {
+      "op" : "update usage",
+      "key" : "a",
+      "expect" : [ "update" ],
+      "text" : "update usage of a by 10 bytes"
+    },
+    "probe" : null
+  }, {
+    "id" : "fresh entry, not in flight, fan-out has room | clock step",
+    "state" : "fresh entry, not in flight, fan-out has room",
+    "operation" : "clock step",
+    "rules" : [ ],
+    "needsClock" : true,
+    "expectsHit" : true,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    } ],
+    "call" : {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    },
+    "probe" : {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-hit" ],
+      "text" : "get a"
+    }
+  }, {
+    "id" : "entry in grace period, not in flight, fan-out has room | get",
+    "state" : "entry in grace period, not in flight, fan-out has room",
+    "operation" : "get",
+    "rules" : [ {
+      "id" : "storm-miss-not-in-flight",
+      "text" : "within grace period, key not in flight: miss"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "grace",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires inside the grace period"
+    } ],
+    "call" : {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-not-in-flight" ],
+      "text" : "get a"
+    },
+    "probe" : null
+  }, {
+    "id" : "entry in grace period, not in flight, fan-out has room | put",
+    "state" : "entry in grace period, not in flight, fan-out has room",
+    "operation" : "put",
+    "rules" : [ {
+      "id" : "storm-put",
+      "text" : "PutCacheEntry stores the entry and marks the key not in flight"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "grace",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires inside the grace period"
+    } ],
+    "call" : {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    },
+    "probe" : null
+  }, {
+    "id" : "entry in grace period, not in flight, fan-out has room | delete",
+    "state" : "entry in grace period, not in flight, fan-out has room",
+    "operation" : "delete",
+    "rules" : [ {
+      "id" : "delete",
+      "text" : "DeleteCacheEntry removes the entry"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "grace",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires inside the grace period"
+    } ],
+    "call" : {
+      "op" : "delete",
+      "key" : "a",
+      "expect" : [ "delete" ],
+      "text" : "delete a"
+    },
+    "probe" : null
+  }, {
+    "id" : "entry in grace period, not in flight, fan-out has room | update usage",
+    "state" : "entry in grace period, not in flight, fan-out has room",
+    "operation" : "update usage",
+    "rules" : [ {
+      "id" : "update",
+      "text" : "UpdateUsageMetadata adds to the entry's usage"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "grace",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires inside the grace period"
+    } ],
+    "call" : {
+      "op" : "update usage",
+      "key" : "a",
+      "expect" : [ "update" ],
+      "text" : "update usage of a by 10 bytes"
+    },
+    "probe" : null
+  }, {
+    "id" : "entry in grace period, not in flight, fan-out has room | clock step",
+    "state" : "entry in grace period, not in flight, fan-out has room",
+    "operation" : "clock step",
+    "rules" : [ ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "grace",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires inside the grace period"
+    } ],
+    "call" : {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    },
+    "probe" : {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-not-in-flight" ],
+      "text" : "get a"
+    }
+  }, {
+    "id" : "expired entry, not in flight, fan-out has room | get",
+    "state" : "expired entry, not in flight, fan-out has room",
+    "operation" : "get",
+    "rules" : [ {
+      "id" : "miss-expired",
+      "text" : "past TTL: miss"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "expired",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expired an hour ago"
+    } ],
+    "call" : {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "miss-expired" ],
+      "text" : "get a"
+    },
+    "probe" : null
+  }, {
+    "id" : "expired entry, not in flight, fan-out has room | put",
+    "state" : "expired entry, not in flight, fan-out has room",
+    "operation" : "put",
+    "rules" : [ {
+      "id" : "storm-put",
+      "text" : "PutCacheEntry stores the entry and marks the key not in flight"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "expired",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expired an hour ago"
+    } ],
+    "call" : {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    },
+    "probe" : null
+  }, {
+    "id" : "expired entry, not in flight, fan-out has room | delete",
+    "state" : "expired entry, not in flight, fan-out has room",
+    "operation" : "delete",
+    "rules" : [ {
+      "id" : "delete",
+      "text" : "DeleteCacheEntry removes the entry"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "expired",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expired an hour ago"
+    } ],
+    "call" : {
+      "op" : "delete",
+      "key" : "a",
+      "expect" : [ "delete" ],
+      "text" : "delete a"
+    },
+    "probe" : null
+  }, {
+    "id" : "expired entry, not in flight, fan-out has room | update usage",
+    "state" : "expired entry, not in flight, fan-out has room",
+    "operation" : "update usage",
+    "rules" : [ {
+      "id" : "update",
+      "text" : "UpdateUsageMetadata adds to the entry's usage"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "expired",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expired an hour ago"
+    } ],
+    "call" : {
+      "op" : "update usage",
+      "key" : "a",
+      "expect" : [ "update" ],
+      "text" : "update usage of a by 10 bytes"
+    },
+    "probe" : null
+  }, {
+    "id" : "expired entry, not in flight, fan-out has room | clock step",
+    "state" : "expired entry, not in flight, fan-out has room",
+    "operation" : "clock step",
+    "rules" : [ ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "expired",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expired an hour ago"
+    } ],
+    "call" : {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    },
+    "probe" : {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "miss-expired" ],
+      "text" : "get a"
+    }
+  }, {
+    "id" : "no entry, in flight, in-flight TTL passed, fan-out has room | get",
+    "state" : "no entry, in flight, in-flight TTL passed, fan-out has room",
+    "operation" : "get",
+    "rules" : [ {
+      "id" : "storm-in-flight-ttl",
+      "text" : "in flight longer than the in-flight TTL: error"
+    }, {
+      "id" : "storm-miss-no-entry-interval-passed",
+      "text" : "no entry, in flight, grace interval passed: miss, key in flight again"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get a"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "millis" : 11000,
+      "expect" : [ "storm-in-flight-ttl" ],
+      "text" : "get a, which blocks until the clock moves 11 s"
+    } ],
+    "call" : {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-in-flight-ttl", "storm-miss-no-entry-interval-passed" ],
+      "text" : "get a"
+    },
+    "probe" : null
+  }, {
+    "id" : "no entry, in flight, in-flight TTL passed, fan-out has room | put",
+    "state" : "no entry, in flight, in-flight TTL passed, fan-out has room",
+    "operation" : "put",
+    "rules" : [ {
+      "id" : "storm-put",
+      "text" : "PutCacheEntry stores the entry and marks the key not in flight"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get a"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "millis" : 11000,
+      "expect" : [ "storm-in-flight-ttl" ],
+      "text" : "get a, which blocks until the clock moves 11 s"
+    } ],
+    "call" : {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    },
+    "probe" : null
+  }, {
+    "id" : "no entry, in flight, in-flight TTL passed, fan-out has room | delete",
+    "state" : "no entry, in flight, in-flight TTL passed, fan-out has room",
+    "operation" : "delete",
+    "rules" : [ {
+      "id" : "storm-delete-keeps-in-flight",
+      "text" : "DeleteCacheEntry of a key in flight: key stays in flight"
+    }, {
+      "id" : "storm-delete-clears-in-flight",
+      "text" : "DeleteCacheEntry of a key in flight: key no longer in flight"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get a"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "millis" : 11000,
+      "expect" : [ "storm-in-flight-ttl" ],
+      "text" : "get a, which blocks until the clock moves 11 s"
+    } ],
+    "call" : {
+      "op" : "delete",
+      "key" : "a",
+      "expect" : [ "storm-delete-keeps-in-flight", "storm-delete-clears-in-flight" ],
+      "text" : "delete a"
+    },
+    "probe" : null
+  }, {
+    "id" : "no entry, in flight, in-flight TTL passed, fan-out has room | update usage",
+    "state" : "no entry, in flight, in-flight TTL passed, fan-out has room",
+    "operation" : "update usage",
+    "rules" : [ {
+      "id" : "update-no-entry",
+      "text" : "UpdateUsageMetadata with no entry: nothing changes"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get a"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "millis" : 11000,
+      "expect" : [ "storm-in-flight-ttl" ],
+      "text" : "get a, which blocks until the clock moves 11 s"
+    } ],
+    "call" : {
+      "op" : "update usage",
+      "key" : "a",
+      "expect" : [ "update-no-entry" ],
+      "text" : "update usage of a by 10 bytes"
+    },
+    "probe" : null
+  }, {
+    "id" : "no entry, in flight, in-flight TTL passed, fan-out has room | clock step",
+    "state" : "no entry, in flight, in-flight TTL passed, fan-out has room",
+    "operation" : "clock step",
+    "rules" : [ ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get a"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "millis" : 11000,
+      "expect" : [ "storm-in-flight-ttl" ],
+      "text" : "get a, which blocks until the clock moves 11 s"
+    } ],
+    "call" : {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    },
+    "probe" : {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-in-flight-ttl", "storm-miss-no-entry-interval-passed" ],
+      "text" : "get a"
+    }
+  }, {
+    "id" : "no entry, in flight, grace interval passed, fan-out has room | get",
+    "state" : "no entry, in flight, grace interval passed, fan-out has room",
+    "operation" : "get",
+    "rules" : [ {
+      "id" : "storm-miss-no-entry-interval-passed",
+      "text" : "no entry, in flight, grace interval passed: miss, key in flight again"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get a"
+    }, {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    } ],
+    "call" : {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-no-entry-interval-passed" ],
+      "text" : "get a"
+    },
+    "probe" : null
+  }, {
+    "id" : "no entry, in flight, grace interval passed, fan-out has room | put",
+    "state" : "no entry, in flight, grace interval passed, fan-out has room",
+    "operation" : "put",
+    "rules" : [ {
+      "id" : "storm-put",
+      "text" : "PutCacheEntry stores the entry and marks the key not in flight"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get a"
+    }, {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    } ],
+    "call" : {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    },
+    "probe" : null
+  }, {
+    "id" : "no entry, in flight, grace interval passed, fan-out has room | delete",
+    "state" : "no entry, in flight, grace interval passed, fan-out has room",
+    "operation" : "delete",
+    "rules" : [ {
+      "id" : "storm-delete-keeps-in-flight",
+      "text" : "DeleteCacheEntry of a key in flight: key stays in flight"
+    }, {
+      "id" : "storm-delete-clears-in-flight",
+      "text" : "DeleteCacheEntry of a key in flight: key no longer in flight"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get a"
+    }, {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    } ],
+    "call" : {
+      "op" : "delete",
+      "key" : "a",
+      "expect" : [ "storm-delete-keeps-in-flight", "storm-delete-clears-in-flight" ],
+      "text" : "delete a"
+    },
+    "probe" : null
+  }, {
+    "id" : "no entry, in flight, grace interval passed, fan-out has room | update usage",
+    "state" : "no entry, in flight, grace interval passed, fan-out has room",
+    "operation" : "update usage",
+    "rules" : [ {
+      "id" : "update-no-entry",
+      "text" : "UpdateUsageMetadata with no entry: nothing changes"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get a"
+    }, {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    } ],
+    "call" : {
+      "op" : "update usage",
+      "key" : "a",
+      "expect" : [ "update-no-entry" ],
+      "text" : "update usage of a by 10 bytes"
+    },
+    "probe" : null
+  }, {
+    "id" : "no entry, in flight, grace interval passed, fan-out has room | clock step",
+    "state" : "no entry, in flight, grace interval passed, fan-out has room",
+    "operation" : "clock step",
+    "rules" : [ ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get a"
+    }, {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    } ],
+    "call" : {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    },
+    "probe" : {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-no-entry-interval-passed" ],
+      "text" : "get a"
+    }
+  }, {
+    "id" : "no entry, in flight, inside grace interval, fan-out full | get",
+    "state" : "no entry, in flight, inside grace interval, fan-out full",
+    "operation" : "get",
+    "rules" : [ {
+      "id" : "storm-in-flight-ttl",
+      "text" : "in flight longer than the in-flight TTL: error"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get a"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    } ],
+    "call" : {
+      "op" : "get",
+      "key" : "a",
+      "millis" : 11000,
+      "expect" : [ "storm-in-flight-ttl" ],
+      "text" : "get a, which blocks until the clock moves 11 s"
+    },
+    "probe" : null
+  }, {
+    "id" : "no entry, in flight, inside grace interval, fan-out full | put",
+    "state" : "no entry, in flight, inside grace interval, fan-out full",
+    "operation" : "put",
+    "rules" : [ {
+      "id" : "storm-put",
+      "text" : "PutCacheEntry stores the entry and marks the key not in flight"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get a"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    } ],
+    "call" : {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    },
+    "probe" : null
+  }, {
+    "id" : "no entry, in flight, inside grace interval, fan-out full | delete",
+    "state" : "no entry, in flight, inside grace interval, fan-out full",
+    "operation" : "delete",
+    "rules" : [ {
+      "id" : "storm-delete-keeps-in-flight",
+      "text" : "DeleteCacheEntry of a key in flight: key stays in flight"
+    }, {
+      "id" : "storm-delete-clears-in-flight",
+      "text" : "DeleteCacheEntry of a key in flight: key no longer in flight"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get a"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    } ],
+    "call" : {
+      "op" : "delete",
+      "key" : "a",
+      "expect" : [ "storm-delete-keeps-in-flight", "storm-delete-clears-in-flight" ],
+      "text" : "delete a"
+    },
+    "probe" : null
+  }, {
+    "id" : "no entry, in flight, inside grace interval, fan-out full | update usage",
+    "state" : "no entry, in flight, inside grace interval, fan-out full",
+    "operation" : "update usage",
+    "rules" : [ {
+      "id" : "update-no-entry",
+      "text" : "UpdateUsageMetadata with no entry: nothing changes"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get a"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    } ],
+    "call" : {
+      "op" : "update usage",
+      "key" : "a",
+      "expect" : [ "update-no-entry" ],
+      "text" : "update usage of a by 10 bytes"
+    },
+    "probe" : null
+  }, {
+    "id" : "no entry, in flight, inside grace interval, fan-out full | clock step",
+    "state" : "no entry, in flight, inside grace interval, fan-out full",
+    "operation" : "clock step",
+    "rules" : [ ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get a"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    } ],
+    "call" : {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    },
+    "probe" : null
+  }, {
+    "id" : "entry in grace period, in flight, inside grace interval, fan-out has room | get",
+    "state" : "entry in grace period, in flight, inside grace interval, fan-out has room",
+    "operation" : "get",
+    "rules" : [ {
+      "id" : "storm-hit-in-interval",
+      "text" : "within grace period, in flight, inside grace interval: hit"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : true,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "grace",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires inside the grace period"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-not-in-flight" ],
+      "text" : "get a"
+    } ],
+    "call" : {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-hit-in-interval" ],
+      "text" : "get a"
+    },
+    "probe" : null
+  }, {
+    "id" : "entry in grace period, in flight, inside grace interval, fan-out has room | put",
+    "state" : "entry in grace period, in flight, inside grace interval, fan-out has room",
+    "operation" : "put",
+    "rules" : [ {
+      "id" : "storm-put",
+      "text" : "PutCacheEntry stores the entry and marks the key not in flight"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "grace",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires inside the grace period"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-not-in-flight" ],
+      "text" : "get a"
+    } ],
+    "call" : {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    },
+    "probe" : null
+  }, {
+    "id" : "entry in grace period, in flight, inside grace interval, fan-out has room | delete",
+    "state" : "entry in grace period, in flight, inside grace interval, fan-out has room",
+    "operation" : "delete",
+    "rules" : [ {
+      "id" : "storm-delete-keeps-in-flight",
+      "text" : "DeleteCacheEntry of a key in flight: key stays in flight"
+    }, {
+      "id" : "storm-delete-clears-in-flight",
+      "text" : "DeleteCacheEntry of a key in flight: key no longer in flight"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "grace",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires inside the grace period"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-not-in-flight" ],
+      "text" : "get a"
+    } ],
+    "call" : {
+      "op" : "delete",
+      "key" : "a",
+      "expect" : [ "storm-delete-keeps-in-flight", "storm-delete-clears-in-flight" ],
+      "text" : "delete a"
+    },
+    "probe" : null
+  }, {
+    "id" : "entry in grace period, in flight, inside grace interval, fan-out has room | update usage",
+    "state" : "entry in grace period, in flight, inside grace interval, fan-out has room",
+    "operation" : "update usage",
+    "rules" : [ {
+      "id" : "update",
+      "text" : "UpdateUsageMetadata adds to the entry's usage"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "grace",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires inside the grace period"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-not-in-flight" ],
+      "text" : "get a"
+    } ],
+    "call" : {
+      "op" : "update usage",
+      "key" : "a",
+      "expect" : [ "update" ],
+      "text" : "update usage of a by 10 bytes"
+    },
+    "probe" : null
+  }, {
+    "id" : "entry in grace period, in flight, inside grace interval, fan-out has room | clock step",
+    "state" : "entry in grace period, in flight, inside grace interval, fan-out has room",
+    "operation" : "clock step",
+    "rules" : [ ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "grace",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires inside the grace period"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-not-in-flight" ],
+      "text" : "get a"
+    } ],
+    "call" : {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    },
+    "probe" : {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-interval-passed" ],
+      "text" : "get a"
+    }
+  }, {
+    "id" : "expired entry, in flight, inside grace interval, fan-out has room | get",
+    "state" : "expired entry, in flight, inside grace interval, fan-out has room",
+    "operation" : "get",
+    "rules" : [ {
+      "id" : "storm-in-flight-ttl",
+      "text" : "in flight longer than the in-flight TTL: error"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "expired",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expired an hour ago"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "miss-expired" ],
+      "text" : "get a"
+    } ],
+    "call" : {
+      "op" : "get",
+      "key" : "a",
+      "millis" : 11000,
+      "expect" : [ "storm-in-flight-ttl" ],
+      "text" : "get a, which blocks until the clock moves 11 s"
+    },
+    "probe" : null
+  }, {
+    "id" : "expired entry, in flight, inside grace interval, fan-out has room | put",
+    "state" : "expired entry, in flight, inside grace interval, fan-out has room",
+    "operation" : "put",
+    "rules" : [ {
+      "id" : "storm-put",
+      "text" : "PutCacheEntry stores the entry and marks the key not in flight"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "expired",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expired an hour ago"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "miss-expired" ],
+      "text" : "get a"
+    } ],
+    "call" : {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    },
+    "probe" : null
+  }, {
+    "id" : "expired entry, in flight, inside grace interval, fan-out has room | delete",
+    "state" : "expired entry, in flight, inside grace interval, fan-out has room",
+    "operation" : "delete",
+    "rules" : [ {
+      "id" : "storm-delete-keeps-in-flight",
+      "text" : "DeleteCacheEntry of a key in flight: key stays in flight"
+    }, {
+      "id" : "storm-delete-clears-in-flight",
+      "text" : "DeleteCacheEntry of a key in flight: key no longer in flight"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "expired",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expired an hour ago"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "miss-expired" ],
+      "text" : "get a"
+    } ],
+    "call" : {
+      "op" : "delete",
+      "key" : "a",
+      "expect" : [ "storm-delete-keeps-in-flight", "storm-delete-clears-in-flight" ],
+      "text" : "delete a"
+    },
+    "probe" : null
+  }, {
+    "id" : "expired entry, in flight, inside grace interval, fan-out has room | update usage",
+    "state" : "expired entry, in flight, inside grace interval, fan-out has room",
+    "operation" : "update usage",
+    "rules" : [ {
+      "id" : "update",
+      "text" : "UpdateUsageMetadata adds to the entry's usage"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "expired",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expired an hour ago"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "miss-expired" ],
+      "text" : "get a"
+    } ],
+    "call" : {
+      "op" : "update usage",
+      "key" : "a",
+      "expect" : [ "update" ],
+      "text" : "update usage of a by 10 bytes"
+    },
+    "probe" : null
+  }, {
+    "id" : "expired entry, in flight, inside grace interval, fan-out has room | clock step",
+    "state" : "expired entry, in flight, inside grace interval, fan-out has room",
+    "operation" : "clock step",
+    "rules" : [ ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "expired",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expired an hour ago"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "miss-expired" ],
+      "text" : "get a"
+    } ],
+    "call" : {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    },
+    "probe" : {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "miss-expired" ],
+      "text" : "get a"
+    }
+  }, {
+    "id" : "no entry, not in flight, fan-out full | get",
+    "state" : "no entry, not in flight, fan-out full",
+    "operation" : "get",
+    "rules" : [ {
+      "id" : "storm-miss-no-entry",
+      "text" : "no entry put: miss, key now in flight"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    }, {
+      "op" : "get",
+      "key" : "k1",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k1"
+    } ],
+    "call" : {
+      "op" : "get",
+      "key" : "a",
+      "millis" : 11000,
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get a, which blocks until the clock moves 11 s"
+    },
+    "probe" : null
+  }, {
+    "id" : "no entry, not in flight, fan-out full | put",
+    "state" : "no entry, not in flight, fan-out full",
+    "operation" : "put",
+    "rules" : [ {
+      "id" : "storm-put",
+      "text" : "PutCacheEntry stores the entry and marks the key not in flight"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    }, {
+      "op" : "get",
+      "key" : "k1",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k1"
+    } ],
+    "call" : {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    },
+    "probe" : null
+  }, {
+    "id" : "no entry, not in flight, fan-out full | delete",
+    "state" : "no entry, not in flight, fan-out full",
+    "operation" : "delete",
+    "rules" : [ {
+      "id" : "delete",
+      "text" : "DeleteCacheEntry removes the entry"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    }, {
+      "op" : "get",
+      "key" : "k1",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k1"
+    } ],
+    "call" : {
+      "op" : "delete",
+      "key" : "a",
+      "expect" : [ "delete" ],
+      "text" : "delete a"
+    },
+    "probe" : null
+  }, {
+    "id" : "no entry, not in flight, fan-out full | update usage",
+    "state" : "no entry, not in flight, fan-out full",
+    "operation" : "update usage",
+    "rules" : [ {
+      "id" : "update-no-entry",
+      "text" : "UpdateUsageMetadata with no entry: nothing changes"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    }, {
+      "op" : "get",
+      "key" : "k1",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k1"
+    } ],
+    "call" : {
+      "op" : "update usage",
+      "key" : "a",
+      "expect" : [ "update-no-entry" ],
+      "text" : "update usage of a by 10 bytes"
+    },
+    "probe" : null
+  }, {
+    "id" : "no entry, not in flight, fan-out full | clock step",
+    "state" : "no entry, not in flight, fan-out full",
+    "operation" : "clock step",
+    "rules" : [ ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    }, {
+      "op" : "get",
+      "key" : "k1",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k1"
+    } ],
+    "call" : {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    },
+    "probe" : null
+  }, {
+    "id" : "no entry, in flight, grace interval passed, fan-out full | get",
+    "state" : "no entry, in flight, grace interval passed, fan-out full",
+    "operation" : "get",
+    "rules" : [ {
+      "id" : "storm-miss-no-entry-interval-passed",
+      "text" : "no entry, in flight, grace interval passed: miss, key in flight again"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get a"
+    }, {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    } ],
+    "call" : {
+      "op" : "get",
+      "key" : "a",
+      "millis" : 11000,
+      "expect" : [ "storm-miss-no-entry-interval-passed" ],
+      "text" : "get a, which blocks until the clock moves 11 s"
+    },
+    "probe" : null
+  }, {
+    "id" : "no entry, in flight, grace interval passed, fan-out full | put",
+    "state" : "no entry, in flight, grace interval passed, fan-out full",
+    "operation" : "put",
+    "rules" : [ {
+      "id" : "storm-put",
+      "text" : "PutCacheEntry stores the entry and marks the key not in flight"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get a"
+    }, {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    } ],
+    "call" : {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    },
+    "probe" : null
+  }, {
+    "id" : "no entry, in flight, grace interval passed, fan-out full | delete",
+    "state" : "no entry, in flight, grace interval passed, fan-out full",
+    "operation" : "delete",
+    "rules" : [ {
+      "id" : "storm-delete-keeps-in-flight",
+      "text" : "DeleteCacheEntry of a key in flight: key stays in flight"
+    }, {
+      "id" : "storm-delete-clears-in-flight",
+      "text" : "DeleteCacheEntry of a key in flight: key no longer in flight"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get a"
+    }, {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    } ],
+    "call" : {
+      "op" : "delete",
+      "key" : "a",
+      "expect" : [ "storm-delete-keeps-in-flight", "storm-delete-clears-in-flight" ],
+      "text" : "delete a"
+    },
+    "probe" : null
+  }, {
+    "id" : "no entry, in flight, grace interval passed, fan-out full | update usage",
+    "state" : "no entry, in flight, grace interval passed, fan-out full",
+    "operation" : "update usage",
+    "rules" : [ {
+      "id" : "update-no-entry",
+      "text" : "UpdateUsageMetadata with no entry: nothing changes"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get a"
+    }, {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    } ],
+    "call" : {
+      "op" : "update usage",
+      "key" : "a",
+      "expect" : [ "update-no-entry" ],
+      "text" : "update usage of a by 10 bytes"
+    },
+    "probe" : null
+  }, {
+    "id" : "no entry, in flight, grace interval passed, fan-out full | clock step",
+    "state" : "no entry, in flight, grace interval passed, fan-out full",
+    "operation" : "clock step",
+    "rules" : [ ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get a"
+    }, {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    } ],
+    "call" : {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    },
+    "probe" : null
+  }, {
+    "id" : "evicted entry, not in flight, fan-out has room | get",
+    "state" : "evicted entry, not in flight, fan-out has room",
+    "operation" : "get",
+    "rules" : [ {
+      "id" : "storm-miss-before-grace-period",
+      "text" : "before the grace period, entry stored but evicted: miss"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k0",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k0, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k1",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k1, expires in an hour"
+    } ],
+    "call" : {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-before-grace-period" ],
+      "text" : "get a"
+    },
+    "probe" : null
+  }, {
+    "id" : "evicted entry, not in flight, fan-out has room | put",
+    "state" : "evicted entry, not in flight, fan-out has room",
+    "operation" : "put",
+    "rules" : [ {
+      "id" : "storm-put",
+      "text" : "PutCacheEntry stores the entry and marks the key not in flight"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k0",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k0, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k1",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k1, expires in an hour"
+    } ],
+    "call" : {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    },
+    "probe" : null
+  }, {
+    "id" : "evicted entry, not in flight, fan-out has room | delete",
+    "state" : "evicted entry, not in flight, fan-out has room",
+    "operation" : "delete",
+    "rules" : [ {
+      "id" : "delete",
+      "text" : "DeleteCacheEntry removes the entry"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k0",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k0, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k1",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k1, expires in an hour"
+    } ],
+    "call" : {
+      "op" : "delete",
+      "key" : "a",
+      "expect" : [ "delete" ],
+      "text" : "delete a"
+    },
+    "probe" : null
+  }, {
+    "id" : "evicted entry, not in flight, fan-out has room | update usage",
+    "state" : "evicted entry, not in flight, fan-out has room",
+    "operation" : "update usage",
+    "rules" : [ {
+      "id" : "update",
+      "text" : "UpdateUsageMetadata adds to the entry's usage"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k0",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k0, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k1",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k1, expires in an hour"
+    } ],
+    "call" : {
+      "op" : "update usage",
+      "key" : "a",
+      "expect" : [ "update" ],
+      "text" : "update usage of a by 10 bytes"
+    },
+    "probe" : null
+  }, {
+    "id" : "evicted entry, not in flight, fan-out has room | clock step",
+    "state" : "evicted entry, not in flight, fan-out has room",
+    "operation" : "clock step",
+    "rules" : [ ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k0",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k0, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k1",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k1, expires in an hour"
+    } ],
+    "call" : {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    },
+    "probe" : {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-before-grace-period" ],
+      "text" : "get a"
+    }
+  }, {
+    "id" : "fresh entry, not in flight, fan-out full | get",
+    "state" : "fresh entry, not in flight, fan-out full",
+    "operation" : "get",
+    "rules" : [ {
+      "id" : "storm-hit",
+      "text" : "before the grace period: hit"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : true,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    }, {
+      "op" : "get",
+      "key" : "k1",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k1"
+    } ],
+    "call" : {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-hit" ],
+      "text" : "get a"
+    },
+    "probe" : null
+  }, {
+    "id" : "fresh entry, not in flight, fan-out full | put",
+    "state" : "fresh entry, not in flight, fan-out full",
+    "operation" : "put",
+    "rules" : [ {
+      "id" : "storm-put",
+      "text" : "PutCacheEntry stores the entry and marks the key not in flight"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    }, {
+      "op" : "get",
+      "key" : "k1",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k1"
+    } ],
+    "call" : {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    },
+    "probe" : null
+  }, {
+    "id" : "fresh entry, not in flight, fan-out full | delete",
+    "state" : "fresh entry, not in flight, fan-out full",
+    "operation" : "delete",
+    "rules" : [ {
+      "id" : "delete",
+      "text" : "DeleteCacheEntry removes the entry"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    }, {
+      "op" : "get",
+      "key" : "k1",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k1"
+    } ],
+    "call" : {
+      "op" : "delete",
+      "key" : "a",
+      "expect" : [ "delete" ],
+      "text" : "delete a"
+    },
+    "probe" : null
+  }, {
+    "id" : "fresh entry, not in flight, fan-out full | update usage",
+    "state" : "fresh entry, not in flight, fan-out full",
+    "operation" : "update usage",
+    "rules" : [ {
+      "id" : "update",
+      "text" : "UpdateUsageMetadata adds to the entry's usage"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    }, {
+      "op" : "get",
+      "key" : "k1",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k1"
+    } ],
+    "call" : {
+      "op" : "update usage",
+      "key" : "a",
+      "expect" : [ "update" ],
+      "text" : "update usage of a by 10 bytes"
+    },
+    "probe" : null
+  }, {
+    "id" : "fresh entry, not in flight, fan-out full | clock step",
+    "state" : "fresh entry, not in flight, fan-out full",
+    "operation" : "clock step",
+    "rules" : [ ],
+    "needsClock" : true,
+    "expectsHit" : true,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    }, {
+      "op" : "get",
+      "key" : "k1",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k1"
+    } ],
+    "call" : {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    },
+    "probe" : {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-hit" ],
+      "text" : "get a"
+    }
+  }, {
+    "id" : "entry in grace period, in flight, grace interval passed, fan-out has room | get",
+    "state" : "entry in grace period, in flight, grace interval passed, fan-out has room",
+    "operation" : "get",
+    "rules" : [ {
+      "id" : "storm-miss-interval-passed",
+      "text" : "within grace period, in flight, grace interval passed: miss"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "grace",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires inside the grace period"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-not-in-flight" ],
+      "text" : "get a"
+    }, {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    } ],
+    "call" : {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-interval-passed" ],
+      "text" : "get a"
+    },
+    "probe" : null
+  }, {
+    "id" : "entry in grace period, in flight, grace interval passed, fan-out has room | put",
+    "state" : "entry in grace period, in flight, grace interval passed, fan-out has room",
+    "operation" : "put",
+    "rules" : [ {
+      "id" : "storm-put",
+      "text" : "PutCacheEntry stores the entry and marks the key not in flight"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "grace",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires inside the grace period"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-not-in-flight" ],
+      "text" : "get a"
+    }, {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    } ],
+    "call" : {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    },
+    "probe" : null
+  }, {
+    "id" : "entry in grace period, in flight, grace interval passed, fan-out has room | delete",
+    "state" : "entry in grace period, in flight, grace interval passed, fan-out has room",
+    "operation" : "delete",
+    "rules" : [ {
+      "id" : "storm-delete-keeps-in-flight",
+      "text" : "DeleteCacheEntry of a key in flight: key stays in flight"
+    }, {
+      "id" : "storm-delete-clears-in-flight",
+      "text" : "DeleteCacheEntry of a key in flight: key no longer in flight"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "grace",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires inside the grace period"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-not-in-flight" ],
+      "text" : "get a"
+    }, {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    } ],
+    "call" : {
+      "op" : "delete",
+      "key" : "a",
+      "expect" : [ "storm-delete-keeps-in-flight", "storm-delete-clears-in-flight" ],
+      "text" : "delete a"
+    },
+    "probe" : null
+  }, {
+    "id" : "entry in grace period, in flight, grace interval passed, fan-out has room | update usage",
+    "state" : "entry in grace period, in flight, grace interval passed, fan-out has room",
+    "operation" : "update usage",
+    "rules" : [ {
+      "id" : "update",
+      "text" : "UpdateUsageMetadata adds to the entry's usage"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "grace",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires inside the grace period"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-not-in-flight" ],
+      "text" : "get a"
+    }, {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    } ],
+    "call" : {
+      "op" : "update usage",
+      "key" : "a",
+      "expect" : [ "update" ],
+      "text" : "update usage of a by 10 bytes"
+    },
+    "probe" : null
+  }, {
+    "id" : "entry in grace period, in flight, grace interval passed, fan-out has room | clock step",
+    "state" : "entry in grace period, in flight, grace interval passed, fan-out has room",
+    "operation" : "clock step",
+    "rules" : [ ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "grace",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires inside the grace period"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-not-in-flight" ],
+      "text" : "get a"
+    }, {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    } ],
+    "call" : {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    },
+    "probe" : {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-interval-passed" ],
+      "text" : "get a"
+    }
+  }, {
+    "id" : "entry in grace period, in flight, in-flight TTL passed, fan-out has room | get",
+    "state" : "entry in grace period, in flight, in-flight TTL passed, fan-out has room",
+    "operation" : "get",
+    "rules" : [ {
+      "id" : "storm-miss-interval-passed",
+      "text" : "within grace period, in flight, grace interval passed: miss"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "grace",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires inside the grace period"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-not-in-flight" ],
+      "text" : "get a"
+    }, {
+      "op" : "clock step",
+      "millis" : 11000,
+      "expect" : [ ],
+      "text" : "move the clock 11 s"
+    } ],
+    "call" : {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-interval-passed" ],
+      "text" : "get a"
+    },
+    "probe" : null
+  }, {
+    "id" : "entry in grace period, in flight, in-flight TTL passed, fan-out has room | put",
+    "state" : "entry in grace period, in flight, in-flight TTL passed, fan-out has room",
+    "operation" : "put",
+    "rules" : [ {
+      "id" : "storm-put",
+      "text" : "PutCacheEntry stores the entry and marks the key not in flight"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "grace",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires inside the grace period"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-not-in-flight" ],
+      "text" : "get a"
+    }, {
+      "op" : "clock step",
+      "millis" : 11000,
+      "expect" : [ ],
+      "text" : "move the clock 11 s"
+    } ],
+    "call" : {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    },
+    "probe" : null
+  }, {
+    "id" : "entry in grace period, in flight, in-flight TTL passed, fan-out has room | delete",
+    "state" : "entry in grace period, in flight, in-flight TTL passed, fan-out has room",
+    "operation" : "delete",
+    "rules" : [ {
+      "id" : "storm-delete-keeps-in-flight",
+      "text" : "DeleteCacheEntry of a key in flight: key stays in flight"
+    }, {
+      "id" : "storm-delete-clears-in-flight",
+      "text" : "DeleteCacheEntry of a key in flight: key no longer in flight"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "grace",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires inside the grace period"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-not-in-flight" ],
+      "text" : "get a"
+    }, {
+      "op" : "clock step",
+      "millis" : 11000,
+      "expect" : [ ],
+      "text" : "move the clock 11 s"
+    } ],
+    "call" : {
+      "op" : "delete",
+      "key" : "a",
+      "expect" : [ "storm-delete-keeps-in-flight", "storm-delete-clears-in-flight" ],
+      "text" : "delete a"
+    },
+    "probe" : null
+  }, {
+    "id" : "entry in grace period, in flight, in-flight TTL passed, fan-out has room | update usage",
+    "state" : "entry in grace period, in flight, in-flight TTL passed, fan-out has room",
+    "operation" : "update usage",
+    "rules" : [ {
+      "id" : "update",
+      "text" : "UpdateUsageMetadata adds to the entry's usage"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "grace",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires inside the grace period"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-not-in-flight" ],
+      "text" : "get a"
+    }, {
+      "op" : "clock step",
+      "millis" : 11000,
+      "expect" : [ ],
+      "text" : "move the clock 11 s"
+    } ],
+    "call" : {
+      "op" : "update usage",
+      "key" : "a",
+      "expect" : [ "update" ],
+      "text" : "update usage of a by 10 bytes"
+    },
+    "probe" : null
+  }, {
+    "id" : "entry in grace period, in flight, in-flight TTL passed, fan-out has room | clock step",
+    "state" : "entry in grace period, in flight, in-flight TTL passed, fan-out has room",
+    "operation" : "clock step",
+    "rules" : [ ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "grace",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires inside the grace period"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-not-in-flight" ],
+      "text" : "get a"
+    }, {
+      "op" : "clock step",
+      "millis" : 11000,
+      "expect" : [ ],
+      "text" : "move the clock 11 s"
+    } ],
+    "call" : {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    },
+    "probe" : {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-interval-passed" ],
+      "text" : "get a"
+    }
+  }, {
+    "id" : "entry in grace period, in flight, inside grace interval, fan-out full | get",
+    "state" : "entry in grace period, in flight, inside grace interval, fan-out full",
+    "operation" : "get",
+    "rules" : [ {
+      "id" : "storm-hit-fan-out-full",
+      "text" : "within grace period, fan-out full: hit"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : true,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "grace",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires inside the grace period"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-not-in-flight" ],
+      "text" : "get a"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    } ],
+    "call" : {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-hit-fan-out-full" ],
+      "text" : "get a"
+    },
+    "probe" : null
+  }, {
+    "id" : "entry in grace period, in flight, inside grace interval, fan-out full | put",
+    "state" : "entry in grace period, in flight, inside grace interval, fan-out full",
+    "operation" : "put",
+    "rules" : [ {
+      "id" : "storm-put",
+      "text" : "PutCacheEntry stores the entry and marks the key not in flight"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "grace",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires inside the grace period"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-not-in-flight" ],
+      "text" : "get a"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    } ],
+    "call" : {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    },
+    "probe" : null
+  }, {
+    "id" : "entry in grace period, in flight, inside grace interval, fan-out full | delete",
+    "state" : "entry in grace period, in flight, inside grace interval, fan-out full",
+    "operation" : "delete",
+    "rules" : [ {
+      "id" : "storm-delete-keeps-in-flight",
+      "text" : "DeleteCacheEntry of a key in flight: key stays in flight"
+    }, {
+      "id" : "storm-delete-clears-in-flight",
+      "text" : "DeleteCacheEntry of a key in flight: key no longer in flight"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "grace",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires inside the grace period"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-not-in-flight" ],
+      "text" : "get a"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    } ],
+    "call" : {
+      "op" : "delete",
+      "key" : "a",
+      "expect" : [ "storm-delete-keeps-in-flight", "storm-delete-clears-in-flight" ],
+      "text" : "delete a"
+    },
+    "probe" : null
+  }, {
+    "id" : "entry in grace period, in flight, inside grace interval, fan-out full | update usage",
+    "state" : "entry in grace period, in flight, inside grace interval, fan-out full",
+    "operation" : "update usage",
+    "rules" : [ {
+      "id" : "update",
+      "text" : "UpdateUsageMetadata adds to the entry's usage"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "grace",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires inside the grace period"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-not-in-flight" ],
+      "text" : "get a"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    } ],
+    "call" : {
+      "op" : "update usage",
+      "key" : "a",
+      "expect" : [ "update" ],
+      "text" : "update usage of a by 10 bytes"
+    },
+    "probe" : null
+  }, {
+    "id" : "entry in grace period, in flight, inside grace interval, fan-out full | clock step",
+    "state" : "entry in grace period, in flight, inside grace interval, fan-out full",
+    "operation" : "clock step",
+    "rules" : [ ],
+    "needsClock" : true,
+    "expectsHit" : true,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "grace",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires inside the grace period"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-not-in-flight" ],
+      "text" : "get a"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    } ],
+    "call" : {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    },
+    "probe" : {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-hit-fan-out-full" ],
+      "text" : "get a"
+    }
+  }, {
+    "id" : "entry in grace period, not in flight, fan-out full | get",
+    "state" : "entry in grace period, not in flight, fan-out full",
+    "operation" : "get",
+    "rules" : [ {
+      "id" : "storm-hit-fan-out-full",
+      "text" : "within grace period, fan-out full: hit"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : true,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "grace",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires inside the grace period"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    }, {
+      "op" : "get",
+      "key" : "k1",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k1"
+    } ],
+    "call" : {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-hit-fan-out-full" ],
+      "text" : "get a"
+    },
+    "probe" : null
+  }, {
+    "id" : "entry in grace period, not in flight, fan-out full | put",
+    "state" : "entry in grace period, not in flight, fan-out full",
+    "operation" : "put",
+    "rules" : [ {
+      "id" : "storm-put",
+      "text" : "PutCacheEntry stores the entry and marks the key not in flight"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "grace",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires inside the grace period"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    }, {
+      "op" : "get",
+      "key" : "k1",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k1"
+    } ],
+    "call" : {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    },
+    "probe" : null
+  }, {
+    "id" : "entry in grace period, not in flight, fan-out full | delete",
+    "state" : "entry in grace period, not in flight, fan-out full",
+    "operation" : "delete",
+    "rules" : [ {
+      "id" : "delete",
+      "text" : "DeleteCacheEntry removes the entry"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "grace",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires inside the grace period"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    }, {
+      "op" : "get",
+      "key" : "k1",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k1"
+    } ],
+    "call" : {
+      "op" : "delete",
+      "key" : "a",
+      "expect" : [ "delete" ],
+      "text" : "delete a"
+    },
+    "probe" : null
+  }, {
+    "id" : "entry in grace period, not in flight, fan-out full | update usage",
+    "state" : "entry in grace period, not in flight, fan-out full",
+    "operation" : "update usage",
+    "rules" : [ {
+      "id" : "update",
+      "text" : "UpdateUsageMetadata adds to the entry's usage"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "grace",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires inside the grace period"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    }, {
+      "op" : "get",
+      "key" : "k1",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k1"
+    } ],
+    "call" : {
+      "op" : "update usage",
+      "key" : "a",
+      "expect" : [ "update" ],
+      "text" : "update usage of a by 10 bytes"
+    },
+    "probe" : null
+  }, {
+    "id" : "entry in grace period, not in flight, fan-out full | clock step",
+    "state" : "entry in grace period, not in flight, fan-out full",
+    "operation" : "clock step",
+    "rules" : [ ],
+    "needsClock" : true,
+    "expectsHit" : true,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "grace",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires inside the grace period"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    }, {
+      "op" : "get",
+      "key" : "k1",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k1"
+    } ],
+    "call" : {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    },
+    "probe" : {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-hit-fan-out-full" ],
+      "text" : "get a"
+    }
+  }, {
+    "id" : "expired entry, in flight, in-flight TTL passed, fan-out has room | get",
+    "state" : "expired entry, in flight, in-flight TTL passed, fan-out has room",
+    "operation" : "get",
+    "rules" : [ {
+      "id" : "storm-in-flight-ttl",
+      "text" : "in flight longer than the in-flight TTL: error"
+    }, {
+      "id" : "miss-expired",
+      "text" : "past TTL: miss"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "expired",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expired an hour ago"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "miss-expired" ],
+      "text" : "get a"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "millis" : 11000,
+      "expect" : [ "storm-in-flight-ttl" ],
+      "text" : "get a, which blocks until the clock moves 11 s"
+    } ],
+    "call" : {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-in-flight-ttl", "miss-expired" ],
+      "text" : "get a"
+    },
+    "probe" : null
+  }, {
+    "id" : "expired entry, in flight, in-flight TTL passed, fan-out has room | put",
+    "state" : "expired entry, in flight, in-flight TTL passed, fan-out has room",
+    "operation" : "put",
+    "rules" : [ {
+      "id" : "storm-put",
+      "text" : "PutCacheEntry stores the entry and marks the key not in flight"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "expired",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expired an hour ago"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "miss-expired" ],
+      "text" : "get a"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "millis" : 11000,
+      "expect" : [ "storm-in-flight-ttl" ],
+      "text" : "get a, which blocks until the clock moves 11 s"
+    } ],
+    "call" : {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    },
+    "probe" : null
+  }, {
+    "id" : "expired entry, in flight, in-flight TTL passed, fan-out has room | delete",
+    "state" : "expired entry, in flight, in-flight TTL passed, fan-out has room",
+    "operation" : "delete",
+    "rules" : [ {
+      "id" : "storm-delete-keeps-in-flight",
+      "text" : "DeleteCacheEntry of a key in flight: key stays in flight"
+    }, {
+      "id" : "storm-delete-clears-in-flight",
+      "text" : "DeleteCacheEntry of a key in flight: key no longer in flight"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "expired",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expired an hour ago"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "miss-expired" ],
+      "text" : "get a"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "millis" : 11000,
+      "expect" : [ "storm-in-flight-ttl" ],
+      "text" : "get a, which blocks until the clock moves 11 s"
+    } ],
+    "call" : {
+      "op" : "delete",
+      "key" : "a",
+      "expect" : [ "storm-delete-keeps-in-flight", "storm-delete-clears-in-flight" ],
+      "text" : "delete a"
+    },
+    "probe" : null
+  }, {
+    "id" : "expired entry, in flight, in-flight TTL passed, fan-out has room | update usage",
+    "state" : "expired entry, in flight, in-flight TTL passed, fan-out has room",
+    "operation" : "update usage",
+    "rules" : [ {
+      "id" : "update",
+      "text" : "UpdateUsageMetadata adds to the entry's usage"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "expired",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expired an hour ago"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "miss-expired" ],
+      "text" : "get a"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "millis" : 11000,
+      "expect" : [ "storm-in-flight-ttl" ],
+      "text" : "get a, which blocks until the clock moves 11 s"
+    } ],
+    "call" : {
+      "op" : "update usage",
+      "key" : "a",
+      "expect" : [ "update" ],
+      "text" : "update usage of a by 10 bytes"
+    },
+    "probe" : null
+  }, {
+    "id" : "expired entry, in flight, in-flight TTL passed, fan-out has room | clock step",
+    "state" : "expired entry, in flight, in-flight TTL passed, fan-out has room",
+    "operation" : "clock step",
+    "rules" : [ ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "expired",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expired an hour ago"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "miss-expired" ],
+      "text" : "get a"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "millis" : 11000,
+      "expect" : [ "storm-in-flight-ttl" ],
+      "text" : "get a, which blocks until the clock moves 11 s"
+    } ],
+    "call" : {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    },
+    "probe" : {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-in-flight-ttl", "miss-expired" ],
+      "text" : "get a"
+    }
+  }, {
+    "id" : "expired entry, in flight, grace interval passed, fan-out has room | get",
+    "state" : "expired entry, in flight, grace interval passed, fan-out has room",
+    "operation" : "get",
+    "rules" : [ {
+      "id" : "miss-expired",
+      "text" : "past TTL: miss"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "expired",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expired an hour ago"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "miss-expired" ],
+      "text" : "get a"
+    }, {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    } ],
+    "call" : {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "miss-expired" ],
+      "text" : "get a"
+    },
+    "probe" : null
+  }, {
+    "id" : "expired entry, in flight, grace interval passed, fan-out has room | put",
+    "state" : "expired entry, in flight, grace interval passed, fan-out has room",
+    "operation" : "put",
+    "rules" : [ {
+      "id" : "storm-put",
+      "text" : "PutCacheEntry stores the entry and marks the key not in flight"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "expired",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expired an hour ago"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "miss-expired" ],
+      "text" : "get a"
+    }, {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    } ],
+    "call" : {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    },
+    "probe" : null
+  }, {
+    "id" : "expired entry, in flight, grace interval passed, fan-out has room | delete",
+    "state" : "expired entry, in flight, grace interval passed, fan-out has room",
+    "operation" : "delete",
+    "rules" : [ {
+      "id" : "storm-delete-keeps-in-flight",
+      "text" : "DeleteCacheEntry of a key in flight: key stays in flight"
+    }, {
+      "id" : "storm-delete-clears-in-flight",
+      "text" : "DeleteCacheEntry of a key in flight: key no longer in flight"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "expired",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expired an hour ago"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "miss-expired" ],
+      "text" : "get a"
+    }, {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    } ],
+    "call" : {
+      "op" : "delete",
+      "key" : "a",
+      "expect" : [ "storm-delete-keeps-in-flight", "storm-delete-clears-in-flight" ],
+      "text" : "delete a"
+    },
+    "probe" : null
+  }, {
+    "id" : "expired entry, in flight, grace interval passed, fan-out has room | update usage",
+    "state" : "expired entry, in flight, grace interval passed, fan-out has room",
+    "operation" : "update usage",
+    "rules" : [ {
+      "id" : "update",
+      "text" : "UpdateUsageMetadata adds to the entry's usage"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "expired",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expired an hour ago"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "miss-expired" ],
+      "text" : "get a"
+    }, {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    } ],
+    "call" : {
+      "op" : "update usage",
+      "key" : "a",
+      "expect" : [ "update" ],
+      "text" : "update usage of a by 10 bytes"
+    },
+    "probe" : null
+  }, {
+    "id" : "expired entry, in flight, grace interval passed, fan-out has room | clock step",
+    "state" : "expired entry, in flight, grace interval passed, fan-out has room",
+    "operation" : "clock step",
+    "rules" : [ ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "expired",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expired an hour ago"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "miss-expired" ],
+      "text" : "get a"
+    }, {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    } ],
+    "call" : {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    },
+    "probe" : {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "miss-expired" ],
+      "text" : "get a"
+    }
+  }, {
+    "id" : "expired entry, in flight, inside grace interval, fan-out full | get",
+    "state" : "expired entry, in flight, inside grace interval, fan-out full",
+    "operation" : "get",
+    "rules" : [ {
+      "id" : "storm-in-flight-ttl",
+      "text" : "in flight longer than the in-flight TTL: error"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "expired",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expired an hour ago"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "miss-expired" ],
+      "text" : "get a"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    } ],
+    "call" : {
+      "op" : "get",
+      "key" : "a",
+      "millis" : 11000,
+      "expect" : [ "storm-in-flight-ttl" ],
+      "text" : "get a, which blocks until the clock moves 11 s"
+    },
+    "probe" : null
+  }, {
+    "id" : "expired entry, in flight, inside grace interval, fan-out full | put",
+    "state" : "expired entry, in flight, inside grace interval, fan-out full",
+    "operation" : "put",
+    "rules" : [ {
+      "id" : "storm-put",
+      "text" : "PutCacheEntry stores the entry and marks the key not in flight"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "expired",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expired an hour ago"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "miss-expired" ],
+      "text" : "get a"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    } ],
+    "call" : {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    },
+    "probe" : null
+  }, {
+    "id" : "expired entry, in flight, inside grace interval, fan-out full | delete",
+    "state" : "expired entry, in flight, inside grace interval, fan-out full",
+    "operation" : "delete",
+    "rules" : [ {
+      "id" : "storm-delete-keeps-in-flight",
+      "text" : "DeleteCacheEntry of a key in flight: key stays in flight"
+    }, {
+      "id" : "storm-delete-clears-in-flight",
+      "text" : "DeleteCacheEntry of a key in flight: key no longer in flight"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "expired",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expired an hour ago"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "miss-expired" ],
+      "text" : "get a"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    } ],
+    "call" : {
+      "op" : "delete",
+      "key" : "a",
+      "expect" : [ "storm-delete-keeps-in-flight", "storm-delete-clears-in-flight" ],
+      "text" : "delete a"
+    },
+    "probe" : null
+  }, {
+    "id" : "expired entry, in flight, inside grace interval, fan-out full | update usage",
+    "state" : "expired entry, in flight, inside grace interval, fan-out full",
+    "operation" : "update usage",
+    "rules" : [ {
+      "id" : "update",
+      "text" : "UpdateUsageMetadata adds to the entry's usage"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "expired",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expired an hour ago"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "miss-expired" ],
+      "text" : "get a"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    } ],
+    "call" : {
+      "op" : "update usage",
+      "key" : "a",
+      "expect" : [ "update" ],
+      "text" : "update usage of a by 10 bytes"
+    },
+    "probe" : null
+  }, {
+    "id" : "expired entry, in flight, inside grace interval, fan-out full | clock step",
+    "state" : "expired entry, in flight, inside grace interval, fan-out full",
+    "operation" : "clock step",
+    "rules" : [ ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "expired",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expired an hour ago"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "miss-expired" ],
+      "text" : "get a"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    } ],
+    "call" : {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    },
+    "probe" : null
+  }, {
+    "id" : "expired entry, not in flight, fan-out full | get",
+    "state" : "expired entry, not in flight, fan-out full",
+    "operation" : "get",
+    "rules" : [ {
+      "id" : "miss-expired",
+      "text" : "past TTL: miss"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "expired",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expired an hour ago"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    }, {
+      "op" : "get",
+      "key" : "k1",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k1"
+    } ],
+    "call" : {
+      "op" : "get",
+      "key" : "a",
+      "millis" : 11000,
+      "expect" : [ "miss-expired" ],
+      "text" : "get a, which blocks until the clock moves 11 s"
+    },
+    "probe" : null
+  }, {
+    "id" : "expired entry, not in flight, fan-out full | put",
+    "state" : "expired entry, not in flight, fan-out full",
+    "operation" : "put",
+    "rules" : [ {
+      "id" : "storm-put",
+      "text" : "PutCacheEntry stores the entry and marks the key not in flight"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "expired",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expired an hour ago"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    }, {
+      "op" : "get",
+      "key" : "k1",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k1"
+    } ],
+    "call" : {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    },
+    "probe" : null
+  }, {
+    "id" : "expired entry, not in flight, fan-out full | delete",
+    "state" : "expired entry, not in flight, fan-out full",
+    "operation" : "delete",
+    "rules" : [ {
+      "id" : "delete",
+      "text" : "DeleteCacheEntry removes the entry"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "expired",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expired an hour ago"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    }, {
+      "op" : "get",
+      "key" : "k1",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k1"
+    } ],
+    "call" : {
+      "op" : "delete",
+      "key" : "a",
+      "expect" : [ "delete" ],
+      "text" : "delete a"
+    },
+    "probe" : null
+  }, {
+    "id" : "expired entry, not in flight, fan-out full | update usage",
+    "state" : "expired entry, not in flight, fan-out full",
+    "operation" : "update usage",
+    "rules" : [ {
+      "id" : "update",
+      "text" : "UpdateUsageMetadata adds to the entry's usage"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "expired",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expired an hour ago"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    }, {
+      "op" : "get",
+      "key" : "k1",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k1"
+    } ],
+    "call" : {
+      "op" : "update usage",
+      "key" : "a",
+      "expect" : [ "update" ],
+      "text" : "update usage of a by 10 bytes"
+    },
+    "probe" : null
+  }, {
+    "id" : "expired entry, not in flight, fan-out full | clock step",
+    "state" : "expired entry, not in flight, fan-out full",
+    "operation" : "clock step",
+    "rules" : [ ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "expired",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expired an hour ago"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    }, {
+      "op" : "get",
+      "key" : "k1",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k1"
+    } ],
+    "call" : {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    },
+    "probe" : null
+  }, {
+    "id" : "no entry, in flight, in-flight TTL passed, fan-out full | get",
+    "state" : "no entry, in flight, in-flight TTL passed, fan-out full",
+    "operation" : "get",
+    "rules" : [ {
+      "id" : "storm-in-flight-ttl",
+      "text" : "in flight longer than the in-flight TTL: error"
+    }, {
+      "id" : "storm-miss-no-entry-interval-passed",
+      "text" : "no entry, in flight, grace interval passed: miss, key in flight again"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get a"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "millis" : 11000,
+      "expect" : [ "storm-in-flight-ttl" ],
+      "text" : "get a, which blocks until the clock moves 11 s"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    }, {
+      "op" : "get",
+      "key" : "k1",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k1"
+    } ],
+    "call" : {
+      "op" : "get",
+      "key" : "a",
+      "millis" : 11000,
+      "expect" : [ "storm-in-flight-ttl", "storm-miss-no-entry-interval-passed" ],
+      "text" : "get a, which blocks until the clock moves 11 s"
+    },
+    "probe" : null
+  }, {
+    "id" : "no entry, in flight, in-flight TTL passed, fan-out full | put",
+    "state" : "no entry, in flight, in-flight TTL passed, fan-out full",
+    "operation" : "put",
+    "rules" : [ {
+      "id" : "storm-put",
+      "text" : "PutCacheEntry stores the entry and marks the key not in flight"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get a"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "millis" : 11000,
+      "expect" : [ "storm-in-flight-ttl" ],
+      "text" : "get a, which blocks until the clock moves 11 s"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    }, {
+      "op" : "get",
+      "key" : "k1",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k1"
+    } ],
+    "call" : {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    },
+    "probe" : null
+  }, {
+    "id" : "no entry, in flight, in-flight TTL passed, fan-out full | delete",
+    "state" : "no entry, in flight, in-flight TTL passed, fan-out full",
+    "operation" : "delete",
+    "rules" : [ {
+      "id" : "storm-delete-keeps-in-flight",
+      "text" : "DeleteCacheEntry of a key in flight: key stays in flight"
+    }, {
+      "id" : "storm-delete-clears-in-flight",
+      "text" : "DeleteCacheEntry of a key in flight: key no longer in flight"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get a"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "millis" : 11000,
+      "expect" : [ "storm-in-flight-ttl" ],
+      "text" : "get a, which blocks until the clock moves 11 s"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    }, {
+      "op" : "get",
+      "key" : "k1",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k1"
+    } ],
+    "call" : {
+      "op" : "delete",
+      "key" : "a",
+      "expect" : [ "storm-delete-keeps-in-flight", "storm-delete-clears-in-flight" ],
+      "text" : "delete a"
+    },
+    "probe" : null
+  }, {
+    "id" : "no entry, in flight, in-flight TTL passed, fan-out full | update usage",
+    "state" : "no entry, in flight, in-flight TTL passed, fan-out full",
+    "operation" : "update usage",
+    "rules" : [ {
+      "id" : "update-no-entry",
+      "text" : "UpdateUsageMetadata with no entry: nothing changes"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get a"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "millis" : 11000,
+      "expect" : [ "storm-in-flight-ttl" ],
+      "text" : "get a, which blocks until the clock moves 11 s"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    }, {
+      "op" : "get",
+      "key" : "k1",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k1"
+    } ],
+    "call" : {
+      "op" : "update usage",
+      "key" : "a",
+      "expect" : [ "update-no-entry" ],
+      "text" : "update usage of a by 10 bytes"
+    },
+    "probe" : null
+  }, {
+    "id" : "no entry, in flight, in-flight TTL passed, fan-out full | clock step",
+    "state" : "no entry, in flight, in-flight TTL passed, fan-out full",
+    "operation" : "clock step",
+    "rules" : [ ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get a"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "millis" : 11000,
+      "expect" : [ "storm-in-flight-ttl" ],
+      "text" : "get a, which blocks until the clock moves 11 s"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    }, {
+      "op" : "get",
+      "key" : "k1",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k1"
+    } ],
+    "call" : {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    },
+    "probe" : null
+  }, {
+    "id" : "evicted entry, in flight, inside grace interval, fan-out has room | get",
+    "state" : "evicted entry, in flight, inside grace interval, fan-out has room",
+    "operation" : "get",
+    "rules" : [ {
+      "id" : "storm-in-flight-ttl",
+      "text" : "in flight longer than the in-flight TTL: error"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k0",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k0, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k1",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k1, expires in an hour"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-before-grace-period" ],
+      "text" : "get a"
+    } ],
+    "call" : {
+      "op" : "get",
+      "key" : "a",
+      "millis" : 11000,
+      "expect" : [ "storm-in-flight-ttl" ],
+      "text" : "get a, which blocks until the clock moves 11 s"
+    },
+    "probe" : null
+  }, {
+    "id" : "evicted entry, in flight, inside grace interval, fan-out has room | put",
+    "state" : "evicted entry, in flight, inside grace interval, fan-out has room",
+    "operation" : "put",
+    "rules" : [ {
+      "id" : "storm-put",
+      "text" : "PutCacheEntry stores the entry and marks the key not in flight"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k0",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k0, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k1",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k1, expires in an hour"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-before-grace-period" ],
+      "text" : "get a"
+    } ],
+    "call" : {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    },
+    "probe" : null
+  }, {
+    "id" : "evicted entry, in flight, inside grace interval, fan-out has room | delete",
+    "state" : "evicted entry, in flight, inside grace interval, fan-out has room",
+    "operation" : "delete",
+    "rules" : [ {
+      "id" : "storm-delete-keeps-in-flight",
+      "text" : "DeleteCacheEntry of a key in flight: key stays in flight"
+    }, {
+      "id" : "storm-delete-clears-in-flight",
+      "text" : "DeleteCacheEntry of a key in flight: key no longer in flight"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k0",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k0, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k1",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k1, expires in an hour"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-before-grace-period" ],
+      "text" : "get a"
+    } ],
+    "call" : {
+      "op" : "delete",
+      "key" : "a",
+      "expect" : [ "storm-delete-keeps-in-flight", "storm-delete-clears-in-flight" ],
+      "text" : "delete a"
+    },
+    "probe" : null
+  }, {
+    "id" : "evicted entry, in flight, inside grace interval, fan-out has room | update usage",
+    "state" : "evicted entry, in flight, inside grace interval, fan-out has room",
+    "operation" : "update usage",
+    "rules" : [ {
+      "id" : "update",
+      "text" : "UpdateUsageMetadata adds to the entry's usage"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k0",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k0, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k1",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k1, expires in an hour"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-before-grace-period" ],
+      "text" : "get a"
+    } ],
+    "call" : {
+      "op" : "update usage",
+      "key" : "a",
+      "expect" : [ "update" ],
+      "text" : "update usage of a by 10 bytes"
+    },
+    "probe" : null
+  }, {
+    "id" : "evicted entry, in flight, inside grace interval, fan-out has room | clock step",
+    "state" : "evicted entry, in flight, inside grace interval, fan-out has room",
+    "operation" : "clock step",
+    "rules" : [ ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k0",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k0, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k1",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k1, expires in an hour"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-before-grace-period" ],
+      "text" : "get a"
+    } ],
+    "call" : {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    },
+    "probe" : {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-before-grace-period" ],
+      "text" : "get a"
+    }
+  }, {
+    "id" : "entry in grace period, in flight, grace interval passed, fan-out full | get",
+    "state" : "entry in grace period, in flight, grace interval passed, fan-out full",
+    "operation" : "get",
+    "rules" : [ {
+      "id" : "storm-hit-fan-out-full",
+      "text" : "within grace period, fan-out full: hit"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : true,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "grace",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires inside the grace period"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-not-in-flight" ],
+      "text" : "get a"
+    }, {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    } ],
+    "call" : {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-hit-fan-out-full" ],
+      "text" : "get a"
+    },
+    "probe" : null
+  }, {
+    "id" : "entry in grace period, in flight, grace interval passed, fan-out full | put",
+    "state" : "entry in grace period, in flight, grace interval passed, fan-out full",
+    "operation" : "put",
+    "rules" : [ {
+      "id" : "storm-put",
+      "text" : "PutCacheEntry stores the entry and marks the key not in flight"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "grace",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires inside the grace period"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-not-in-flight" ],
+      "text" : "get a"
+    }, {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    } ],
+    "call" : {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    },
+    "probe" : null
+  }, {
+    "id" : "entry in grace period, in flight, grace interval passed, fan-out full | delete",
+    "state" : "entry in grace period, in flight, grace interval passed, fan-out full",
+    "operation" : "delete",
+    "rules" : [ {
+      "id" : "storm-delete-keeps-in-flight",
+      "text" : "DeleteCacheEntry of a key in flight: key stays in flight"
+    }, {
+      "id" : "storm-delete-clears-in-flight",
+      "text" : "DeleteCacheEntry of a key in flight: key no longer in flight"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "grace",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires inside the grace period"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-not-in-flight" ],
+      "text" : "get a"
+    }, {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    } ],
+    "call" : {
+      "op" : "delete",
+      "key" : "a",
+      "expect" : [ "storm-delete-keeps-in-flight", "storm-delete-clears-in-flight" ],
+      "text" : "delete a"
+    },
+    "probe" : null
+  }, {
+    "id" : "entry in grace period, in flight, grace interval passed, fan-out full | update usage",
+    "state" : "entry in grace period, in flight, grace interval passed, fan-out full",
+    "operation" : "update usage",
+    "rules" : [ {
+      "id" : "update",
+      "text" : "UpdateUsageMetadata adds to the entry's usage"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "grace",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires inside the grace period"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-not-in-flight" ],
+      "text" : "get a"
+    }, {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    } ],
+    "call" : {
+      "op" : "update usage",
+      "key" : "a",
+      "expect" : [ "update" ],
+      "text" : "update usage of a by 10 bytes"
+    },
+    "probe" : null
+  }, {
+    "id" : "entry in grace period, in flight, grace interval passed, fan-out full | clock step",
+    "state" : "entry in grace period, in flight, grace interval passed, fan-out full",
+    "operation" : "clock step",
+    "rules" : [ ],
+    "needsClock" : true,
+    "expectsHit" : true,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "grace",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires inside the grace period"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-not-in-flight" ],
+      "text" : "get a"
+    }, {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    } ],
+    "call" : {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    },
+    "probe" : {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-hit-fan-out-full" ],
+      "text" : "get a"
+    }
+  }, {
+    "id" : "expired entry, in flight, grace interval passed, fan-out full | get",
+    "state" : "expired entry, in flight, grace interval passed, fan-out full",
+    "operation" : "get",
+    "rules" : [ {
+      "id" : "miss-expired",
+      "text" : "past TTL: miss"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "expired",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expired an hour ago"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "miss-expired" ],
+      "text" : "get a"
+    }, {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    } ],
+    "call" : {
+      "op" : "get",
+      "key" : "a",
+      "millis" : 11000,
+      "expect" : [ "miss-expired" ],
+      "text" : "get a, which blocks until the clock moves 11 s"
+    },
+    "probe" : null
+  }, {
+    "id" : "expired entry, in flight, grace interval passed, fan-out full | put",
+    "state" : "expired entry, in flight, grace interval passed, fan-out full",
+    "operation" : "put",
+    "rules" : [ {
+      "id" : "storm-put",
+      "text" : "PutCacheEntry stores the entry and marks the key not in flight"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "expired",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expired an hour ago"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "miss-expired" ],
+      "text" : "get a"
+    }, {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    } ],
+    "call" : {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    },
+    "probe" : null
+  }, {
+    "id" : "expired entry, in flight, grace interval passed, fan-out full | delete",
+    "state" : "expired entry, in flight, grace interval passed, fan-out full",
+    "operation" : "delete",
+    "rules" : [ {
+      "id" : "storm-delete-keeps-in-flight",
+      "text" : "DeleteCacheEntry of a key in flight: key stays in flight"
+    }, {
+      "id" : "storm-delete-clears-in-flight",
+      "text" : "DeleteCacheEntry of a key in flight: key no longer in flight"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "expired",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expired an hour ago"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "miss-expired" ],
+      "text" : "get a"
+    }, {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    } ],
+    "call" : {
+      "op" : "delete",
+      "key" : "a",
+      "expect" : [ "storm-delete-keeps-in-flight", "storm-delete-clears-in-flight" ],
+      "text" : "delete a"
+    },
+    "probe" : null
+  }, {
+    "id" : "expired entry, in flight, grace interval passed, fan-out full | update usage",
+    "state" : "expired entry, in flight, grace interval passed, fan-out full",
+    "operation" : "update usage",
+    "rules" : [ {
+      "id" : "update",
+      "text" : "UpdateUsageMetadata adds to the entry's usage"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "expired",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expired an hour ago"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "miss-expired" ],
+      "text" : "get a"
+    }, {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    } ],
+    "call" : {
+      "op" : "update usage",
+      "key" : "a",
+      "expect" : [ "update" ],
+      "text" : "update usage of a by 10 bytes"
+    },
+    "probe" : null
+  }, {
+    "id" : "expired entry, in flight, grace interval passed, fan-out full | clock step",
+    "state" : "expired entry, in flight, grace interval passed, fan-out full",
+    "operation" : "clock step",
+    "rules" : [ ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "expired",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expired an hour ago"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "miss-expired" ],
+      "text" : "get a"
+    }, {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    } ],
+    "call" : {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    },
+    "probe" : null
+  }, {
+    "id" : "evicted entry, in flight, in-flight TTL passed, fan-out has room | get",
+    "state" : "evicted entry, in flight, in-flight TTL passed, fan-out has room",
+    "operation" : "get",
+    "rules" : [ {
+      "id" : "storm-in-flight-ttl",
+      "text" : "in flight longer than the in-flight TTL: error"
+    }, {
+      "id" : "storm-miss-before-grace-period",
+      "text" : "before the grace period, entry stored but evicted: miss"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k0",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k0, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k1",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k1, expires in an hour"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-before-grace-period" ],
+      "text" : "get a"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "millis" : 11000,
+      "expect" : [ "storm-in-flight-ttl" ],
+      "text" : "get a, which blocks until the clock moves 11 s"
+    } ],
+    "call" : {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-in-flight-ttl", "storm-miss-before-grace-period" ],
+      "text" : "get a"
+    },
+    "probe" : null
+  }, {
+    "id" : "evicted entry, in flight, in-flight TTL passed, fan-out has room | put",
+    "state" : "evicted entry, in flight, in-flight TTL passed, fan-out has room",
+    "operation" : "put",
+    "rules" : [ {
+      "id" : "storm-put",
+      "text" : "PutCacheEntry stores the entry and marks the key not in flight"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k0",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k0, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k1",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k1, expires in an hour"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-before-grace-period" ],
+      "text" : "get a"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "millis" : 11000,
+      "expect" : [ "storm-in-flight-ttl" ],
+      "text" : "get a, which blocks until the clock moves 11 s"
+    } ],
+    "call" : {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    },
+    "probe" : null
+  }, {
+    "id" : "evicted entry, in flight, in-flight TTL passed, fan-out has room | delete",
+    "state" : "evicted entry, in flight, in-flight TTL passed, fan-out has room",
+    "operation" : "delete",
+    "rules" : [ {
+      "id" : "storm-delete-keeps-in-flight",
+      "text" : "DeleteCacheEntry of a key in flight: key stays in flight"
+    }, {
+      "id" : "storm-delete-clears-in-flight",
+      "text" : "DeleteCacheEntry of a key in flight: key no longer in flight"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k0",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k0, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k1",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k1, expires in an hour"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-before-grace-period" ],
+      "text" : "get a"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "millis" : 11000,
+      "expect" : [ "storm-in-flight-ttl" ],
+      "text" : "get a, which blocks until the clock moves 11 s"
+    } ],
+    "call" : {
+      "op" : "delete",
+      "key" : "a",
+      "expect" : [ "storm-delete-keeps-in-flight", "storm-delete-clears-in-flight" ],
+      "text" : "delete a"
+    },
+    "probe" : null
+  }, {
+    "id" : "evicted entry, in flight, in-flight TTL passed, fan-out has room | update usage",
+    "state" : "evicted entry, in flight, in-flight TTL passed, fan-out has room",
+    "operation" : "update usage",
+    "rules" : [ {
+      "id" : "update",
+      "text" : "UpdateUsageMetadata adds to the entry's usage"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k0",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k0, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k1",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k1, expires in an hour"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-before-grace-period" ],
+      "text" : "get a"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "millis" : 11000,
+      "expect" : [ "storm-in-flight-ttl" ],
+      "text" : "get a, which blocks until the clock moves 11 s"
+    } ],
+    "call" : {
+      "op" : "update usage",
+      "key" : "a",
+      "expect" : [ "update" ],
+      "text" : "update usage of a by 10 bytes"
+    },
+    "probe" : null
+  }, {
+    "id" : "evicted entry, in flight, in-flight TTL passed, fan-out has room | clock step",
+    "state" : "evicted entry, in flight, in-flight TTL passed, fan-out has room",
+    "operation" : "clock step",
+    "rules" : [ ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k0",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k0, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k1",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k1, expires in an hour"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-before-grace-period" ],
+      "text" : "get a"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "millis" : 11000,
+      "expect" : [ "storm-in-flight-ttl" ],
+      "text" : "get a, which blocks until the clock moves 11 s"
+    } ],
+    "call" : {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    },
+    "probe" : {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-in-flight-ttl", "storm-miss-before-grace-period" ],
+      "text" : "get a"
+    }
+  }, {
+    "id" : "evicted entry, in flight, grace interval passed, fan-out has room | get",
+    "state" : "evicted entry, in flight, grace interval passed, fan-out has room",
+    "operation" : "get",
+    "rules" : [ {
+      "id" : "storm-miss-before-grace-period",
+      "text" : "before the grace period, entry stored but evicted: miss"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k0",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k0, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k1",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k1, expires in an hour"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-before-grace-period" ],
+      "text" : "get a"
+    }, {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    } ],
+    "call" : {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-before-grace-period" ],
+      "text" : "get a"
+    },
+    "probe" : null
+  }, {
+    "id" : "evicted entry, in flight, grace interval passed, fan-out has room | put",
+    "state" : "evicted entry, in flight, grace interval passed, fan-out has room",
+    "operation" : "put",
+    "rules" : [ {
+      "id" : "storm-put",
+      "text" : "PutCacheEntry stores the entry and marks the key not in flight"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k0",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k0, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k1",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k1, expires in an hour"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-before-grace-period" ],
+      "text" : "get a"
+    }, {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    } ],
+    "call" : {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    },
+    "probe" : null
+  }, {
+    "id" : "evicted entry, in flight, grace interval passed, fan-out has room | delete",
+    "state" : "evicted entry, in flight, grace interval passed, fan-out has room",
+    "operation" : "delete",
+    "rules" : [ {
+      "id" : "storm-delete-keeps-in-flight",
+      "text" : "DeleteCacheEntry of a key in flight: key stays in flight"
+    }, {
+      "id" : "storm-delete-clears-in-flight",
+      "text" : "DeleteCacheEntry of a key in flight: key no longer in flight"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k0",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k0, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k1",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k1, expires in an hour"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-before-grace-period" ],
+      "text" : "get a"
+    }, {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    } ],
+    "call" : {
+      "op" : "delete",
+      "key" : "a",
+      "expect" : [ "storm-delete-keeps-in-flight", "storm-delete-clears-in-flight" ],
+      "text" : "delete a"
+    },
+    "probe" : null
+  }, {
+    "id" : "evicted entry, in flight, grace interval passed, fan-out has room | update usage",
+    "state" : "evicted entry, in flight, grace interval passed, fan-out has room",
+    "operation" : "update usage",
+    "rules" : [ {
+      "id" : "update",
+      "text" : "UpdateUsageMetadata adds to the entry's usage"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k0",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k0, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k1",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k1, expires in an hour"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-before-grace-period" ],
+      "text" : "get a"
+    }, {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    } ],
+    "call" : {
+      "op" : "update usage",
+      "key" : "a",
+      "expect" : [ "update" ],
+      "text" : "update usage of a by 10 bytes"
+    },
+    "probe" : null
+  }, {
+    "id" : "evicted entry, in flight, grace interval passed, fan-out has room | clock step",
+    "state" : "evicted entry, in flight, grace interval passed, fan-out has room",
+    "operation" : "clock step",
+    "rules" : [ ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k0",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k0, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k1",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k1, expires in an hour"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-before-grace-period" ],
+      "text" : "get a"
+    }, {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    } ],
+    "call" : {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    },
+    "probe" : {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-before-grace-period" ],
+      "text" : "get a"
+    }
+  }, {
+    "id" : "evicted entry, in flight, inside grace interval, fan-out full | get",
+    "state" : "evicted entry, in flight, inside grace interval, fan-out full",
+    "operation" : "get",
+    "rules" : [ {
+      "id" : "storm-in-flight-ttl",
+      "text" : "in flight longer than the in-flight TTL: error"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k0",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k0, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k1",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k1, expires in an hour"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-before-grace-period" ],
+      "text" : "get a"
+    }, {
+      "op" : "get",
+      "key" : "k2",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k2"
+    } ],
+    "call" : {
+      "op" : "get",
+      "key" : "a",
+      "millis" : 11000,
+      "expect" : [ "storm-in-flight-ttl" ],
+      "text" : "get a, which blocks until the clock moves 11 s"
+    },
+    "probe" : null
+  }, {
+    "id" : "evicted entry, in flight, inside grace interval, fan-out full | put",
+    "state" : "evicted entry, in flight, inside grace interval, fan-out full",
+    "operation" : "put",
+    "rules" : [ {
+      "id" : "storm-put",
+      "text" : "PutCacheEntry stores the entry and marks the key not in flight"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k0",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k0, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k1",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k1, expires in an hour"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-before-grace-period" ],
+      "text" : "get a"
+    }, {
+      "op" : "get",
+      "key" : "k2",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k2"
+    } ],
+    "call" : {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    },
+    "probe" : null
+  }, {
+    "id" : "evicted entry, in flight, inside grace interval, fan-out full | delete",
+    "state" : "evicted entry, in flight, inside grace interval, fan-out full",
+    "operation" : "delete",
+    "rules" : [ {
+      "id" : "storm-delete-keeps-in-flight",
+      "text" : "DeleteCacheEntry of a key in flight: key stays in flight"
+    }, {
+      "id" : "storm-delete-clears-in-flight",
+      "text" : "DeleteCacheEntry of a key in flight: key no longer in flight"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k0",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k0, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k1",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k1, expires in an hour"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-before-grace-period" ],
+      "text" : "get a"
+    }, {
+      "op" : "get",
+      "key" : "k2",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k2"
+    } ],
+    "call" : {
+      "op" : "delete",
+      "key" : "a",
+      "expect" : [ "storm-delete-keeps-in-flight", "storm-delete-clears-in-flight" ],
+      "text" : "delete a"
+    },
+    "probe" : null
+  }, {
+    "id" : "evicted entry, in flight, inside grace interval, fan-out full | update usage",
+    "state" : "evicted entry, in flight, inside grace interval, fan-out full",
+    "operation" : "update usage",
+    "rules" : [ {
+      "id" : "update",
+      "text" : "UpdateUsageMetadata adds to the entry's usage"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k0",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k0, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k1",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k1, expires in an hour"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-before-grace-period" ],
+      "text" : "get a"
+    }, {
+      "op" : "get",
+      "key" : "k2",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k2"
+    } ],
+    "call" : {
+      "op" : "update usage",
+      "key" : "a",
+      "expect" : [ "update" ],
+      "text" : "update usage of a by 10 bytes"
+    },
+    "probe" : null
+  }, {
+    "id" : "evicted entry, in flight, inside grace interval, fan-out full | clock step",
+    "state" : "evicted entry, in flight, inside grace interval, fan-out full",
+    "operation" : "clock step",
+    "rules" : [ ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k0",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k0, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k1",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k1, expires in an hour"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-before-grace-period" ],
+      "text" : "get a"
+    }, {
+      "op" : "get",
+      "key" : "k2",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k2"
+    } ],
+    "call" : {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    },
+    "probe" : null
+  }, {
+    "id" : "evicted entry, not in flight, fan-out full | get",
+    "state" : "evicted entry, not in flight, fan-out full",
+    "operation" : "get",
+    "rules" : [ {
+      "id" : "storm-miss-before-grace-period",
+      "text" : "before the grace period, entry stored but evicted: miss"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k0",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k0, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k1",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k1, expires in an hour"
+    }, {
+      "op" : "get",
+      "key" : "k2",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k2"
+    }, {
+      "op" : "get",
+      "key" : "k3",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k3"
+    } ],
+    "call" : {
+      "op" : "get",
+      "key" : "a",
+      "millis" : 11000,
+      "expect" : [ "storm-miss-before-grace-period" ],
+      "text" : "get a, which blocks until the clock moves 11 s"
+    },
+    "probe" : null
+  }, {
+    "id" : "evicted entry, not in flight, fan-out full | put",
+    "state" : "evicted entry, not in flight, fan-out full",
+    "operation" : "put",
+    "rules" : [ {
+      "id" : "storm-put",
+      "text" : "PutCacheEntry stores the entry and marks the key not in flight"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k0",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k0, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k1",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k1, expires in an hour"
+    }, {
+      "op" : "get",
+      "key" : "k2",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k2"
+    }, {
+      "op" : "get",
+      "key" : "k3",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k3"
+    } ],
+    "call" : {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    },
+    "probe" : null
+  }, {
+    "id" : "evicted entry, not in flight, fan-out full | delete",
+    "state" : "evicted entry, not in flight, fan-out full",
+    "operation" : "delete",
+    "rules" : [ {
+      "id" : "delete",
+      "text" : "DeleteCacheEntry removes the entry"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k0",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k0, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k1",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k1, expires in an hour"
+    }, {
+      "op" : "get",
+      "key" : "k2",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k2"
+    }, {
+      "op" : "get",
+      "key" : "k3",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k3"
+    } ],
+    "call" : {
+      "op" : "delete",
+      "key" : "a",
+      "expect" : [ "delete" ],
+      "text" : "delete a"
+    },
+    "probe" : null
+  }, {
+    "id" : "evicted entry, not in flight, fan-out full | update usage",
+    "state" : "evicted entry, not in flight, fan-out full",
+    "operation" : "update usage",
+    "rules" : [ {
+      "id" : "update",
+      "text" : "UpdateUsageMetadata adds to the entry's usage"
+    } ],
+    "needsClock" : false,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k0",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k0, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k1",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k1, expires in an hour"
+    }, {
+      "op" : "get",
+      "key" : "k2",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k2"
+    }, {
+      "op" : "get",
+      "key" : "k3",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k3"
+    } ],
+    "call" : {
+      "op" : "update usage",
+      "key" : "a",
+      "expect" : [ "update" ],
+      "text" : "update usage of a by 10 bytes"
+    },
+    "probe" : null
+  }, {
+    "id" : "evicted entry, not in flight, fan-out full | clock step",
+    "state" : "evicted entry, not in flight, fan-out full",
+    "operation" : "clock step",
+    "rules" : [ ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k0",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k0, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k1",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k1, expires in an hour"
+    }, {
+      "op" : "get",
+      "key" : "k2",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k2"
+    }, {
+      "op" : "get",
+      "key" : "k3",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k3"
+    } ],
+    "call" : {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    },
+    "probe" : null
+  }, {
+    "id" : "entry in grace period, in flight, in-flight TTL passed, fan-out full | get",
+    "state" : "entry in grace period, in flight, in-flight TTL passed, fan-out full",
+    "operation" : "get",
+    "rules" : [ {
+      "id" : "storm-hit-fan-out-full",
+      "text" : "within grace period, fan-out full: hit"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : true,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "grace",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires inside the grace period"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-not-in-flight" ],
+      "text" : "get a"
+    }, {
+      "op" : "clock step",
+      "millis" : 11000,
+      "expect" : [ ],
+      "text" : "move the clock 11 s"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    }, {
+      "op" : "get",
+      "key" : "k1",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k1"
+    } ],
+    "call" : {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-hit-fan-out-full" ],
+      "text" : "get a"
+    },
+    "probe" : null
+  }, {
+    "id" : "entry in grace period, in flight, in-flight TTL passed, fan-out full | put",
+    "state" : "entry in grace period, in flight, in-flight TTL passed, fan-out full",
+    "operation" : "put",
+    "rules" : [ {
+      "id" : "storm-put",
+      "text" : "PutCacheEntry stores the entry and marks the key not in flight"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "grace",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires inside the grace period"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-not-in-flight" ],
+      "text" : "get a"
+    }, {
+      "op" : "clock step",
+      "millis" : 11000,
+      "expect" : [ ],
+      "text" : "move the clock 11 s"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    }, {
+      "op" : "get",
+      "key" : "k1",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k1"
+    } ],
+    "call" : {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    },
+    "probe" : null
+  }, {
+    "id" : "entry in grace period, in flight, in-flight TTL passed, fan-out full | delete",
+    "state" : "entry in grace period, in flight, in-flight TTL passed, fan-out full",
+    "operation" : "delete",
+    "rules" : [ {
+      "id" : "storm-delete-keeps-in-flight",
+      "text" : "DeleteCacheEntry of a key in flight: key stays in flight"
+    }, {
+      "id" : "storm-delete-clears-in-flight",
+      "text" : "DeleteCacheEntry of a key in flight: key no longer in flight"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "grace",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires inside the grace period"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-not-in-flight" ],
+      "text" : "get a"
+    }, {
+      "op" : "clock step",
+      "millis" : 11000,
+      "expect" : [ ],
+      "text" : "move the clock 11 s"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    }, {
+      "op" : "get",
+      "key" : "k1",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k1"
+    } ],
+    "call" : {
+      "op" : "delete",
+      "key" : "a",
+      "expect" : [ "storm-delete-keeps-in-flight", "storm-delete-clears-in-flight" ],
+      "text" : "delete a"
+    },
+    "probe" : null
+  }, {
+    "id" : "entry in grace period, in flight, in-flight TTL passed, fan-out full | update usage",
+    "state" : "entry in grace period, in flight, in-flight TTL passed, fan-out full",
+    "operation" : "update usage",
+    "rules" : [ {
+      "id" : "update",
+      "text" : "UpdateUsageMetadata adds to the entry's usage"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "grace",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires inside the grace period"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-not-in-flight" ],
+      "text" : "get a"
+    }, {
+      "op" : "clock step",
+      "millis" : 11000,
+      "expect" : [ ],
+      "text" : "move the clock 11 s"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    }, {
+      "op" : "get",
+      "key" : "k1",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k1"
+    } ],
+    "call" : {
+      "op" : "update usage",
+      "key" : "a",
+      "expect" : [ "update" ],
+      "text" : "update usage of a by 10 bytes"
+    },
+    "probe" : null
+  }, {
+    "id" : "entry in grace period, in flight, in-flight TTL passed, fan-out full | clock step",
+    "state" : "entry in grace period, in flight, in-flight TTL passed, fan-out full",
+    "operation" : "clock step",
+    "rules" : [ ],
+    "needsClock" : true,
+    "expectsHit" : true,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "grace",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires inside the grace period"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-not-in-flight" ],
+      "text" : "get a"
+    }, {
+      "op" : "clock step",
+      "millis" : 11000,
+      "expect" : [ ],
+      "text" : "move the clock 11 s"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    }, {
+      "op" : "get",
+      "key" : "k1",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k1"
+    } ],
+    "call" : {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    },
+    "probe" : {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-hit-fan-out-full" ],
+      "text" : "get a"
+    }
+  }, {
+    "id" : "expired entry, in flight, in-flight TTL passed, fan-out full | get",
+    "state" : "expired entry, in flight, in-flight TTL passed, fan-out full",
+    "operation" : "get",
+    "rules" : [ {
+      "id" : "storm-in-flight-ttl",
+      "text" : "in flight longer than the in-flight TTL: error"
+    }, {
+      "id" : "miss-expired",
+      "text" : "past TTL: miss"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "expired",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expired an hour ago"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "miss-expired" ],
+      "text" : "get a"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "millis" : 11000,
+      "expect" : [ "storm-in-flight-ttl" ],
+      "text" : "get a, which blocks until the clock moves 11 s"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    }, {
+      "op" : "get",
+      "key" : "k1",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k1"
+    } ],
+    "call" : {
+      "op" : "get",
+      "key" : "a",
+      "millis" : 11000,
+      "expect" : [ "storm-in-flight-ttl", "miss-expired" ],
+      "text" : "get a, which blocks until the clock moves 11 s"
+    },
+    "probe" : null
+  }, {
+    "id" : "expired entry, in flight, in-flight TTL passed, fan-out full | put",
+    "state" : "expired entry, in flight, in-flight TTL passed, fan-out full",
+    "operation" : "put",
+    "rules" : [ {
+      "id" : "storm-put",
+      "text" : "PutCacheEntry stores the entry and marks the key not in flight"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "expired",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expired an hour ago"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "miss-expired" ],
+      "text" : "get a"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "millis" : 11000,
+      "expect" : [ "storm-in-flight-ttl" ],
+      "text" : "get a, which blocks until the clock moves 11 s"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    }, {
+      "op" : "get",
+      "key" : "k1",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k1"
+    } ],
+    "call" : {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    },
+    "probe" : null
+  }, {
+    "id" : "expired entry, in flight, in-flight TTL passed, fan-out full | delete",
+    "state" : "expired entry, in flight, in-flight TTL passed, fan-out full",
+    "operation" : "delete",
+    "rules" : [ {
+      "id" : "storm-delete-keeps-in-flight",
+      "text" : "DeleteCacheEntry of a key in flight: key stays in flight"
+    }, {
+      "id" : "storm-delete-clears-in-flight",
+      "text" : "DeleteCacheEntry of a key in flight: key no longer in flight"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "expired",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expired an hour ago"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "miss-expired" ],
+      "text" : "get a"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "millis" : 11000,
+      "expect" : [ "storm-in-flight-ttl" ],
+      "text" : "get a, which blocks until the clock moves 11 s"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    }, {
+      "op" : "get",
+      "key" : "k1",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k1"
+    } ],
+    "call" : {
+      "op" : "delete",
+      "key" : "a",
+      "expect" : [ "storm-delete-keeps-in-flight", "storm-delete-clears-in-flight" ],
+      "text" : "delete a"
+    },
+    "probe" : null
+  }, {
+    "id" : "expired entry, in flight, in-flight TTL passed, fan-out full | update usage",
+    "state" : "expired entry, in flight, in-flight TTL passed, fan-out full",
+    "operation" : "update usage",
+    "rules" : [ {
+      "id" : "update",
+      "text" : "UpdateUsageMetadata adds to the entry's usage"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "expired",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expired an hour ago"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "miss-expired" ],
+      "text" : "get a"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "millis" : 11000,
+      "expect" : [ "storm-in-flight-ttl" ],
+      "text" : "get a, which blocks until the clock moves 11 s"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    }, {
+      "op" : "get",
+      "key" : "k1",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k1"
+    } ],
+    "call" : {
+      "op" : "update usage",
+      "key" : "a",
+      "expect" : [ "update" ],
+      "text" : "update usage of a by 10 bytes"
+    },
+    "probe" : null
+  }, {
+    "id" : "expired entry, in flight, in-flight TTL passed, fan-out full | clock step",
+    "state" : "expired entry, in flight, in-flight TTL passed, fan-out full",
+    "operation" : "clock step",
+    "rules" : [ ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "expired",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expired an hour ago"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "miss-expired" ],
+      "text" : "get a"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "millis" : 11000,
+      "expect" : [ "storm-in-flight-ttl" ],
+      "text" : "get a, which blocks until the clock moves 11 s"
+    }, {
+      "op" : "get",
+      "key" : "k0",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k0"
+    }, {
+      "op" : "get",
+      "key" : "k1",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k1"
+    } ],
+    "call" : {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    },
+    "probe" : null
+  }, {
+    "id" : "evicted entry, in flight, grace interval passed, fan-out full | get",
+    "state" : "evicted entry, in flight, grace interval passed, fan-out full",
+    "operation" : "get",
+    "rules" : [ {
+      "id" : "storm-miss-before-grace-period",
+      "text" : "before the grace period, entry stored but evicted: miss"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k0",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k0, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k1",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k1, expires in an hour"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-before-grace-period" ],
+      "text" : "get a"
+    }, {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    }, {
+      "op" : "get",
+      "key" : "k2",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k2"
+    } ],
+    "call" : {
+      "op" : "get",
+      "key" : "a",
+      "millis" : 11000,
+      "expect" : [ "storm-miss-before-grace-period" ],
+      "text" : "get a, which blocks until the clock moves 11 s"
+    },
+    "probe" : null
+  }, {
+    "id" : "evicted entry, in flight, grace interval passed, fan-out full | put",
+    "state" : "evicted entry, in flight, grace interval passed, fan-out full",
+    "operation" : "put",
+    "rules" : [ {
+      "id" : "storm-put",
+      "text" : "PutCacheEntry stores the entry and marks the key not in flight"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k0",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k0, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k1",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k1, expires in an hour"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-before-grace-period" ],
+      "text" : "get a"
+    }, {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    }, {
+      "op" : "get",
+      "key" : "k2",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k2"
+    } ],
+    "call" : {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    },
+    "probe" : null
+  }, {
+    "id" : "evicted entry, in flight, grace interval passed, fan-out full | delete",
+    "state" : "evicted entry, in flight, grace interval passed, fan-out full",
+    "operation" : "delete",
+    "rules" : [ {
+      "id" : "storm-delete-keeps-in-flight",
+      "text" : "DeleteCacheEntry of a key in flight: key stays in flight"
+    }, {
+      "id" : "storm-delete-clears-in-flight",
+      "text" : "DeleteCacheEntry of a key in flight: key no longer in flight"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k0",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k0, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k1",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k1, expires in an hour"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-before-grace-period" ],
+      "text" : "get a"
+    }, {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    }, {
+      "op" : "get",
+      "key" : "k2",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k2"
+    } ],
+    "call" : {
+      "op" : "delete",
+      "key" : "a",
+      "expect" : [ "storm-delete-keeps-in-flight", "storm-delete-clears-in-flight" ],
+      "text" : "delete a"
+    },
+    "probe" : null
+  }, {
+    "id" : "evicted entry, in flight, grace interval passed, fan-out full | update usage",
+    "state" : "evicted entry, in flight, grace interval passed, fan-out full",
+    "operation" : "update usage",
+    "rules" : [ {
+      "id" : "update",
+      "text" : "UpdateUsageMetadata adds to the entry's usage"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k0",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k0, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k1",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k1, expires in an hour"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-before-grace-period" ],
+      "text" : "get a"
+    }, {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    }, {
+      "op" : "get",
+      "key" : "k2",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k2"
+    } ],
+    "call" : {
+      "op" : "update usage",
+      "key" : "a",
+      "expect" : [ "update" ],
+      "text" : "update usage of a by 10 bytes"
+    },
+    "probe" : null
+  }, {
+    "id" : "evicted entry, in flight, grace interval passed, fan-out full | clock step",
+    "state" : "evicted entry, in flight, grace interval passed, fan-out full",
+    "operation" : "clock step",
+    "rules" : [ ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k0",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k0, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k1",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k1, expires in an hour"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-before-grace-period" ],
+      "text" : "get a"
+    }, {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    }, {
+      "op" : "get",
+      "key" : "k2",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k2"
+    } ],
+    "call" : {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    },
+    "probe" : null
+  }, {
+    "id" : "evicted entry, in flight, in-flight TTL passed, fan-out full | get",
+    "state" : "evicted entry, in flight, in-flight TTL passed, fan-out full",
+    "operation" : "get",
+    "rules" : [ {
+      "id" : "storm-in-flight-ttl",
+      "text" : "in flight longer than the in-flight TTL: error"
+    }, {
+      "id" : "storm-miss-before-grace-period",
+      "text" : "before the grace period, entry stored but evicted: miss"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k0",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k0, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k1",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k1, expires in an hour"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-before-grace-period" ],
+      "text" : "get a"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "millis" : 11000,
+      "expect" : [ "storm-in-flight-ttl" ],
+      "text" : "get a, which blocks until the clock moves 11 s"
+    }, {
+      "op" : "get",
+      "key" : "k2",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k2"
+    }, {
+      "op" : "get",
+      "key" : "k3",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k3"
+    } ],
+    "call" : {
+      "op" : "get",
+      "key" : "a",
+      "millis" : 11000,
+      "expect" : [ "storm-in-flight-ttl", "storm-miss-before-grace-period" ],
+      "text" : "get a, which blocks until the clock moves 11 s"
+    },
+    "probe" : null
+  }, {
+    "id" : "evicted entry, in flight, in-flight TTL passed, fan-out full | put",
+    "state" : "evicted entry, in flight, in-flight TTL passed, fan-out full",
+    "operation" : "put",
+    "rules" : [ {
+      "id" : "storm-put",
+      "text" : "PutCacheEntry stores the entry and marks the key not in flight"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k0",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k0, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k1",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k1, expires in an hour"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-before-grace-period" ],
+      "text" : "get a"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "millis" : 11000,
+      "expect" : [ "storm-in-flight-ttl" ],
+      "text" : "get a, which blocks until the clock moves 11 s"
+    }, {
+      "op" : "get",
+      "key" : "k2",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k2"
+    }, {
+      "op" : "get",
+      "key" : "k3",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k3"
+    } ],
+    "call" : {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    },
+    "probe" : null
+  }, {
+    "id" : "evicted entry, in flight, in-flight TTL passed, fan-out full | delete",
+    "state" : "evicted entry, in flight, in-flight TTL passed, fan-out full",
+    "operation" : "delete",
+    "rules" : [ {
+      "id" : "storm-delete-keeps-in-flight",
+      "text" : "DeleteCacheEntry of a key in flight: key stays in flight"
+    }, {
+      "id" : "storm-delete-clears-in-flight",
+      "text" : "DeleteCacheEntry of a key in flight: key no longer in flight"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k0",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k0, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k1",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k1, expires in an hour"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-before-grace-period" ],
+      "text" : "get a"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "millis" : 11000,
+      "expect" : [ "storm-in-flight-ttl" ],
+      "text" : "get a, which blocks until the clock moves 11 s"
+    }, {
+      "op" : "get",
+      "key" : "k2",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k2"
+    }, {
+      "op" : "get",
+      "key" : "k3",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k3"
+    } ],
+    "call" : {
+      "op" : "delete",
+      "key" : "a",
+      "expect" : [ "storm-delete-keeps-in-flight", "storm-delete-clears-in-flight" ],
+      "text" : "delete a"
+    },
+    "probe" : null
+  }, {
+    "id" : "evicted entry, in flight, in-flight TTL passed, fan-out full | update usage",
+    "state" : "evicted entry, in flight, in-flight TTL passed, fan-out full",
+    "operation" : "update usage",
+    "rules" : [ {
+      "id" : "update",
+      "text" : "UpdateUsageMetadata adds to the entry's usage"
+    } ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k0",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k0, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k1",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k1, expires in an hour"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-before-grace-period" ],
+      "text" : "get a"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "millis" : 11000,
+      "expect" : [ "storm-in-flight-ttl" ],
+      "text" : "get a, which blocks until the clock moves 11 s"
+    }, {
+      "op" : "get",
+      "key" : "k2",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k2"
+    }, {
+      "op" : "get",
+      "key" : "k3",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k3"
+    } ],
+    "call" : {
+      "op" : "update usage",
+      "key" : "a",
+      "expect" : [ "update" ],
+      "text" : "update usage of a by 10 bytes"
+    },
+    "probe" : null
+  }, {
+    "id" : "evicted entry, in flight, in-flight TTL passed, fan-out full | clock step",
+    "state" : "evicted entry, in flight, in-flight TTL passed, fan-out full",
+    "operation" : "clock step",
+    "rules" : [ ],
+    "needsClock" : true,
+    "expectsHit" : false,
+    "path" : [ {
+      "op" : "put",
+      "key" : "a",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put a, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k0",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k0, expires in an hour"
+    }, {
+      "op" : "put",
+      "key" : "k1",
+      "expiry" : "fresh",
+      "expect" : [ "storm-put" ],
+      "text" : "put k1, expires in an hour"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "expect" : [ "storm-miss-before-grace-period" ],
+      "text" : "get a"
+    }, {
+      "op" : "get",
+      "key" : "a",
+      "millis" : 11000,
+      "expect" : [ "storm-in-flight-ttl" ],
+      "text" : "get a, which blocks until the clock moves 11 s"
+    }, {
+      "op" : "get",
+      "key" : "k2",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k2"
+    }, {
+      "op" : "get",
+      "key" : "k3",
+      "expect" : [ "storm-miss-no-entry" ],
+      "text" : "get k3"
+    } ],
+    "call" : {
+      "op" : "clock step",
+      "millis" : 2000,
+      "expect" : [ ],
+      "text" : "move the clock 2 s"
+    },
+    "probe" : null
+  } ]
+}

@@ -45,6 +45,12 @@ The mode is `one-at-a-time`, `parallel`, `one-at-a-time-shrunk` or `parallel-shr
   `call` is a call's `id`, `rule` the id of the rule it matched, and `after` the model's state after it.
   The state before a call is the `after` of the entry before it, or `initial`.
   For a failed run, the order holds the waves before the failing wave and then the longest order of the failing wave that fits.
+  For a model with cells, each entry also has `cell`: what the model's state said about the call's key just before it,
+  then ` | `, then the kind of call, like `entry in grace period, not in flight, fan-out has room | get`.
+- `clockCells`: for a model with cells, the cell of each clock step for each key the run used, like `fresh entry | clock step`.
+- `overlaps`: for a model with cells, each pair of calls on one key that overlapped in real time: `{cell, calls}`,
+  where `cell` is the key's state before the first of the two in the order, then ` | `, then both kinds of call, like `no entry | get + put`.
+- `mode` is `fixed` for a run of `CmcTransitionTest`, which sends one cell's calls one at a time, and `fixedCell` names that cell.
 - `failure`: only on a failed run:
   - `wave`: the wave that no order explains.
   - `statesBefore`: how many states the model could be in before that wave.

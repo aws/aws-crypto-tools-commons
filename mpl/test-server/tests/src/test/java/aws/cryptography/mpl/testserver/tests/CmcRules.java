@@ -100,8 +100,19 @@ final class CmcRules {
             + "  and the inflight time _is not_ [within the grace interval](#within-grace-interval)\n"
             + "  GetCacheEntry MUST return NoSuchEntry and update the key as inflight at the current time.");
     static final Rule STORM_MISS_OTHER = Rule.allowed("storm-miss-before-grace-period",
-        "before the grace period, entry stored: miss", "", "");
-    static final Rule STORM_ERROR = Rule.allowed("storm-in-flight-ttl", "blocked past the in-flight TTL: error", "", "");
+        "before the grace period, entry stored but evicted: miss", "", "");
+    static final Rule STORM_ERROR = Rule.allowed("storm-in-flight-ttl", "in flight longer than the in-flight TTL: error",
+        STORM + "#getcacheentry", "- If the key _is_ inflight\n"
+            + "  and the time spent so far exceeds the [Inflight TTL](#inflight-ttl), the operation MUST fail.");
+    static final Rule STORM_HIT_FAN_OUT_FULL = Rule.allowed("storm-hit-fan-out-full",
+        "within grace period, fan-out full: hit", STORM + "#getcacheentry",
+        "- If the number of things inflight is greater than or equal to the [FanOut](#fanout)\n"
+            + "  GetCacheEntry MUST return the cache entry.");
+    static final Rule STORM_MISS_NO_ENTRY_INTERVAL_PASSED = Rule.allowed("storm-miss-no-entry-interval-passed",
+        "no entry, in flight, grace interval passed: miss, key in flight again", STORM + "#getcacheentry",
+        "- If the key _is_ inflight\n"
+            + "  and the current time _is not_ [within the grace interval](#within-grace-interval)\n"
+            + "  GetCacheEntry MUST return NoSuchEntry and update the key as inflight at the current time.");
     static final Rule STORM_DELETE_CLEARS = Rule.allowed("storm-delete-clears-in-flight",
         "DeleteCacheEntry of a key in flight: key no longer in flight", "", "");
     static final Rule STORM_DELETE_KEEPS = Rule.allowed("storm-delete-keeps-in-flight",
@@ -120,7 +131,8 @@ final class CmcRules {
     static List<Rule> rules(LocalCmcModel model) {
         List<Rule> rules = new ArrayList<>();
         if (model instanceof StormTrackingCmcModel) {
-            rules.addAll(List.of(STORM_PUT, STORM_HIT, STORM_HIT_IN_INTERVAL, STORM_HIT_WAITED, STORM_MISS_NONE,
+            rules.addAll(List.of(STORM_PUT, STORM_HIT, STORM_HIT_IN_INTERVAL, STORM_HIT_FAN_OUT_FULL, STORM_HIT_WAITED,
+                STORM_MISS_NONE, STORM_MISS_NO_ENTRY_INTERVAL_PASSED,
                 MISS_EXPIRED, STORM_MISS_NOT_IN_FLIGHT, STORM_MISS_INTERVAL_PASSED, STORM_MISS_OTHER, STORM_ERROR,
                 DELETE, STORM_DELETE_CLEARS, STORM_DELETE_KEEPS, UPDATE, UPDATE_NONE,
                 BROKEN_SECOND_FETCH, BROKEN_MUST_FETCH));
@@ -151,13 +163,13 @@ final class CmcRules {
             case UpdateUsage update -> stored == null ? UPDATE_NONE : UPDATE;
             case GetOrFetch getOrFetch -> null;
             case Get get -> event.result().got().isPresent()
-                ? hit(model, storm, stored, inflight, event.result().got().get(), event, after != null)
+                ? hit(model, storm, before, stored, inflight, event.result().got().get(), event, after != null)
                 : miss(model, storm, stored, inflight, event, after != null);
         };
     }
 
-    private static Rule hit(LocalCmcModel model, StormTrackingCmcModel storm, Stored stored, Inflight inflight, Entry entry,
-            Event<CacheOp, CacheReply> event, boolean allowed) {
+    private static Rule hit(LocalCmcModel model, StormTrackingCmcModel storm, CacheState before, Stored stored,
+            Inflight inflight, Entry entry, Event<CacheOp, CacheReply> event, boolean allowed) {
         if (!allowed) {
             if (stored == null || !stored.put().equals(entry.put())) {
                 return BROKEN_NOT_LATEST;
@@ -168,7 +180,7 @@ final class CmcRules {
             if (stored.messagesUsed() != entry.messagesUsed() || stored.bytesUsed() != entry.bytesUsed()) {
                 return BROKEN_USAGE;
             }
-            if (storm != null && storm.mustFetch(stored, inflight, event)) {
+            if (storm != null && storm.mustFetch(before, stored, inflight, event)) {
                 return BROKEN_MUST_FETCH;
             }
             return model.isTtlExpired(stored, event) ? BROKEN_EXPIRED : BROKEN_CAPACITY;
@@ -179,7 +191,10 @@ final class CmcRules {
         if (event.startNanos() <= stored.putEndNanos()) {
             return STORM_HIT_WAITED;
         }
-        return inflight != null && storm.isWithinGracePeriod(stored, event) ? STORM_HIT_IN_INTERVAL : STORM_HIT;
+        if (!storm.isWithinGracePeriod(stored, event)) {
+            return STORM_HIT;
+        }
+        return storm.isFanOutFull(before, event) ? STORM_HIT_FAN_OUT_FULL : STORM_HIT_IN_INTERVAL;
     }
 
     private static Rule miss(LocalCmcModel model, StormTrackingCmcModel storm, Stored stored, Inflight inflight,
@@ -188,7 +203,7 @@ final class CmcRules {
             return storm != null ? BROKEN_SECOND_FETCH : BROKEN_ERROR;
         }
         if (stored == null) {
-            return storm != null ? STORM_MISS_NONE : MISS_NONE;
+            return storm == null ? MISS_NONE : inflight == null ? STORM_MISS_NONE : STORM_MISS_NO_ENTRY_INTERVAL_PASSED;
         }
         if (model.isTtlExpired(stored, event)) {
             return MISS_EXPIRED;

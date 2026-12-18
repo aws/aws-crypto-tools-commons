@@ -20,7 +20,7 @@ function parseRun(json, file = "", lib = "") {
   const ruleById = new Map(json.rules.map(r => [r.id, r]));
   let before = json.initial;
   const steps = json.order.map((s, i) => {
-    const step = { index:i, call:callById.get(s.call), rule:ruleById.get(s.rule) || null, before, after:s.after };
+    const step = { index:i, call:callById.get(s.call), rule:ruleById.get(s.rule) || null, cell:s.cell || null, before, after:s.after };
     before = s.after;
     return step;
   });
@@ -31,7 +31,86 @@ function parseRun(json, file = "", lib = "") {
   return { key:`${lib}/${json.language}/${file}`, file, lib, label:json.language, lang:langOf(json.language),
     testClass:json.testClass, test:json.test, component:json.component, mode:json.mode, seed:json.seed,
     passed:json.passed, shrunk:json.shrunk, rules:json.rules, ruleById, calls:json.calls, callById,
-    clockSteps:json.clockSteps || [], steps, stepOfCall, failure, lanes, waves:json.waves, callsPerWave:json.callsPerWave };
+    clockSteps:json.clockSteps || [], steps, stepOfCall, failure, lanes, waves:json.waves, callsPerWave:json.callsPerWave,
+    fixedCell:json.fixedCell || null, clockCells:json.clockCells || [], overlaps:json.overlaps || [] };
+}
+
+// ---------- input space ----------
+// What one run tells the Input space view, small enough to keep for many runs: which cells it hit, and where.
+// cells: cell id -> the first step of the order that hit it, or -1 for a clock step's cell.
+function cellsOfRun(run) {
+  const cells = new Map();
+  for (const s of run.steps) if (s.cell && !cells.has(s.cell)) cells.set(s.cell, s.index);
+  for (const c of run.clockCells) if (!cells.has(c)) cells.set(c, -1);
+  const overlaps = new Map();
+  for (const o of run.overlaps) if (!overlaps.has(o.cell)) overlaps.set(o.cell, run.stepOfCall.get(o.calls[0]) ?? 0);
+  return { key:run.key, component:run.component, lang:run.lang, fixed:run.mode === "fixed", fixedCell:run.fixedCell,
+    passed:run.passed, cells, overlaps };
+}
+
+// One cache type on one server: the map's cells, each with how often the fixed tests and the random runs hit it.
+// map is a saved transition map (CmcCells in the MPL tests); hits are cellsOfRun's, of every run to count.
+// -> {states, operations, cells: Map(id -> {cell, fixed, fixedPassed, random, at}), fixedHit, randomHit, total}
+// at is {key, step}: a run that hit the cell, the fixed test's run first.
+function inputSpace(map, hits, lang) {
+  const cells = new Map(map.cells.map(c => [c.id, { cell:c, fixed:0, fixedPassed:0, random:0, at:null }]));
+  for (const h of hits) {
+    if (h.component !== map.component || h.lang !== lang) continue;
+    for (const [id, step] of h.cells) {
+      const c = cells.get(id);
+      if (!c) continue;
+      if (h.fixed) {
+        c.fixed++;
+        if (h.passed && h.fixedCell === id) c.fixedPassed++;
+        if (h.fixedCell === id || !c.at) c.at = { key:h.key, step:Math.max(0, step) };
+      } else {
+        c.random++;
+        if (!c.at) c.at = { key:h.key, step:Math.max(0, step) };
+      }
+    }
+  }
+  const all = [...cells.values()];
+  return { states:map.states, operations:map.operations, cells, total:all.length,
+    fixedHit:all.filter(c => c.fixedPassed).length, randomHit:all.filter(c => c.random).length };
+}
+
+// The words and color of an input space cell. Every cell says something.
+function inputCell(c) {
+  if (!c) return { state:"na", text:"can't be reached" };
+  const fixed = c.fixedPassed ? "fixed test passed" : c.fixed ? "fixed test failed" : "no fixed test ran";
+  const random = c.random ? `${c.random} random run${c.random === 1 ? "" : "s"}` : "no random run";
+  const state = !c.fixedPassed && c.fixed ? "fail" : c.random ? "pass" : c.fixedPassed ? "part" : "fail";
+  return { state, text:fixed, sub:random, f:c.random ? Math.min(1, 0.3 + Math.log10(1 + c.random) / 2) : 0.15 };
+}
+
+// The overlap cells of one cache type on one server: state x pair of calls, counting the parallel runs that hit each.
+function overlapSpace(hits, component, lang, states, operations) {
+  const pairs = [];
+  operations.forEach((a, i) => operations.slice(i).forEach(b => pairs.push(a + " + " + b)));
+  const cells = new Map();
+  for (const h of hits) {
+    if (h.component !== component || h.lang !== lang || h.fixed) continue;
+    for (const [id, step] of h.overlaps) {
+      const c = cells.get(id) || cells.set(id, { count:0, at:{ key:h.key, step } }).get(id);
+      c.count++;
+    }
+  }
+  const rows = [...new Set([...states, ...[...cells.keys()].map(id => id.split(" | ")[0])])];
+  return { rows, pairs, cells, hit:cells.size };
+}
+
+// Random-run coverage over time: runs is [{at, hits}], oldest first. Each point is the share of the map's cells that
+// some random run up to then hit.
+function coverageOverTime(map, runs, lang) {
+  const seen = new Set(), ids = new Set(map.cells.map(c => c.id)), out = [];
+  for (const r of runs) {
+    for (const h of r.hits) {
+      if (h.fixed || h.component !== map.component || h.lang !== lang) continue;
+      for (const id of h.cells.keys()) if (ids.has(id)) seen.add(id);
+    }
+    out.push({ at:r.at, url:r.url, hit:seen.size, total:ids.size });
+  }
+  return out;
 }
 
 // Every run in one report zip. entries and text are loader.js's zipEntries and zipText.
@@ -248,7 +327,7 @@ function failures(runs) {
     shrunk:runs.find(r => r.shrunk && r.shrunk.from === full.file && r.label === full.label && r.lib === full.lib) || null }));
 }
 
-const Stateful = { SCHEMA, RUN_FILE, langOf, parseRun, driverCalls, runsInZip, runTitle, sortRuns, coverage, coverageCell, neverReached,
+const Stateful = { SCHEMA, RUN_FILE, langOf, parseRun, driverCalls, cellsOfRun, inputSpace, inputCell, overlapSpace, coverageOverTime, runsInZip, runTitle, sortRuns, coverage, coverageCell, neverReached,
   timeline, waveRange, opText, resultText, resultsOf, keyText, DATA_KEY, stateDiff, compare, comparable, failures };
 if (typeof module !== "undefined") module.exports = Stateful;
 else window.Stateful = Stateful;

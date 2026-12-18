@@ -51,6 +51,7 @@ const PAGES = {
     "A checker then finds an order of the calls, one at a time, that a model of the spec rules accepts.",
     "<b>Coverage map</b>: how many times each rule matched a call. <b>never reached</b> means no run tested it.",
     "<b>Timeline</b> and <b>Step through</b>: one run's calls, the order found, and the model's state after each call.",
+    "<b>Input space</b>: a cell is what the model says about one key, like \"entry in grace period, not in flight\", and one kind of call on it. Each cell has a fixed test, and the grid shows which cells the random runs reached.",
     "<b>Compare languages</b> lines up one test's calls on each server. <b>Smallest failure</b> opens a failed run cut down to the fewest calls that still fail.",
   ],
   "upset": [

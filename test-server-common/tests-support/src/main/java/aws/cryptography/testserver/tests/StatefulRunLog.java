@@ -20,7 +20,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 
 /**
  * Writes each stateful run to a JSON file, for the dashboard's Stateful runs page.
@@ -54,37 +57,60 @@ public final class StatefulRunLog {
 
     /** Write a run's file, and return its name, or null when nothing was written. {@code shrunk} is null for a run that is not shrunk. */
     public static String write(Driver driver, Verdict verdict, Shrunk shrunk) {
-        String dir = System.getProperty(DIR_PROPERTY);
-        if (dir == null || dir.isBlank() || driver.subject() == null || verdict.run() == null) {
+        if (driver.subject() == null) {
             return null;
         }
-        Driver.Subject subject = driver.subject();
         String mode = (driver.parallel() ? "parallel" : "one-at-a-time") + (shrunk != null ? "-shrunk" : "");
+        return write(driver.subject(), mode, toJson(driver, verdict, shrunk));
+    }
+
+    /** Write the file of a fixed test's run of one cell, a call at a time, and return its name, or null when nothing was written. */
+    public static String writeFixed(Driver.Subject subject, String cell, Verdict verdict) {
+        return write(subject, "fixed", toJson(subject, "fixed", 1, verdict, null, cell));
+    }
+
+    private static String write(Driver.Subject subject, String mode, Map<String, Object> json) {
+        String dir = System.getProperty(DIR_PROPERTY);
+        if (dir == null || dir.isBlank() || json == null) {
+            return null;
+        }
         String name = shortClass(subject.testClass()) + "." + subject.testMethod() + "." + mode + ".json";
         Path file = Path.of(dir, subject.language(), name);
         try {
             Files.createDirectories(file.getParent());
-            JSON.writeValue(file.toFile(), toJson(driver, verdict, shrunk));
+            JSON.writeValue(file.toFile(), json);
         } catch (IOException e) {
             throw new UncheckedIOException("cannot write " + file, e);
         }
         return name;
     }
 
-    /** The JSON of one run, as maps and lists. */
+    /** The JSON of a driver's run, as maps and lists. */
     static Map<String, Object> toJson(Driver driver, Verdict verdict, Shrunk shrunk) {
+        return toJson(driver.subject(), driver.parallel() ? "parallel" : "one-at-a-time", driver.callsPerWave(),
+            verdict, shrunk, null);
+    }
+
+    /** The JSON of one run, as maps and lists, or null for a verdict made without a check. */
+    static Map<String, Object> toJson(Driver.Subject subject, String mode, int callsPerWave, Verdict verdict,
+            Shrunk shrunk, String fixedCell) {
         Explained<?, ?, ?> run = verdict.run();
+        if (run == null) {
+            return null;
+        }
         History<?, ?> history = run.history();
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("schema", SCHEMA);
-        Driver.Subject subject = driver.subject();
         out.put("testClass", subject == null ? null : subject.testClass());
         out.put("test", subject == null ? null : subject.testMethod());
         out.put("language", subject == null ? null : subject.language());
         out.put("component", run.model().getClass().getSimpleName().replaceFirst("Model$", ""));
-        out.put("mode", driver.parallel() ? "parallel" : "one-at-a-time");
+        out.put("mode", mode);
+        if (fixedCell != null) {
+            out.put("fixedCell", fixedCell);
+        }
         out.put("seed", Long.toString(history.seed()));
-        out.put("callsPerWave", driver.callsPerWave());
+        out.put("callsPerWave", callsPerWave);
         out.put("waves", history.waves().size());
         out.put("passed", verdict.passed());
         out.put("shrunk", shrunk == null ? null : Map.of(
@@ -117,10 +143,18 @@ public final class StatefulRunLog {
             Map<String, Object> s = new LinkedHashMap<>();
             s.put("call", id(step.event()));
             s.put("rule", step.rule() == null ? null : step.rule().id());
+            String cell = cellOf(run.model(), step);
+            if (cell != null) {
+                s.put("cell", cell);
+            }
             s.put("after", value(step.after()));
             order.add(s);
         }
         out.put("order", order);
+        if (run.model().cells() != null) {
+            out.put("clockCells", clockCells(run));
+            out.put("overlaps", overlaps(run));
+        }
         if (!verdict.passed()) {
             Map<String, Object> failure = new LinkedHashMap<>();
             failure.put("wave", run.failedWave());
@@ -132,6 +166,69 @@ public final class StatefulRunLog {
             failure.put("rejected", rejected);
             failure.put("message", verdict.failure().lines().limit(3).reduce((a, b) -> a + "\n" + b).orElse(""));
             out.put("failure", failure);
+        }
+        return out;
+    }
+
+    /** A cell's name: what the model's state said about the call's key just before it, and the kind of call. */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static String cellOf(Checker.Model model, Step step) {
+        Checker.Cells cells = model.cells();
+        if (cells == null || step.event() == null) {
+            return null;
+        }
+        String key = cells.key(step.event());
+        return cells.state(step.before(), key, cells.millis(step.event())) + " | " + cells.operation(step.event());
+    }
+
+    /**
+     * The cells of each clock step: for each key that the run's calls use,
+     * what the model's state said about it just before the step, and "clock step".
+     */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static List<Object> clockCells(Explained<?, ?, ?> run) {
+        Checker.Cells cells = run.model().cells();
+        Set<String> keys = new TreeSet<>();
+        for (Step<?, ?, ?> step : run.order()) {
+            keys.add(cells.key((Event) step.event()));
+        }
+        Set<Object> out = new LinkedHashSet<>();
+        for (ClockStep clockStep : run.history().steps()) {
+            Object state = run.model().initial();
+            long millis = clockStep.clockMillis();
+            for (Step<?, ?, ?> step : run.order()) {
+                if (step.event().endNanos() < clockStep.sentNanos()) {
+                    state = step.after();
+                    millis = cells.millis((Event) step.event());
+                }
+            }
+            for (String key : keys) {
+                out.add(cells.state(state, key, millis) + " | clock step");
+            }
+        }
+        return new ArrayList<>(out);
+    }
+
+    /**
+     * Pairs of calls on one key that overlapped in real time, so neither ended before the other started:
+     * what the model's state said about the key before the first of the two in the order, and both kinds of call.
+     */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static List<Object> overlaps(Explained<?, ?, ?> run) {
+        Checker.Cells cells = run.model().cells();
+        List<? extends Step<?, ?, ?>> order = run.order();
+        List<Object> out = new ArrayList<>();
+        for (int i = 0; i < order.size(); i++) {
+            for (int j = i + 1; j < order.size(); j++) {
+                Event a = order.get(i).event(), b = order.get(j).event();
+                if (a.wave() != b.wave() || a.precedes(b) || b.precedes(a) || !cells.key(a).equals(cells.key(b))) {
+                    continue;
+                }
+                String opA = cells.operation(a), opB = cells.operation(b);
+                String ops = opA.compareTo(opB) <= 0 ? opA + " + " + opB : opB + " + " + opA;
+                String state = cells.state(order.get(i).before(), cells.key(a), cells.millis(a));
+                out.add(Map.of("cell", state + " | " + ops, "calls", List.of(id(a), id(b))));
+            }
         }
         return out;
     }

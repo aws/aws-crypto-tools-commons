@@ -65,6 +65,30 @@ public final class Checker {
         default List<Rule> rules() {
             return List.of();
         }
+
+        /** How this model sorts calls into cells, or null for a model that has no cells. */
+        default Cells<S, O, R> cells() {
+            return null;
+        }
+    }
+
+    /**
+     * Sorts calls into cells, so a report can show which parts of a component's input space the runs reached.
+     * A cell is what the model's state says about one key, like "fresh entry, not in flight", and one kind of call
+     * on that key, like "get".
+     */
+    public interface Cells<S, O, R> {
+        /** The key that {@code event} is a call on, like a cache identifier. */
+        String key(Event<O, R> event);
+
+        /** The kind of call, in words, like "get" or "put". */
+        String operation(Event<O, R> event);
+
+        /** What {@code state} says about {@code key} at {@code millis}, in words. */
+        String state(S state, String key, long millis);
+
+        /** The time that {@code event} happened at, by the clock the model reads. */
+        long millis(Event<O, R> event);
     }
 
     /**

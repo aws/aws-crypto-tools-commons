@@ -63,6 +63,10 @@
   table.cmp td[data-open] { cursor:pointer; }
   table.cmp td[data-open]:hover { text-decoration:underline; }
   .runs-list td { font-size:12px; }
+  table.space td[data-open] { cursor:pointer; }
+  table.space td[data-open] > .cell:hover { outline:2px solid var(--blue); outline-offset:-2px; }
+  table.space th.rule { max-width:340px; white-space:normal; font-weight:400; font-size:12px; }
+  table.space.small th { font-size:11px; }
   .runs-list tr[data-open] { cursor:pointer; }
   .runs-list tr[data-open]:hover td { background:rgba(56,139,253,.08); }
 </style>
@@ -94,7 +98,7 @@
 const $ = id => document.getElementById(id);
 const S = window.Stateful;
 const LIBS = ["ESDK", "MPL"];
-const TABS = [["coverage", "Coverage map"], ["timeline", "Timeline"], ["step", "Step through"],
+const TABS = [["coverage", "Coverage map"], ["space", "Input space"], ["timeline", "Timeline"], ["step", "Step through"],
   ["compare", "Compare languages"], ["smallest", "Smallest failure"]];
 const Q = new URLSearchParams(location.search);
 
@@ -104,7 +108,7 @@ const Q = new URLSearchParams(location.search);
 // fail: the Smallest failure tab's failed run.
 const ui = { source:readSource(), lib:Checks.readLibrary(), lang:Checks.readLanguage(),
   tab:TABS.some(t => t[0] === Q.get("tab")) ? Q.get("tab") : "coverage", run:Q.get("runKey") || "", step:+(Q.get("step") || 0),
-  view:null, cell:null, cmp:"", diffOnly:false, fail:"" };
+  view:null, cell:null, cmp:"", diffOnly:false, fail:"", component:"StormTrackingCmc", spaceLang:"" };
 // DATA: library -> {phase: "loading" | "done" | "error", run, runs, error, progress}. ci: whether CI on the PR is
 // still running, and how many of its workflows are not finished.
 const DATA = {};
@@ -132,8 +136,9 @@ function draw() {
   if (!token()) { $("view").innerHTML = ""; return; }
   if (!runs.length) { $("view").innerHTML = emptyHtml(); return; }
   $("view").innerHTML = ui.tab === "coverage" ? coverageHtml(runs)
-    : ui.tab === "timeline" ? (run => runPickerHtml(runs) + timelineHtml(run, true) + callHtml(run))(pickedRun(runs))
-    : ui.tab === "step" ? (run => runPickerHtml(runs) + stepHtml(run))(pickedRun(runs))
+    : ui.tab === "space" ? spaceHtml(runs)
+    : ui.tab === "timeline" ? (run => runPickerHtml(pickable(runs)) + timelineHtml(run, true) + callHtml(run))(pickedRun(pickable(runs)))
+    : ui.tab === "step" ? (run => runPickerHtml(pickable(runs)) + stepHtml(run))(pickedRun(pickable(runs)))
     : ui.tab === "compare" ? compareHtml(runs)
     : smallestHtml(runs);
   writeQuery();
@@ -213,6 +218,134 @@ function cellRunsHtml(cov) {
       + `<td>${list.length}</td><td>${escHtml(call ? `call ${call.id}: ${S.opText(call)}, ${S.resultText(call)}` : "—")}</td></tr>`;
   }
   return h + `</table>`;
+}
+
+// The runs the run picker lists: every random run, and a fixed test's run only once the Input space view opened it,
+// since each server has hundreds of fixed tests.
+const pickable = runs => runs.filter(r => r.mode !== "fixed" || r.key === ui.run);
+
+// ---------- Input space ----------
+// Each cache type's cells come from its saved transition map at the run's commit, and each run file says which cells
+// it hit. MAPS: component -> map, or {error}. HISTORY: library -> the recent CI runs, oldest first, or {error}.
+const COMPONENTS = ["StormTrackingCmc", "DefaultCmc", "LocalCmc", "SynchronizedLocalCmc", "NoCache"];
+const MAP_PATH = c => `mpl/test-server/tests/src/test/resources/transition-maps/${c}.json`;
+const MAPS = {}, HISTORY = {};
+
+function spaceHtml(runs) {
+  const d = DATA.MPL;
+  if (!d || d.phase !== "done") return `<div class="note"><i class="spin"></i>Reading the MPL runs…</div>`;
+  loadSpace();
+  const mplRuns = runs.filter(r => r.lib === "MPL");
+  const langs = [...new Set(mplRuns.map(r => r.lang))].sort();
+  const lang = langs.includes(ui.spaceLang) ? ui.spaceLang : langs[0];
+  ui.spaceLang = lang;
+  let h = `<div class="picker"><label>Cache type <select id="component">${COMPONENTS.map(c => `<option${c === ui.component ? " selected" : ""}>${c}</option>`).join("")}</select></label>`
+    + `<label>Server <select id="spaceLang">${langs.map(l => `<option${l === lang ? " selected" : ""}>${escHtml(l)}</option>`).join("")}</select></label></div>`;
+  const map = MAPS[ui.component];
+  if (!map) return h + `<div class="note"><i class="spin"></i>Reading the map of ${escHtml(ui.component)}'s cells…</div>`;
+  if (map.error) return h + `<div class="errors">Couldn't read the map of ${escHtml(ui.component)}'s cells: ${escHtml(map.error)}</div>`;
+  const hits = mplRuns.map(S.cellsOfRun);
+  const space = S.inputSpace(map, hits, lang);
+  const pct = n => space.total ? Math.floor(100 * n / space.total) + "%" : "–";
+  h += `<div class="note">Each row is what the model's state says about one key, and each column is one kind of call on it. `
+    + `In this run, the <b>fixed tests</b> passed ${space.fixedHit} of ${space.total} cells (${pct(space.fixedHit)}), and the `
+    + `<b>random runs</b> hit ${space.randomHit} (${pct(space.randomHit)}). Click a cell to open a run that hit it.</div>`;
+  h += historyHtml(map, lang);
+  h += `<table class="grid space"><thead><tr><th></th>${space.operations.map(o => `<th>${escHtml(o)}</th>`).join("")}</tr></thead><tbody>`;
+  for (const st of space.states) {
+    h += `<tr><th class="rule">${escHtml(st)}</th>`;
+    for (const op of space.operations) {
+      const c = space.cells.get(st + " | " + op);
+      const cell = S.inputCell(c);
+      const title = c ? [`${st} | ${op}`, `rule: ${c.cell.rules.map(r => r.text).join(" or ") || "none, the clock only moves"}`,
+        `${cell.text}, ${cell.sub}`, "calls:", ...c.cell.path.map(p => p.text), c.cell.call.text].join("\n") : "no list of calls reaches this cell";
+      h += Checks.cellHtml({ ...cell, title }, c && c.at ? `data-open="${escHtml(c.at.key)}" data-step="${c.at.step}"` : "");
+    }
+    h += `</tr>`;
+  }
+  return h + `</tbody></table>` + overlapHtml(hits, map, lang);
+}
+
+// Pairs of calls on one key that overlapped in a parallel run, by what the model's state said about the key first.
+function overlapHtml(hits, map, lang) {
+  const o = S.overlapSpace(hits, map.component, lang, map.states, map.operations);
+  let h = `<h3>Calls that overlapped</h3><div class="sub">Two calls on the same key that ran at the same time in a parallel run. `
+    + `${o.hit} of ${o.rows.length * o.pairs.length} combinations seen. Each cell counts the parallel runs that had that pair.</div>`
+    + `<div style="overflow-x:auto"><table class="grid space small"><thead><tr><th></th>${o.pairs.map(p => `<th>${escHtml(p)}</th>`).join("")}</tr></thead><tbody>`;
+  for (const row of o.rows) {
+    h += `<tr><th class="rule">${escHtml(row)}</th>`;
+    for (const p of o.pairs) {
+      const c = o.cells.get(row + " | " + p);
+      h += Checks.cellHtml(c ? { state:"pass", text:`${c.count} run${c.count === 1 ? "" : "s"}`, title:`${row} | ${p}` }
+        : { state:"zero", text:"not seen", title:`${row} | ${p}` }, c ? `data-open="${escHtml(c.at.key)}" data-step="${c.at.step}"` : "");
+    }
+    h += `</tr>`;
+  }
+  return h + `</tbody></table></div>`;
+}
+
+// The share of cells that random runs hit, across the recent CI runs, as a line.
+function historyHtml(map, lang) {
+  const runs = HISTORY.MPL;
+  if (!runs) return `<div class="note"><i class="spin"></i>Reading the recent CI runs for random-run coverage over time…</div>`;
+  if (runs.error) return `<div class="errors">Couldn't read the recent CI runs: ${escHtml(runs.error)}</div>`;
+  const points = S.coverageOverTime(map, runs, lang);
+  if (!points.length) return `<div class="note">No recent CI run has stateful run files.</div>`;
+  const W = 640, H = 120;
+  const x = i => 50 + (points.length === 1 ? W / 2 : i * W / (points.length - 1));
+  const y = p => H - 10 - (p.total ? p.hit / p.total : 0) * (H - 30);
+  let svg = `<svg class="tl" width="${W + 100}" height="${H + 20}"><text x="0" y="${y({ hit:1, total:1 }) + 4}">100%</text>`
+    + `<text x="12" y="${y({ hit:0, total:1 }) + 4}">0%</text>`
+    + `<polyline class="order" points="${points.map((p, i) => `${x(i)},${y(p)}`).join(" ")}"></polyline>`;
+  points.forEach((p, i) => {
+    const pct = p.total ? Math.floor(100 * p.hit / p.total) : 0;
+    svg += `<circle class="pt" cx="${x(i)}" cy="${y(p)}" r="4"><title>${escHtml(p.at.slice(0, 16).replace("T", " "))} UTC: the random runs so far hit ${p.hit} of ${p.total} cells</title></circle>`
+      + `<text x="${x(i) - 16}" y="${H + 14}">${escHtml(p.at.slice(5, 16).replace("T", " "))}</text><text x="${x(i) - 10}" y="${y(p) - 8}">${pct}%</text>`;
+  });
+  return `<div class="sub">Random-run coverage over the last ${Checks.plural(points.length, "CI run")} on ${escHtml(runs.branch)}, `
+    + `counting every cell that any run so far hit:</div>${svg}</svg>`;
+}
+
+// The maps and the recent runs, read once per PR box value.
+let spaceKey = null;
+function loadSpace() {
+  const run = DATA.MPL.run, key = ui.source;
+  if (spaceKey === key) return;
+  spaceKey = key;
+  const ref = run.repo === COMMONS ? run.headSha : "main";
+  for (const c of COMPONENTS) {
+    ghRaw(COMMONS, MAP_PATH(c), ref).then(JSON.parse).then(m => { MAPS[c] = m; }, e => { MAPS[c] = { error:e.message || String(e) }; })
+      .then(() => { if (spaceKey === key) draw(); });
+  }
+  loadHistory(run).then(h => { HISTORY.MPL = h; }, e => { HISTORY.MPL = { error:e.message || String(e) }; })
+    .then(() => { if (spaceKey === key) draw(); });
+}
+
+// The newest finished MPL test server runs on the run's branch, up to 10, with the cells that their run files hit.
+// A report artifact never changes, so each one's cells are cached by its id.
+async function loadHistory(run) {
+  const list = run.repo === COMMONS
+    ? (await ghJson(`repos/${COMMONS}/actions/workflows/mpl-test-server.yml/runs?branch=${encodeURIComponent(run.branch)}&status=completed&per_page=10`)).workflow_runs
+    : [];
+  const runs = list.length ? list.map(r => ({ id:r.id, at:r.created_at, url:r.html_url }))
+    : [{ id:run.databaseId, at:run.createdAt, url:run.url }];
+  const out = [];
+  for (const r of runs.reverse()) {
+    const arts = await reportArtifacts(run.repo, r.id, "mpl");
+    const parts = await Promise.all(arts.map(art => cachedArtifact(run.repo, art, () => {}, async (zip, entries) => {
+      const hits = [];
+      for (const e of entries) {
+        const m = e.name.match(S.RUN_FILE);
+        const parsed = m && S.parseRun(JSON.parse(await zipText(zip, e)), m[2], "MPL");
+        if (parsed) hits.push(S.cellsOfRun(parsed));
+      }
+      return hits;
+    }, "statefulcells1")));
+    const hits = parts.flat();
+    if (hits.length) out.push({ at:r.at, url:r.url, hits });
+  }
+  out.branch = run.branch;
+  return out;
 }
 
 // ---------- Timeline ----------
@@ -474,6 +607,8 @@ document.addEventListener("change", e => {
   if (e.target.id === "cmp") { ui.cmp = e.target.value; draw(); }
   if (e.target.id === "fail") { ui.fail = e.target.value; ui.run = ""; draw(); }
   if (e.target.id === "diffOnly") { ui.diffOnly = e.target.checked; draw(); }
+  if (e.target.id === "component") { ui.component = e.target.value; draw(); }
+  if (e.target.id === "spaceLang") { ui.spaceLang = e.target.value; draw(); }
 });
 document.addEventListener("input", e => { if (e.target.id === "slider") { ui.step = +e.target.value; draw(); $("slider") && $("slider").focus(); } });
 // Arrow keys step through the order on the Timeline, Step through and Smallest failure tabs.
