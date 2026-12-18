@@ -26,7 +26,7 @@ function promptOf(task, facts, steps, skills) {
     if (Array.isArray(value)) { if (value.length) lines.push(`${name}:`, ...value.map(v => `- ${v}`)); }
     else if (value !== undefined && value !== null && value !== "") lines.push(`${name}: ${value}`);
   }
-  lines.push("", ...steps.map((s, i) => `${i + 1}. ${s}`), "", ...(skills.length ? [skillLine(skills)] : []), LAST);
+  lines.push("", ...steps.map((s, i) => steps.length === 1 ? s : `${i + 1}. ${s}`), ...(skills.length ? [skillLine(skills)] : []), LAST);
   return lines.join("\n").replace(TOKEN, "[token removed]");
 }
 

@@ -163,7 +163,12 @@ async function read(text, progress = () => {}) {
         const sha = tests.run.repo === C.COMMONS_REPO ? tests.run.headSha : "main";
         const changed = files.filter(f => f.repo === C.COMMONS_REPO).map(f => f.path);
         inputs.sources.push(...await sourcesOf(product, sha, new Set(tests.results.cases.map(c => c.c)), changed));
-        inputs.coverage[lib] = { rows: await coverageOf(product, tests.run).catch(() => []) };
+        // A language's own CI runs the test server too, and only there does its server write per-test coverage,
+        // so each language PR's run adds its rows.
+        const runs = [tests.run, ...(await Promise.all(raw.filter(p => p.repo !== tests.run.repo && C.IMPLEMENTATIONS.some(i => i.repo === p.repo && i.lib === lib))
+          .map(p => resolveRun(product, `${p.repo}#${p.n}`).catch(() => null)))).filter(Boolean)];
+        const rows = (await Promise.all(runs.map(r => coverageOf(product, r).catch(() => [])))).flat();
+        inputs.coverage[lib] = { rows };
       }
       inputs.runs[lib] = run;
     }

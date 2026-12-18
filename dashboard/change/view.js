@@ -36,7 +36,7 @@ function foldedList(items, cap = 8) {
   const bad = items.filter(i => ["bad", "warn", "ci"].includes(i.state)), rest = items.filter(i => !bad.includes(i));
   const shown = bad.slice(0, cap), hidden = [...bad.slice(cap), ...rest];
   return `<ul class="its">${shown.map(itemHtml).join("")}</ul>`
-    + (hidden.length ? `<details class="more"><summary>${hidden.length} more${bad.length > cap ? "" : `, ${hidden.every(i => i.state === "ok") ? "all fine" : "nothing wrong"}`}</summary><ul class="its">${hidden.map(itemHtml).join("")}</ul></details>` : "");
+    + (hidden.length ? `<details class="more"><summary>${!shown.length ? `✓ ${hidden.length}, ${hidden.every(i => i.state === "ok") ? "all fine" : "nothing wrong"}` : `${hidden.length} more${bad.length > cap ? "" : ", nothing wrong"}`}</summary><ul class="its">${hidden.map(itemHtml).join("")}</ul></details>` : "");
 }
 
 // One problem line: its words, what it opens, and Ask Kiro.
@@ -55,12 +55,17 @@ function changeHtml(links, problems, { grid = "", merge = false } = {}) {
   }
   h += notesHtml(links);
   h += fold(`${links.prs.length} PRs in this change`, prsHtml(links, merge), "prs");
-  h += fold(`Files: ${links.files.length} in ${new Set(links.files.map(f => f.repo)).size} repositories`, filesHtml(links), "files");
+  h += fold(filesSummary(links), filesHtml(links), "files");
   const rules = links.rules.filter(r => r.touched), tests = links.tests.filter(t => t.added);
   h += fold(`Rules and tests: ${rules.length} rules, ${tests.length} tests it adds or edits`, rulesAndTestsHtml(links, problems), "rules");
   if (grid) h += fold("Checks, by language", grid, "grid");
   return h + `</section>`;
 }
+// The files fold's line, which says whether the change edits spec text.
+const filesSummary = links => {
+  const specs = links.files.filter(f => f.kind === "spec").length;
+  return `Files: ${links.files.length} in ${new Set(links.files.map(f => f.repo)).size} repositories · ${specs ? `${specs} spec ${specs === 1 ? "file" : "files"}` : "no spec text changed"}`;
+};
 const fold = (summary, body, id) => `<details class="cfold" data-fold="${id}"><summary>${esc(summary)}</summary>${body}</details>`;
 // What hasn't been read yet, or can't be: a run still going, or one there is none of.
 function notesHtml(links) {
@@ -84,7 +89,8 @@ function filesHtml(links) {
     h += `<details class="ftree" open><summary>${esc(p.name)} <small>${fs.length} files</small></summary>`;
     for (const [d, list] of [...dirs].sort()) h += `<div class="fdir">${esc(d)}/</div><ul class="its">${list.map(f =>
       `<li class="it info"><a class="code-link" data-code="${esc(f.path)}" data-repo="${esc(f.repo)}" data-sha="${esc(f.sha)}" data-line="${(f.lines || [])[0] || 1}" data-marks="${esc((f.lines || []).join(","))}">${esc(f.path.split("/").pop())}</a>`
-      + ` <small>${esc(f.status === "added" ? "new" : `${(f.lines || []).length} lines changed`)} · ${esc(f.kind)}</small> <a class="small"${thingAttr({ kind: "code", id: f.id })}>problems and tests</a></li>`).join("")}</ul>`;
+      + ` <small>${esc(f.status === "added" ? "new" : `${(f.lines || []).length} lines changed`)} · ${esc(f.kind)}</small> <a class="small"${thingAttr({ kind: "code", id: f.id })}>the file's problems</a>`
+      + ((f.lines || []).length ? ` · <a class="small"${thingAttr({ kind: "code", id: L.lineId(f.repo, f.path, f.lines[0]) })}>line ${f.lines[0]}: its tests and rule</a>` : "") + `</li>`).join("")}</ul>`;
     h += `</details>`;
   }
   return h;
@@ -106,7 +112,9 @@ function rulesAndTestsHtml(links, problems) {
 function thingHtml(v, { back = false } = {}) {
   if (!v) return `<div class="thing"><p class="dim">Nothing to show.</p></div>`;
   let h = `<div class="thing">${back ? `<a class="back" data-back="">← Back</a>` : ""}<div class="tkind">${esc(v.name)}</div><h2>${words(v.title)}</h2>${askButton(`${v.kind}|${v.id}`)}`;
-  if (v.lines.length) h += `<div class="pgroup"><h3>Problems <small>${v.lines.length}</small></h3><ul class="pbs">${v.lines.map(lineHtml).join("")}</ul></div>`;
+  // A problem of the thing itself doesn't repeat the quote that the title already shows.
+  const own = x => x.thing.kind === v.kind && x.thing.id === v.id ? { ...x, text: x.text.replace(/ (for|runs|checks) “[^”]*”$/, (m, w) => w === "for" ? "" : ` ${w} it`) } : x;
+  if (v.lines.length) h += `<div class="pgroup"><h3>Problems <small>${v.lines.length}</small></h3><ul class="pbs">${v.lines.map(x => lineHtml(own(x))).join("")}</ul></div>`;
   else h += `<p class="ok">✓ No problems.</p>`;
   for (const s of v.sections) {
     if (!s.items.length) continue;
@@ -163,7 +171,7 @@ function toast(text) {
   setTimeout(() => el.remove(), 3000);
 }
 
-const api = { changeHtml, thingHtml, filesHtml, itemHtml, foldedList, attach, askOf };
+const api = { filesSummary, changeHtml, thingHtml, filesHtml, itemHtml, foldedList, attach, askOf };
 if (node) module.exports = api;
 else window.ChangeView = api;
 })();

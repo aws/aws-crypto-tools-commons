@@ -276,7 +276,7 @@ test("Ask Kiro's prompt names the problem, its PRs and folders, the steps, and t
   assert.match(a.prompt, /^Fix this problem with the change #101\./);
   assert.match(a.prompt, /Problem: MultiKeyringTest: .* fails in java/);
   assert.match(a.prompt, /\/w\/commons/);
-  assert.match(a.prompt, /1\. Read the failure/);
+  assert.match(a.prompt, /\n1\. Read the failure/);
   assert.match(a.prompt, /If you have the test-server-tests skill, use it\./);
   assert.ok(a.prompt.endsWith(A.LAST));
   const t = A.askFor({ kind: "rule", id: ruleOf(links, Q1).id }, links, ps);

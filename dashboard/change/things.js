@@ -46,7 +46,10 @@ function testItem(t, links) {
   const rs = Object.values(t.results), fail = rs.some(r => r.state === "fail"), bug = rs.some(r => r.state === "bug");
   const run = links.runs[t.lib] || {};
   const words = t.kind === "local" ? `${t.langs ? t.langs.join(", ") : ""} test` : run.state === "ci" ? "CI running" : summaryOf(t);
-  return { text: `${P.testName(t)}`, sub: words, state: fail ? "bad" : bug ? "warn" : run.state === "ci" ? "ci" : rs.some(r => r.state === "pass") || t.kind === "local" ? "ok" : "none",
+  // A test the change adds that cites no rule can't say what it checks.
+  const noRule = t.added && !t.rules.length;
+  return { text: `${P.testName(t)}`, sub: noRule ? `cites no rule · ${words}` : words,
+    state: fail ? "bad" : bug || noRule ? "warn" : run.state === "ci" ? "ci" : rs.some(r => r.state === "pass") || t.kind === "local" ? "ok" : "none",
     open: { kind: "test", id: t.id } };
 }
 // "passes in rust; not supported in go, java" for a test.
@@ -122,6 +125,22 @@ const KINDS = [
     title: r => `${r.level ? r.level + " rule" : "Rule"} in ${r.spec}#${r.section}: ${quote(r)}`,
     owns: (p, r) => p.thing.kind === "rule" && p.thing.id === r.id,
     relations: [
+      // Each language at a glance: its code, and whether a test runs the rule in it. Missing pieces come first.
+      { id: "langs", name: "In each language", items: (r, links) => {
+        const c = L.get(links, "component", r.component) || { codebases: [] };
+        const tests = r.tests.map(id => L.get(links, "test", id)).filter(Boolean);
+        return [...new Set([...c.codebases, ...Object.keys(r.code)])].map(k => L.get(links, "codebase", k)).filter(Boolean).flatMap(cb => cb.langs.map(l => {
+          const has = !!r.code[cb.key] || !!r.exceptions[cb.key], inReport = r.inReport.includes(cb.key);
+          const ran = tests.filter(t => t.kind === "local" ? (t.langs || []).includes(l) : ["pass", "fail", "bug"].includes((t.results[l] || {}).state));
+          const failed = ran.filter(t => t.kind !== "local" && (t.results[l] || {}).state === "fail");
+          const run = links.runs[cb.lib] || {};
+          const testWords = failed.length ? `${plural(failed.length, "test")} fail` : ran.length ? `${plural(ran.length, "test")} run it`
+            : run.state === "ci" ? "CI running" : "no test runs it";
+          const words = r.exceptions[cb.key] ? "an exception" : !inReport ? "its report reads another version of the spec" : `${has ? "code" : "no code"} · ${testWords}`;
+          const state = r.exceptions[cb.key] || !inReport ? "none" : !has || failed.length ? "bad" : !ran.length ? (run.state === "ci" ? "ci" : "bad") : "ok";
+          return { text: `${l}: ${words}`, state, open: { kind: "library", id: L.libraryId(cb.lib, l) } };
+        }));
+      } },
       { id: "code", name: "Code in each language", items: (r, links) => {
         const c = L.get(links, "component", r.component) || { codebases: [] };
         return [...new Set([...c.codebases, ...Object.keys(r.code)])].map(k => L.get(links, "codebase", k)).filter(Boolean).map(cb => {
