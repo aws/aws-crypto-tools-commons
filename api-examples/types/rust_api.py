@@ -9,6 +9,8 @@ repo's scripts/smithy-conformance/rust_surface.py. The APIs are:
     SharedKeyring. Its options are the setters of the builder that its builder() returns, or else the
     parameters of its constructors.
   - the ESDK client, and its encrypt and decrypt calls. Their options are the setters of their builders.
+  - each of our types that an option above takes, and each type that one of those takes, and so on, like
+    EncryptionContext and AlgorithmSuiteId. Its options are the ways to build it (structure_options).
 
 compile_rust_types.py reads rust-api.json. So a new keyring or setter shows on the page after these two
 scripts run again.
@@ -304,6 +306,98 @@ def esdk_apis(short, full, spans):
     return apis
 
 
+STRUCTURES = "Structures"
+# The traits a customer implements to plug in their own component.
+IMPLEMENTED = {"Keyring", "Cmm", "Cmc", "KeyStore", "BranchKeyIdSupplier"}
+
+
+def names_in(text):
+    return set(re.findall(r"[A-Z]\w*", text or ""))
+
+
+def structure_options(path, t, f, types, full_types, spans):
+    """The ways to build a structure, like EncryptionContext, as options: its builder's setters, or else its
+    constructors that take a value, its From conversions, its tuple variants, and the &mut self methods that
+    add to it, called on its new()."""
+    name = t["name"]
+    builder = builder_path(t)
+    if builder in types:
+        return add_spans(options_of(types[builder]["methods"], full_types[builder]["methods"]),
+                         types[builder]["name"], spans), f"{path}::builder()", f"{name}::builder()"
+    full = {m["name"]: m for m in f["methods"]}
+    out = []
+    for m in t["methods"]:
+        builds = m["output"] in ("Self", name) or re.fullmatch(r"Result<Self, \w+>", m["output"] or "")
+        if m["receiver"] is None and m["inputs"] and builds:
+            out.append({"name": m["name"], "setter": None, "set": None, "ctor": m["name"],
+                        "takes": ", ".join(ty for _, ty in m["inputs"]),
+                        "takes_code": ", ".join(ty for _, ty in full[m["name"]]["inputs"]),
+                        "params": len(m["inputs"]), "doc": first_line(m["docs"])})
+    # From<HashMap<String, String>> and the like, but not the conversions between a type and its references.
+    froms = [tr[len("From<"):-1] for tr in t["traits"] if tr.startswith("From<")]
+    froms = [x for x in froms if names_in(x) - {"K", "V", "N"} != {name} and not x.startswith(("&" + name, name))]
+    if froms:
+        out.append({"name": "from", "setter": None, "set": None, "ctor": "from", "takes": " | ".join(froms),
+                    "takes_code": froms[0], "params": 1, "doc": "", "overloads": froms})
+    for v in t.get("variants", []):
+        if v["payload"] and len(v["payload"]) == 1:
+            out.append({"name": v["name"], "setter": None, "set": None, "ctor": v["name"], "takes": v["payload"][0],
+                        "takes_code": v["payload"][0], "params": 1, "doc": ""})
+    new = any(m["name"] == "new" and m["receiver"] is None and not m["inputs"] for m in t["methods"])
+    if new:
+        for m in t["methods"]:
+            if m["receiver"] == "&mut self" and m["inputs"] and not m["name"].startswith(("remove", "clear")):
+                out.append({"name": m["name"], "setter": m["name"], "set": None, "ctor": None,
+                            "takes": ", ".join(ty for _, ty in m["inputs"]),
+                            "takes_code": ", ".join(ty for _, ty in full[m["name"]]["inputs"]),
+                            "params": len(m["inputs"]), "doc": first_line(m["docs"]), "start": f"{path}::new()"})
+    return add_spans(out, name, spans), path, name
+
+
+def structure_apis(apis, handles, surfaces_by_crate, spans_by_crate):
+    """Every public type of ours that an option takes, and every type that one of those takes, and so on.
+
+    A customer builds each of them to pass to a keyring, a CMM or the client, like an EncryptionContext for
+    encrypt, so each is an API in the Structures group with the ways to build it as its options. A type with
+    no way to build it, like a trait object or an error, is left out.
+    """
+    seen = {a["type"] for a in apis} | set(handles)
+    seen |= {p.split("::")[-1] for h in handles.values() for p in h["members"]}
+    queue = {n for a in apis for o in a["options"] for n in names_in(f"{o['takes']} {o.get('set_takes', '')}")}
+    # A customer's own keyring, CMM, cache, key store or branch key ID supplier takes and returns these too,
+    # like OnEncryptInput.
+    for short, _ in surfaces_by_crate.values():
+        for trait in short["traits"].values():
+            if trait["name"] in IMPLEMENTED:
+                queue |= {n for m in trait["methods"] for n in names_in(f"{' '.join(t for _, t in m['inputs'])} {m['output']}")}
+    queue = sorted(queue)
+    out = []
+    while queue:
+        name = queue.pop(0)
+        if name in seen or name.endswith(("Builder", "Error")):
+            continue
+        seen.add(name)
+        for crate, (short, full) in surfaces_by_crate.items():
+            path = type_named(short["types"], name)
+            if path is None:
+                continue
+            t = short["types"][path]
+            options, start, shown = structure_options(path, t, full["types"][path], short["types"],
+                                                      full["types"], spans_by_crate[crate])
+            # An enum's variants that hold nothing, like AesWrappingAlg's, are its values.
+            values = [v["name"] for v in t.get("variants", []) if not v["payload"]]
+            if options or values:
+                out.append({"lib": crate, "id": api_id(name), "type": name, "group": STRUCTURES,
+                            "name": display_name(name), "path": path, "start": start, "strip": path, "shown": shown,
+                            "options": options, "values": values, "span": spans_by_crate[crate].get((name, None))})
+            # The types it takes and gives back, like the EncryptionMaterials of an OnEncryptInput.
+            for m in t["methods"]:
+                queue += sorted(names_in(f"{' '.join(ty for _, ty in m['inputs'])} {m['output']}") - seen)
+            queue += sorted(n for o in options for n in names_in(o["takes"]) if n not in seen)
+            break
+    return out
+
+
 def docs_of(crate, doc, short, commit):
     """Each public type's and trait's doc, and a link to where it is defined, for the page's side pane."""
     out = {}
@@ -331,16 +425,19 @@ def main():
     commit = subprocess.run(["git", "-C", rust_repo, "rev-parse", "HEAD"], capture_output=True, text=True,
                             check=True).stdout.strip()
     rs = load_rust_surface(rust_repo)
-    apis, handles, docs, ours = [], {}, {}, {}
+    apis, handles, docs, ours, read, all_spans = [], {}, {}, {}, {}, {}
     for crate in CRATES:
         doc = rustdoc(rust_repo, crate)
         short, full = surfaces(rs, doc, ours)
         spans = method_spans(doc, crate)
+        read[crate], all_spans[crate] = (short, full), spans
         apis += component_apis(crate, short, full, handles, spans) if crate == "mpl" else esdk_apis(short, full, spans)
         for name, found in docs_of(crate, doc, short, commit).items():
             docs.setdefault(name, []).extend(found)
+    apis += structure_apis(apis, handles, read, all_spans)
     # Keep the docs of the types that an option takes, and of each handle and its components.
     named = set(handles) | {p.split("::")[-1] for h in handles.values() for p in h["members"]}
+    named |= {a["type"] for a in apis if a["group"] == STRUCTURES}
     for o in (o for a in apis for o in a["options"]):
         named |= set(re.findall(r"[A-Z]\w*", f"{o['takes']} {o.get('set_takes', '')}"))
     docs = {name: found for name, found in sorted(docs.items()) if name in named}

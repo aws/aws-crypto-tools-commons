@@ -103,8 +103,9 @@ def apis_of(surface):
                     "name": api["name"], "start": f"{api['type']}.{start}" if start else api["type"],
                     # The page puts each option's code after this, so a structure's setter code starts
                     # with its factory, like .empty().with(k, v).
-                    "shown": f"{simple}.builder()" if start == "builder()" else simple, "options": options})
-    return [a for a in out if a["options"]]
+                    "shown": f"{simple}.builder()" if start == "builder()" else simple, "options": options,
+                    "values": api.get("values", [])})
+    return [a for a in out if a["options"] or a["values"]]
 
 
 def main():

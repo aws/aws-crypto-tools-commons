@@ -84,7 +84,59 @@ def names(shapes, config):
                 add(lib, api_id(name[len("Create"):]), input_sid, [])
             else:
                 add(lib, api_id(rust or name), input_sid, [name])
+    add_structures(shapes, out)
     return out
+
+
+def add_structures(shapes, out):
+    """Adds each structure and enum that an API's input takes, and each one that those take, and so on.
+
+    A customer builds them to pass to a keyring, a CMM or the client, like an AlgorithmSuiteId or the
+    EncryptedDataKey of a custom keyring, so the types page shows them in the Structures group. A structure's
+    members are its options, and an enum's names are its values. A shape that is already an API is left alone.
+    """
+    shapes_in = {e["shape"] for apis in out.values() for e in apis.values()}
+    queue = {m.get("target") for sid in shapes_in for m in shapes.get(sid, {}).get("members", {}).values()} - {None}
+    # A customer's own keyring, CMM, cache, key store or branch key ID supplier takes and returns these too,
+    # like OnEncryptInput: the inputs and outputs of each resource's operations.
+    for sid, s in shapes.items():
+        if s["type"] == "resource" and LIBRARIES.get(sid.split("#")[0]):
+            for op in s.get("operations", []):
+                found = shapes.get(op["target"], {})
+                queue |= {found[k].get("target") for k in ("input", "output") if k in found} - {None}
+    queue = sorted(queue)
+    seen = set(shapes_in)
+    while queue:
+        sid = queue.pop(0)
+        if sid is None or sid in seen:
+            continue
+        seen.add(sid)
+        lib, shape = LIBRARIES.get(sid.split("#")[0]), shapes.get(sid)
+        if lib is None or shape is None:
+            continue
+        if shape["type"] in ("list", "set"):
+            queue.append(shape.get("member", {}).get("target"))
+        elif shape["type"] == "map":
+            queue.append(shape.get("value", {}).get("target"))
+        elif shape["type"] == "string" and "smithy.api#enum" in shape.get("traits", {}):
+            # An IDL 1.0 enum: a string with an @enum trait.
+            api = api_id(sid.split("#")[1])
+            if api not in out[lib]:
+                out[lib][api] = {"shape": sid, "members": [], "operations": [], "aliases": {}, "group": "Structures",
+                                 "values": [e.get("name", e["value"]) for e in shape["traits"]["smithy.api#enum"]]}
+        elif shape["type"] in ("structure", "union", "enum") and not shape.get("traits", {}).get("smithy.api#error"):
+            api = api_id(sid.split("#")[1])
+            # A reference is a handle to a component, like KeyringReference, and a structure with no members is
+            # a marker, like the None of a DerivationAlgorithm. Neither is something a customer fills in.
+            if api in out[lib] or "aws.polymorph#reference" in shape.get("traits", {}) or not shape.get("members"):
+                continue
+            members = list(shape.get("members", {}))
+            entry = {"shape": sid, "members": [] if shape["type"] == "enum" else members, "operations": [],
+                     "aliases": {}, "group": "Structures"}
+            if shape["type"] == "enum":
+                entry["values"] = members
+            out[lib][api] = entry
+            queue += sorted(m["target"] for m in shape.get("members", {}).values() if m.get("target") and shape["type"] != "enum")
 
 
 def smithy_cli(cfg):
