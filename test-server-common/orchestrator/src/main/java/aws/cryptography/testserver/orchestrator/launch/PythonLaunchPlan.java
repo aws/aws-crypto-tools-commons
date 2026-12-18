@@ -8,6 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -26,14 +27,14 @@ import java.util.Optional;
  *   <li><b>Environment.</b> Create a venv in this
  *       plan's work directory (skipped when its python already exists),
  *       upgrade pip, then a single editable install of the resolved library,
- *       the Material Providers Library (the pinned version range), cbor2 (the
+ *       the entry's {@code pipRequirements} (for example the Material
+ *       Providers Library that the ESDK's Python server imports), cbor2 (the
  *       wire-protocol codec the server package declares), and the server
  *       package. When the resolved library is a smithy-dafny
  *       {@code runtimes/python} directory ({@link DafnyProject}), the plan
  *       first initializes the clone's Dafny submodules and runs
- *       {@code make transpile_python CORES=4} in its project directory, and
- *       installs the library without the pinned Material Providers Library:
- *       its {@code pyproject.toml} path dependencies install the sibling
+ *       {@code make transpile_python CORES=4} in its project directory; the
+ *       library's {@code pyproject.toml} path dependencies install the sibling
  *       Dafny runtimes from the same clone. Any failing step is a {@code BUILD} launch failure naming the
  *       step and carrying the tool output.</li>
  *   <li><b>Launch.</b> {@code <venv python> -m
@@ -47,12 +48,6 @@ import java.util.Optional;
  * the end-to-end launch is exercised by the orchestrated run.
  */
 public final class PythonLaunchPlan implements Launcher {
-
-    /**
-     * The Material Providers Library requirement, exactly as the Makefile's
-     * {@code setup-python} pins it.
-     */
-    static final String MPL_REQUIREMENT = "aws-cryptographic-material-providers>=1.7.4,<=1.11.2";
 
     /**
      * The wire-protocol codec, mirroring the server package's declared
@@ -165,12 +160,9 @@ public final class PythonLaunchPlan implements Launcher {
                     }
                     runSetupStep(language, "make transpile_python", transpileCommand(), dafnyProject.get());
                 }
-                runSetupStep(language, "pip install library + cbor2 + server",
-                    dafnyPipInstallCommand(venvDir, libraryDir, serverDir));
-            } else {
-                runSetupStep(language, "pip install library + MPL + cbor2 + server",
-                    pipInstallCommand(venvDir, libraryDir, serverDir));
             }
+            runSetupStep(language, "pip install library + pipRequirements + cbor2 + server",
+                pipInstallCommand(venvDir, libraryDir, pipRequirements(entry), serverDir));
             stamp.write(language, commits, dirty);
         }
 
@@ -236,34 +228,28 @@ public final class PythonLaunchPlan implements Launcher {
         return List.of(venvPip(venvDir).toString(), "install", "--quiet", "--upgrade", "pip");
     }
 
+    /** The entry's {@code pipRequirements}; none when the entry omits them. */
+    static List<String> pipRequirements(ConfigurationEntry entry) {
+        return entry.pipRequirements() == null ? List.of() : entry.pipRequirements();
+    }
+
     /**
      * The single editable install, in the Makefile's order with the resolved
      * library substituted for the {@code .deps} clone: {@code pip install
-     * --quiet -e <library> <MPL> <cbor2> -e <server>}.
+     * --quiet -e <library> <pipRequirements...> <cbor2> -e <server>}.
      */
-    static List<String> pipInstallCommand(Path venvDir, Path libraryDir, Path serverDir) {
-        return List.of(venvPip(venvDir).toString(), "install", "--quiet",
-            "-e", libraryDir.toString(),
-            MPL_REQUIREMENT,
-            CBOR2_REQUIREMENT,
-            "-e", serverDir.toString());
+    static List<String> pipInstallCommand(Path venvDir, Path libraryDir,
+            List<String> pipRequirements, Path serverDir) {
+        List<String> command = new ArrayList<>(List.of(venvPip(venvDir).toString(),
+            "install", "--quiet", "-e", libraryDir.toString()));
+        command.addAll(pipRequirements);
+        command.addAll(List.of(CBOR2_REQUIREMENT, "-e", serverDir.toString()));
+        return List.copyOf(command);
     }
 
     /** {@code make transpile_python CORES=4} (the smithy-dafny project directory). */
     static List<String> transpileCommand() {
         return List.of("make", "transpile_python", "CORES=4");
-    }
-
-    /**
-     * {@code pip install --quiet -e <library> <cbor2> -e <server>}: a
-     * smithy-dafny runtime brings its sibling runtimes as path dependencies,
-     * so the pinned Material Providers Library is omitted.
-     */
-    static List<String> dafnyPipInstallCommand(Path venvDir, Path libraryDir, Path serverDir) {
-        return List.of(venvPip(venvDir).toString(), "install", "--quiet",
-            "-e", libraryDir.toString(),
-            CBOR2_REQUIREMENT,
-            "-e", serverDir.toString());
     }
 
     /**

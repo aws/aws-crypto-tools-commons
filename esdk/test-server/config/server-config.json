@@ -24,6 +24,7 @@
       "majorVersion": 4,
       "port": 8092,
       "configPath": "test-server",
+      "pipRequirements": ["aws-cryptographic-material-providers>=1.7.4,<=1.11.2"],
       "libraryRepository": {
         "name": "aws-encryption-sdk-python",
         "url": "https://github.com/aws/aws-encryption-sdk-python",
