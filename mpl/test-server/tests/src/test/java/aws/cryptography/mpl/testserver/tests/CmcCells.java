@@ -255,6 +255,16 @@ final class CmcCells {
                 && c.expect().stream().anyMatch(r -> r.startsWith("hit") || r.startsWith("storm-hit")));
         }
 
+        /**
+         * Whether the cell is a get of a key with no entry it can return, after the fetch that put the key in flight
+         * outlived the in-flight TTL, with room for one more fetch. The get must become the next fetcher.
+         */
+        boolean getsAfterAbandonedFetch() {
+            return operation.equals("get")
+                && (state.startsWith(NO_ENTRY) || state.startsWith("expired entry") || state.startsWith("evicted entry"))
+                && state.contains("in-flight TTL passed, fan-out has room");
+        }
+
         /** The cell in words, for the test's name. */
         @Override
         public String toString() {

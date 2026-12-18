@@ -54,6 +54,8 @@ import org.junit.jupiter.api.parallel.Isolated;
  * under the known bug {@value CmcStatefulTest#CUSTOM_CLOCK_BUG}.
  * A cell where some get must hit fails on a server whose clock makes every entry expired,
  * under the known bug {@value CmcStatefulTest#NET_CLOCK_BUG}.
+ * A get after an abandoned fetch fails on a server that fails it at once,
+ * under the known bug {@value StormTrackingCmcWaitTest#ABANDONED_FETCH_BUG}.
  * A server keeps one time for all tests, so this class runs alone.
  */
 @KeyringFeature({"cmc-types", "cmc-operations"})
@@ -307,6 +309,9 @@ public class CmcTransitionTest {
                 followsTheTestClock(mpl, clock);
                 run(mpl, clock, cell, false);
             });
+        } else if (cell.cell().getsAfterAbandonedFetch()) {
+            KnownBugGate.gateDeclared(StormTrackingCmcWaitTest.ABANDONED_FETCH_BUG, server,
+                () -> run(mpl, clock, cell, !realClock));
         } else {
             run(mpl, clock, cell, !realClock);
         }
