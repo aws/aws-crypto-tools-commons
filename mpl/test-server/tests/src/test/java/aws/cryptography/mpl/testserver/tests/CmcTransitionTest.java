@@ -67,6 +67,9 @@ public class CmcTransitionTest {
     /** How long the test waits, in real time, for a get that blocks to reach the server before it moves the clock. */
     static final Duration BEFORE_CLOCK_STEP = Duration.ofMillis(500);
 
+    /** How long a call that the spec says returns at once may take, in real time. Shorter than any grace interval. */
+    static final Duration RETURNS_AT_ONCE = Duration.ofMillis(800);
+
     /** One cell of one cache type, and its place in that cache type's map, which names its run file. */
     record CellCase(Kind kind, int index, Cell cell) {
         @Override
@@ -413,6 +416,12 @@ public class CmcTransitionTest {
             throw new IllegalStateException(e);
         }
         long endNanos = System.nanoTime(), endMillis = System.currentTimeMillis();
+        // In its state, the spec says this call returns at once. One that waits has blocked, even if it then returns
+        // what the spec says, as a server whose MPL reads the real clock does when real time passes.
+        if (!call.blocks() && Duration.ofNanos(endNanos - times[2]).compareTo(RETURNS_AT_ONCE) > 0) {
+            throw new AssertionError(call.text() + " blocked for " + Duration.ofNanos(endNanos - times[2]).toMillis()
+                + " ms, but in its state the spec says it returns at once");
+        }
         return new Event<>(0, index, op, reply, error, times[2], endNanos, times[1], endMillis, times[0], clock.millis());
     }
 
