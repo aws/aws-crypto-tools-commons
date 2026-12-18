@@ -1,0 +1,52 @@
+{
+  "_comment": [
+    "S3EC TestServer commons server-config.json: product + one Configuration_Entry",
+    "per Language_Server. The Java server lives in amazon-s3-encryption-client-java",
+    "under test-server/server/; the other S3EC Language_Servers live in",
+    "amazon-s3-encryption-client-python under test-server/<lang>-v<major>-server/.",
+    "Each entry's libraryRepository names the repository of the S3EC library",
+    "that server wraps. configPath names the directory, in the server's repository,",
+    "that holds the server's server-config.json, feature-config.json, and",
+    "bug-config.json. The feature catalog is in feature-set.json and the known-bug",
+    "ledger in bug-list.json."
+  ],
+  "product": "s3ec",
+  "entries": [
+    {
+      "language": "java",
+      "majorVersion": 4,
+      "port": 8088,
+      "configPath": "test-server",
+      "libraryRepository": {
+        "name": "amazon-s3-encryption-client-java",
+        "url": "https://github.com/aws/amazon-s3-encryption-client-java",
+        "branch": "main",
+        "path": "."
+      },
+      "serverLocation": {
+        "repository": "amazon-s3-encryption-client-java",
+        "url": "https://github.com/aws/amazon-s3-encryption-client-java",
+        "ref": "main",
+        "path": "test-server/server"
+      }
+    },
+    {
+      "language": "python",
+      "majorVersion": 4,
+      "port": 8081,
+      "configPath": "test-server/python-v4-server",
+      "libraryRepository": {
+        "name": "amazon-s3-encryption-client-python",
+        "url": "https://github.com/aws/amazon-s3-encryption-client-python",
+        "branch": "main",
+        "path": "."
+      },
+      "serverLocation": {
+        "repository": "amazon-s3-encryption-client-python",
+        "url": "https://github.com/aws/amazon-s3-encryption-client-python",
+        "ref": "main",
+        "path": "test-server/python-v4-server"
+      }
+    }
+  ]
+}

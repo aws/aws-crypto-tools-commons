@@ -1,0 +1,13 @@
+{
+    "version": "1.0",
+    "plugins": {
+        "java-codegen": {
+            "service": "software.amazon.encryption.s3#S3ECTestServer",
+            "namespace": "software.amazon.encryption.s3",
+            "protocol": "aws.protocols#restJson1",
+            "modes": [
+                "client"
+            ]
+        }
+    }
+}
