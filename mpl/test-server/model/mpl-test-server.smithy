@@ -54,6 +54,7 @@ service MPLTestServer {
         OnDecrypt
         GetEncryptionMaterials
         DecryptMaterials
+        GetProcessCpuTime
     ]
     errors: [
         GenericServerError
@@ -189,6 +190,14 @@ operation DecryptMaterials {
     input: DecryptMaterialsRequest
     output: DecryptMaterialsResponse
     errors: [GenericServerError, MPLClientError]
+}
+
+/// Return the CPU time that the server process has used, so a test can tell
+/// a call that waits from one that spins. Not an MPL operation.
+operation GetProcessCpuTime {
+    input: GetProcessCpuTimeRequest
+    output: GetProcessCpuTimeResponse
+    errors: [GenericServerError]
 }
 
 // ===========================================================================
@@ -531,6 +540,20 @@ structure UpdateUsageMetadataRequest {
 
 @output
 structure UpdateUsageMetadataResponse {}
+
+// ===========================================================================
+// GetProcessCpuTime shapes
+// ===========================================================================
+
+@input
+structure GetProcessCpuTimeRequest {}
+
+@output
+structure GetProcessCpuTimeResponse {
+    /// User plus system CPU time of the server process, in milliseconds.
+    @required
+    cpuTimeMillis: Long
+}
 
 // ===========================================================================
 // CreateAwsKmsHierarchicalKeyring shapes
