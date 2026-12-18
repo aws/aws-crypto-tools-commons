@@ -1,5 +1,6 @@
 package aws.cryptography.mpl.testserver.tests;
 
+import aws.cryptography.mpl.testserver.client.model.MPLClientError;
 import aws.cryptography.mpl.testserver.client.model.CacheType;
 import aws.cryptography.mpl.testserver.client.model.NoCache;
 import aws.cryptography.mpl.testserver.client.model.StormTrackingCache;
@@ -16,7 +17,6 @@ import aws.cryptography.mpl.testserver.tests.CmcStatefulTest.NoCacheModel;
 import aws.cryptography.mpl.testserver.tests.CmcStatefulTest.Put;
 import aws.cryptography.mpl.testserver.tests.CmcStatefulTest.Stored;
 import aws.cryptography.mpl.testserver.tests.CmcStatefulTest.StormTrackingCmcModel;
-import aws.cryptography.mpl.testserver.tests.CmcStatefulTest.SynchronizedLocalCmcModel;
 import aws.cryptography.mpl.testserver.tests.CmcStatefulTest.UpdateUsage;
 import aws.cryptography.mpl.testserver.tests.MaterialsCache.Entry;
 import aws.cryptography.testserver.tests.Checker;
@@ -77,7 +77,7 @@ final class CmcCells {
     enum Kind {
         SINGLE_THREADED("LocalCmc", CmcStatefulTest::singleThreaded, clock -> new LocalCmcModel(CmcStatefulTest.ENTRY_CAPACITY, clock)),
         MULTI_THREADED("SynchronizedLocalCmc", CmcStatefulTest::multiThreaded,
-            clock -> new SynchronizedLocalCmcModel(CmcStatefulTest.ENTRY_CAPACITY, clock)),
+            clock -> new LocalCmcModel(CmcStatefulTest.ENTRY_CAPACITY, clock)),
         STORM_TRACKING("StormTrackingCmc", Kind::stormTracking, clock -> new StormTrackingCmcModel(CmcStatefulTest.ENTRY_CAPACITY,
             clock, CmcStatefulTest.GRACE_PERIOD_MILLIS, CmcStatefulTest.GRACE_INTERVAL_MILLIS, Kind.STORM_FAN_OUT,
             CmcStatefulTest.IN_FLIGHT_TTL_MILLIS)),
@@ -476,7 +476,7 @@ final class CmcCells {
             long start = node.seq() * 1000 + 1, end = start + 500;
             long clockEnd = node.millis() + outcome.blockedMillis();
             Event<CacheOp, CacheReply> event = new Event<>(0, 0, t.op(), outcome.error() ? null : outcome.reply(),
-                outcome.error() ? new RuntimeException("InFlightTTLExceeded") : null,
+                outcome.error() ? MPLClientError.builder().message("InFlightTTLExceeded").kind("Throttling").build() : null,
                 start, end, node.millis(), clockEnd, node.millis(), clockEnd);
             for (CacheState after : model.next(node.state(), event)) {
                 Rule rule = model.rule(node.state(), event, after);

@@ -8,8 +8,8 @@
     "state" : "no entry",
     "operation" : "get",
     "rules" : [ {
-      "id" : "miss-no-entry",
-      "text" : "no entry put: miss"
+      "text" : "no entry put: miss",
+      "id" : "miss-no-entry"
     } ],
     "needsClock" : false,
     "expectsHit" : false,
@@ -26,8 +26,8 @@
     "state" : "no entry",
     "operation" : "put",
     "rules" : [ {
-      "id" : "put",
-      "text" : "PutCacheEntry stores the entry"
+      "text" : "PutCacheEntry stores the entry",
+      "id" : "put"
     } ],
     "needsClock" : false,
     "expectsHit" : false,
@@ -45,8 +45,8 @@
     "state" : "no entry",
     "operation" : "delete",
     "rules" : [ {
-      "id" : "delete",
-      "text" : "DeleteCacheEntry removes the entry"
+      "text" : "DeleteCacheEntry removes the entry",
+      "id" : "delete"
     } ],
     "needsClock" : false,
     "expectsHit" : false,
@@ -63,8 +63,8 @@
     "state" : "no entry",
     "operation" : "update usage",
     "rules" : [ {
-      "id" : "update-no-entry",
-      "text" : "UpdateUsageMetadata with no entry: nothing changes"
+      "text" : "UpdateUsageMetadata with no entry: nothing changes",
+      "id" : "update-no-entry"
     } ],
     "needsClock" : false,
     "expectsHit" : false,
@@ -96,8 +96,8 @@
     "state" : "fresh entry",
     "operation" : "get",
     "rules" : [ {
-      "id" : "hit",
-      "text" : "the latest put, before its TTL: hit"
+      "text" : "the latest put, before its TTL: hit",
+      "id" : "hit"
     } ],
     "needsClock" : false,
     "expectsHit" : true,
@@ -120,8 +120,8 @@
     "state" : "fresh entry",
     "operation" : "put",
     "rules" : [ {
-      "id" : "put",
-      "text" : "PutCacheEntry stores the entry"
+      "text" : "PutCacheEntry stores the entry",
+      "id" : "put"
     } ],
     "needsClock" : false,
     "expectsHit" : false,
@@ -145,8 +145,8 @@
     "state" : "fresh entry",
     "operation" : "delete",
     "rules" : [ {
-      "id" : "delete",
-      "text" : "DeleteCacheEntry removes the entry"
+      "text" : "DeleteCacheEntry removes the entry",
+      "id" : "delete"
     } ],
     "needsClock" : false,
     "expectsHit" : false,
@@ -169,8 +169,8 @@
     "state" : "fresh entry",
     "operation" : "update usage",
     "rules" : [ {
-      "id" : "update",
-      "text" : "UpdateUsageMetadata adds to the entry's usage"
+      "text" : "UpdateUsageMetadata adds to the entry's usage",
+      "id" : "update"
     } ],
     "needsClock" : false,
     "expectsHit" : false,
@@ -219,8 +219,8 @@
     "state" : "expired entry",
     "operation" : "get",
     "rules" : [ {
-      "id" : "miss-expired",
-      "text" : "past TTL: miss"
+      "text" : "past TTL: miss",
+      "id" : "miss-expired"
     } ],
     "needsClock" : false,
     "expectsHit" : false,
@@ -243,8 +243,8 @@
     "state" : "expired entry",
     "operation" : "put",
     "rules" : [ {
-      "id" : "put",
-      "text" : "PutCacheEntry stores the entry"
+      "text" : "PutCacheEntry stores the entry",
+      "id" : "put"
     } ],
     "needsClock" : false,
     "expectsHit" : false,
@@ -268,8 +268,8 @@
     "state" : "expired entry",
     "operation" : "delete",
     "rules" : [ {
-      "id" : "delete",
-      "text" : "DeleteCacheEntry removes the entry"
+      "text" : "DeleteCacheEntry removes the entry",
+      "id" : "delete"
     } ],
     "needsClock" : false,
     "expectsHit" : false,
@@ -292,8 +292,8 @@
     "state" : "expired entry",
     "operation" : "update usage",
     "rules" : [ {
-      "id" : "update",
-      "text" : "UpdateUsageMetadata adds to the entry's usage"
+      "text" : "UpdateUsageMetadata adds to the entry's usage",
+      "id" : "update"
     } ],
     "needsClock" : false,
     "expectsHit" : false,
@@ -337,8 +337,8 @@
     "state" : "evicted entry",
     "operation" : "get",
     "rules" : [ {
-      "id" : "miss-evicted",
-      "text" : "entry stored, may have been evicted: miss"
+      "text" : "entry stored, may have been evicted: miss",
+      "id" : "miss-evicted"
     } ],
     "needsClock" : false,
     "expectsHit" : false,
@@ -373,8 +373,8 @@
     "state" : "evicted entry",
     "operation" : "put",
     "rules" : [ {
-      "id" : "put",
-      "text" : "PutCacheEntry stores the entry"
+      "text" : "PutCacheEntry stores the entry",
+      "id" : "put"
     } ],
     "needsClock" : false,
     "expectsHit" : false,
@@ -410,8 +410,8 @@
     "state" : "evicted entry",
     "operation" : "delete",
     "rules" : [ {
-      "id" : "delete",
-      "text" : "DeleteCacheEntry removes the entry"
+      "text" : "DeleteCacheEntry removes the entry",
+      "id" : "delete"
     } ],
     "needsClock" : false,
     "expectsHit" : false,
@@ -446,8 +446,8 @@
     "state" : "evicted entry",
     "operation" : "update usage",
     "rules" : [ {
-      "id" : "update",
-      "text" : "UpdateUsageMetadata adds to the entry's usage"
+      "text" : "UpdateUsageMetadata adds to the entry's usage",
+      "id" : "update"
     } ],
     "needsClock" : false,
     "expectsHit" : false,

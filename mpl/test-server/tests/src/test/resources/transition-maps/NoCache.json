@@ -8,8 +8,8 @@
     "state" : "no entry",
     "operation" : "get",
     "rules" : [ {
-      "id" : "no-cache-miss",
-      "text" : "a No cache: miss"
+      "text" : "a No cache: miss",
+      "id" : "no-cache-miss"
     } ],
     "needsClock" : false,
     "expectsHit" : false,
@@ -26,8 +26,8 @@
     "state" : "no entry",
     "operation" : "put",
     "rules" : [ {
-      "id" : "no-cache-other",
-      "text" : "a No cache: put, delete or update changes nothing"
+      "text" : "a No cache: put, delete or update changes nothing",
+      "id" : "no-cache-other"
     } ],
     "needsClock" : false,
     "expectsHit" : false,
@@ -45,8 +45,8 @@
     "state" : "no entry",
     "operation" : "delete",
     "rules" : [ {
-      "id" : "no-cache-other",
-      "text" : "a No cache: put, delete or update changes nothing"
+      "text" : "a No cache: put, delete or update changes nothing",
+      "id" : "no-cache-other"
     } ],
     "needsClock" : false,
     "expectsHit" : false,
@@ -63,8 +63,8 @@
     "state" : "no entry",
     "operation" : "update usage",
     "rules" : [ {
-      "id" : "no-cache-other",
-      "text" : "a No cache: put, delete or update changes nothing"
+      "text" : "a No cache: put, delete or update changes nothing",
+      "id" : "no-cache-other"
     } ],
     "needsClock" : false,
     "expectsHit" : false,
