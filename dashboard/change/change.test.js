@@ -1223,3 +1223,22 @@ test("loader.js: per-test coverage keeps the newest report that reads for each l
   ctx.broken = [1, 2];
   await assert.rejects(ctx.perTestCoverage("mpl", { repo: "r", databaseId: 9 }), /GitHub 500/);
 });
+
+test("a library view puts the change's components first, folds other components' bugs, and a file of unread coverage says so", () => {
+  // A bug of a test that cites no rule of the change's components: another component's.
+  const cases = CASES();
+  cases[2].r[1] = [0, 0, 0, 0, 1];
+  cases[2].why = { "KNOWN BUG other-bug": { go: 1 } };
+  const i = inputs({ cases });
+  i.runs.MPL.servers[0].bugs.push("other-bug");
+  const links = L.build(i), ps = P.problemsOf(links);
+  const v = T.viewOf(links, ps, "library", "MPL|go"), sec = id => v.sections.find(s => s.id === id);
+  const bugs = [...sec("bugs").shown, ...(sec("bugs").more ? sec("bugs").more.items : [])];
+  assert.deepStrictEqual(bugs.map(b => [b.text, (b.children || []).map(c => c.text)]), [["go-bug", []], ["1 known bug of components outside the change", ["other-bug"]]]);
+  assert.strictEqual(sec("components").shown[0].text, "Multi-Keyring");
+  // rust's coverage couldn't be read: the file's changed lines are not measured, not "comments".
+  const j = inputs({ coverage: { MPL: { rows: [], unread: ["rust"] } } });
+  const l2 = L.build(j);
+  const lines = T.viewOf(l2, P.problemsOf(l2), "code", `${RUST}|mpl/src/keyring/multi_keyring.rs`).sections.find(s => s.id === "lines").shown;
+  assert.deepStrictEqual(lines.map(x => [x.text, x.sub]), [["1 changed line: not measured", "rust: its per-test coverage couldn't be read from GitHub"]]);
+});

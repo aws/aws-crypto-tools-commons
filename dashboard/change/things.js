@@ -218,10 +218,11 @@ function fileLines(x, links) {
   const changed = new Set(f.lines || []);
   // The lines a test server test runs, and the lines the change changes.
   const lines = [...new Set([...covered, ...changed])].sort((a, b) => a - b);
-  const runs = [];
+  const runs = [], why = new Set();
   let quiet = 0;
   for (const n of lines) {
     const items = lineTests({ repo: x.repo, path: x.path, line: n }, links);
+    for (const i of items) if (i.text.endsWith(": not measured") && i.sub) why.add(`${i.text.split(":")[0]}: ${i.sub}`);
     const tests = items.filter(i => i.open && i.open.kind === "test").map(i => i.open.id);
     // Red when a language runs it in no test, not when a test that runs it fails: the test's own row says that.
     const bad = items.some(i => !(i.open && i.open.kind === "test") && i.state === "bad");
@@ -232,7 +233,9 @@ function fileLines(x, links) {
   const out = runs.map(r => { const one = r.from === r.to;
     return { text: one ? `Line ${r.from}` : `Lines ${r.from}–${r.to}`, state: r.bad ? "bad" : r.changed ? "ok" : "info", open: { kind: "code", id: L.lineId(x.repo, x.path, r.from) },
       sub: [r.changed && "changed", r.tests && `${plural(r.tests, "test")} ${r.tests === 1 ? "runs" : "run"} ${one ? "it" : "them"}`, r.bad && `no test runs ${one ? "it" : "them"} in a language`].filter(Boolean).join(" · ") }; });
-  if (quiet) out.push({ text: `${plural(quiet, "changed line")} that no test server test's coverage records`, sub: "comments, blank lines, or code that only its own CI's tests run", state: "none" });
+  // Lines no item covers: not measured, when a language's per-test coverage wasn't there to read; else lines it records nothing for.
+  if (quiet && why.size) out.push({ text: `${plural(quiet, "changed line")}: not measured`, sub: [...why].join("; "), state: "none" });
+  else if (quiet) out.push({ text: `${plural(quiet, "changed line")} that no test server test's coverage records`, sub: "comments, blank lines, or code that only its own CI's tests run", state: "none" });
   return out;
 }
 // Why a language's lines aren't measured for a library, or "" when its per-test coverage was read.
@@ -386,7 +389,8 @@ const KINDS = [
         const cb = L.get(links, "codebase", x.codebase);
         if (!cb) return [{ text: "No duvet report", state: "none" }];
         if (cb.state !== "done") return [{ text: cb.state === "ci" ? "CI is still running" : `No duvet report: ${cb.why || "none yet"}`, state: cb.state === "ci" ? "ci" : "none" }];
-        return links.components.filter(c => c.mine || c.codebases.includes(cb.key)).map(c => {
+        // The change's own components first.
+        return links.components.filter(c => c.mine || c.codebases.includes(cb.key)).sort((a, b) => (b.mine ? 1 : 0) - (a.mine ? 1 : 0)).map(c => {
           // The words of view 1: red only where view 1 says the change's new code cites no spec rule.
           if (!c.readers.includes(cb.key)) return { text: c.title, sub: `no ${L.codebaseName(cb)} annotation cites any of its rules`, state: c.mine && unreadIn(ps, cb) ? "bad" : "old", open: { kind: "component", id: c.id } };
           const rs = c.rules.map(id => L.get(links, "rule", id)).filter(r => r.inReport.includes(cb.key));
@@ -411,10 +415,14 @@ const KINDS = [
           state: by.fail ? "bad" : "info", open: run.url ? { url: run.url } : undefined, sub: from }];
       } },
       { id: "failing", name: "Tests that fail", items: (x, links) => links.tests.filter(t => t.lib === x.lib && (t.results[x.lang] || {}).state === "fail").map(t => testItem(t, links)) },
-      // A bug of a component outside the change folds, as a fact.
-      { id: "bugs", name: "Known bugs", items: (x, links) => links.bugs.filter(b => b.lib === x.lib && b.langs[x.lang]).map(b => { const skips = P.bugSkips(links, b, x.lang);
-        const ours = b.tests.some(id => (L.get(links, "test", id) || { rules: [] }).rules.some(r => ((L.get(links, "component", (L.get(links, "rule", r) || {}).component) || {}).mine)));
-        return { text: b.id, sub: skips.length ? `skips ${P.skipsWords(skips)}` : "declared, and it skips no run of the tests read", state: skips.length && ours ? "warn" : "info", open: { kind: "bug", id: b.id } }; }) },
+      // The bugs of components outside the change fold under one row, as facts.
+      { id: "bugs", name: "Known bugs", items: (x, links) => {
+        const ours = b => b.tests.some(id => (L.get(links, "test", id) || { rules: [] }).rules.some(r => ((L.get(links, "component", (L.get(links, "rule", r) || {}).component) || {}).mine)));
+        const row = b => { const skips = P.bugSkips(links, b, x.lang);
+          return { text: b.id, sub: skips.length ? `skips ${P.skipsWords(skips)}` : "declared, and it skips no run of the tests read", state: skips.length && ours(b) ? "warn" : "info", open: { kind: "bug", id: b.id } }; };
+        const all = links.bugs.filter(b => b.lib === x.lib && b.langs[x.lang]), other = all.filter(b => !ours(b));
+        return [...all.filter(ours).map(row), ...(other.length ? [{ text: `${plural(other.length, "known bug")} of components outside the change`, state: "info", folder: true, children: other.map(row) }] : [])];
+      } },
       { id: "coverage", name: "Lines the change adds that no test runs", items: (x, links) => links.findings.filter(f => f.lib === x.lib && f.lang === x.lang && f.kind === "line-not-run").map(findingItem) },
       // Only its own: a read of another language's data, like rust's per-test coverage, isn't listed under net.
       { id: "unmeasured", name: "Not measured", items: (x, links) => links.unmeasured.filter(u => u.lib === x.lib && (u.lang ? u.lang.split(", ").includes(x.lang) : u.kind !== "read"))
