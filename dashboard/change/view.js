@@ -29,7 +29,12 @@ function openAttrs(open) {
 function itemHtml(i) {
   const tag = i.open ? "a" : "span";
   const own = `<span class="mk">${MARK[i.state] ?? ""}</span><${tag}${openAttrs(i.open)}>${words(i.text)}</${tag}>${i.sub ? ` <small>${words(i.sub)}</small>` : ""}`
-    + (i.open && i.open.kind ? askButton(`${i.open.kind}|${i.open.id}`) : "");
+    + (i.open && i.open.kind ? askButton(`${i.open.kind}|${i.open.id}`) : "")
+    // Code, like a test's source, and a grid, like a test's inputs by language, show under the item.
+    + (i.code ? `<pre class="src"><code>${esc(String(i.code).replace(/^\n+|\s+$/g, ""))}</code></pre>` : "")
+    + (i.grid ? `<table class="grid-in"><tr><th>Input</th>${i.grid.cols.map(c => `<th>${esc(c)}</th>`).join("")}${i.grid.rows.some(r => r.pairs) ? "<th>Pairs</th>" : ""}</tr>`
+      + i.grid.rows.map(r => `<tr><td>${esc(r.name)}</td>${r.cells.map(c => `<td class="${esc(c.state)}"${c.tip ? ` title="${esc(c.tip)}"` : ""}>${c.open ? `<a${openAttrs(c.open)}>${esc(c.text)}</a>` : esc(c.text)}</td>`).join("")}${i.grid.rows.some(x => x.pairs) ? `<td>${esc(r.pairs)}</td>` : ""}</tr>`).join("")
+      + `</table>` : "");
   if (!i.children || !i.children.length) return `<li class="it ${esc(i.state)}">${own}</li>`;
   return `<li class="it ${esc(i.state)} tree"><details${i.folder && !i.expand ? "" : " open"}><summary>${own}</summary><ul class="its">${i.children.map(itemHtml).join("")}</ul></details></li>`;
 }
