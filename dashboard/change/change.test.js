@@ -307,6 +307,7 @@ test("the new tests of a rule that a language's test server doesn't support say 
   // The test's results there read as a fact, not a warning.
   const t = testNamed(d, "failsWhenGeneratorFails");
   assert.deepStrictEqual(T.resultItems(t, d).filter(i => /^go/.test(i.text)).map(i => [i.state, i.text]), [["info", "go: not supported: MPL#9 marks it unsupported"]]);
+  assert.match(T.ruleRow(ruleOf(d, Q2), d.codebases[1], d).text, /the change marks its tests unsupported here/);
 });
 
 test("a test that fails or skips for a known bug in a language the change doesn't edit is found in existing code", () => {

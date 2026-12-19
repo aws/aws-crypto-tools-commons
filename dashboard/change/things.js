@@ -99,13 +99,13 @@ function ruleRow(r, cb, links) {
   const tests = r.tests.map(id => L.get(links, "test", id)).filter(Boolean);
   // Each language's tests in one of these ways, with its words and its state.
   const WAYS = { local: ["a local test cites it", "ok"], fail: ["a test fails", "bad"], bug: ["its tests skip for a known bug", "warn"],
-    unsupported: ["its tests aren't supported", "warn"], none: ["no test runs it", "bad"] };
+    unsupported: ["its tests aren't supported", "warn"], declared: ["the change marks its tests unsupported here", "info"], none: ["no test runs it", "bad"] };
   const by = {};
   for (const l of cb.langs) {
     const ran = tests.filter(t => (t.results[l] || {}).ran);
     const way = tests.some(t => t.kind === "local" && (t.langs || []).includes(l)) ? "local" : ran.some(t => t.results[l].state === "fail") ? "fail"
       : ran.length ? `ran:${ran.length}` : tests.some(t => (t.results[l] || {}).bug) ? "bug"
-      : tests.some(t => (t.results[l] || {}).state === "unsupported") ? "unsupported" : "none";
+      : tests.some(t => (t.results[l] || {}).state === "unsupported") ? (P.declaredFor(links, tests, cb) ? "declared" : "unsupported") : "none";
     (by[way] ??= []).push(l);
   }
   const wordsOf = way => WAYS[way] ? WAYS[way][0] : `${plural(+way.split(":")[1], "test")} ${way === "ran:1" ? "runs" : "run"} it`;
