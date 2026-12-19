@@ -704,9 +704,11 @@ test("a PR that marks several tests unsupported is said once, above them, and ea
   i.runs.MPL.built.push({ lang: "go", repo: MPL, ref: "h7", commit: "s7" }, { lang: "java", repo: MPL, ref: "h7", commit: "s7" });
   const links = L.build(i), items = T.changeOf(links, P.problemsOf(links)).folds.find(f => f.id === "tests").shown;
   assert.deepStrictEqual(items[0], { text: "MPL#7 marks 2 of these tests unsupported in go and java", state: "info", head: true, open: { url: `https://github.com/${MPL}/pull/7` } });
-  const must = items.find(x => x.text.includes("a keyring must be defined"));
+  // The tests are under the rules they cite.
+  const tests = items.slice(1).flatMap(x => x.children || []);
+  const must = tests.find(x => x.text.includes("a keyring must be defined"));
   assert.strictEqual(must.sub, "passes in rust");
-  assert.ok(!items.slice(1).some(x => /MPL#7/.test(x.sub)), JSON.stringify(items));
+  assert.ok(!tests.some(x => /MPL#7/.test(x.sub)), JSON.stringify(items));
 });
 
 test("a known bug's skips are grey on a test's row; a unit test or an edited old test never says it cites no rule with ⚠", () => {

@@ -106,6 +106,30 @@ function testItem(t, links, omit = new Set()) {
     open: { kind: "test", id: t.id } };
 }
 
+// Tests by the rule they cite: one row per rule with how many tests and one result per language, like "rust: 6 pass ·
+// go: not supported", its tests under it. Tests that cite no rule come last, under a line of their own.
+function testsByRule(tests, links, ps) {
+  const by = new Map();
+  for (const t of tests) for (const id of t.rules.length ? t.rules : [""]) (by.get(id) || by.set(id, []).get(id)).push(t);
+  const rank = { bad: 0, warn: 1, ci: 2, info: 3, ok: 4, none: 5, old: 6 };
+  // A PR that marks several of them unsupported is said once, first (testItems).
+  const all = testItems(tests, links), heads = all.filter(i => i.head), item = new Map(all.filter(i => !i.head).map(i => [i.open.id, i]));
+  const rows = [...by].map(([id, ts]) => {
+    const kids = ts.map(t => item.get(t.id)), langs = [...new Set(ts.flatMap(t => Object.keys(t.results)))].filter(l => l !== "commons").sort();
+    const words = langs.map(l => { const w = {}; for (const t of ts) { const x = resultOf(t, l, links); const k = x.state === "ok" ? "pass" : x.words.replace(/:.*$/, ""); w[k] = (w[k] || 0) + 1; }
+      return [l, Object.entries(w).map(([k, n]) => k === "pass" ? `${n} pass` : n === ts.length ? k : `${n} ${k}`).join(", ")]; })
+      // Languages whose tests a PR of the change marks unsupported are said once, in the first line.
+      .filter(([l]) => !ts.every(t => declaredBy(t, l, links) && heads.length))
+      .reduce((acc, [l, w]) => { const x = acc.find(a => a[1] === w); if (x) x[0].push(l); else acc.push([[l], w]); return acc; }, [])
+      .map(([ls, w]) => `${ls.join(", ")}: ${w}`);
+    const state = kids.map(k => k.state).sort((a, b) => rank[a] - rank[b])[0];
+    if (!id) return { text: `${plural(ts.length, "test")} that ${ts.length === 1 ? "cites" : "cite"} no rule`, sub: words.join(" · "), state: state === "bad" ? "bad" : "old", children: kids, last: true };
+    const r = L.get(links, "rule", id);
+    return { text: quote(r), sub: [plural(ts.length, "test"), ...words].join(" · "), state, open: { kind: "rule", id }, children: kids };
+  });
+  return [...heads, ...rows.sort((a, b) => (a.last ? 1 : 0) - (b.last ? 1 : 0) || rank[a.state] - rank[b.state])];
+}
+
 // ---------- a test, for a reader who hasn't read its Java ----------
 // Lines as runs, like "90–92, 127–130, 166".
 const rangesOf = ls => { const xs = [...new Set(ls)].sort((a, b) => a - b), out = [];
@@ -364,8 +388,8 @@ const KINDS = [
         items: (x, links) => links.components.filter(c => c.mine).map(c => ({ text: c.title, sub: c.id, state: "info", open: { kind: "component", id: c.id } })) },
       { id: "rules", name: "Rules", fold: "all", icon: "law", label: items => `Rules its tests or code cite: ${items.length}`,
         items: (x, links, ps) => links.rules.filter(r => r.touched).map(r => ruleItem(r, ps, links)) },
-      { id: "tests", name: "Tests", fold: "all", icon: "beaker", label: items => `Tests it adds or edits: ${items.filter(i => !i.head).length}`,
-        items: (x, links) => testItems(links.tests.filter(t => t.added), links) },
+      { id: "tests", name: "Tests", fold: "all", icon: "beaker", label: (items, x, links) => `Tests it adds or edits, by the rule they cite: ${links.tests.filter(t => t.added).length}`,
+        items: (x, links, ps) => testsByRule(links.tests.filter(t => t.added), links, ps) },
       { id: "libraries", name: "Libraries", fold: "all", icon: "library", label: items => `Libraries: ${items.length}`,
         // A library the change neither edits nor runs any of its components in says nothing about the change.
         items: (x, links) => links.libraries.filter(l => l.edited || links.components.some(c => c.mine && (L.codebaseOf(links, l.lib, l.lang) || {}).key
