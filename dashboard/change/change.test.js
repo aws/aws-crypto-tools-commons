@@ -1291,3 +1291,11 @@ test("a test's tab lists the mutants the mutation results say it caught, and non
   links.mutation = [];
   assert.ok(!T.viewOf(links, P.problemsOf(links), "test", t.id).sections.some(s => s.id === "kills"));
 });
+
+test("a side's comment with a blank line under it still names that side; an empty body says its contract exception", () => {
+  const body = ["  @KeyringTest", "  void t(Mpl mpl) {", "    // materials have a data key: succeeds", "", "    mpl.a();", "  }"].join("\n");
+  assert.deepStrictEqual(T.scenarioItems({ body, bodyLine: 1, repo: "r", sha: "s", path: "T.java" }).map(i => i.text), ["materials have a data key: succeeds"]);
+  const empty = ["  @KeyringTest", '  @ContractException(reason = "x.md#a: with a generator, "', '      + "it MUST fail")', "  public void t(Mpl mpl) {", "  }"].join("\n");
+  assert.deepStrictEqual(T.scenarioItems({ body: empty, bodyLine: 1, repo: "r", sha: "s", path: "T.java" }).map(i => [i.text, i.state]),
+    [["It doesn't apply here: x.md#a: with a generator, it MUST fail", "info"]]);
+});

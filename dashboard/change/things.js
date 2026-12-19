@@ -153,6 +153,9 @@ function scenarioItems(t) {
     const cur = blocks[blocks.length - 1];
     if (!cur.length && isNote(x[0]) && blocks.length > 1) { blocks.pop(); blocks[blocks.length - 1].push(x); } else cur.push(x);
   }
+  // A comment with a blank line under it still names the side that follows it.
+  for (let k = blocks.length - 2; k >= 0; k--) if (!blocks[k].some(([l]) => commentOf(l) === undefined) && blocks[k].some(([l]) => commentOf(l)))
+    blocks.splice(k, 2, [...blocks[k], ...blocks[k + 1]]);
   const out = [];
   for (const b of blocks.filter(b => b.some(([l]) => !isNote(l) && commentOf(l) === undefined))) {
     const notes = b.filter(([l]) => !isNote(l) && commentOf(l));
@@ -161,7 +164,10 @@ function scenarioItems(t) {
     else out.push({ text: "this side has no comment", sub: stmt[0].trim(), state: "warn", open: open(stmt[1]) });
   }
   if (useContract) out.unshift({ text: `From ${t.contract}'s ${t.method}`, state: "info", head: true, open: open(0) });
-  return out.length ? out : [{ text: "Its body has no statement", state: "none" }];
+  // An empty body is a test that doesn't apply here, when a @ContractException says why.
+  const why = String(t.body || "").match(/@ContractException\(\s*reason\s*=\s*((?:"(?:[^"\\]|\\.)*"\s*\+?\s*)+)/);
+  if (!out.length && why) return [{ text: `It doesn't apply here: ${[...why[1].matchAll(/"((?:[^"\\]|\\.)*)"/g)].map(m => m[1]).join("")}`, state: "info", open: open(0) }];
+  return out.length ? out : [{ text: "Its body is empty", state: "warn", open: open(0) }];
 }
 // The mutants a test caught, from the mutation results' killed_by: a JUnit id like
 // "[class:a.b.AwsKmsKeyringTest]/[test-template:kmsKeyIdMustBeValid(...)]" names its class and method.
