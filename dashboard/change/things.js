@@ -201,6 +201,10 @@ function lineTests(x, links) {
   for (const l of langs) if (!on.some(o => o.lang === l)) {
     const why = notMeasured(links, lib, l);
     if (why) { items.push({ text: `${l}: not measured`, sub: why, state: "none" }); continue; }
+    // A line the language's line coverage doesn't count is no code to it: per-test coverage can't say a test ran it.
+    const counts = ((links.counted || {})[l] || {})[`${x.repo}|${x.path}`];
+    if (counts && !counts.includes(x.line)) { items.push({ text: `${l}: its coverage counts no code on this line`, uncounted: true, state: "none",
+      sub: "a comment or blank line, or code the coverage can't see, like the body of a Rust #[async_trait] method" }); continue; }
     const near = reach(l);
     items.push(unrun && !near.length ? { text: `${l}: no test runs it`, sub: "its PR's CI says so too", state: "bad" }
       : { text: `${l}: per-test coverage recorded nothing here`, state: "none",

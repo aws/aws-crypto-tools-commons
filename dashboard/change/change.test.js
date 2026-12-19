@@ -637,6 +637,16 @@ const covRow = (name, lines, lang = "rust") => ({ cls: "MultiKeyringTest", name,
 const tests_ = v => Object.fromEntries(v.sections.map(s => [s.id, [...s.shown, ...(s.more ? s.more.items : [])].map(i => [i.state, i.text, i.sub || ""])]));
 const RS = "mpl/src/keyring/multi_keyring.rs";
 
+test("a line the language's line coverage doesn't count says so, not that per-test coverage recorded nothing there", () => {
+  // rust's line coverage counts lines 11 and 32 of the file, and not line 33, like the body of an #[async_trait] method.
+  const cov = { MPL: { rows: [covRow("[multi, raw-aes] failsWhenGeneratorFails", [11])], counted: [{ lang: "rust", repo: RUST, files: { [RS]: [11, 32] } }] } };
+  const links = build({ coverage: cov }), ps = P.problemsOf(links);
+  const at = n => tests_(T.viewOf(links, ps, "code", L.lineId(RUST, RS, n))).tests;
+  assert.deepStrictEqual(at(33).map(x => x.slice(0, 2)), [["none", "rust: its coverage counts no code on this line"]]);
+  // A line it counts and no test ran keeps per-test coverage's words.
+  assert.deepStrictEqual(at(32).map(x => x[1]), ["rust: per-test coverage recorded nothing here"]);
+});
+
 test("a line's tests: one from per-test coverage, grey where coverage couldn't be read or records nothing, red only where CI says so", () => {
   // failsWhenGeneratorFails passes in rust and cites Q2, whose annotation is at line 30.
   const cov = { MPL: { rows: [covRow("[multi, raw-aes] failsWhenGeneratorFails", [11])] } };

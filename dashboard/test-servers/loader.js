@@ -597,6 +597,22 @@ async function perTestCoverage(product, run) {
   return rows;
 }
 
+// The lines a run's line coverage counts, code or not run, by language: {language: {path: [line]}}, from the newest
+// report artifact that has the language. A line it doesn't count is no code to its coverage tool: a comment, or code
+// the tool can't see, like the body of a Rust #[async_trait] method. only(language, path) keeps a file when given.
+async function countedLines(product, run, only = () => true) {
+  const arts = await reportArtifacts(run.repo, run.databaseId, product);
+  const settled = await Promise.allSettled(arts.map(art => cachedArtifact(run.repo, art, () => {}, reportCoverage, "cov3")));
+  const out = {};
+  for (const p of settled) if (p.status === "fulfilled") for (const r of p.value) {
+    const lang = r.meta.language;
+    if (out[lang]) continue;
+    out[lang] = {};
+    for (const [path, lines] of r.server) if (only(lang, path)) out[lang][path] = [...lines.keys()].sort((a, b) => a - b);
+  }
+  return out;
+}
+
 // source: "" for the newest green run on commons main, else anything resolveRun takes.
 async function loadProduct(label, progress, source = "") {
   const product = PRODUCTS[label];

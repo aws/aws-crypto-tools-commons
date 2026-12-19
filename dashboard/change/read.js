@@ -190,6 +190,11 @@ async function coverageOf(product, run) {
     return { cls: hash >= 0 ? r.test.slice(0, hash).split(".").pop() : "", name: m ? m[1] : words, lang: r.language, repo: r.repository, sha: r.commit, files: r.files };
   });
   out.unread = rows.unread || [];
+  // The lines the run's line coverage counts, in the files a test ran, so a view can tell a line no test ran from a
+  // line the coverage can't see. A failed read leaves it out, and a view then says what per-test coverage says.
+  const ran = new Set(out.flatMap(r => Object.keys(r.files).map(f => `${r.lang}|${f}`)));
+  const counted = typeof countedLines === "function" ? await countedLines(product, run, (lang, path) => ran.has(`${lang}|${path}`)).catch(() => null) : null;
+  out.counted = counted ? Object.entries(counted).map(([lang, files]) => ({ lang, repo: (out.find(r => r.lang === lang) || {}).repo || "", files })).filter(c => c.repo) : [];
   return out;
 }
 
@@ -339,7 +344,7 @@ async function readOnce(text, progress = () => {}, { components = [], Compare = 
           else for (const u of rows.unread) errors.push({ what: `an older report of ${who}`, why: plainError({ message: u.why }), raw: u.why, feeds: "none", lib, url: r.url || "" });
           return { rows, unread: missing };
         }));
-        inputs.coverage[lib] = { rows: covered.flatMap(c => c.rows), unread: [...new Set(covered.flatMap(c => c.unread))] };
+        inputs.coverage[lib] = { rows: covered.flatMap(c => c.rows), unread: [...new Set(covered.flatMap(c => c.unread))], counted: covered.flatMap(c => c.rows.counted || []) };
       }
       inputs.runs[lib] = run;
     }

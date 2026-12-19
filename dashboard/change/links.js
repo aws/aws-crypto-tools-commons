@@ -486,9 +486,12 @@ function build(inputs) {
   // {repo, sha, files: {path: [line]}}. A language with none is "not measured".
   const linesAt = new Map(), measured = {};
   const unreadLines = {};
+  // The lines each language's line coverage counts, by file: counted[lang][repo|path] is [line], when it was read.
+  const counted = {};
   for (const [lib, cov] of Object.entries(inputs.coverage || {})) {
     measured[lib] = [...new Set((cov.rows || []).map(r => r.lang))];
     unreadLines[lib] = cov.unread || [];
+    for (const c of cov.counted || []) for (const [path, ls] of Object.entries(c.files)) ((counted[c.lang] ??= {})[lineId(c.repo, path, "").slice(0, -1)] = ls);
     for (const row of cov.rows || []) {
       const id = caseTest.get(`${row.cls}\u0000${row.name}`);
       const t = id && tests.get(id);
@@ -641,7 +644,7 @@ function build(inputs) {
   return { source: inputs.source || "", prs, stale: inputs.stale || [], files, codebases, edited,
     rules: [...rules.values()].map(r => ({ ...r, codebases: [...r.codebases], inReport: [...r.inReport] })),
     components: [...components.values()].map(c => ({ ...c, codebases: [...c.codebases], readers: [...c.readers] })),
-    measured, unreadLines, testsOnLine: Object.fromEntries(linesAt), tests: [...tests.values()], bugs: [...bugs.values()], libraries: [...libraries.values()],
+    measured, unreadLines, counted, testsOnLine: Object.fromEntries(linesAt), tests: [...tests.values()], bugs: [...bugs.values()], libraries: [...libraries.values()],
     findings, reach, unmeasured, runs, declared, mutation: inputs.mutation || [] };
 }
 
