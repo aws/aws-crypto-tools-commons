@@ -47,6 +47,11 @@ const specOf = target => String(target).replace(SPEC_PREFIX, "");
 const ruleId = (spec, sec, quote) => `${specOf(spec)}#${String(sec).toLowerCase()}|${letters(quote)}`;
 const fileId = (repo, path) => `${repo}|${path}`;
 const lineId = (repo, path, line) => `${repo}|${path}:${line}`;
+// The lines of code in library files that were read, by "repo|path": not blank, a comment, an attribute like #[async_trait],
+// or only brackets.
+// Each is [line, indent], so a view can tell where the code under an annotation ends: where the indent drops below its first line's.
+const codeLinesOf = sources => Object.fromEntries((sources || []).map(f => [`${f.repo}|${f.path}`,
+  String(f.text).split("\n").map((l, k) => /^\s*($|\/\/|\/\*|\*|#\[|@)/.test(l) || /^\s*[{}()[\];,]+\s*$/.test(l) ? null : [k + 1, l.match(/^\s*/)[0].length]).filter(Boolean)]));
 const libraryId = (lib, lang) => `${lib}|${lang}`;
 const repoPath = (dir, file) => {
   const out = [];
@@ -146,7 +151,7 @@ function testsInSource(text) {
     }
     name = name || (ann[1] === "KeyringTest" && features.length ? `[${features.join(", ")}] ${m[1]}` : m[1]);
     out.push({ cls, iface, method: m[1], name, line: k + 1, start: j + 1, end: end + 1, spans: [{ line: k + 1, end: end + 1 }], methods: 1,
-      features, rules: testAnnotations(lines, j, end) });
+      features, rules: testAnnotations(lines, j, end), body: lines.slice(k, end + 1).join("\n") });
     k = end;
   }
   // A test that checks its calls against a model class of the same file, like `Checker.check(new LocalCmcModel(…))`,
@@ -459,6 +464,9 @@ function build(inputs) {
         const r = resultOf(c.r[li], c.why, l);
         if (!r) return;
         if (r.fail) r.message = (c.err || {})[l] || "";
+        // Each run name is one input of the test, like a key ID kind or an algorithm suite: its result in each language.
+        const input = (test.inputs ??= []).find(x => x.name === c.n) || (test.inputs.push({ name: c.n, results: {}, pairs: c.pair ? c.p || {} : null }), test.inputs[test.inputs.length - 1]);
+        input.results[l] = r;
         const lead = leadOf(c);
         if (lead) r.lead = lead[l] || [0, 0];
         test.results[l] = worse(test.results[l], r);
@@ -474,6 +482,14 @@ function build(inputs) {
   }
   for (const t of tests.values()) {
     const s = sourceTests.find(x => x.path === t.path && x.start === t.line);
+    // Its source, from its annotation to its last line. A test of a shared contract, like KeyringContract, is in the
+    // contract's file; a class that overrides the contract's method has its own source there too.
+    if (s) { t.body = s.body; t.bodyLine = s.line; if (s.iface) t.contract = s.cls; }
+    // A test that calls its contract's method, like `KeyringContract.super.encryptsAndDecrypts(mpl)`, overrides it.
+    const sup = s && !s.iface && (s.body.match(/\b(\w+)\.super\.(\w+)\(/) || null);
+    const base = sup && sourceTests.find(x => x.iface && x.cls === sup[1] && x.method === sup[2]);
+    if (base) Object.assign(t, { contract: base.cls, contractAt: { repo: base.repo, sha: base.sha, path: base.path, line: base.start }, contractBody: base.body });
+    if (s && s.iface) { const own = sourceTests.find(x => x.cls === t.cls && !x.iface && x.method === s.method); if (own) t.overrides = { repo: own.repo, sha: own.sha, path: own.path, line: own.start }; }
     for (const a of s ? s.rules : []) {
       const target = specOf(a.target), at = target.lastIndexOf("#");
       const spec = target.slice(0, at), sec = target.slice(at + 1).toLowerCase(), q = letters(a.quote);
@@ -644,7 +660,7 @@ function build(inputs) {
   return { source: inputs.source || "", prs, stale: inputs.stale || [], files, codebases, edited,
     rules: [...rules.values()].map(r => ({ ...r, codebases: [...r.codebases], inReport: [...r.inReport] })),
     components: [...components.values()].map(c => ({ ...c, codebases: [...c.codebases], readers: [...c.readers] })),
-    measured, unreadLines, counted, testsOnLine: Object.fromEntries(linesAt), tests: [...tests.values()], bugs: [...bugs.values()], libraries: [...libraries.values()],
+    measured, unreadLines, counted, codeLines: codeLinesOf(inputs.libSources), testsOnLine: Object.fromEntries(linesAt), tests: [...tests.values()], bugs: [...bugs.values()], libraries: [...libraries.values()],
     findings, reach, unmeasured, runs, declared, mutation: inputs.mutation || [] };
 }
 

@@ -1252,3 +1252,24 @@ test("a library view puts the change's components first, folds other components'
   const lines = T.viewOf(l2, P.problemsOf(l2), "code", `${RUST}|mpl/src/keyring/multi_keyring.rs`).sections.find(s => s.id === "lines").shown;
   assert.deepStrictEqual(lines.map(x => [x.text, x.sub]), [["1 changed line: not measured", "rust: its per-test coverage couldn't be read from GitHub"]]);
 });
+
+test("a test's sides are its own comments, and a side with none says so", () => {
+  const body = ["  @KeyringTest", "  void t(Mpl mpl) {", "    //= spec/x.md#a", "    //# A MUST b.", "", "    // generator fails: fails", "    mpl.a();", "", "    mpl.b();", "  }"].join("\n");
+  const items = T.scenarioItems({ body, bodyLine: 10, repo: "r", sha: "s", path: "T.java" });
+  assert.deepStrictEqual(items.map(i => [i.text, i.sub || "", i.open.code.line]), [["generator fails: fails", "", 15], ["this side has no comment", "mpl.b();", 18]]);
+  // A test that only calls its contract's method shows the contract's sides.
+  const contract = ["  default void t(Mpl mpl) {", "    // no keys: fails", "    mpl.c();", "  }"].join("\n");
+  const over = T.scenarioItems({ body: "  @KeyringTest\n  public void t(Mpl mpl) {\n    KeyringContract.super.t(mpl);\n  }", contract: "KeyringContract", method: "t",
+    contractBody: contract, contractAt: { repo: "r", sha: "s", path: "K.java", line: 40 }, repo: "r", sha: "s", path: "T.java", bodyLine: 1 });
+  assert.deepStrictEqual(over.map(i => i.text), ["From KeyringContract's t", "no keys: fails"]);
+});
+
+test("a test's inputs are a grid by language, and the inputs that pass everywhere fold into one line", () => {
+  const ok = { pass: 1 }, bug = { bug: 1, bugs: { "b-1": 1 } };
+  const t = { inputs: [{ name: "[x] a", results: { go: ok, rust: ok } }, { name: "[x] b", results: { go: ok, rust: ok } }, { name: "[x] c", results: { go: bug, rust: { fail: 1, message: "boom" } } }] };
+  const [rest, fine] = T.inputItems(t, {});
+  assert.deepStrictEqual(rest.grid.rows.map(r => [r.name, r.cells.map(c => c.text)]), [["c", ["b-1", "✗"]]]);
+  assert.deepStrictEqual(rest.grid.rows[0].cells[0].open, { kind: "bug", id: "b-1" });
+  assert.strictEqual(rest.state, "bad");
+  assert.strictEqual(fine.text, "2 inputs pass in every language");
+});

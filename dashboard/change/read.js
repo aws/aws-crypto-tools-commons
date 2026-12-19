@@ -345,6 +345,15 @@ async function readOnce(text, progress = () => {}, { components = [], Compare = 
           return { rows, unread: missing };
         }));
         inputs.coverage[lib] = { rows: covered.flatMap(c => c.rows), unread: [...new Set(covered.flatMap(c => c.unread))], counted: covered.flatMap(c => c.rows.counted || []) };
+        // The library files that the change edits and a test ran, at the commit the tests ran, so a view can find
+        // the code under an annotation: its first line of code below the comments.
+        const wanted = new Map();
+        for (const r of inputs.coverage[lib].rows) for (const path of Object.keys(r.files))
+          if (files.some(f => f.repo === r.repo && f.path === path)) wanted.set(`${r.repo}|${r.sha}|${path}`, { repo: r.repo, sha: r.sha, path });
+        for (const w of wanted.values()) {
+          const text = await ghRaw(w.repo, w.path, w.sha).catch(e => { errors.push({ what: w.path.split("/").pop(), why: plainError(e), raw: e.message || String(e), feeds: "views", lib }); return null; });
+          if (text !== null) (inputs.libSources ??= []).push({ ...w, text });
+        }
       }
       inputs.runs[lib] = run;
     }

@@ -106,6 +106,93 @@ function testItem(t, links, omit = new Set()) {
     open: { kind: "test", id: t.id } };
 }
 
+// ---------- a test, for a reader who hasn't read its Java ----------
+// Lines as runs, like "90–92, 127–130, 166".
+const rangesOf = ls => { const xs = [...new Set(ls)].sort((a, b) => a - b), out = [];
+  for (const n of xs) { const last = out[out.length - 1]; if (last && last[1] === n - 1) last[1] = n; else out.push([n, n]); }
+  return out.map(([a, b]) => a === b ? `${a}` : `${a}–${b}`).join(", "); };
+const isNote = l => /^\s*\/\/[=#]/.test(l);
+const commentOf = l => (l.match(/^\s*\/\/\s?(.*)$/) || [])[1];
+// Each side of a test, as its own comment says it, like "child keyring's OnEncrypt fails: fails". A side is a run of
+// statements between blank lines; one with no comment of its own says so, with its first line, so the gap shows.
+// A test that only calls its contract's method takes the contract's sides.
+function scenarioItems(t) {
+  const own = String(t.body || "").split("\n"), useContract = t.contractBody && own.filter(l => l.trim() && !isNote(l) && !/^\s*(@|public|\}|\{)/.test(l)).length <= 1;
+  const lines = useContract ? t.contractBody.split("\n") : own, at = useContract ? t.contractAt : { repo: t.repo, sha: t.sha, path: t.path, line: t.bodyLine || t.line };
+  const open = k => code(at.repo, at.sha, at.path, at.line + k);
+  const first = lines.findIndex(l => /\{\s*$/.test(l)), body = lines.map((l, k) => [l, k]).slice(first + 1, -1);
+  const blocks = [[]];
+  for (const x of body) { if (!x[0].trim()) { if (blocks[blocks.length - 1].length) blocks.push([]); } else blocks[blocks.length - 1].push(x); }
+  const out = [];
+  for (const b of blocks.filter(b => b.some(([l]) => !isNote(l) && commentOf(l) === undefined))) {
+    const notes = b.filter(([l]) => !isNote(l) && commentOf(l) !== undefined);
+    const stmt = b.find(([l]) => commentOf(l) === undefined);
+    if (notes.length) out.push({ text: notes.map(([l]) => commentOf(l).trim()).join(" "), state: "info", open: open(notes[0][1]) });
+    else out.push({ text: "this side has no comment", sub: stmt[0].trim(), state: "warn", open: open(stmt[1]) });
+  }
+  if (useContract) out.unshift({ text: `From ${t.contract}'s ${t.method}`, state: "info", head: true, open: open(0) });
+  return out.length ? out : [{ text: "Its body has no statement", state: "none" }];
+}
+// A cell of the inputs grid: what one input did in one language.
+function cellOf(r, links) {
+  if (!r) return { text: "–", state: "none" };
+  if (r.fail) return { text: "✗", state: "bad", tip: r.message || "" };
+  const runs = ["pass", "fail", "unsupported", "bug", "contract", "partner", "skip"].reduce((n, k) => n + (r[k] || 0), 0);
+  if (r.pass && r.pass === runs) return { text: "✓", state: "ok" };
+  const bug = Object.keys(r.bugs || {})[0];
+  if (bug) return { text: bug, state: "info", open: { kind: "bug", id: bug } };
+  if (r.unsupported) return { text: "not supported", state: "info" };
+  if (r.contract) return { text: "doesn't apply", state: "info" };
+  if (r.partner) return { text: "skipped by its pair", state: "info" };
+  return { text: r.pass ? `${r.pass} of ${runs} pass` : "skipped", state: "warn" };
+}
+// The test's inputs, each run name a row, as a grid with one column per language. Rows that pass in every language
+// fold into one line. A pair input, encrypted in one language and decrypted in another, counts its pairs.
+function inputItems(t, links) {
+  const langs = [...new Set(t.inputs.flatMap(i => Object.keys(i.results)))].filter(l => l !== "commons").sort();
+  const label = i => i.name.replace(/^\[[^\]]*\]\s*/, "") || i.name;
+  const rows = t.inputs.map(i => ({ name: label(i), cells: langs.map(l => cellOf(i.results[l], links)),
+    pairs: i.pairs ? (() => { const ps = Object.values(i.pairs); return `${ps.filter(p => p[0] && !p[1]).length} of ${plural(ps.length, "pair")} pass`; })() : "" }));
+  const fine = rows.filter(r => r.cells.every(c => c.state === "ok")), rest = rows.filter(r => !fine.includes(r));
+  const items = [];
+  if (rest.length || fine.length < 2) items.push({ text: plural(rows.length, "input"), state: rest.some(r => r.cells.some(c => c.state === "bad")) ? "bad" : "info",
+    grid: { cols: langs, rows: (fine.length > 1 ? rest : rows) } });
+  if (fine.length > 1) items.push({ text: `${plural(fine.length, "input")} pass in every language`, state: "ok", grid: { cols: langs, rows: fine }, folded: true });
+  return items;
+}
+// Whether the test runs the code under each rule it cites, in each language whose per-test coverage was read: a line
+// it ran whose nearest annotation above cites the rule. A rule whose code there the coverage doesn't count can't tell.
+function reachItems(t, links) {
+  const out = [];
+  for (const id of t.rules) {
+    const r = L.get(links, "rule", id);
+    if (!r) continue;
+    for (const [l, at] of Object.entries(t.lines || {})) {
+      const notes = Object.values(r.code).flat().filter(a => a.repo === at.repo);
+      if (!notes.length) continue;
+      const a = notes[0], counts = ((links.counted || {})[l] || {})[`${a.repo}|${a.path}`];
+      const ran = at.files[a.path] || [];
+      // The rule's code: from the first line the coverage counts below its annotation to the next annotation below
+      // that line, so stacked annotations over one block of code all reach it. With no count, the nearest annotation.
+      // With the file's source, the code is its lines from the first below the annotation while their indent is no less.
+      const source = (links.codeLines || {})[`${a.repo}|${a.path}`];
+      const top = source && source.find(([n]) => n > a.line);
+      const block = top && (() => { const out = []; for (const [n, ind] of source.filter(([n]) => n >= top[0])) { if (ind < top[1]) break; out.push(n); } return out; })();
+      const first = top ? top[0] : counts && counts.find(n => n > a.line && n - a.line <= RULE_REACH);
+      const next = first && Math.min(...links.rules.flatMap(x => Object.values(x.code).flat()).filter(y => y.repo === a.repo && y.path === a.path && y.line > first).map(y => y.line), first + RULE_REACH);
+      const inCode = n => n >= first && n < next && (!block || block.includes(n));
+      const n0 = first ? ran.find(inCode) : null;
+      const hit = n0 ? [a.path, n0] : !counts && !source ? Object.entries(at.files).flatMap(([p, ls]) => ls.map(n => [p, n])).find(([p, n]) => rulesAt(links, at.repo, p, n).some(x => x.rule.id === id)) : null;
+      // The coverage can't tell when it counts no line of that code.
+      const blind = !hit && counts && (!first || !counts.some(inCode));
+      out.push(hit ? { text: `${l}: reaches its code for “${P.cut(P.quoteOf(r.quote), 60)}” at ${fileName(hit[0])}:${hit[1]}`, state: "ok", open: code(at.repo, at.sha, hit[0], hit[1]) }
+        : blind ? { text: `${l}: can't tell whether it reaches its code for “${P.cut(P.quoteOf(r.quote), 60)}”`, sub: `${l}'s coverage counts no line of the code at ${fileName(a.path)}:${first || a.line}, like the body of a Rust #[async_trait] method`, state: "none", open: code(a.repo, a.sha, a.path, first || a.line) }
+        : { text: `${l}: doesn't reach its code for “${P.cut(P.quoteOf(r.quote), 60)}”`, sub: `annotation at ${fileName(a.path)}:${a.line}`, state: "warn", open: code(a.repo, a.sha, a.path, a.line) });
+    }
+  }
+  return out;
+}
+
 // ---------- each language's code of a rule or a component ----------
 // Whether view 1 says that the change's new code in a language cites no spec rule.
 const unreadIn = (ps, cb) => ps.some(p => p.kind === "component-unread" && p.codebase === cb.key);
@@ -332,19 +419,28 @@ const KINDS = [
     title: t => P.testName(t),
     componentsOf: (t, links) => t.rules.map(id => (L.get(links, "rule", id) || {}).component).filter(Boolean),
     relations: [
-      { id: "source", name: "Its code", items: t => t.path ? [{ text: `${fileName(t.path)} line ${t.line}`, sub: t.methods > 1 ? `${t.methods} methods: ${P.cut(t.method, 120)}` : t.method, state: "info",
-        open: code(t.repo, t.sha, t.path, t.line) }] : [{ text: "Its source wasn't found in commons", state: "none" }] },
-      { id: "rules", name: "Rules it cites", items: (t, links, ps) => t.rules.length ? t.rules.map(id => ruleItem(L.get(links, "rule", id), ps, links))
+      { id: "rules", name: "What it checks", open: true, items: (t, links, ps) => t.rules.length ? t.rules.map(id => ({ ...ruleItem(L.get(links, "rule", id), ps, links), sub: "" }))
         : [{ text: "It cites no rule", state: P.citesNoRule(t) ? "warn" : "info" }] },
-      { id: "results", name: "Result in each language", items: (t, links) => resultItems(t, links) },
-      { id: "lines", name: "Lines it runs in each language", when: t => t.kind !== "local" && !t.unitTest, items: (t, links) => (links.runs[t.lib] || { langs: [] }).langs.map(l => {
+      { id: "scenarios", name: "What it does, in its comments", open: true, when: t => !!t.body, items: t => scenarioItems(t) },
+      { id: "source", name: "Its code", open: true, items: t => t.path ? [
+        { text: `${fileName(t.path)} line ${t.bodyLine || t.line}`, sub: t.methods > 1 ? `${t.methods} methods: ${P.cut(t.method, 120)}` : "", state: "info", code: t.body || "", lang: "java",
+          open: code(t.repo, t.sha, t.path, t.bodyLine || t.line) },
+        ...(t.contractAt ? [{ text: `It overrides ${t.contract}'s ${t.method}, at ${fileName(t.contractAt.path)} line ${t.contractAt.line}`, state: "info", code: t.contractBody || "", lang: "java",
+          open: code(t.contractAt.repo, t.contractAt.sha, t.contractAt.path, t.contractAt.line) }] : []),
+        ...(t.contract && !t.contractAt ? [{ text: `It is ${t.contract}'s shared test, run for ${t.cls}`, state: "info", open: code(t.repo, t.sha, t.path, t.line) }] : [])]
+        : [{ text: "Its source wasn't found in commons", state: "none" }] },
+      { id: "inputs", name: "What it runs over", open: true, when: t => (t.inputs || []).length > 0, items: (t, links) => inputItems(t, links) },
+      { id: "results", name: "Result in each language", open: true, items: (t, links) => resultItems(t, links) },
+      { id: "lines", name: "What it runs in each language", open: true, when: t => t.kind !== "local" && !t.unitTest, items: (t, links) => [...reachItems(t, links), ...(links.runs[t.lib] || { langs: [] }).langs.filter(l => l !== "(none)").map(l => {
         const at = (t.lines || {})[l];
         if (!at) return { text: `${l}: not measured`, state: "none", sub: notMeasured(links, t.lib, l)
           || (P.ranHere(t.results[l]) ? "per-test coverage holds no line for this test" : `it didn't run in ${l}`) };
-        const files = Object.entries(at.files).filter(([, ls]) => ls.length);
-        return { text: `${l}: ${plural(files.reduce((n, [, ls]) => n + ls.length, 0), "line")} in ${plural(files.length, "file")}`, state: "info",
-          sub: files.slice(0, 3).map(([p]) => fileName(p)).join(", "), open: files[0] ? code(at.repo, at.sha, files[0][0], Math.min(...files[0][1])) : undefined };
-      }) },
+        // Library lines only: the test server's own code isn't what the test checks. Files the change edits come first.
+        const edits = p => links.files.some(f => f.repo === at.repo && f.path === p);
+        const files = Object.entries(at.files).filter(([p, ls]) => ls.length && !/(^|\/)test-server(-control)?\//.test(p)).sort(([p], [q]) => (edits(q) ? 1 : 0) - (edits(p) ? 1 : 0));
+        return { text: `${l}: ${plural(files.reduce((n, [, ls]) => n + ls.length, 0), "library line")} in ${plural(files.length, "file")}`, state: "info",
+          children: files.map(([p, ls]) => ({ text: `${fileName(p)}: ${P.cut(rangesOf(ls), 80)}`, sub: [p, edits(p) && "the change edits it"].filter(Boolean).join(" · "), state: "info", open: code(at.repo, at.sha, p, Math.min(...ls)) })) };
+      })] },
     ] },
   { id: "code", name: "Code",
     find: (links, id) => ({ id, ...codeAt(id) }),
@@ -573,7 +669,7 @@ function changeOf(links, problems) {
   return { verdict: P.verdictOf(problems, links), groups, old, folds };
 }
 
-const api = { KINDS: K.things, KIND, within, viewOf, changeOf, foldOf, findThing, ruleByText, testByRun, rulesAt, codeAt, summaryOf, testItem, ruleRow, resultItems, RULE_REACH };
+const api = { scenarioItems, inputItems, reachItems, KINDS: K.things, KIND, within, viewOf, changeOf, foldOf, findThing, ruleByText, testByRun, rulesAt, codeAt, summaryOf, testItem, ruleRow, resultItems, RULE_REACH };
 if (node) module.exports = api;
 else window.ChangeThings = api;
 })();
