@@ -36,7 +36,7 @@ function itemHtml(i) {
 const foldHtml = f => `<ul class="its">${f.shown.map(itemHtml).join("")}</ul>`
   + (f.more ? `<details class="more"><summary>${esc(f.more.mark)} ${esc(f.more.label)}</summary><ul class="its">${f.more.items.map(itemHtml).join("")}</ul></details>` : "");
 // One problem line: its words, what it opens, and Ask Kiro.
-const lineHtml = x => `<li class="pb ${esc(x.severity)}"><a${openAttrs(x.open)}>${words(x.text)}</a>${askButton(x.ask)}</li>`;
+const lineHtml = x => `<li class="pb ${esc(x.severity)}"><a${openAttrs(x.open)}${x.tip ? ` title="${esc(x.tip)}"` : ""}>${words(x.text)}</a>${askButton(x.ask)}</li>`;
 
 // ---------- view 1: the change ----------
 // m is things.js changeOf's model. grid is the checks grid's HTML, drawn by the page, which folds last. merge draws
@@ -45,7 +45,7 @@ function changeHtml(m, { grid = "", merge = false, source = "" } = {}) {
   const v = m.verdict;
   let h = `<section class="change-view"><div class="verdict ${v.ready ? "ready" : "not"}">${v.ready ? "✓" : "✗"} ${esc(v.text)}`
     + (v.sub ? ` <small>${esc(v.sub)}</small>` : "") + `${askButton(`change|${source}`)}</div>`;
-  for (const g of m.groups) h += `<div class="pgroup ${g.counts ? "" : "dim"}"><h3>${esc(g.name)} <small>${g.lines.length}</small></h3><ul class="pbs">${g.lines.map(lineHtml).join("")}</ul></div>`;
+  for (const g of m.groups) h += `<div class="pgroup ${g.counts ? "" : "dim"}"><h3>${esc(g.name)} <small>${g.lines.length}${g.counts ? "" : " · not counted"}</small></h3><ul class="pbs">${g.lines.map(lineHtml).join("")}</ul></div>`;
   if (m.old.length) h += `<div class="pgroup old"><h3>Old gaps in its components <small>not counted</small></h3><ul class="pbs">${m.old.map(lineHtml).join("")}</ul></div>`;
   for (const f of m.folds) h += `<details class="cfold" data-fold="${esc(f.id)}"><summary>${esc(f.label)}${f.badge ? ` <small class="bad">${f.badge} to look at</small>` : ""}</summary>${foldHtml(f)}`
     + (f.id === "prs" ? `<div class="prbtns">${merge ? `<button class="btn" data-change-act="merge">Squash and merge all</button> ` : ""}<button class="btn" data-ask="change|${esc(source)}">✦ Ask Kiro to review all</button></div>` : "")
@@ -61,7 +61,7 @@ function thingHtml(v, { back = false } = {}) {
   let h = `<div class="thing">${back ? `<a class="back" data-back="">← Back</a>` : ""}<div class="tkind">${esc(v.name)}</div><h2>${words(v.title)}</h2>`
     + (v.quote ? `<blockquote class="spec">${words(v.quote)}</blockquote>` : "") + askButton(v.ask);
   if (v.problems.length) h += `<div class="pgroup"><h3>Problems <small>${v.problems.length}</small></h3><ul class="pbs">${v.problems.map(lineHtml).join("")}</ul></div>`;
-  else h += `<p class="status ${esc(v.status.state)}">${v.status.state === "fine" ? "✓ " : "– "}${esc(v.status.words)}</p>`;
+  else if (v.status.words) h += `<p class="status ${esc(v.status.state)}">${v.status.state === "fine" ? "✓ " : "– "}${esc(v.status.words)}</p>`;
   for (const s of v.sections) h += `<div class="tsec"><h3>${esc(s.name)}${s.badge ? ` <small class="bad">${s.badge} to look at</small>` : ""}</h3>${foldHtml(s)}</div>`;
   return h + `</div>`;
 }

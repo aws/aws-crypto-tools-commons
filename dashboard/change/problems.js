@@ -30,18 +30,37 @@ const lowerFirst = s => String(s).charAt(0).toLowerCase() + String(s).slice(1);
 const noStop = s => String(s).replace(/\.$/, "");
 // At most 20 items of a list for Ask Kiro, then how many more.
 const capped = (xs, n = 20) => xs.length > n ? [...xs.slice(0, n), `and ${xs.length - n} more`] : xs;
-const testName = t => !t ? "a test" : t.kind === "local" ? `${t.cls} test at line ${t.line}` : `${t.cls}: ${t.name}`;
-// The skip reason the test server writes for a test that a @ContractException override turns off.
-const CONTRACT_SKIP = "keyring contract exception";
-// A test that a keyring overrides with a contract exception skips by design: the exception names the rule that
-// makes the contract not apply, so it neither fails to run nor cites no rule.
+// A test's name. Its "[cmc]" or "[multi]" prefix names its features, which its class already says.
+const testName = t => !t ? "a test" : t.kind === "local" ? `${t.cls} test at line ${t.line}` : `${t.cls}: ${String(t.name).replace(/^\[[^\]]*\]\s*/, "")}`;
+// A test that its component's override turns off with a contract exception skips by design in every
+// language, so it neither fails to run nor needs to cite a rule.
 const byContract = t => {
   const rs = Object.values(t.results);
-  return rs.length > 0 && rs.every(r => r.state === "skip" && (r.why || []).length && r.why.every(w => w.startsWith(CONTRACT_SKIP)));
+  return rs.length > 0 && rs.every(r => r.contract && r.contract === r.runs);
 };
-// A test the change adds or edits whose annotations cite no rule at all.
-const citesNoRule = t => t.added && !t.rules.length && !(t.unknownRules || []).length && t.kind !== "fuzz" && t.kind !== "local" && !byContract(t);
-const STATE_WORDS = { pass: "passes", fail: "fails", bug: "skipped for a known bug", unsupported: "not supported", skip: "skipped", "not run": "not run" };
+// A test server test the change adds or edits that cites no rule, itself or through a model class it uses.
+// A unit test of commons's own code calls no language's server, so it has no spec rule to cite.
+const citesNoRule = t => t.added && !t.unitTest && !t.rules.length && !(t.unknownRules || []).length && t.kind !== "fuzz" && t.kind !== "local" && !byContract(t);
+const STATE_WORDS = { pass: "passes", mixed: "passes some runs", fail: "fails", bug: "skipped for a known bug", unsupported: "not supported", contract: "a contract exception",
+  skip: "skipped", "not run": "not run" };
+// A test's runs in one language, in words: "passes", "passes 6 runs", or the counts when they differ, like
+// "162 of 375 runs pass, 213 skip for custom-clock-not-supported". Every view says a result this way.
+function runWords(r) {
+  if (!r) return "not run";
+  const n = r.runs || 0;
+  if (r.pass === n) return n > 1 ? `passes ${n} runs` : "passes";
+  const bugs = Object.entries(r.bugRuns || r.bugs || {}).filter(([, k]) => k).map(([id, k]) => `${k} skip for ${id}`);
+  const parts = [r.fail && `${r.fail} fail`, ...bugs, r.unsupported && `${r.unsupported} not supported`,
+    r.contract && `${r.contract} skip for a contract exception`, r.skip && `${r.skip} skipped${(r.why || []).length ? `: ${cut(r.why[0], 70)}` : ""}`].filter(Boolean);
+  if (!r.pass && parts.length === 1) {
+    if (r.fail) return r.fail === n && n > 1 ? `all ${n} runs fail` : `fails${n > 1 ? ` in ${plural(r.fail, "run")}` : ""}`;
+    if (bugs.length) return `skips for ${Object.keys(r.bugRuns || r.bugs).find(id => (r.bugRuns || r.bugs)[id])}${n > 1 ? `, all ${n} runs` : ""}`;
+    if (r.unsupported) return "not supported";
+    if (r.contract) return `a contract exception: ${cut((r.contracts || [])[0] || "", 80)}`;
+    return `skipped${(r.why || []).length ? `: ${cut(r.why[0], 70)}` : ""}`;
+  }
+  return `${r.pass} of ${plural(n, "run")} pass${parts.length ? `, ${parts.join(", ")}` : ""}`;
+}
 
 // ---------- the groups ----------
 // The groups, in the order the change view shows them. counts says whether their lines count in the first line
@@ -51,13 +70,16 @@ const GROUPS = [
   { id: "new", name: "In the new code", counts: true },
   { id: "existing", name: "Found in existing code", counts: true },
   { id: "spec", name: "In the spec", counts: true },
-  { id: "unmeasured", name: "Not measured", counts: false },
+  { id: "unmeasured", name: "Not measured", counts: false, blocks: true },
+  { id: "decided", name: "What the change decides", counts: false },
+  { id: "checked", name: "Checked and fine", counts: false },
 ];
 
 // ---------- the kinds ----------
 // Each kind:
 //   group      the group of its problems, or "by language": "existing" when every language it is in is one whose
-//              code the change doesn't edit, else "new"
+//              code the change doesn't edit, else "new"; or "by code": "new" when the change edits that
+//              language's code of the component, else an old gap (oldGapsOf), which isn't counted
 //   severity   "bad", or "warn" for what is worth a look but isn't wrong
 //   text, short  its words from its fields
 //   merge      fields that problems of the kind share to be one line, and words(list) for that line, with
@@ -69,8 +91,11 @@ const prsWords = list => {
   return { names: andList(names), many: names.length > 1 };
 };
 const KINDS = [
-  { id: "merge-checks", group: "merge", severity: "bad", steps: "Read the failed required check's log, find why it failed, and fix it in the PR's code or CI.",
-    text: f => f.n === 1 ? `${f.pr}: the required check ${cut(f.name, 80)} failed` : `${f.pr}: ${f.n} required checks failed, like ${cut(f.name, 60)}` },
+  { id: "merge-checks", group: "merge", severity: "bad", steps: "Read the failed or cancelled required check's log, find why, and fix it in the PR's code or CI, or run it again.",
+    text: f => f.n === 1 ? `${f.pr}: the required check ${cut(f.name, 80)} ${f.cancelled ? "was cancelled" : "failed"}`
+      : `${f.pr}: ${f.n} required checks ${f.cancelled === f.n ? "were cancelled" : f.cancelled ? `failed or were cancelled` : "failed"}, like ${cut(f.name, 60)}` },
+  { id: "merge-overlap", group: "merge", severity: "bad", steps: "Merge one of the PRs, then merge its branch into the other PR and fix what conflicts.",
+    text: f => `${f.prs} both edit ${andList(f.files)}: merge one, then update the other` },
   { id: "merge-review", group: "merge", severity: "bad", steps: "Ask a reviewer for an approving review.",
     text: f => f.changes ? `${f.pr}: a reviewer asked for changes` : `${f.pr} needs an approving review`,
     merge: { by: p => p.fields.changes ? "" : "review", words: list => { const w = prsWords(list); return `${w.names} ${w.many ? "need" : "needs"} an approving review`; } } },
@@ -89,37 +114,35 @@ const KINDS = [
   { id: "fails", group: "by language", severity: "bad", ask: "test-server-tests", steps: "Read the failure, find whether the test or the code is wrong, and fix the one that is.",
     text: f => `${f.test} fails in ${f.lang}`, short: f => `fails in ${f.lang}` },
   { id: "bug", group: "by language", severity: "warn", ask: "test-server-plugin", steps: "Fix the bug in the language's code, then take it out of the server's bug-config.json.",
-    text: f => f.adds ? `${f.pr} adds known bug ${f.bug} to ${f.langs}${f.from}`
-      : `Known bug ${f.bug} skips ${f.whole ? plural(f.whole, "new test") : ""}${f.whole && f.part ? " and " : ""}${f.part ? `some runs of ${plural(f.part, f.whole ? "more" : "new test", f.whole ? "more" : "new tests")}` : ""} in ${f.langs}${f.from}`,
-    merge: { by: p => `${p.thing.id}|${p.fields.adds ? "adds" : `${p.fields.whole}|${p.fields.part}`}|${p.fields.pr || ""}`,
-      words: list => KIND.bug.text({ ...list[0].fields, langs: andList(list.map(p => p.fields.langs)), from: list.map(p => p.fields.from).find(Boolean) || "" }) } },
+    text: f => f.adds ? `${f.bug}: ${f.pr} declares this known bug in ${f.langs}, and it skips none of the change's tests`
+      : `${f.bug} skips ${f.what} in ${f.langs}`,
+    short: f => f.adds ? `${f.pr} declares it in ${f.langs}, and it skips none of the change's tests` : `skips ${f.what} in ${f.langs}`,
+    merge: { by: p => `${p.thing.id}|${p.fields.adds ? "adds" : p.fields.what}|${p.fields.pr || ""}`,
+      words: list => KIND.bug.text({ ...list[0].fields, langs: andList(list.map(p => p.fields.langs)) }) } },
   { id: "no-run", group: "new", severity: "bad", ask: "test-server-plugin", steps: "Make the test run in at least one language: fix the known bug or serve its feature in a test server.",
     text: f => `${f.test} runs in no language: ${f.how}`, short: f => `runs in no language: ${f.how}` },
   { id: "no-rule", group: "new", severity: "warn", ask: "duvet-annotation-patterns", steps: "Add a duvet test annotation that cites the rule each test checks, or say why it checks no rule.",
     text: f => `${f.test} cites no rule`, short: () => "cites no rule",
     merge: { by: () => "no-rule", words: list => list.length === 1 ? KIND["no-rule"].text(list[0].fields)
-      : `${list.reduce((n, p) => n + p.fields.methods, 0)} new tests cite no rule`, thing: (list, links) => ({ kind: "change", id: links.source }) } },
+      : `${list.reduce((n, p) => n + p.fields.methods, 0)} new tests cite no rule` } },
   { id: "rule-no-test", group: "new", severity: "bad", ask: "test-server-tests", steps: "Write a test that checks the rule, with its duvet test annotation.",
-    text: f => `No test cites ${f.quote}`, short: () => "No test cites it" },
+    text: f => `${f.quote}: no test cites it`, short: () => "No test cites it" },
   { id: "rule-no-run", group: "new", severity: "bad", ask: "test-server-tests", steps: "Make a test of the rule run in at least one language.",
-    text: f => `No test runs ${f.quote} in any language`, short: () => "No test runs it in any language" },
-  { id: "rule-unsupported", group: "new", severity: "warn", ask: "test-server-plugin", steps: "Serve the new tests' feature in these test servers, so the tests run there.",
-    text: f => `The ${f.where} test servers don't support the new tests of ${f.quote}`, short: f => `The ${f.where} test servers don't support its new tests`,
+    text: f => `${f.quote}: no test runs it in any language`, short: () => "No test runs it in any language" },
+  { id: "rule-unsupported", group: "by code", severity: "warn", ask: "test-server-plugin", steps: "Serve the new tests' feature in these test servers, so the tests run there.",
+    text: f => `${f.quote}: the ${f.where} test servers don't support its new tests`, short: f => `The ${f.where} test servers don't support its new tests`, old: f => `whose new tests the ${f.where} test servers don't support`,
     merge: { by: p => `${p.fields.component}|${p.codebase}`, words: list => list.length === 1 ? KIND["rule-unsupported"].text(list[0].fields)
-      : `The ${list[0].fields.where} test servers don't support the new tests of ${list.length} ${list[0].fields.title} rules`, thing: list => ({ kind: "component", id: list[0].fields.component }) } },
-  { id: "rule-not-run-here", group: "new", severity: "bad", ask: "test-server-tests", steps: "Make a test of the rule run in this language.",
-    text: f => `No ${f.where} test runs ${f.quote}`, short: f => `No ${f.where} test runs it`,
+      : `${list[0].fields.title}: the ${list[0].fields.where} test servers don't support the new tests of ${list.length} rules` } },
+  { id: "rule-not-run-here", group: "by code", severity: "bad", ask: "test-server-tests", steps: "Make a test of the rule run in this language.",
+    text: f => `${f.quote}: no ${f.where} test runs it`, short: f => `No ${f.where} test runs it`, old: f => `no ${f.where} test runs`,
     merge: { by: p => `${p.fields.component}|${p.codebase}`, words: list => list.length === 1 ? KIND["rule-not-run-here"].text(list[0].fields)
-      : `No ${list[0].fields.where} test runs ${list.length} ${list[0].fields.title} rules`, thing: list => ({ kind: "component", id: list[0].fields.component }) } },
-  { id: "rule-no-cite", group: "new", severity: "bad", ask: "duvet-annotation-patterns", steps: "Find the code that does what the rule says and give it the rule's duvet annotation, or write the code.",
-    text: f => `No ${f.where} annotation cites ${f.quote}`, short: f => `No ${f.where} annotation cites it`,
+      : `${list[0].fields.title}: no ${list[0].fields.where} test runs ${list.length} of its rules` } },
+  { id: "rule-no-cite", group: "by code", severity: "bad", ask: "duvet-annotation-patterns", steps: "Find the code that does what the rule says and give it the rule's duvet annotation, or write the code.",
+    text: f => `${f.quote}: no ${f.where} annotation cites it`, short: f => `No ${f.where} annotation cites it`, old: f => `no ${f.where} annotation cites`,
     merge: { by: p => `${p.fields.component}|${p.codebase}`, words: list => list.length === 1 ? KIND["rule-no-cite"].text(list[0].fields)
-      : `No ${list[0].fields.where} annotation cites ${list.length} ${list[0].fields.title} rules`, thing: list => ({ kind: "component", id: list[0].fields.component }) } },
-  { id: "component-unread", group: "new", severity: "bad", ask: "duvet-annotation-patterns", steps: "Add the spec to the language's duvet config, and annotate the code that does each rule.",
-    text: f => `No ${f.where} annotation cites any rule of ${f.title}: its duvet report doesn't read ${f.component}`,
-    merge: { by: p => p.codebase, words: list => list.length === 1 ? KIND["component-unread"].text(list[0].fields)
-      : `No ${list[0].fields.where} annotation cites any rule of ${list.length} components: its duvet report doesn't read ${andList(list.map(p => p.fields.component.split("/").pop()))}`,
-      thing: list => ({ kind: "library", id: L.libraryId(list[0].lib, list[0].langs[0]) }) } },
+      : `${list[0].fields.title}: no ${list[0].fields.where} annotation cites ${list.length} of its rules` } },
+  { id: "component-unread", group: "new", severity: "bad", ask: "duvet-annotation-patterns", steps: "Find the code in these files that does each rule of the change's components, and give it the rule's duvet annotation.",
+    text: f => `The ${f.where} code ${f.pr} edits cites no spec rule: ${andList(f.files.length > 3 ? [...f.files.slice(0, 3), `${f.files.length - 3} more`] : f.files)}` },
   { id: "untested", group: "new", severity: "bad", ask: "test-server-tests", steps: "Write a test that runs these lines and checks what they do.",
     text: f => f.condition ? `No test makes \`${f.condition}\` ${f.outcome} (${f.file} line ${f.line})` : f.what ? `${noStop(f.what)} (${f.file} line ${f.line})` : `No test runs ${f.file} ${f.lines}` },
   { id: "mutant", group: "new", severity: "bad", ask: "test-server-mutation-reasons", steps: "Write a test that fails on this mutant, or give the mutant a reason in the component's mutation reasons file.",
@@ -132,13 +155,16 @@ const KINDS = [
     text: f => `${f.where} still quote the old text ${f.quote}` },
   { id: "review-api", group: "new", severity: "warn", ask: "api-signature-proposals", steps: "Review what callers write with this API, and propose a better signature if there is one.",
     text: f => f.option ? `${f.pr} adds the option \`${f.option}\` to ${f.apis}: review it on the API types page`
-      : f.whatKind === "api-new" ? `${f.pr} adds the API ${f.named ? f.apis : `\`${f.apis}\``}: review it on the API types page` : `To review: ${lowerFirst(noStop(f.what))}`,
+      : f.whatKind === "api-new" ? `${f.pr} adds the API ${f.named ? f.apis : `\`${f.apis}\``}: review it on the API types page` : `${f.pr}: ${lowerFirst(noStop(f.what))}: review it on the API types page`,
+    // Findings written before pr_findings named the option say it only in their words, which the line quotes.
     merge: { by: p => `${p.pr}|${p.fields.option || p.fields.whatKind}`, words: list => list.length === 1 ? KIND["review-api"].text(list[0].fields)
       : list[0].fields.option ? KIND["review-api"].text({ ...list[0].fields, apis: `${plural(list.length, "API")}: ${andList(list.map(p => p.fields.apis))}` })
-      : `${list[0].fields.pr} changes ${plural(list.length, "public API")}, ${andList(list.map(p => `\`${p.fields.apis}\``))}: review them on the API types page`,
-      thing: list => list[0].thing } },
+      : `${list[0].fields.pr} changes ${plural(list.length, "public API")}: ${noStop(list[0].fields.what)}, and ${list.length - 1} more: review them on the API types page` } },
   { id: "review-smithy", group: "new", severity: "warn", ask: "smithy-codegen-rust", steps: "Read the documented difference from the Smithy model, and say whether its reason holds.",
-    text: f => `To review: the Smithy difference of ${f.shape}: ${lowerFirst(noStop(f.what))}` },
+    text: f => `${f.shape} differs from the Smithy model: ${lowerFirst(noStop(f.what))}${f.reason ? ` (${lowerFirst(noStop(f.reason.replace(/^Reason:\s*/, "")))})` : ""}: review the reason` },
+  { id: "declared", group: "decided", severity: "info", steps: "Nothing to fix: the change marks this feature unsupported on purpose. Check that it should.",
+    text: f => `${f.pr} marks the \`${f.feature}\` feature unsupported in the ${f.where} test servers, so ${plural(f.n, "rule")} ${f.n === 1 ? "isn't" : "aren't"} tested there` },
+  { id: "checked", group: "checked", severity: "ok", steps: "Nothing to fix.", text: f => `${f.pr}: ${andList(f.parts)}` },
   { id: "unmeasured", group: "unmeasured", severity: "warn", steps: "Find why CI wrote no data for this, and make it write it.", text: f => f.words },
 ];
 const KIND = Object.fromEntries(KINDS.map(k => [k.id, k]));
@@ -158,13 +184,7 @@ function problemsOf(links) {
   const get = (kind, id) => L.get(links, kind, id);
   const change = { kind: "change", id: links.source };
   const testsDone = lib => !links.runs[lib] || links.runs[lib].state === "done";
-  const byRepo = repo => links.prs.filter(p => p.repo === repo);
-  // Where a language's results come from, said only when the change has two PRs in that language's repository.
-  const fromWords = (lib, langs) => {
-    const words = langs.map(l => { const impl = (links.libraries.find(x => x.lib === lib && x.lang === l) || {}); const from = ((links.runs[lib] || {}).from || {})[l];
-      return impl.repo && byRepo(impl.repo).length > 1 && from ? `${l} results are from ${from}` : ""; }).filter(Boolean);
-    return words.length ? `; ${andList([...new Set(words)])}` : "";
-  };
+  const byRepo = repo => links.prs.filter(p => p.repo === repo && p.state === "open");
 
   // What GitHub requires before a PR merges.
   for (const p of links.prs) {
@@ -178,10 +198,23 @@ function problemsOf(links) {
     if (p.wait && p.wait.never) add({ ...at, kind: "merge-noci", url: `${p.url}/checks`, fields: { pr, why: p.wait.never } });
     const ci = p.ci || {};
     if (ci.error) add({ ...at, kind: "unmeasured", url: `${p.url}/checks`, where: "checks", fields: { words: `Couldn't read ${pr}'s checks: ${ci.error}` } });
-    const failed = (ci.required || []).filter(c => ["FAILURE", "TIMED_OUT", "STARTUP_FAILURE", "ACTION_REQUIRED", "ERROR", "CANCELLED"].includes(c.conclusion));
-    if (failed.length) add({ ...at, kind: "merge-checks", url: `${p.url}/checks`, fields: { pr, n: failed.length, name: failed[0].name },
+    const failed = (ci.required || []).filter(c => L.CHECK_FAILED.includes(c.conclusion) || L.CHECK_CANCELLED.includes(c.conclusion));
+    const cancelled = failed.filter(c => L.CHECK_CANCELLED.includes(c.conclusion)).length;
+    if (failed.length) add({ ...at, kind: "merge-checks", url: `${p.url}/checks`, fields: { pr, n: failed.length, name: failed[0].name, cancelled },
       facts: [["Failed required checks", capped(failed.map(c => `${c.name} ${c.url || ""}`.trim()))]] });
     if (p.review === "REVIEW_REQUIRED" || p.review === "CHANGES_REQUESTED") add({ ...at, kind: "merge-review", url: p.url, fields: { pr, changes: p.review === "CHANGES_REQUESTED" } });
+  }
+  // Two open PRs of the change in one repository that edit the same files: whichever merges second conflicts.
+  const repos = [...new Set(links.prs.map(p => p.repo))];
+  for (const repo of repos) {
+    const open = byRepo(repo);
+    for (let i = 0; i < open.length; i++) for (let j = i + 1; j < open.length; j++) {
+      const mineA = new Set(links.files.filter(f => f.pr === open[i].id).map(f => f.path));
+      const both = links.files.filter(f => f.pr === open[j].id && mineA.has(f.path)).map(f => f.path);
+      if (both.length) add({ thing: change, kind: "merge-overlap", pr: open[i].id, where: open[j].id, url: open[i].url,
+        fields: { prs: `${open[i].name} and ${open[j].name}`, files: both.length > 3 ? [...both.slice(0, 3).map(fileName), `${both.length - 3} more files`] : both.map(fileName) },
+        facts: [["Files both edit", both]] });
+    }
   }
   if (links.stale.length) {
     const commons = links.prs[0];
@@ -199,16 +232,14 @@ function problemsOf(links) {
   for (const t of links.tests) if (t.added && t.unitTest && t.results.commons && t.results.commons.state === "fail")
     add({ kind: "fails", thing: { kind: "test", id: t.id }, where: "commons", lib: t.lib, file: t.path, line: t.line, fields: { test: testName(t), lang: "its unit test" } });
 
-  // A known bug that skips the change's tests, or that the change adds.
+  // A known bug that skips runs of the change's tests, or that the change declares and that skips none of them.
   for (const b of links.bugs) for (const lang of [...new Set([...Object.keys(b.langs), ...b.added.map(a => a.lang)])]) {
-    const mine = (b.langs[lang] || []).map(id => get("test", id)).filter(t => t && t.added);
-    const whole = mine.filter(t => t.results[lang].state === "bug").reduce((n, t) => n + t.methods, 0);
-    const part = mine.filter(t => t.results[lang].state !== "bug").reduce((n, t) => n + t.methods, 0);
+    const skips = bugSkips(links, b, lang, true);
     const added = b.added.find(a => a.lang === lang);
-    if (!mine.length && !added) continue;
-    add({ kind: "bug", thing: { kind: "bug", id: b.id }, where: lang, langs: [lang], lib: b.lib, pr: added && !mine.length ? added.pr : null,
-      fields: { bug: b.id, langs: lang, whole, part, adds: !mine.length, pr: added ? L.short(added.pr) : "", from: fromWords(b.lib, [lang]) },
-      facts: [["Bug", b.description], ["Tests it skips", capped(mine.map(t => testName(t)))]] });
+    if (!skips.length && !added) continue;
+    add({ kind: "bug", thing: { kind: "bug", id: b.id }, where: lang, langs: [lang], lib: b.lib, pr: added && !skips.length ? added.pr : null,
+      fields: { bug: b.id, langs: lang, what: skipsWords(skips, "new test"), adds: !skips.length, pr: added ? L.short(added.pr) : "" },
+      facts: [["Bug", b.description], ["Runs it skips", capped(skips.map(x => `${testName(x.test)}: ${x.k} of ${x.n}`))]] });
   }
 
   // A test the change adds that runs in no language, and one that cites no rule.
@@ -217,7 +248,7 @@ function problemsOf(links) {
     const rs = Object.entries(t.results);
     if (rs.length && !rs.some(([, r]) => r.ran)) {
       const by = {};
-      for (const [l, r] of rs) (by[r.why && r.why.length && r.state === "skip" ? `skipped: ${cut(r.why[0], 70)}` : STATE_WORDS[r.state]] ??= []).push(l);
+      for (const [l, r] of rs) (by[runWords(r)] ??= []).push(l);
       const how = Object.entries(by).map(([w, ls]) => `${w} in ${ls.length === rs.length && ls.length > 2 ? `all ${ls.length}` : andList(ls.sort())}`).join("; ");
       add({ kind: "no-run", thing: { kind: "test", id: t.id }, lib: t.lib, file: t.path, line: t.line, langs: rs.map(([l]) => l), fields: { test: testName(t), how } });
     }
@@ -227,6 +258,7 @@ function problemsOf(links) {
 
   // The rules the change touches: one no test cites, one no test runs, and each language that lacks its code or a
   // test that runs it.
+  const decided = [];
   for (const r of links.rules) {
     if (!r.touched || r.level === "MAY") continue;
     const rule = { kind: "rule", id: r.id }, comp = get("component", r.component) || { title: r.component };
@@ -247,21 +279,33 @@ function problemsOf(links) {
       if (!tests.length || nowhere || !testsDone(cb.lib) || cb.langs.some(ranIn)) continue;
       // A test that a known bug skips in these languages is the known bug's problem.
       const results = tests.flatMap(t => cb.langs.map(l => t.results[l]).filter(Boolean));
-      if (results.some(x => x.state === "bug")) continue;
+      if (results.some(x => x.bug)) continue;
       const unsupported = results.length && results.every(x => x.state === "unsupported");
+      // Tests that a PR of the change marks unsupported in these languages are its decision.
+      const decision = unsupported && declaredFor(links, tests, cb);
+      if (decision) { decided.push({ ...decision, rule: r.id, codebase: cb.key, where }); continue; }
       add({ ...at, kind: unsupported ? "rule-unsupported" : "rule-not-run-here", fields: f,
         facts: [["Tests that cite it", tests.map(t => `${testName(t)}: ${resultWords(t, cb.langs)}`)]] });
     }
   }
-  // A language whose code the change edits, and whose duvet report doesn't read a spec of the change's components.
-  for (const c of links.components) {
-    if (!c.mine) continue;
-    const folder = c.id.split("/")[0];
-    for (const cb of links.codebases) {
-      if (cb.state !== "done" || c.readers.includes(cb.key) || !cb.langs.some(l => links.edited.has(L.libraryId(cb.lib, l)))) continue;
-      if (!libSpecs(cb.lib).includes(folder)) continue;
-      add({ kind: "component-unread", thing: { kind: "component", id: c.id }, codebase: cb.key, langs: cb.langs, lib: cb.lib, where: cb.key,
-        fields: { where: L.codebaseName(cb), title: c.title, component: c.id } });
+  // One line per feature a PR of the change marks unsupported, for the rules whose tests that leaves untested.
+  const byDecision = new Map();
+  for (const d of decided) { const k = `${d.pr}|${d.feature}|${d.codebase}`; (byDecision.get(k) || byDecision.set(k, { ...d, rules: new Set() }).get(k)).rules.add(d.rule); }
+  for (const d of byDecision.values()) add({ kind: "declared", thing: { kind: "pr", id: d.pr }, pr: d.pr, where: `${d.feature}|${d.codebase}`, url: (get("pr", d.pr) || {}).url || "",
+    codebase: d.codebase, fields: { pr: L.short(d.pr), feature: d.feature, where: d.where, n: d.rules.size }, facts: [["Rules", [...d.rules].map(id => quoted(get("rule", id)))]] });
+
+  // A language whose code the change edits while its annotations cite no rule of the change's components: the
+  // code it edits cites no spec rule. One line per PR, which names the files.
+  for (const cb of links.codebases) {
+    if (cb.state !== "done" || !libSpecs(cb.lib).length) continue;
+    const unread = links.components.filter(c => c.mine && !c.readers.includes(cb.key) && libSpecs(cb.lib).includes(c.id.split("/")[0]));
+    if (!unread.length) continue;
+    for (const p of links.prs.filter(p => p.repo === cb.repo)) {
+      const edits = links.files.filter(x => x.pr === p.id && x.kind === "library" && x.lib === cb.lib && cb.langs.includes(x.lang));
+      if (!edits.length) continue;
+      add({ kind: "component-unread", thing: { kind: "pr", id: p.id }, codebase: cb.key, langs: cb.langs, lib: cb.lib, pr: p.id, where: cb.key,
+        fields: { where: L.codebaseName(cb), pr: p.name, files: edits.map(x => fileName(x.path)) },
+        facts: [["Files", edits.map(x => x.path)], ["Components no annotation of it cites", unread.map(c => `${c.title} (${c.id})`)]] });
     }
   }
 
@@ -323,12 +367,23 @@ function problemsOf(links) {
   for (const f of links.findings.filter(f => f.kind === "conformance-documented")) {
     const e = f.evidence || {};
     add({ kind: "review-smithy", thing: { kind: "code", id: L.lineId(f.repo, f.file, f.line || 1) }, where: e.id || f.what, langs: f.lang ? [f.lang] : [], lib: f.lib,
-      pr: f.pr, file: f.file || null, line: f.line || 0, fields: { shape: shapeOf(e.id), what: f.what || f.title } });
+      pr: f.pr, file: f.file || null, line: f.line || 0, fields: { shape: shapeOf(e.id), what: f.what || f.title, reason: (f.why || [])[0] || "" } });
+  }
+
+  // What each language PR's CI checked and found nothing wrong with: its changed lines, or its mutants.
+  for (const p of links.prs) {
+    const read = p.checked || {};
+    if (!p.findings || !Object.keys(read).length) continue;
+    const mine = links.findings.filter(f => f.pr === p.id);
+    const parts = [(read.lines || []).length && !mine.some(f => f.kind === "line-not-run") && "every line it changes runs",
+      (read.branches || []).length && !mine.some(f => f.kind === "branch-not-taken") && "every branch is taken",
+      (read.mutation || []).length && !mine.some(f => /^mutant/.test(f.kind)) && "no mutant survives"].filter(Boolean);
+    if (parts.length) add({ kind: "checked", thing: { kind: "pr", id: p.id }, pr: p.id, url: `${p.url}/checks`, fields: { pr: p.name, parts } });
   }
 
   // What wasn't measured.
   for (const u of links.unmeasured) add({ kind: "unmeasured", thing: { kind: "unmeasured", id: u.id }, where: u.id, lib: u.lib, pr: u.pr || null, url: u.url,
-    langs: u.lang ? u.lang.split(", ") : [], fields: { words: unmeasuredWords(u, links) } });
+    langs: u.lang ? u.lang.split(", ") : [], fields: { words: unmeasuredWords(u, links), read: u.kind === "read" } });
 
   // A draft shows only when nothing else is left to fix.
   const fixes = out.filter(p => !KIND[p.kind].alone && KIND[p.kind].group !== "unmeasured");
@@ -344,6 +399,37 @@ function hasComponent(links, cb, component) {
   if (c && c.codebases.includes(cb.key)) return true;
   if (cb.langs.some(l => links.edited.has(L.libraryId(cb.lib, l)))) return true;
   return links.tests.some(t => t.rules.some(id => (L.get(links, "rule", id) || {}).component === component) && cb.langs.some(l => (t.results[l] || {}).ran));
+}
+// Whether the change edits a language's code of a component: it edits that language's library code, in a file
+// where its annotations cite one of the component's rules.
+function editsComponent(links, cb, component) {
+  if (!cb || !cb.langs.some(l => links.edited.has(L.libraryId(cb.lib, l)))) return false;
+  const c = L.get(links, "component", component);
+  const changed = new Set(links.files.filter(f => f.repo === cb.repo && f.kind === "library").map(f => f.path));
+  return !!c && c.rules.some(id => ((L.get(links, "rule", id) || { code: {} }).code[cb.key] || []).some(a => changed.has(a.path)));
+}
+// The runs of tests that known bug b skips in lang: [{test, k, n}], k of the test's n runs there. Only the
+// tests the change adds or edits, with added.
+function bugSkips(links, b, lang, added = false) {
+  return (b.langs[lang] || []).map(id => L.get(links, "test", id)).filter(t => t && (!added || t.added) && t.results[lang])
+    .map(t => ({ test: t, k: (t.results[lang].bugRuns || {})[b.id] || 0, n: t.results[lang].runs || 0 })).filter(x => x.k);
+}
+// What a known bug skips, in words: "all 4 runs of CmcModelTest, and 6 of 375 runs of CmcTransitionTest".
+// Two tests or fewer are named; more are counted.
+const shortTest = t => t.methods > 1 ? t.cls : cut(testName(t), 70);
+function skipsWords(skips, noun = "test") {
+  const runsOf = x => x.k === x.n ? (x.n === 1 ? `the one run of ${shortTest(x.test)}` : `all ${x.n} runs of ${shortTest(x.test)}`) : `${x.k} of ${x.n} runs of ${shortTest(x.test)}`;
+  if (skips.length <= 2) return andList(skips.map(runsOf));
+  const whole = skips.filter(x => x.k === x.n), part = skips.filter(x => x.k !== x.n);
+  return andList([whole.length && `all runs of ${plural(whole.length, noun)}`,
+    ...(part.length <= 2 ? part.map(runsOf) : [`${part.reduce((n, x) => n + x.k, 0)} of ${part.reduce((n, x) => n + x.n, 0)} runs of ${plural(part.length, `other ${noun}`)}`])].filter(Boolean));
+}
+// The PR of the change, and the feature, that makes tests unsupported in a codebase's languages, when every
+// one of those tests has a feature that a PR of the change marks unsupported there: {pr, feature} or null.
+function declaredFor(links, tests, cb) {
+  const ds = (links.declared || []).filter(d => d.lib === cb.lib && cb.langs.includes(d.lang));
+  const hit = ds.find(d => tests.every(t => (t.features || []).includes(d.feature) || ds.some(e => (t.features || []).includes(e.feature))) && tests.some(t => (t.features || []).includes(d.feature)));
+  return hit ? { pr: hit.pr, feature: hit.feature } : null;
 }
 // The spec folders of a library, like ["framework"] for the MPL.
 const libSpecs = lib => ((node ? require("../checks.js") : window.Checks).LIBRARY[lib] || {}).specs || [];
@@ -365,6 +451,8 @@ function unmeasuredWords(u, links) {
     duvet: `${u.lib} ${u.lang} duvet report: ${state}`,
     findings: `${pr}: lines no test runs, branches and mutants are not measured: ${u.state === "ci" ? "CI is still running" : u.why}`,
     lines: `${u.lib} ${u.lang}: which lines each test runs is not measured: ${u.why}`,
+    unbuilt: `${pr}'s tests didn't run: ${u.why}`,
+    read: `Couldn't read ${u.what}${u.pr && !String(u.what).includes(pr) ? ` of ${pr}` : ""}: ${cut(u.why, 120)}`,
   }[u.kind] || `${u.kind}: ${state}`;
 }
 
@@ -393,6 +481,7 @@ function resultWords(t, langs) {
 // is in is one whose code the change doesn't edit: what the change's tests show about code it didn't touch.
 function groupOf(p, links) {
   const g = KIND[p.kind].group;
+  if (g === "by code") return editsComponent(links, L.get(links, "codebase", p.codebase), p.fields.component) ? "new" : "old";
   if (g !== "by language") return g;
   return p.langs.length && p.lib && !p.langs.some(l => links.edited.has(L.libraryId(p.lib, l))) ? "existing" : "new";
 }
@@ -414,28 +503,37 @@ function linesOf(problems, links) {
     const p = x.problems[0], m = KIND[p.kind].merge;
     const many = x.problems.length > 1;
     x.text = many ? m.words(x.problems, links) : m && m.words ? m.words(x.problems, links) : p.text;
-    x.thing = many && m.thing ? m.thing(x.problems, links) : p.thing;
-    x.url = many && !m.thing ? "" : p.url;
+    // A line of several problems opens the list of them (things.js's line kind).
+    x.id = many ? `${p.kind}|${m.by(p)}` : p.id;
+    x.thing = many ? (m.thing ? m.thing(x.problems, links) : { kind: "line", id: x.id }) : p.thing;
+    x.url = many ? "" : p.url;
     x.severity = KIND[p.kind].severity;
     x.kind = p.kind;
-    x.id = many ? `${p.kind}|${m.by(p)}` : p.id;
+    x.langs = [...new Set(x.problems.flatMap(q => q.langs))];
   }
   return out;
 }
 
-// The old gaps of the change's components: rules the change doesn't touch that no test cites, or that a
-// language's annotations don't cite. One line per component, which opens its view. -> [{id, text, thing, component}]
-function oldGapsOf(links) {
+// The old gaps of the change's components: rules the change doesn't touch that no test cites or that a
+// language's annotations don't cite, and the rules it touches whose gap is in a language's code that the
+// change doesn't edit (problems grouped "old"). One line per component, which opens its view.
+// -> [{id, text, thing, component}]
+function oldGapsOf(links, problems = []) {
   const out = [];
   for (const c of links.components) {
     if (!c.mine) continue;
     const old = c.rules.map(id => L.get(links, "rule", id)).filter(r => r && !r.touched && r.level !== "MAY");
     const noTest = old.filter(r => !r.tests.length && !Object.keys(r.exceptions).length).length;
-    const noCite = links.codebases.filter(cb => cb.state === "done" && c.readers.includes(cb.key) && hasComponent(links, cb, c.id))
-      .map(cb => [cb, old.filter(r => r.inReport.includes(cb.key) && !r.code[cb.key] && !r.exceptions[cb.key]).length]).filter(([, n]) => n);
-    const parts = [noTest && `${plural(noTest, "old rule")} no test cites`,
-      ...noCite.map(([cb, n], i) => `${!noTest && !i ? plural(n, "old rule") : n} no ${L.codebaseName(cb)} annotation cites`)].filter(Boolean);
-    if (parts.length) out.push({ id: `old|${c.id}`, text: `${c.title}: ${parts.join(", ")}`, thing: { kind: "component", id: c.id }, component: c.id, old: true });
+    const mine = problems.filter(p => p.group === "old" && p.fields.component === c.id);
+    // Each language's rules that no annotation cites, old or touched, then its other kinds of old gap.
+    const byCodebase = new Map();
+    const count = (cb, words, n) => { if (!n) return; const m = byCodebase.get(cb.key) || byCodebase.set(cb.key, new Map()).get(cb.key); m.set(words, (m.get(words) || 0) + n); };
+    for (const cb of links.codebases.filter(cb => cb.state === "done" && c.readers.includes(cb.key) && hasComponent(links, cb, c.id)))
+      count(cb, KIND["rule-no-cite"].old({ where: L.codebaseName(cb) }), old.filter(r => r.inReport.includes(cb.key) && !r.code[cb.key] && !r.exceptions[cb.key]).length);
+    for (const p of mine) { const cb = L.get(links, "codebase", p.codebase); if (cb) count(cb, KIND[p.kind].old({ where: L.codebaseName(cb) }), 1); }
+    const parts = [noTest && `${plural(noTest, "old rule")} no test cites`];
+    for (const m of byCodebase.values()) for (const [words, n] of m) parts.push(`${plural(n, "rule")} ${words}`);
+    if (parts.filter(Boolean).length) out.push({ id: `old|${c.id}`, text: `${c.title}: ${parts.filter(Boolean).join(", ")}`, thing: { kind: "component", id: c.id }, component: c.id, old: true });
   }
   return out;
 }
@@ -445,10 +543,13 @@ function oldGapsOf(links) {
 function verdictOf(problems, links) {
   const groups = groupsOf(problems);
   const fix = groups.filter(g => g.counts).reduce((n, g) => n + linesOf(g.problems, links).filter(l => !KIND[l.kind].alone).length, 0);
-  const unmeasured = groups.filter(g => !g.counts).reduce((n, g) => n + linesOf(g.problems, links).length, 0);
+  const unmeasured = groups.filter(g => g.blocks).reduce((n, g) => n + linesOf(g.problems, links).length, 0);
+  // A read that failed makes every count a floor, so the first line gives none.
+  const unread = problems.filter(p => p.kind === "unmeasured" && p.fields.read).length;
   const drafts = problems.filter(p => KIND[p.kind].alone);
   const running = links.prs.filter(p => p.state === "open" && ((p.wait && !p.wait.done && !p.wait.never) || (p.ci && p.ci.running))).map(p => p.name);
   const sub = [running.length && `CI is still running on ${andList(running)}`, fix && unmeasured && `and ${plural(unmeasured, "thing")} not measured`].filter(Boolean).join(" · ");
+  if (unread) return { ready: false, text: `Not ready: couldn't read ${plural(unread, "thing")}, so this isn't the whole list`, sub: fix ? `${plural(fix, "thing")} to fix in what was read` : "" };
   if (fix) return { ready: false, text: `Not ready: ${plural(fix, "thing")} to fix`, sub };
   if (unmeasured) return { ready: false, text: `Not ready: ${plural(unmeasured, "thing")} not measured`, sub };
   if (running.length) return { ready: false, text: "Not ready yet", sub };
@@ -456,7 +557,7 @@ function verdictOf(problems, links) {
   return { ready: true, text: "Ready to merge", sub: "" };
 }
 
-const api = { hasComponent, unmeasuredWords, byContract, citesNoRule, KINDS, KIND, GROUPS, problemsOf, groupOf, groupsOf, linesOf, oldGapsOf, verdictOf, shortOf, mergeAdjacent, testName, resultWords, quoteOf, cut, plural, andList, STATE_WORDS };
+const api = { hasComponent, editsComponent, bugSkips, skipsWords, declaredFor, runWords, unmeasuredWords, byContract, citesNoRule, KINDS, KIND, GROUPS, problemsOf, groupOf, groupsOf, linesOf, oldGapsOf, verdictOf, shortOf, mergeAdjacent, testName, resultWords, quoteOf, cut, plural, andList, STATE_WORDS };
 if (node) module.exports = api;
 else window.ChangeProblems = api;
 })();

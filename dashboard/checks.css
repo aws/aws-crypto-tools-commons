@@ -504,3 +504,6 @@ ul.cnotes { color:var(--dim); font-size:12px; margin:0 0 8px; padding-left:18px;
 /* The change's view of the picked rule or test, at the top of the Duvet and Test servers pages' side pane (change/panel.js). */
 .change-panel { margin:0 0 14px; padding:8px 10px; border:1px solid var(--line); border-radius:6px; }
 .change-panel-head { font-size:12px; }
+/* A grey old gap in a thing's view, and a line of what the change decides or what CI checked. */
+ul.its li.it.old, ul.its li.it.old a { color:var(--dim); }
+ul.pbs li.pb.info, ul.pbs li.pb.ok { border-left-color:var(--line); }

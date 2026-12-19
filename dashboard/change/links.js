@@ -1,28 +1,29 @@
-// dashboard/change/links.js: what CI already knows about one change, joined up. A change is a commons PR and
-// the language PRs that its Test-Server-Override line names (read.js finds them). From every PR of the change,
-// this joins each spec rule to the code that implements it in each language, each rule to the tests that cite
-// it, each test to its result in each language, and each file the change adds or edits to the problems on it.
+// dashboard/change/links.js: what CI already knows about one change, joined up.
+// A change is a commons PR, the language PRs its Test-Server-Override line names, and the open PRs that name it.
+// It joins each spec rule to its code in each language, to the tests that cite it, and to their results.
 //
-// build(inputs) takes what read.js read from GitHub, as plain data, so a test can make it by hand:
-//   source     the PR box value the change was read for, like "#101"
-//   prs        [{repo, n, title, url, state, draft, mergeableState, base, head, sha, defaultBranch, waitsOn,
-//              files, ci, wait, findings}]. state is "open", "merged" or "closed". waitsOn is {repo, n} of the
-//              open PR whose head branch is this PR's base branch, or null. files is GitHub's list as
-//              [{path, status, patch}]. ci is Checks.ciOf's {failed: [{name, url}], running, total}, or null while
-//              it is read. wait is Checks.ciDone's {done, waiting, never}, or null. findings is the PR's
-//              pr-findings list (test-server-common/tools/pr_findings.py), null when CI wrote none.
-//   stale      the PRs that the Override line names that are merged or closed: [{repo, n, merged}]
-//   codebases  one per duvet report of a library: summaries/duvet.js's columns, as {key, label, lib, langs,
-//              repo, dir, from, state, why, ref, specs, base, reach}. from is "pr" when the change has a PR in
-//              the repository, else "main". base is the report of the PR's parent, or null.
-//   runs       by library, the test server run: {state, why, url, repo, sha, langs, cases, bugCatalog,
-//              servers}. state is "done", "ci" (CI still running), "none" or "err". cases and langs are
-//              loader.js's; servers is [{language, repo, bugPath, bugs, unsupported}].
-//   sources    the commons test files that the run's tests are in: [{repo, sha, path, text}]
-//   fuzz       by library, the fuzz run: {state, why, url, cases: [{cls, method, lang, st, msg}]}
-//   coverage   by library, the run's per-test coverage: {rows: [{cls, name, lang, repo, sha, files: {path: [line]}}]}
-// It answers the links: {source, prs, stale, files, codebases, rules, components, tests, bugs, libraries,
-// findings, edited, notes}. Every list holds plain objects with an id, so a view can look any of them up.
+// build(inputs) takes what read.js read from GitHub, as plain data, so a test can write it by hand:
+//   source      the PR box value the change was read for, like "#101".
+//   prs         [{repo, n, title, url, state, draft, mergeableState, review, base, head, sha, defaultBranch, waitsOn,
+//               named, files, ci, wait, findings, checked}].
+//               state is "open", "merged" or "closed".
+//               named says the commons PR's Override line names it, so the test server run built it.
+//               waitsOn is {repo, n} of the open PR whose head branch is this PR's base branch, or null.
+//               files is GitHub's list, as [{path, status, patch}].
+//               ci is read.js's {failed, cancelled, running, total, required, error}.
+//               wait is Checks.ciDone's {done, waiting, never}, or null.
+//               findings is the PR's pr-findings list, null when CI wrote none; checked is what its checks read.
+//   stale       the PRs the Override line names that are merged or closed: [{repo, n, merged}].
+//   codebases   one per duvet report: {key, label, lib, langs, repo, dir, from, state, why, ref, specs, base, reach}.
+//   runs        by library, the test server run: {state, why, url, repo, sha, langs, cases, built, bugCatalog, servers}.
+//   sources     the commons test files of the run's tests: [{repo, sha, path, text}].
+//   fuzz        by library, the fuzz run: {state, why, url, cases}.
+//   coverage    by library, the per-test coverage: {rows: [{cls, name, lang, repo, sha, files}]}.
+//   readErrors  the reads that failed: [{what, why, lib, pr}].
+//   mutation    the Problems panel's mutation results, passed through.
+// It answers {source, prs, stale, files, codebases, edited, rules, components, tests, bugs, libraries, findings,
+// reach, unmeasured, measured, testsOnLine, runs, declared, mutation}.
+// Every list holds plain objects with an id, so a view can look any of them up with get().
 (() => {
 "use strict";
 const node = typeof module !== "undefined";
@@ -37,6 +38,7 @@ const NAMES = { "aws-crypto-tools-commons": "commons", "aws-crypto-tools-rust": 
 const short = repo => { const r = String(repo).split("#")[0].split("/").pop(); const n = String(repo).split("#")[1]; return (NAMES[r] || r) + (n ? "#" + n : ""); };
 const prId = p => `${p.repo}#${p.n}`;
 const prName = p => `${short(p.repo)}#${p.n}`;
+const L_REPO = id => String(id).split("#")[0];
 // The letters and digits of a text, lower case, without markdown links: how two quotes of a rule compare.
 const letters = s => String(s || "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").toLowerCase().replace(/[^a-z0-9]+/g, "");
 const SPEC_PREFIX = /^(spec|specification|aws-encryption-sdk-specification)\//;
@@ -142,18 +144,23 @@ function testsInSource(text) {
       if (opened && depth <= 0) break;
       if (!opened && /;\s*$/.test(b)) break;
     }
-    const rules = [];
-    for (let q = j; q <= end; q++) {
-      const target = lines[q].match(/^\s*\/\/=\s*(spec\/\S+|specification\/\S+)\s*$/);
-      if (target) { rules.push({ target: target[1], quote: "", test: false }); continue; }
-      const last = rules[rules.length - 1];
-      if (last && /^\s*\/\/=\s*type=test\s*$/.test(lines[q])) last.test = true;
-      else if (last && /^\s*\/\/#/.test(lines[q])) last.quote += " " + lines[q].replace(/^\s*\/\/#\s?/, "");
-    }
     name = name || (ann[1] === "KeyringTest" && features.length ? `[${features.join(", ")}] ${m[1]}` : m[1]);
     out.push({ cls, iface, method: m[1], name, line: k + 1, start: j + 1, end: end + 1, spans: [{ line: k + 1, end: end + 1 }], methods: 1,
-      rules: rules.filter(r => r.test).map(r => ({ target: r.target, quote: r.quote.trim() })) });
+      features, rules: testAnnotations(lines, j, end) });
     k = end;
+  }
+  // A test that checks its calls against a model class of the same file, like `Checker.check(new LocalCmcModel(…))`,
+  // cites the rules that the model's annotations cite, and those of the classes the model extends.
+  const models = modelsIn(lines, cls);
+  const rulesOf = (name, seen = new Set()) => {
+    const x = models.get(name);
+    if (!x || seen.has(name)) return [];
+    seen.add(name);
+    return [...x.rules, ...rulesOf(x.parent, seen)];
+  };
+  for (const t of out) {
+    const body = t.spans.map(sp => lines.slice(sp.line - 1, sp.end).map(bare).join("\n")).join("\n");
+    for (const name of models.keys()) if (new RegExp(`\\b${name}\\b`).test(body)) t.rules.push(...rulesOf(name));
   }
   // Methods whose runs share one name pattern, like "[cmc] {0} {1}", can't be told apart in the report, so
   // they are one test of several methods.
@@ -169,6 +176,40 @@ function testsInSource(text) {
   }
   return merged;
 }
+// The duvet test annotations in lines from..to: [{target, quote}], from "//= spec/...#section", "//= type=test"
+// and "//# quote" lines.
+function testAnnotations(lines, from, to) {
+  const rules = [];
+  for (let q = from; q <= to; q++) {
+    const target = lines[q].match(/^\s*\/\/=\s*(spec\/\S+|specification\/\S+)\s*$/);
+    if (target) { rules.push({ target: target[1], quote: "", test: false }); continue; }
+    const last = rules[rules.length - 1];
+    if (last && /^\s*\/\/=\s*type=test\s*$/.test(lines[q])) last.test = true;
+    else if (last && /^\s*\/\/#/.test(lines[q])) last.quote += " " + lines[q].replace(/^\s*\/\/#\s?/, "");
+  }
+  return rules.filter(r => r.test).map(r => ({ target: r.target, quote: r.quote.trim() }));
+}
+// The classes in a test file other than its own, each with the test annotations in its body and the class it
+// extends: Map name -> {parent, rules}.
+const NESTED = /^\s*(?:(?:public|protected|private|abstract|final|static|sealed)\s+)*(?:class|record)\s+(\w+)(?:<[^>]*>)?(?:\([^)]*\))?(?:\s+extends\s+(\w+))?/;
+function modelsIn(lines, own) {
+  const out = new Map();
+  for (let k = 0; k < lines.length; k++) {
+    const m = lines[k].match(NESTED);
+    if (!m || m[1] === own) continue;
+    let depth = 0, opened = false, end = k;
+    for (let q = k; q < lines.length; q++) {
+      const b = bare(lines[q]);
+      depth += count(b, "{") - count(b, "}");
+      if (count(b, "{")) opened = true;
+      end = q;
+      if (opened && depth <= 0) break;
+    }
+    const rules = testAnnotations(lines, k, end);
+    if (rules.length || m[2]) out.set(m[1], { parent: m[2] || "", rules });
+  }
+  return out;
+}
 // Whether a run's display name is one run of a test whose name pattern is name: {0} and the like stand for
 // any words.
 function namesRun(pattern, caseName) {
@@ -183,54 +224,87 @@ function namesRun(pattern, caseName) {
   return new RegExp(re).test(name) || name === pattern.replace(/\s*\{\d+\}\s*/g, " ").trim();
 }
 
+// A name pattern as words: its last arguments, the language servers, go, and an argument inside the name
+// reads "…", so "the saved map of {0} is current" is "the saved map of … is current".
+const nameOf = pattern => String(pattern).replace(/(\s*\{\d+\})+\s*$/, "").replace(/\{\d+\}/g, "…").replace(/\s+/g, " ").trim();
+
 // ---------- test results ----------
 // A run whose display name left a pattern's argument unfilled, like "... go-v1->rust-v1 {1}", ends in no
 // language for the report, which counts it under "(none)". Its name still says the languages, so its counts
-// move to them.
+// move to them. A pass, a failure or a gated run is each language's. A skip is the language's that its reason
+// names, like a known bug declared for go, and counts as that language's own skip; a skip that names neither
+// is both languages'.
 const PAIR_END = /\s+(?:ref:)?([a-z][a-z-]*?)-v\d+(?:->([a-z][a-z-]*?)-v\d+)?(?:\s+\{\d+\})+$/;
 function ownLanguages(c, langs) {
   const none = langs.indexOf("(none)"), m = c.n.match(PAIR_END);
   if (none < 0 || !m || !c.r[none].some(Boolean)) return c;
-  const r = c.r.map(x => [...x]), why = {};
-  for (const l of new Set([m[1], m[2]].filter(Boolean))) {
+  const pair = [...new Set([m[1], m[2]].filter(Boolean))];
+  const r = c.r.map(x => [...x]), [p, f, gated, other, skip] = c.r[none];
+  const why = {};
+  for (const [w, by] of Object.entries(c.why || {})) why[w] = { ...by };
+  // The skips whose reason names one of the pair: that language's.
+  let named = 0;
+  const skipsOf = {};
+  for (const by of Object.values(c.why || {})) for (const l of pair) if (by[l]) { skipsOf[l] = (skipsOf[l] || 0) + by[l]; named += by[l]; }
+  const unnamed = Math.max(other + skip - named, 0);
+  for (const l of pair) {
     const k = langs.indexOf(l);
-    if (k >= 0) r[k] = r[k].map((v, i) => v + c.r[none][i]);
+    if (k < 0) continue;
+    r[k] = [r[k][0] + p, r[k][1] + f, r[k][2] + gated, r[k][3], r[k][4] + (skipsOf[l] || 0) + unnamed];
   }
   r[none] = [0, 0, 0, 0, 0];
-  for (const [w, by] of Object.entries(c.why || {})) {
-    why[w] = { ...by };
-    if (by["(none)"]) for (const l of [m[1], m[2]].filter(Boolean)) why[w][l] = (why[w][l] || 0) + by["(none)"];
+  for (const w of Object.keys(why)) if (why[w]["(none)"]) {
+    for (const l of pair) why[w][l] = (why[w][l] || 0) + why[w]["(none)"];
+    delete why[w]["(none)"];
   }
   return { ...c, n: c.n.slice(0, m.index), r, why };
 }
 // One case's runs in one language, from the report's [passed, failed, not supported, skipped by the other
-// server, skipped], as counts: {pass, fail, unsupported, bug, skip, bugs: {id: runs}}. A skip for a known bug
-// counts under bug and its id; another skip counts under skip. null when the language ran nothing.
+// server, skipped], as counts: {pass, fail, unsupported, bug, contract, skip, bugs: {id: runs}, contracts}.
+// A skip for a known bug counts under bug and its id, and one for a contract exception (a contract test that
+// the component's override turns off) under contract with its reason; another skip counts under skip. null
+// when the language ran nothing.
 const KNOWN_BUG = "KNOWN BUG ";
+// The test server writes "CONTRACT EXCEPTION: <reason>". Runs from before it did wrote "<component> contract
+// exception: <reason>", which is read too, for any component.
+const CONTRACT = /^(?:CONTRACT EXCEPTION|[\w -]*\bcontract exception): /i;
 function resultOf(counts, why, lang) {
   const [p, f, gated, , other] = counts;
-  const bugs = {};
-  for (const [w, by] of Object.entries(why || {})) if (w.startsWith(KNOWN_BUG) && by[lang]) bugs[w.slice(KNOWN_BUG.length)] = by[lang];
+  const bugs = {}, contracts = [];
+  let contract = 0;
+  for (const [w, by] of Object.entries(why || {})) {
+    if (!by[lang]) continue;
+    if (w.startsWith(KNOWN_BUG)) bugs[w.slice(KNOWN_BUG.length)] = by[lang];
+    else if (CONTRACT.test(w)) { contract += by[lang]; contracts.push(w.replace(CONTRACT, "")); }
+  }
   const bugRuns = Object.values(bugs).reduce((a, b) => a + b, 0);
   if (!p && !f && !gated && !other) return null;
-  return { pass: p, fail: f, unsupported: gated, bug: Math.min(bugRuns, other), skip: Math.max(other - bugRuns, 0), bugs,
-    why: Object.keys(why || {}).filter(w => !w.startsWith(KNOWN_BUG) && (why[w] || {})[lang]) };
+  const bug = Math.min(bugRuns, other), con = Math.min(contract, other - bug);
+  return { pass: p, fail: f, unsupported: gated, bug, contract: con, skip: Math.max(other - bug - con, 0), bugs, contracts,
+    why: Object.keys(why || {}).filter(w => !w.startsWith(KNOWN_BUG) && !CONTRACT.test(w) && (why[w] || {})[lang]) };
 }
 // Two results of one test in one language as one: their counts added up.
+const COUNTS = ["pass", "fail", "unsupported", "bug", "contract", "skip"];
 function worse(a, b) {
   if (!a) return b;
   if (!b) return a;
-  const out = { bugs: { ...a.bugs }, why: [...new Set([...(a.why || []), ...(b.why || [])])], message: a.message || b.message };
-  for (const k of ["pass", "fail", "unsupported", "bug", "skip"]) out[k] = (a[k] || 0) + (b[k] || 0);
+  const out = { bugs: { ...a.bugs }, why: [...new Set([...(a.why || []), ...(b.why || [])])], contracts: [...new Set([...(a.contracts || []), ...(b.contracts || [])])],
+    message: a.message || b.message };
+  for (const k of COUNTS) out[k] = (a[k] || 0) + (b[k] || 0);
   for (const [id, n] of Object.entries(b.bugs || {})) out.bugs[id] = (out.bugs[id] || 0) + n;
   return out;
 }
-// What a result says on its own: fail when a run failed, pass when one passed, then bug (every run skipped
-// for a known bug), unsupported or skip. ran says whether any run passed or failed.
+// What a result says on its own. state is fail when a run failed, pass when every run passed, mixed when some
+// passed and others didn't run, else bug, unsupported, contract or skip by what most runs did. runs is every
+// run, and ran whether any passed or failed.
 function stateOfResult(r) {
-  const state = r.fail ? "fail" : r.pass ? "pass" : r.bug ? "bug" : r.unsupported ? "unsupported" : "skip";
-  return { ...r, state, ran: !!(r.pass || r.fail), bugs: Object.keys(r.bugs || {}), bugRuns: r.bugs || {} };
+  const runs = COUNTS.reduce((n, k) => n + (r[k] || 0), 0);
+  const rest = [["bug", r.bug], ["unsupported", r.unsupported], ["contract", r.contract], ["skip", r.skip]].sort((a, b) => b[1] - a[1]);
+  const state = r.fail ? "fail" : r.pass === runs ? "pass" : r.pass ? "mixed" : rest[0][1] ? rest[0][0] : "skip";
+  return { ...r, runs, state, ran: !!(r.pass || r.fail), bugs: Object.keys(r.bugs || {}), bugRuns: r.bugs || {} };
 }
+// Whether a run built a language from PR id, or from nothing the links know of (a run with no record).
+const builtFrom = (run, lang, id) => !run || !run.built || !run.built[lang] || !run.built[lang].pr || run.built[lang].pr === id;
 
 // ---------- building ----------
 function build(inputs) {
@@ -238,10 +312,14 @@ function build(inputs) {
   const files = filesOf(prs);
   const fileAt = new Map(files.map(f => [f.id, f]));
   const edited = editedOf(files);
-  // What wasn't read, so a view says "not measured" and never "fine": [{id, kind, lib, lang, pr, state, why, url}].
-  // kind is tests, fuzz, duvet, findings or lines; state is ci (CI still running), none or err.
+  // What wasn't read, so a view says "not measured" and never "fine": [{id, kind, lib, lang, pr, what, state, why, url}].
+  // kind is tests, fuzz, duvet, findings, lines, unbuilt (a PR whose tests the run didn't build) or read (a read
+  // that failed, of what); state is ci (CI still running), none or err.
   const unmeasured = [];
-  const note = x => unmeasured.push({ lib: "", lang: "", pr: "", why: "", url: "", ...x, id: `${x.kind}|${x.lib || ""}|${x.lang || ""}|${x.pr || ""}` });
+  const note = x => unmeasured.push({ lib: "", lang: "", pr: "", why: "", url: "", what: "", ...x, id: `${x.kind}|${x.lib || ""}|${x.lang || ""}|${x.pr || ""}${x.what ? `|${x.what}` : ""}` });
+
+  // What read.js couldn't read, which makes every count below a floor.
+  for (const e of inputs.readErrors || []) note({ kind: "read", lib: e.lib || "", pr: e.pr || "", what: e.what, state: "err", why: e.why });
 
   // ---- rules, the code that cites them, and the components (spec files) they are in ----
   const rules = new Map(), components = new Map();
@@ -311,20 +389,33 @@ function build(inputs) {
   const testOf = (product, lib, t, kind = "test server") => {
     const id = `${product}|${t.cls}|${t.method || t.name}`;
     if (!tests.has(id)) tests.set(id, { id, kind, product, lib, cls: t.cls, method: t.method || "", methods: t.methods || 1,
-      name: t.label || (t.name || t.method || "").replace(/\s*\{\d+\}/g, "").trim(), repo: t.repo || null, sha: t.sha || null, path: t.path || null,
-      line: t.start || t.line || 0, end: t.end || 0, added: addedTest(t), rules: [], results: {}, runs: 0, unitTest: false });
+      name: t.label || nameOf(t.name || t.method || ""), repo: t.repo || null, sha: t.sha || null, path: t.path || null,
+      line: t.start || t.line || 0, end: t.end || 0, added: addedTest(t), features: t.features || [], rules: [], results: {}, runs: 0, unitTest: false });
     return tests.get(id);
   };
   const runs = {};
   for (const [lib, run] of Object.entries(inputs.runs || {})) {
     const product = (C.LIBRARY[lib] || {}).product || lib.toLowerCase();
-    // Which PR, or main, each language's results come from: the code the run built it from.
-    const from = {};
+    // Which PR, or main, each language's results come from: the code the run built it from. The run builds a
+    // repository from the PR that the commons PR's Override line names there, at the commit the run recorded,
+    // which can be older than the PR's head; a repository the line names no PR in is built from main.
+    const from = {}, built = {};
     for (const b of run.built || []) {
-      const pr = prs.find(p => p.repo === b.repo && (p.sha === b.commit || p.head === b.ref));
+      const pr = prs.find(p => p.repo === b.repo && (p.sha === b.commit || p.head === b.ref)) || prs.find(p => p.repo === b.repo && p.named);
       from[b.lang] = pr ? pr.name : "main";
+      built[b.lang] = { pr: pr ? pr.id : "", commit: b.commit || "", head: !!pr && pr.sha === b.commit };
     }
-    runs[lib] = { state: run.state, why: run.why || "", url: run.url || "", langs: (run.langs || []).filter(l => l !== "(none)"), from };
+    runs[lib] = { state: run.state, why: run.why || "", url: run.url || "", langs: (run.langs || []).filter(l => l !== "(none)"), from, built };
+    // A second PR of the change in a repository the run built from another PR: its tests didn't run.
+    for (const p of prs) {
+      const langs = Object.keys(built).filter(l => built[l].pr && built[l].pr !== p.id && (L_REPO(built[l].pr) === p.repo));
+      if (!langs.length || Object.values(built).some(x => x.pr === p.id)) continue;
+      // One line per PR, whichever libraries the runs built.
+      const by = prName(prs.find(q => q.id === built[langs[0]].pr));
+      const had = unmeasured.find(u => u.kind === "unbuilt" && u.pr === p.id);
+      if (had) { had.lang = [...new Set([...had.lang.split(", "), ...langs])].join(", "); had.why = `${had.lang} results are from ${by}`; }
+      else note({ kind: "unbuilt", pr: p.id, lang: langs.join(", "), state: "none", why: `${langs.join(", ")} results are from ${by}` });
+    }
     if (run.state !== "done") { note({ kind: "tests", lib, state: run.state, why: run.why, url: run.url }); continue; }
     const mine = sourceTests.filter(t => t.path && t.path.startsWith(product + "/"));
     // A run's case belongs to the test of its class whose name pattern it fits; a contract's default
@@ -335,7 +426,7 @@ function build(inputs) {
         || mine.find(t => (parents.get(c.c) || []).includes(t.cls) && namesRun(t.name, c.n)) || { cls: c.c, method: "", name: c.n };
       const test = testOf(product, lib, t.cls === c.c ? t : { ...t, cls: c.c });
       caseTest.set(`${c.c}\u0000${c.n}`, test.id);
-      if (!test.path && t.path) Object.assign(test, { repo: t.repo, sha: t.sha, path: t.path, line: t.start || t.line, end: t.end });
+      if (!test.path && t.path) Object.assign(test, { repo: t.repo, sha: t.sha, path: t.path, line: t.start || t.line, end: t.end, features: t.features || [] });
       test.runs++;
       run.langs.forEach((l, li) => {
         // A run of no language server, like a check of the tests' own model, is a unit test of commons.
@@ -419,7 +510,7 @@ function build(inputs) {
   for (const t of tests.values()) for (const l of Object.keys(t.results)) t.results[l] = stateOfResult(t.results[l]);
 
   // ---- known bugs: the tests each one skips, and the PRs that add or remove it ----
-  const bugs = new Map();
+  const bugs = new Map(), declared = [];
   const bugOf = (id, lib) => bugs.get(id) || bugs.set(id, { id, lib, description: "", langs: {}, added: [], removed: [], tests: [], configs: [] }).get(id);
   for (const [lib, run] of Object.entries(inputs.runs || {})) {
     if (run.state !== "done") continue;
@@ -429,13 +520,23 @@ function build(inputs) {
       b.configs.push({ lang: s.language, repo: s.repo, path: s.bugPath });
     }
     // A bug that a PR's bug-config.json puts in is one the PR adds; one that it takes out is one the PR fixes.
-    for (const s of run.servers || []) for (const f of files.filter(x => x.repo === s.repo && x.path === s.bugPath)) {
+    for (const s of run.servers || []) for (const f of files.filter(x => x.repo === s.repo && x.path === s.bugPath && builtFrom(runs[lib], s.language, x.pr))) {
       const ids = list => new Set(list.flatMap(l => [...l.matchAll(/"([\w-]+)"/g)].map(m => m[1])));
       const was = ids(f.removed), now = ids(f.added);
       for (const id of now) if (!was.has(id)) bugOf(id, lib).added.push({ pr: f.pr, lang: s.language });
       for (const id of was) if (!now.has(id)) bugOf(id, lib).removed.push({ pr: f.pr, lang: s.language });
     }
     for (const b of bugs.values()) if (b.lib === lib) b.description ||= ((run.bugCatalog || {})[b.id] || {}).description || "";
+    // A feature that a PR's feature-config.json, next to the server's bug-config.json, newly marks unsupported:
+    // a decision of the change, not a gap.
+    for (const s of run.servers || []) {
+      const path = String(s.bugPath || "").replace(/bug-config\.json$/, "feature-config.json");
+      for (const f of files.filter(x => x.repo === s.repo && x.path === path && builtFrom(runs[lib], s.language, x.pr))) {
+        const ids = list => new Set(list.filter(l => /"unsupportedFeatures"/.test(l)).flatMap(l => [...l.split(":").slice(1).join(":").matchAll(/"([\w-]+)"/g)].map(m => m[1])));
+        const was = ids(f.removed);
+        for (const feature of ids(f.added)) if (!was.has(feature)) declared.push({ lib, lang: s.language, feature, pr: f.pr });
+      }
+    }
   }
   for (const t of tests.values()) for (const [l, r] of Object.entries(t.results)) for (const id of r.bugs) {
     const b = bugOf(id, t.lib);
@@ -511,7 +612,7 @@ function build(inputs) {
     rules: [...rules.values()].map(r => ({ ...r, codebases: [...r.codebases], inReport: [...r.inReport] })),
     components: [...components.values()].map(c => ({ ...c, codebases: [...c.codebases], readers: [...c.readers] })),
     measured, testsOnLine: Object.fromEntries(linesAt), tests: [...tests.values()], bugs: [...bugs.values()], libraries: [...libraries.values()],
-    findings, reach, unmeasured, runs, mutation: inputs.mutation || [] };
+    findings, reach, unmeasured, runs, declared, mutation: inputs.mutation || [] };
 }
 
 // ---------- looking things up ----------
@@ -530,11 +631,15 @@ function get(links, kind, id, list = null, key = "id") {
 }
 // The duvet report that one language's library reads: its own, or its Dafny repository's.
 const codebaseOf = (links, lib, lang) => links.codebases.find(c => c.lib === lib && c.langs.includes(lang)) || null;
-// A codebase's name for a reader: "rust", or "Dafny (go, java, net, python, rust-dafny)".
-const codebaseName = cb => cb.label === "dafny" ? `Dafny (${cb.langs.join(", ")})` : cb.label;
+// A codebase's name for a reader: "rust", or "Dafny" for the report that every Dafny-built language shares.
+// codebaseLangs names those languages once, for a tooltip or the library's view.
+const codebaseName = cb => cb.label === "dafny" ? "Dafny" : cb.label;
+const codebaseLangs = cb => cb.label === "dafny" ? `Dafny builds ${cb.langs.join(", ")}` : "";
+// What GitHub says a check did, by its conclusion: failed, or was cancelled. Both block a required check.
+const CHECK_FAILED = ["FAILURE", "TIMED_OUT", "STARTUP_FAILURE", "ACTION_REQUIRED", "ERROR"], CHECK_CANCELLED = ["CANCELLED"];
 
 const Links = { build, testsInSource, namesRun, resultOf, worse, stateOfResult, filesOf, fileKind, editedOf, letters, ruleId, fileId, lineId, libraryId,
-  repoPath, specOf, prId, prName, short, get, LISTS, codebaseOf, codebaseName, changedAt };
+  repoPath, specOf, prId, prName, short, get, LISTS, codebaseOf, codebaseName, codebaseLangs, changedAt, nameOf, CHECK_FAILED, CHECK_CANCELLED, COUNTS };
 if (node) module.exports = Links;
 else window.ChangeLinks = Links;
 })();

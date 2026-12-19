@@ -240,6 +240,8 @@ function reasonOf(msg) {
   if (msg.startsWith("feature-gated skip")) return "feature-gated: " + featuresIn(msg).join(", ");
   const bug = msg.match(/^KNOWN BUG (\S+?)(?::|\s|$)/);
   if (bug) return "KNOWN BUG " + bug[1];
+  // A contract test that a component's override turns off, with the reason it gives.
+  if (msg.startsWith("CONTRACT EXCEPTION: ")) return msg.slice(0, 180);
   if (msg.startsWith("padding-gated skip")) return "padding-gated: " + [...msg.matchAll(/rawRsaPadding=(\S+)/g)].map(m => m[1]).join(", ");
   // Drop what varies per run (server labels, pairs, counts) so one cause is one row.
   return msg.replace(/^Assumption failed: /, "")
