@@ -1279,3 +1279,15 @@ test("a test's inputs are a grid by language, and the inputs that pass everywher
   assert.strictEqual(rest.state, "bad");
   assert.strictEqual(fine.text, "2 inputs pass in every language");
 });
+
+test("a test's tab lists the mutants the mutation results say it caught, and none it didn't", () => {
+  const links = build({ coverage: {} });
+  const t = testNamed(links, "failsWhenGeneratorFails");
+  const killed = (by, line) => ({ status: "killed", file: "mpl/src/keyring/multi_keyring.rs", line, description: `swap ${line}`, killed_by: by });
+  links.mutation = [{ comp: { implementations: [{ lib: "MPL", lang: "rust" }] }, data: { mutation: { "MPL|rust": { status: "done", parts: [{ results: { summary: { commit: "c1" },
+    mutants: [killed(`[engine:junit-jupiter]/[class:a.b.${t.cls}]/[test-template:${t.method}(Mpl)]`, 12), killed("[class:a.b.OtherTest]/[method:x()]", 13), { status: "survived", line: 14, file: "x.rs" }] } }] } } } }];
+  const kills = T.viewOf(links, P.problemsOf(links), "test", t.id).sections.find(s => s.id === "kills");
+  assert.deepStrictEqual(kills.shown.map(i => i.text), ["rust: `swap 12` at multi_keyring.rs:12"]);
+  links.mutation = [];
+  assert.ok(!T.viewOf(links, P.problemsOf(links), "test", t.id).sections.some(s => s.id === "kills"));
+});
