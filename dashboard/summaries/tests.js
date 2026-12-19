@@ -111,10 +111,12 @@ function casesCell(x, lang, lib, what = `${lang} in ${lib}`) {
     [other, "skipped for another reason"], [gated, "not supported"]])}` + (x.bugs.length ? `\nKnown bugs: ${x.bugs.join(", ")}` : "");
   // A cell with known bugs says how many its server has.
   const sub = x.bugs.length ? { sub: C.plural(x.bugs.length, "known bug") } : {};
-  if (!p && !f) return { state: "zero", text: "none ran", title };
-  if (f) return { state: "fail", text: `${C.fmt(f)} failed`, ...sub, title };
-  if (x.bugs.length) return { state: "warn", text: `${C.fmt(p)} passed`, ...sub, title };
-  return { state: "pass", text: `${C.fmt(p)} passed`, ...sub, title };
+  // The same counts as data, which Kiro's side bar reads (checks.js cellHtml writes them on the cell).
+  const facts = { passed: p, failed: f, bugSkips: x.bugRuns, bugs: x.bugs, unsupported: gated, other };
+  if (!p && !f) return { state: "zero", text: "none ran", title, facts };
+  if (f) return { state: "fail", text: `${C.fmt(f)} failed`, ...sub, title, facts };
+  if (x.bugs.length) return { state: "warn", text: `${C.fmt(p)} passed`, ...sub, title, facts };
+  return { state: "pass", text: `${C.fmt(p)} passed`, ...sub, title, facts };
 }
 
 // ---------- what each server was built from ----------

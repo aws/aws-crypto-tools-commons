@@ -293,9 +293,10 @@ function cells(data, lang) {
     const localLine = (s, l, of) => cov.localOnly ? "local tests only: no test server"
       : `test server ${pctText(s, of)} · local tests ${cov.pendingLocal ? "loading" : pctText(l, of)}`;
     const missing = !cov.pendingLocal && !cov.local ? `\nno local test coverage at ${cov.commit.slice(0, 7)}` : "";
-    const lines = C.shareCell(t.b, t.total, `${C.fmt(t.b)} of ${C.fmt(t.total)} ${changed}lines\n${localLine(t.s, t.l, t.total)}${missing}`);
+    const lines = { ...C.shareCell(t.b, t.total, `${C.fmt(t.b)} of ${C.fmt(t.total)} ${changed}lines\n${localLine(t.s, t.l, t.total)}${missing}`),
+      facts: { ran: t.b, of: t.total, unit: `${changed}lines` } };
     const branches = t.bt
-      ? C.shareCell(t.bb, t.bt, `${C.fmt(t.bb)} of ${C.fmt(t.bt)} ${changed}branch sides\n${localLine(t.bs, t.bl, t.bt)}${missing}`)
+      ? { ...C.shareCell(t.bb, t.bt, `${C.fmt(t.bb)} of ${C.fmt(t.bt)} ${changed}branch sides\n${localLine(t.bs, t.bl, t.bt)}${missing}`), facts: { ran: t.bb, of: t.bt, unit: `${changed}branch sides` } }
       : all.bt ? noChanges("branches")
       : { state: "none", text: "", title: `no branch counts: ${noBranchTip(lang)}` };
     return { lines, branches };

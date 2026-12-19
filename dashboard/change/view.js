@@ -1,0 +1,116 @@
+// dashboard/change/view.js: the two views of a change on the web page, as HTML. It only draws the models of
+// things.js, which Kiro draws too, so the two say the same thing.
+//   changeHtml   view 1, the change (things.js changeOf)
+//   thingHtml    view 2, one thing (things.js viewOf)
+// A line that opens a thing has data-thing="kind|id"; one that opens code has the code pane's data-code,
+// data-repo, data-sha and data-line (all-checks/side.js codePane opens those); one that opens GitHub has
+// data-url. Every Ask Kiro button has data-ask, the id that ask.js whatOf reads. attach() makes the clicks work.
+(() => {
+"use strict";
+const node = typeof module !== "undefined";
+const T = node ? require("./things.js") : window.ChangeThings;
+const A = node ? require("./ask.js") : window.ChangeAsk;
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+// `code` in a line's words shows as code.
+const words = s => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>");
+const askButton = id => `<button class="ask" data-ask="${esc(id)}" title="Ask Kiro">✦ Ask Kiro</button>`;
+// A fact (info) or an old gap has no mark: its grey text says it is nothing to fix.
+const MARK = { bad: "✗", warn: "⚠", ci: "…", ok: "✓", info: "", none: "–", old: "" };
+
+// What a click on a line or an item opens, as attributes.
+function openAttrs(open) {
+  if (!open) return "";
+  if (open.code) return ` class="code-link" data-code="${esc(open.code.path)}" data-repo="${esc(open.code.repo)}" data-sha="${esc(open.code.sha || "HEAD")}" data-line="${open.code.line || ""}"`
+    + (open.marks ? ` data-marks="${esc(open.marks.join(","))}"` : "");
+  if (open.url) return ` data-url="${esc(open.url)}"`;
+  return ` data-thing="${esc(open.kind)}|${esc(open.id)}"`;
+}
+// One item, and the items nested under it.
+function itemHtml(i) {
+  const tag = i.open ? "a" : "span";
+  const own = `<span class="mk">${MARK[i.state] ?? ""}</span><${tag}${openAttrs(i.open)}>${words(i.text)}</${tag}>${i.sub ? ` <small>${words(i.sub)}</small>` : ""}`
+    + (i.open && i.open.kind ? askButton(`${i.open.kind}|${i.open.id}`) : "");
+  if (!i.children || !i.children.length) return `<li class="it ${esc(i.state)}">${own}</li>`;
+  return `<li class="it ${esc(i.state)} tree"><details${i.folder && !i.expand ? "" : " open"}><summary>${own}</summary><ul class="its">${i.children.map(itemHtml).join("")}</ul></details></li>`;
+}
+// A fold's items: what shows, then the rest under one line whose mark says what it holds.
+const foldHtml = f => `<ul class="its">${f.shown.map(itemHtml).join("")}</ul>`
+  + (f.more ? `<details class="more"><summary>${f.more.mark ? `${esc(f.more.mark)} ` : ""}${esc(f.more.label)}</summary><ul class="its">${f.more.items.map(itemHtml).join("")}</ul></details>` : "");
+// One problem line: its words, what it opens, and Ask Kiro.
+const lineHtml = x => `<li class="pb ${esc(x.severity)}"><a${openAttrs(x.open)}${x.tip ? ` title="${esc(x.tip)}"` : ""}>${words(x.text)}</a>${askButton(x.ask)}</li>`;
+
+// ---------- view 1: the change ----------
+// m is things.js changeOf's model. grid is the checks grid's HTML, drawn by the page, which folds last. merge draws
+// Squash and merge all, which only Kiro can do: the web page reads GitHub and never writes to it.
+function changeHtml(m, { grid = "", merge = false, source = "" } = {}) {
+  const v = m.verdict;
+  let h = `<section class="change-view"><div class="verdict ${v.ready ? "ready" : "not"}">${v.ready ? "✓" : "✗"} ${esc(v.text)}`
+    + (v.sub ? ` <small>${esc(v.sub)}</small>` : "") + `${askButton(`change|${source}`)}</div>`;
+  for (const g of m.groups) h += `<div class="pgroup ${g.counts ? "" : "dim"}"><h3>${esc(g.name)} <small>${g.lines.length}${g.counts ? "" : " · not counted"}</small></h3><ul class="pbs">${g.lines.map(lineHtml).join("")}</ul></div>`;
+  if (m.old.length) h += `<div class="pgroup old"><h3>Old gaps in its components <small>not counted</small></h3><ul class="pbs">${m.old.map(lineHtml).join("")}</ul></div>`;
+  for (const f of m.folds) h += `<details class="cfold" data-fold="${esc(f.id)}"><summary>${esc(f.label)}${f.badge ? ` <small class="bad">${f.badge} to look at</small>` : ""}</summary>${foldHtml(f)}`
+    + (f.actions ? `<div class="prbtns">${merge ? `<button class="btn" data-change-act="merge">Squash and merge all</button> ` : ""}<button class="btn" data-ask="change|${esc(source)}">✦ Ask Kiro to review all</button></div>` : "")
+    + `</details>`;
+  if (grid) h += `<details class="cfold" data-fold="grid"><summary>Checks, by language</summary>${grid}</details>`;
+  return h + `</section>`;
+}
+
+// ---------- view 2: one thing ----------
+// v is things.js viewOf's model. back says whether to draw a Back link.
+function thingHtml(v, { back = false } = {}) {
+  if (!v) return `<div class="thing"><p class="dim">This isn't part of the change.</p></div>`;
+  let h = `<div class="thing">${back ? `<a class="back" data-back="">← Back</a>` : ""}${v.name ? `<div class="tkind">${esc(v.name)}</div>` : ""}<h2>${words(v.title)}</h2>`
+    + (v.quote ? `<blockquote class="spec">${words(v.quote)}</blockquote>` : "") + askButton(v.ask);
+  if (v.problems.length) h += `<div class="pgroup"><h3>Problems <small>${v.problems.length}</small></h3><ul class="pbs">${v.problems.map(lineHtml).join("")}</ul></div>`;
+  else if (v.status.words) h += `<p class="status ${esc(v.status.state)}">${v.status.state === "fine" ? "✓ " : "– "}${esc(v.status.words)}</p>`;
+  for (const s of v.sections) h += `<div class="tsec"><h3>${esc(s.name)}${s.badge ? ` <small class="bad">${s.badge} to look at</small>` : ""}</h3>${foldHtml(s)}</div>`;
+  return h + `</div>`;
+}
+
+// ---------- clicks ----------
+// Makes a page's clicks work: a thing opens in the side panel, Ask Kiro sends its prompt, a URL opens on GitHub.
+// state() answers {links, problems}. show(html, kind, id, back) puts view 2 in the side panel, or clears it when kind
+// is null; back says whether it has a thing to go back to. In Kiro's tab, Ask Kiro starts a chat; in a browser it copies the prompt.
+function attach(root, { state, show, onMerge }) {
+  const stack = [];
+  const openThing = (kind, id) => {
+    const { links, problems } = state();
+    stack.push([kind, id]);
+    show(thingHtml(T.viewOf(links, problems, kind, id), { back: stack.length > 1 }), kind, id, stack.length > 1);
+  };
+  root.addEventListener("click", e => {
+    const ask = e.target.closest("[data-ask]");
+    if (ask) { e.preventDefault(); e.stopPropagation(); return askKiro(ask.dataset.ask, state()); }
+    const url = e.target.closest("[data-url]");
+    if (url) { e.preventDefault(); return window.open(url.dataset.url, "_blank"); }
+    const back = e.target.closest("[data-back]");
+    if (back) { e.preventDefault(); stack.pop(); const [k, i] = stack.pop() || []; return k ? openThing(k, i) : show(null); }
+    const merge = e.target.closest("[data-change-act=merge]");
+    if (merge && onMerge) return onMerge();
+    const t = e.target.closest("[data-thing]");
+    if (t) { e.preventDefault(); const at = t.dataset.thing.indexOf("|"); openThing(t.dataset.thing.slice(0, at), t.dataset.thing.slice(at + 1)); }
+  });
+  return { openThing, reset: () => { stack.length = 0; } };
+}
+function askKiro(id, { links, problems }) {
+  const a = A.askOf(id, links, problems);
+  if (!a) return;
+  // inject.js passes a message with a ctDashboard field on to the extension, which builds the prompt again with
+  // the folders of the clones that Kiro has open.
+  const inKiro = window.top !== window;
+  if (inKiro) window.top.postMessage({ ctDashboard: "ask", id, title: a.title, prompt: a.prompt }, "*");
+  if (navigator.clipboard) navigator.clipboard.writeText(a.prompt).catch(() => {});
+  toast(inKiro ? "Asked Kiro. The prompt is on the clipboard too." : "Copied the prompt. Paste it into a Kiro chat.");
+}
+function toast(text) {
+  const el = document.createElement("div");
+  el.className = "toast";
+  el.textContent = text;
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 3000);
+}
+
+const api = { changeHtml, thingHtml, itemHtml, foldHtml, attach };
+if (node) module.exports = api;
+else window.ChangeView = api;
+})();

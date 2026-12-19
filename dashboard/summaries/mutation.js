@@ -170,12 +170,13 @@ function cells(data, lang) {
   const n = r.counts;
   const killed = (n.killed || 0) + (n.timed_out || 0), survived = n.survived || 0, uncovered = n.not_covered || 0;
   const title = `${C.fmt(killed)} caught, ${C.fmt(survived)} survive, ${C.fmt(uncovered)} not covered`;
+  const facts = { caught: killed, notCaught: survived, notCovered: uncovered, reasons: [] };
   if (r.scope === "changed") {
-    if (survived + uncovered) return { mutants: { state: "fail", text: `${C.fmt(survived + uncovered)} survive`, title } };
-    if (killed) return { mutants: { state: "pass", text: "all caught", title } };
-    return { mutants: { state: "zero", text: "no changes", title } };
+    if (survived + uncovered) return { mutants: { state: "fail", text: `${C.fmt(survived + uncovered)} survive`, title, facts } };
+    if (killed) return { mutants: { state: "pass", text: "all caught", title, facts } };
+    return { mutants: { state: "zero", text: "no changes", title, facts } };
   }
-  return { mutants: C.shareCell(killed, killed + survived + uncovered, title) };
+  return { mutants: { ...C.shareCell(killed, killed + survived + uncovered, title), facts } };
 }
 
 // Whether the data has a run of the whole library for lang: false when the run mutated only a PR's

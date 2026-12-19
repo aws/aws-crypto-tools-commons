@@ -12,10 +12,13 @@ const read = f => fs.readFileSync(path.join(__dirname, f), "utf8");
 const html = read("index.html");
 const inline = html.split("<script>")[1].split("</script>")[0];
 // The stand-in summaries replace ../summaries/*.js: every language gets the cells given here.
+// Each load the page starts goes in window.loads as "summary library source".
 const SUMMARY_STUB = cells => `for (const id of ${JSON.stringify(C.SUMMARIES)}) Checks.summaries[id] = {
-  load: async () => ({ ready: true }), cells: (data, lang) => (${JSON.stringify(cells)}[lang] || {}) };`;
+  load: async (lib, source) => { (window.loads ??= []).push(id + " " + lib + " " + source); return { ready: true }; },
+  cells: (data, lang) => (${JSON.stringify(cells)}[lang] || {}) };`;
 
-async function open(cells, query = "", replies = {}) {
+// extra is JavaScript that runs just before the page's own script, like stand-ins for Compare.
+async function open(cells, query = "", replies = {}, extra = "") {
   const posted = [];
   const fetch = async url => {
     const reply = replies[url.replace("https://api.github.com/", "")];
@@ -30,7 +33,13 @@ async function open(cells, query = "", replies = {}) {
   const code = read("../test-servers/loader.js") + "\n" + read("../checks.js") + "\nconst Checks = window.Checks;\n" + SUMMARY_STUB(cells)
     + "\n" + read("../code/tree.js") + "\n" + read("../code/pane.js")
     + "\n" + read("../conformance/suggest.js") + "\nconst Suggest = window.Suggest;\n"
-    + "\n" + read("side.js") + "\nconst Side = window.Side;\n" + inline;
+    + "\n" + read("side.js") + "\nconst Side = window.Side;\n"
+    + read("../components/compare.js") + "\nconst Compare = window.Compare;\n"
+    + ["links", "read", "kinds", "problems", "things", "ask", "view"].map(f => read(`../change/${f}.js`)).join("\n")
+    // change.test.js tests ../change/read.js on a stand-in GitHub. Here read never answers, so the page shows that
+    // it is reading the change above the grid, and the side column waits for a click.
+    + "\nwindow.ChangeRead = { ...window.ChangeRead, read: () => new Promise(() => {}), prsOf: () => new Promise(() => {}) };"
+    + "\nconst { ChangeLinks, ChangeRead, ChangeProblems, ChangeThings, ChangeView } = window;\n" + extra + "\n" + inline;
   new Function("window", "document", "fetch", "location", "localStorage", "sessionStorage", "history", "requestAnimationFrame", code)(
     win, { getElementById: el }, fetch, { search: query, origin: "http://x" }, storage(), storage(), { replaceState() {} }, f => setTimeout(f, 0));
   await new Promise(r => setTimeout(r, 50));
@@ -39,7 +48,7 @@ async function open(cells, query = "", replies = {}) {
     const hit = Object.entries(matches).find(([k]) => s.includes(k));
     return hit ? { tagName: hit[1].tagName || "TD", dataset: hit[1] } : null;
   } } }));
-  return { els, posted, click };
+  return { els, posted, click, win };
 }
 
 test("the grid shows each summary's cell, and no row for a check that applies to none of a library's languages", async () => {
@@ -71,7 +80,7 @@ test("a click on a language's column head shows only that language, and a second
   assert.match(els.body.innerHTML, />java<\/th>/);
 });
 
-test("a PR's side column lists its failed checks, and its grid only the code it changes", async () => {
+test("a PR's side column waits for a click, and its grid shows only the code the PR changes", async () => {
   const sha = "a".repeat(40);
   const { els } = await open({}, "?lib=MPL&run=" + encodeURIComponent("aws/aws-crypto-tools-rust#7"), {
     "repos/aws/aws-crypto-tools-rust/pulls/7": { html_url: "https://github.com/x/pull/7", title: "feat: k", head: { sha, ref: "k" }, base: { ref: "main" },
@@ -81,9 +90,8 @@ test("a PR's side column lists its failed checks, and its grid only the code it 
       { id: 1, name: "Build", status: "completed", conclusion: "failure" }, { id: 2, name: "Lint", status: "completed", conclusion: "success" }] },
   });
   await new Promise(r => setTimeout(r, 50));
-  // The column beside the grid starts with the PR, and lists the failed check that no finding explains.
-  assert.match(els.side.innerHTML, /<h2><a href="https:\/\/github.com\/x\/pull\/7" target="_blank">feat: k<\/a><\/h2>/);
-  assert.match(els.side.innerHTML, /<h3>✗ 1 check failed<\/h3><ul class="findings"><li><a [^>]*>Build<\/a><\/li>/);
+  // The change view above the grid says what fails; the column beside it stays empty until a thing is clicked.
+  assert.strictEqual(els.side.innerHTML, '<p class="dim side-hint">Click a problem, a rule, a test or a file to see everything about it here.</p>');
   // The PR changes only mpl/, so only the MPL's rust code shows.
   assert.deepStrictEqual([...els.body.innerHTML.matchAll(/data-pick-lang="[^"]*"[^>]*>([^<]+)<\/th>/g)].map(m => m[1]), ["rust"]);
   assert.match(els.from.innerHTML, /aws-crypto-tools-rust#7<\/a>/);
@@ -103,7 +111,7 @@ test("a PR's page has the toggle, and its second button shows the checks the PR 
   });
   await new Promise(r => setTimeout(r, 50));
   const rows = () => [...els.body.innerHTML.matchAll(/<th[^>]*data-open="([^"]+)" data-lib="ESDK"/g)].map(m => m[1]);
-  assert.match(els.body.innerHTML, /^<div class="all-toggle"><button data-toggle="all" data-want="" class="on">/);
+  assert.match(els.body.innerHTML, /^(?:<div class="note"><i class="spin"><\/i>Reading the change…<\/div>)?<div class="all-toggle"><button data-toggle="all" data-want="" class="on">/);
   assert.deepStrictEqual(rows(), ["test-servers", "fuzz"]);
   assert.match(els.body.innerHTML, /hidden-rows/);
   click({ "data-toggle": { want: "1" } });
@@ -116,7 +124,7 @@ test("a PR's page has the toggle, and its second button shows the checks the PR 
   assert.deepStrictEqual(rows(), ["test-servers", "fuzz"]);
 });
 
-test("while a PR's CI workflow waits in its queue, the side column says so and empty cells say CI running", async () => {
+test("while a PR's CI workflow waits in its queue, empty cells say CI running", async () => {
   const sha = "b".repeat(40);
   const R = "repos/aws/aws-crypto-tools-rust";
   const { els } = await open({ rust: { duvet: { state: "none", text: "", title: "not set up" } } }, "?lib=MPL&lang=rust&run=" + encodeURIComponent("aws/aws-crypto-tools-rust#210"), {
@@ -130,7 +138,6 @@ test("while a PR's CI workflow waits in its queue, the side column says so and e
   });
   await new Promise(r => setTimeout(r, 100));
   assert.doesNotMatch(els.side.innerHTML, /Nothing fails/);
-  assert.match(els.side.innerHTML, /href="https:\/\/github.com\/aws\/aws-crypto-tools-rust\/pull\/210\/checks"[^>]*>CI is still running on this commit<\/a>: 1 workflow not finished/);
   assert.match(els.body.innerHTML, /<span class="cell v-ci"[^>]*>CI running</);
   assert.doesNotMatch(els.body.innerHTML, /not set up/);
 });
@@ -138,4 +145,51 @@ test("while a PR's CI workflow waits in its queue, the side column says so and e
 test("on main there is no toggle", async () => {
   const { els } = await open({}, "?lib=MPL&run=");
   assert.doesNotMatch(els.body.innerHTML, /all-toggle/);
+});
+
+test("a commons PR about a component shows that component's block and one line for what is the same", async () => {
+  const sha = "c".repeat(40), C = "repos/aws/aws-crypto-tools-commons", R = "repos/aws/aws-crypto-tools-rust";
+  const pr = (n, more) => ({ html_url: `https://github.com/x/pull/${n}`, title: `pr ${n}`, head: { sha, ref: `b${n}` }, base: { ref: "main" },
+    body: "", state: "open", user: { login: "l" }, ...more });
+  // Compare's answers for the PR: a K keyring block with new tests on go and rust, and mutants with no reason on go.
+  const extra = `
+    const cell = (state, text, sub = "") => ({ state, text, sub });
+    Compare.componentsOf = async () => [{ id: "k", name: "K keyring" }];
+    Compare.load = async () => ({});
+    Compare.summaryOf = () => ({ comp: { id: "k", name: "K keyring" },
+      impls: [{ lib: "MPL", lang: "go" }, { lib: "MPL", lang: "rust" }],
+      rows: [{ id: "tests", label: "Test servers", page: "test-servers", lines: 2, cells: [cell("warn", "+114 passed", "+3 known bugs"), cell("pass", "+120 passed")] },
+        { id: "noReason", label: "No reason yet", page: "mutation", depth: 1, params: { reason: "No reason yet" }, cells: [cell("fail", "5"), cell("pass", "0")] }],
+      added: [{ impl: { lib: "MPL", lang: "go" }, n: 114 }, { impl: { lib: "MPL", lang: "rust" }, n: 120 }],
+      noReason: [{ impl: { lib: "MPL", lang: "go" }, n: 5 }],
+      others: { MPL: { same: true, n: 1211, langs: ["go", "rust"] } } });`;
+  const { els, posted, win, click } = await open({}, "?lib=&lang=&run=%235", {
+    [`${C}/pulls/5`]: pr(5, { base: { ref: "lucmcdon/old" }, body: "```\nTest-Server-Override: aws/aws-crypto-tools-rust#7, aws/aws-crypto-tools-rust#8\n```\n" }),
+    [`${C}/pulls/5/files?per_page=100&page=1`]: [{ filename: "mpl/test-server/config/feature-set.json" }],
+    [`${R}/pulls/7`]: pr(7),
+    [`${R}/pulls/7/files?per_page=100&page=1`]: [{ filename: "mpl/src/k.rs" }],
+    [`${R}/pulls/8`]: pr(8, { state: "closed", merged_at: "2026-12-15T00:00:00Z" }),
+    "repos/aws/aws-crypto-tools-commons": { default_branch: "main" },
+    [`${C}/pulls?head=aws:lucmcdon%2Fold&state=open&per_page=5`]: [],
+    [`${C}/commits/${sha}/check-runs?per_page=100&page=1`]: { check_runs: [] },
+    [`${R}/commits/${sha}/check-runs?per_page=100&page=1`]: { check_runs: [] },
+  }, extra);
+  await new Promise(r => setTimeout(r, 100));
+  const body = els.body.innerHTML;
+  // The block is named after the component, and a click on its name picks no library.
+  assert.match(body, /<th class="group" colspan="3">K keyring<\/th>/);
+  assert.match(body, /<span class="cell v-warn"[^>]*>\+114 passed<small>\+3 known bugs<\/small>/);
+  // The MPL's own test server row is the block's, and its other checks don't differ.
+  assert.doesNotMatch(body, /data-pick-lib="MPL"/);
+  assert.match(body, /data-toggle="all" title="Show every check, on all the code"><div class="fit">▸ Same as main: the 1,211 other MPL tests on every server<\/div>/);
+  // A cell opens its check's page for its implementation, and No reason yet opens that reason.
+  const td = { open: "mutation", lib: "K keyring", implLib: "MPL", lang: "go", reason: "No reason yet" };
+  els.body.on.click.forEach(f => f({ target: { closest: s => s.includes("td[data-lib]") ? { tagName: "TD", dataset: td } : null } }));
+  assert.deepStrictEqual(posted.at(-1), { type: "open-check", section: "mutation", params: { lib: "MPL", lang: "go", reason: "No reason yet" } });
+  // A commons PR's Changed in this PR reads only the checks it shows: its test servers, fuzz and duvet test
+  // reach, and the parent's test servers and fuzz to compare with. All code reads the rest.
+  assert.deepStrictEqual([...new Set(win.loads)].sort(), ["duvet MPL #5", "fuzz MPL ", "fuzz MPL #5", "tests MPL ", "tests MPL #5"]);
+  click({ "data-toggle": { want: "1" } });
+  await new Promise(r => setTimeout(r, 50));
+  assert.ok(win.loads.includes("mutation MPL #5") && win.loads.includes("mutation MPL "));
 });

@@ -15,6 +15,9 @@ test("main: the share of caught mutants, leaving out unviable and not sampled", 
   const c = cell("ESDK", "rust", done("full", ["killed", "killed", "timed_out", "survived", "not_covered", "unviable", "not_sampled"]));
   assert.deepStrictEqual([c.state, c.text], ["part", "60%"]);
   assert.strictEqual(c.title, "3 caught, 1 survive, 1 not covered");
+  // The same counts as data, which the grid writes on the cell for Kiro's side bar.
+  assert.deepStrictEqual(c.facts, { caught: 3, notCaught: 1, notCovered: 1, reasons: [] });
+  assert.match(require("../checks.js").cellHtml(c), /data-facts="\{&quot;caught&quot;:3,&quot;notCaught&quot;:1,&quot;notCovered&quot;:1,&quot;reasons&quot;:\[\]\}"/);
 });
 
 test("main: every mutant caught is solid green", () => {

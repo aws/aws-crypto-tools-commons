@@ -340,3 +340,30 @@ test("every summary's 'not set up' cell says 'CI running' while the PR's CI runs
   assert.strictEqual(calls, 4);
   delete C.summaries.fake;
 });
+
+test("a test server cell whose count of tests changed differs from its parent's, and says by how many", () => {
+  const was = { state: "pass", text: "1,211 passed" };
+  const now = C.versusMain({ state: "pass", text: "1,331 passed" }, was, C.ROW.tests);
+  assert.ok(!now.same);
+  assert.strictEqual(now.sub, "+120 passed");
+  assert.strictEqual(C.versusMain({ state: "pass", text: "1,200 passed" }, was, C.ROW.tests).sub, "−11 passed");
+  // A fuzz family's count of values is not compared.
+  assert.ok(C.versusMain({ state: "pass", text: "12 passed" }, { state: "pass", text: "10 passed" }, C.ROW.fuzz).same);
+});
+
+test("a commons PR leaves out the PRs its Test-Server-Override line names that are merged or closed", async () => {
+  Object.assign(REPLIES, {
+    [`repos/${C.COMMONS_REPO}/pulls/8`]: { body: "```\nTest-Server-Override: aws/aws-crypto-tools-rust#1, aws/aws-crypto-tools-rust#30, aws/aws-crypto-tools-rust#31\n```\n" },
+    [`repos/${RUST}/pulls/30`]: { ...pr(30), state: "closed", merged_at: "2026-12-15T00:00:00Z" },
+    [`repos/${RUST}/pulls/31`]: { ...pr(31), state: "closed", merged_at: null },
+  });
+  assert.deepStrictEqual((await C.prsFor("#8")).map(p => `${p.repo}#${p.n}`), [`${C.COMMONS_REPO}#8`, `${RUST}#1`]);
+  assert.deepStrictEqual((await C.staleOverridesFor("#8")).map(p => p.n), [30, 31]);
+  assert.deepStrictEqual(await C.staleOverridesFor(`${RUST}#1`), []);
+});
+
+test("a block named after a component has no library pick", () => {
+  const h = C.gridHtml({ langs: ["go"], blocks: [{ lib: "AWS KMS keyring", pick: false, rows: [] }, { lib: "MPL", rows: [] }] });
+  assert.match(h, /<th class="group" colspan="2">AWS KMS keyring<\/th>/);
+  assert.match(h, /<th class="group" colspan="2" data-pick-lib="MPL" title="Show only MPL">MPL<\/th>/);
+});

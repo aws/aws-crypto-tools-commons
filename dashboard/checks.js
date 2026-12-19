@@ -56,7 +56,7 @@ const IMPLEMENTATIONS = [
   { lib: "ESDK", lang: "java", repo: "aws/aws-encryption-sdk-java", coverage: ["local-coverage-esdk"], mutation: [], reach: [],
     duvetCi: "ci.yml", branchesCi: "ci.yml" },
   { lib: "ESDK", lang: "javascript", repo: "aws/aws-encryption-sdk-javascript", coverage: ["local-coverage-node", "local-coverage-browser"], mutation: [], reach: [],
-    duvetCi: "shared-ci.yml", linesCi: "shared-ci.yml" },
+    componentMutation: ["mutation-results-esdk-javascript-aws-kms-keyring"], duvetCi: "shared-ci.yml", linesCi: "shared-ci.yml" },
   { lib: "ESDK", lang: "python", repo: "aws/aws-encryption-sdk-python", coverage: ["local-coverage-esdk", "local-coverage-esdk-mpl"], mutation: [], reach: [],
     duvetCi: "ci_codebuild_batch.yml" },
   { lib: "ESDK", lang: "rust", repo: REPO_RUST, dirs: ["esdk/"], not: ["esdk/shims/"], coverage: ["local-coverage-esdk"],
@@ -254,12 +254,14 @@ function cellHtml(c, attrs = "") {
   c = c || { state: "empty" };
   const style = c.state === "part" ? ` style="--f:${(+c.f || 0).toFixed(2)}"` : "";
   const title = c.title ? ` title="${escHtml(c.title)}"` : "";
+  // facts are the cell's counts as data, like {caught, notCaught}, for a reader that isn't a person: Kiro's side bar.
+  const facts = c.facts ? ` data-facts="${escHtml(JSON.stringify(c.facts))}"` : "";
   const sub = c.sub ? `<small>${escHtml(c.sub)}</small>` : "";
   // A loading cell with no text keeps the height of one line. Its spinner sits on that line: the cell
   // stacks its children, so a spinner on its own would add a line.
   const text = STATE_TEXT[c.state] || (c.text ? escHtml(c.text) : "&nbsp;");
   const main = c.state === "load" ? `<span><i class="spin"></i>${text}</span>` : text;
-  return `<td ${attrs}><span class="cell v-${c.state}${c.sel ? " sel" : ""}${c.same ? " same" : ""}"${style}${title}>${main}${sub}</span></td>`;
+  return `<td ${attrs}><span class="cell v-${c.state}${c.sel ? " sel" : ""}${c.same ? " same" : ""}"${style}${title}${facts}>${main}${sub}</span></td>`;
 }
 // One line naming the states the cells on screen are in, in a fixed order. While every cell loads the
 // line is empty, but it keeps its height, so the page under it doesn't move when the names arrive.
@@ -389,7 +391,8 @@ function prRowsOf(lib, langs, scope) {
 //   lang    the language that the Language box picks, or ""
 //   named   whether each block starts with its library's name; a page leaves the names out when the
 //           Library box picks the library
-//   blocks  [{lib, rows}], and each row is one of
+//   blocks  [{lib, rows, pick}]. pick is false for a block named after something that isn't a library,
+//           like a component, so a click on its name picks nothing. Each row is one of
 //             {label, cells, depth, lines, attrs, title}
 //               cells  one {cell, attrs} per language, drawn with cellHtml
 //               depth  0 for a check's own row, 1 for a part of it, like one feature of the test servers
@@ -407,7 +410,8 @@ function gridHtml({ langs, lang = "", named = true, blocks, marks = {} }) {
     : `<th data-pick-lang="${escHtml(l)}" title="Show only ${escHtml(l)}">${escHtml(l)}${mark(l)}</th>`).join("");
   let h = `<table class="grid"><thead><tr><th></th>${head}</tr></thead><tbody>`;
   for (const b of blocks) {
-    if (named) h += `<tr><th class="group" colspan="${span}" data-pick-lib="${escHtml(b.lib)}" title="Show only ${escHtml(b.lib)}">${escHtml(b.lib)}</th></tr>`;
+    const pick = b.pick === false ? "" : ` data-pick-lib="${escHtml(b.lib)}" title="Show only ${escHtml(b.lib)}"`;
+    if (named) h += `<tr><th class="group" colspan="${span}"${pick}>${escHtml(b.lib)}</th></tr>`;
     for (const r of b.rows) {
       const d = `d${(named ? 1 : 0) + (r.depth || 0)}`;
       if (r.heading) { h += `<tr><th class="heading ${d}" colspan="${span}">${escHtml(r.heading)}</th></tr>`; continue; }
@@ -494,21 +498,26 @@ function overridesOf(body) {
 }
 // The pull requests a PR box value is about: the PR, and for a commons PR also the language PRs its
 // Test-Server-Override line names. [{repo, n, pr}], where pr is GitHub's pull request. [] for main.
+// A named PR that is merged or closed is left out, because its code is on main already, or never will be.
+// staleOverridesFor lists those.
 // Uses loader.js's ghJson, so it works in the browser only.
 const prsOnce = new Map();
-function prsFor(source) {
+const isDone = pr => !!pr.merged_at || pr.state === "closed";
+function readPrs(source) {
   const want = parsePR(source);
-  if (!want) return Promise.resolve([]);
+  if (!want) return Promise.resolve({ prs: [], stale: [] });
   const key = want.repo + "#" + want.n;
   if (!prsOnce.has(key)) prsOnce.set(key, (async () => {
     const pr = await ghJson(`repos/${want.repo}/pulls/${want.n}`);
-    const out = [{ ...want, pr }];
-    if (want.repo !== COMMONS_REPO) return out;
-    out.push(...await Promise.all(overridesOf(pr.body).map(async p => ({ ...p, pr: await ghJson(`repos/${p.repo}/pulls/${p.n}`) }))));
-    return out;
+    if (want.repo !== COMMONS_REPO) return { prs: [{ ...want, pr }], stale: [] };
+    const named = await Promise.all(overridesOf(pr.body).map(async p => ({ ...p, pr: await ghJson(`repos/${p.repo}/pulls/${p.n}`) })));
+    return { prs: [{ ...want, pr }, ...named.filter(p => !isDone(p.pr))], stale: named.filter(p => isDone(p.pr)) };
   })());
   return prsOnce.get(key);
 }
+const prsFor = source => readPrs(source).then(r => r.prs);
+// The PRs that a commons PR's Test-Server-Override line names that are merged or closed: [{repo, n, pr}].
+const staleOverridesFor = source => readPrs(source).then(r => r.stale);
 
 // ---------- the PR's CI checks ----------
 const FAILED = new Set(["failure", "timed_out", "cancelled", "action_required", "startup_failure", "stale"]);
@@ -681,6 +690,7 @@ const matters = (row, key, scope) => !scope || scope.changed.has(key) || (ACROSS
 // it is compared too.
 const SAME = new Set(["pass", "part", "zero", "warn", "fail", "blue", "review", "deferred", "gen", "unread"]);
 const COMPARED = new Set(["tests", "fuzz", "duvet", "conformance", "proofs"]);
+const COUNTED = new Set(["tests"]);
 const EVERY_LINE = new Set(["lines", "branches"]);
 // parent is the parent's label, like "#179", or parentOf's answer, whose title, when it fell back to main,
 // goes in the cell's tooltip.
@@ -689,7 +699,9 @@ function versusMain(cell, main, row, parent = "main", all = false) {
   if (!main || !compared || !SAME.has(cell.state) || !SAME.has(main.state)) return cell;
   const label = typeof parent === "string" ? parent : parent.label, why = typeof parent === "string" ? "" : parent.title || "";
   const title = t => `${cell.title ? cell.title + "\n" : ""}${t}${why ? "\n" + why : ""}`;
-  if (cell.state === main.state && (cell.sub || "") === (main.sub || "") && (cell.state !== "part" || cell.text === main.text))
+  // A share like 45% differs when its number does. So does a test server cell's count of tests.
+  const sameText = (cell.state !== "part" && !COUNTED.has(row.id)) || cell.text === main.text;
+  if (cell.state === main.state && (cell.sub || "") === (main.sub || "") && sameText)
     return { ...cell, same: true, sub: `same as ${label}`, title: title(`${label} has the same result`) };
   const was = `${main.text}${main.sub ? `, ${main.sub}` : ""}`;
   // The second line has to fit one line of the cell. When both count the same thing, it is the change,
@@ -701,8 +713,14 @@ function versusMain(cell, main, row, parent = "main", all = false) {
   const of = counted(cell.sub) ? cell.sub : main.sub;
   const n = s => counted(s) ? num(s) : s ? NaN : 0;
   const delta = counted(of) && (!cell.sub || !main.sub || unit(cell.sub) === unit(main.sub)) ? n(cell.sub) - n(main.sub) : 0;
-  const sub = delta ? `${delta > 0 ? "+" : "−"}${plural(Math.abs(delta), unit(of))}` : `${label}: ${main.state === "part" ? main.text : STATE_NAMES[main.state]}`;
-  return { ...cell, sub, title: title(`this PR: ${cell.text}${cell.sub ? `, ${cell.sub}` : ""}\n${label}: ${was}`) };
+  // When the second lines match, the change is in the count of the first, like 1,331 passed against 1,211.
+  const words = s => s.replace(/^[\d,]+\s*/, "");
+  const counts = counted(cell.text) && counted(main.text) && words(cell.text) === words(main.text) ? num(cell.text) - num(main.text) : 0;
+  const sign = d => d > 0 ? "+" : "−";
+  const sub = delta ? `${sign(delta)}${plural(Math.abs(delta), unit(of))}`
+    : counts ? `${sign(counts)}${fmt(Math.abs(counts))} ${words(cell.text)}`
+    : `${label}: ${main.state === "part" ? main.text : STATE_NAMES[main.state]}`;
+  return { ...cell, sub, title: title(`this PR: ${cell.text}${cell.sub ? `, ${cell.sub}` : ""}\n${label}: ${was}`), facts: { ...cell.facts, versus: { label, was } } };
 }
 // The parent's label from parentOf's answer: "main" while it is read and on main.
 const labelOf = parent => parent ? parent.label : "main";
@@ -798,7 +816,7 @@ const Checks = { REPO_RUST, REPO_ESDK, REPO_MPL, REPO_DBESDK, SPEC_REPORT, LIBRA
   addedLines, prFiles: prFileList, prChanges, isLibraryCode, scopeFor, prScope, parentOf, labelOf, matters, versusMain, openCheck, dragWidth, STATE_NAMES, cellHtml, legendHtml, pctText, shareCell, fmt, plural, countsText,
   ROWS, ROW, SUMMARIES, EXAMPLE_LIBRARIES, applies, rowsOf, cellOf, prCellOf, everyLine, prRowsOf, gridHtml, gridClicks, detailHeadHtml, commitHtml, runHtml,
   workflowUrl, unreadOf, unreadCell, unreadNoteHtml,
-  COMMONS_REPO, parsePR, sourceHtml, fromHtml, overridesOf, prsFor, ciOf, ciLine, ciFor, CI_WORKFLOW, ciDone, ciWaitFor, whileCi,
+  COMMONS_REPO, parsePR, sourceHtml, fromHtml, overridesOf, prsFor, staleOverridesFor, ciOf, ciLine, ciFor, CI_WORKFLOW, ciDone, ciWaitFor, whileCi,
   defaultBranch, pages, artifactOnMain, artifactsOnCommit, artifactFor, summaries };
 if (typeof module !== "undefined") module.exports = Checks;
 else window.Checks = Checks;

@@ -15,10 +15,34 @@ const PRODUCTS = { "ESDK":"esdk", "MPL":"mpl", "DB-ESDK":"dbesdk", "Primitives":
 // ---------- GitHub ----------
 const token = () => localStorage.getItem("github-dashboard-token") || "";
 
+// GitHub allows 5,000 calls an hour per user, and one page can make hundreds. So gh keeps each answer in
+// IndexedDB with its ETag, and asks again with If-None-Match. When nothing changed, GitHub answers 304 Not
+// Modified, which doesn't count against the limit, and gh returns the kept answer.
+// An answer about one commit, like a file at a commit SHA, never changes, so gh doesn't ask again.
+// An artifact's zip is left out: cachedArtifact keeps what is read from it.
+const AT_COMMIT = /[?&]ref=[0-9a-f]{40}(&|$)|\/git\/trees\/[0-9a-f]{40}|\/commits\/[0-9a-f]{40}$/;
+// GitHub's refusal as an Error. A used-up rate limit says so and carries resetAt, when it resets, in ms.
+async function ghError(res, path) {
+  const head = name => res.headers && res.headers.get ? res.headers.get(name) : null;
+  if ((res.status === 403 || res.status === 429) && head("x-ratelimit-remaining") === "0")
+    return Object.assign(new Error(`GitHub's rate limit ran out (GitHub ${res.status} for ${path})`), { rate: true, resetAt: +(head("x-ratelimit-reset") || 0) * 1000 });
+  return new Error(`GitHub ${res.status} for ${path}: ${(await res.text()).slice(0, 200)}`);
+}
 async function gh(path, accept = "application/vnd.github+json") {
-  const res = await fetch("https://api.github.com/" + path, {
-    headers: { Accept: accept, Authorization: "Bearer " + token() } });
-  if (!res.ok) throw new Error(`GitHub ${res.status} for ${path}: ${(await res.text()).slice(0, 200)}`);
+  const key = `gh1:${accept} ${path}`, zip = /\/zip$/.test(path);
+  const kept = zip ? undefined : await cacheGet(key).catch(() => undefined);
+  const again = () => new Response(kept.body, { status: 200, headers: { "content-type": kept.type } });
+  if (kept && AT_COMMIT.test(path)) return again();
+  const headers = { Accept: accept, Authorization: "Bearer " + token() };
+  if (kept && kept.etag) headers["If-None-Match"] = kept.etag;
+  const res = await fetch("https://api.github.com/" + path, { headers });
+  if (res.status === 304 && kept) return again();
+  if (!res.ok) throw await ghError(res, path);
+  const etag = res.headers && res.headers.get("etag");
+  if (!zip && res.clone && (etag || AT_COMMIT.test(path))) {
+    const body = await res.clone().text();
+    cachePut(key, { etag, body, type: res.headers.get("content-type") || "" }).catch(() => {});
+  }
   return res;
 }
 const ghJson = async path => (await gh(path)).json();
@@ -156,8 +180,10 @@ async function resolveRun(product, text) {
 }
 
 // ---------- cache ----------
+// The database is opened once a page: gh reads it before every call to GitHub.
+let dbOnce = null;
 function idb() {
-  return new Promise((ok, bad) => {
+  return dbOnce ||= new Promise((ok, bad) => {
     const req = indexedDB.open("test-server-dashboard", 1);
     req.onupgradeneeded = () => req.result.createObjectStore("results");
     req.onsuccess = () => ok(req.result);
@@ -221,6 +247,8 @@ function reasonOf(msg) {
   if (msg.startsWith("feature-gated skip")) return "feature-gated: " + featuresIn(msg).join(", ");
   const bug = msg.match(/^KNOWN BUG (\S+?)(?::|\s|$)/);
   if (bug) return "KNOWN BUG " + bug[1];
+  // A contract test that a component's override turns off, with the reason it gives.
+  if (msg.startsWith("CONTRACT EXCEPTION: ")) return msg.slice(0, 180);
   if (msg.startsWith("padding-gated skip")) return "padding-gated: " + [...msg.matchAll(/rawRsaPadding=(\S+)/g)].map(m => m[1]).join(", ");
   // Drop what varies per run (server labels, pairs, counts) so one cause is one row.
   return msg.replace(/^Assumption failed: /, "")
@@ -283,7 +311,8 @@ function addTestcase(cases, attrs, body, gateLog) {
   // A padding gate skip is a missing capability too, like a feature gate skip.
   const gated = msg.startsWith("feature-gated") || msg.startsWith("padding-gated");
   if (msg.startsWith("feature-gated")) featuresIn(msg).forEach(f => c.f.add(f));
-  for (const lab of labels.length ? labels : ["(none)"]) {
+  // A run of one language against itself, like rust-v1->rust-v1, is one run of that language, not two.
+  for (const lab of labels.length ? [...new Set(labels)] : ["(none)"]) {
     const l = langOf(lab), r = c.langs[l] ??= [0, 0, 0, 0, 0];
     const idx = status !== 2 ? status : blamed.size && !blamed.has(lab) ? 3 : gated ? 2 : 4;
     r[idx]++;
@@ -520,7 +549,10 @@ async function reportCoverage(zip, entries) {
 async function fetchCoverage(product, run, progress, update = () => {}) {
   const arts = await reportArtifacts(run.repo, run.databaseId, product);
   if (!arts.length) throw new Error(`run ${run.databaseId} has no ${product}-test-server-reports artifact`);
-  const parts = await Promise.all(arts.map(art => cachedArtifact(run.repo, art, progress, reportCoverage, "cov3")));
+  // An older attempt's artifact that doesn't read is passed over, as perTestCoverage does.
+  const settled = await Promise.allSettled(arts.map(art => cachedArtifact(run.repo, art, progress, reportCoverage, "cov3")));
+  if (settled.every(p => p.status !== "fulfilled")) throw settled[0].reason;
+  const parts = settled.filter(p => p.status === "fulfilled").map(p => p.value);
   // The newest artifact comes first, so it wins when two report one language.
   const reports = [];
   for (const part of parts) for (const r of part) if (!reports.some(x => x.meta.language === r.meta.language)) reports.push(r);
@@ -542,15 +574,27 @@ async function fetchCoverage(product, run, progress, update = () => {}) {
 // it: one JSON per line, {test, junit_id, source, language, repository, commit, status, files}, where
 // files maps a path in repository to the lines that one test ran at commit. -> every line of every
 // such file in the run's report artifacts, as written. A run with none gives [].
+// A run that ran twice has a report artifact per attempt. The newest that reads gives each language's rows,
+// so an older attempt's artifact that GitHub can't serve is passed over; rows.unread lists the artifacts that
+// didn't read, and the call throws only when none did.
 async function perTestCoverage(product, run) {
   const arts = await reportArtifacts(run.repo, run.databaseId, product);
-  const parts = await Promise.all(arts.map(art => cachedArtifact(run.repo, art, () => {}, async (zip, entries) => {
+  const parts = await Promise.allSettled(arts.map(art => cachedArtifact(run.repo, art, () => {}, async (zip, entries) => {
     const out = [];
     for (const e of entries.filter(x => /(^|\/)per-test-coverage\/[^/]+\.jsonl$/.test(x.name)))
       for (const row of (await zipText(zip, e)).split("\n")) if (row.trim()) out.push(JSON.parse(row));
     return out;
   }, "ptrec1")));
-  return parts.flat();
+  const rows = [], langs = new Set(), unread = [];
+  parts.forEach((p, i) => {
+    if (p.status !== "fulfilled") return void unread.push({ artifact: arts[i].name, id: arts[i].id, why: (p.reason && p.reason.message) || String(p.reason) });
+    const mine = new Set(p.value.map(r => r.language));
+    rows.push(...p.value.filter(r => !langs.has(r.language)));
+    mine.forEach(l => langs.add(l));
+  });
+  if (arts.length && unread.length === arts.length) throw new Error(unread[0].why);
+  rows.unread = unread;
+  return rows;
 }
 
 // source: "" for the newest green run on commons main, else anything resolveRun takes.

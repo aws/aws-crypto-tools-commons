@@ -92,6 +92,8 @@ test("a feature's cell counts only the known bugs whose skips fall in it, never 
   assert.deepStrictEqual(kms, { t: [0, 0, 0, 0, 3], bugRuns: 3, bugs: ["b1"] });
   const aes = T.casesCell(T.featureTotals(fresults, byFeature["raw-aes-keyring"], "raw-aes-keyring", "java"), "java", "ESDK");
   assert.deepStrictEqual([aes.state, aes.text, aes.sub], ["pass", "2 passed", undefined]);
+  // Its counts as data, for Kiro's side bar.
+  assert.deepStrictEqual(T.casesCell(kms, "java", "ESDK").facts, { passed: 0, failed: 0, bugSkips: 3, bugs: ["b1"], unsupported: 0, other: 0 });
   const row = T.serversOf(fdecl, fresults).java;
   for (const f of Object.keys(byFeature))
     assert.ok(T.featureTotals(fresults, byFeature[f], f, "java").bugs.every(id => row.bugs.includes(id)));

@@ -1487,7 +1487,7 @@ def api_findings(pr):
         how = "pass its option" if n == 1 else f"pass its {n} options" if n else "use it"
         out.append(finding("api", "api-new", "warn", "New API", f"New API: {a['name']}.", file, line,
                            fix=f"Check how callers {how} on the dashboard's API types page.",
-                           evidence={"lib": a["lib"], "api": a["id"]}, rerun=rerun, key_parts=[a["lib"], a["id"]]))
+                           evidence={"lib": a["lib"], "api": a["id"], "name": a["name"]}, rerun=rerun, key_parts=[a["lib"], a["id"]]))
     for row in d["options_added"] + d["options_changed"]:
         a, o, was = row["api"], row["option"], row["was"]
         what = (f"`{o['name']}` on the {a['name']} took `{was.get('takes')}`, and now takes `{o.get('takes')}`."
@@ -1497,7 +1497,7 @@ def api_findings(pr):
                            "API option changed" if was else "New API option", what, file, line,
                            why=option_words(types, rules, a, o),
                            fix="Check how callers pass it on the dashboard's API types page.",
-                           evidence={"lib": a["lib"], "api": a["id"]},
+                           evidence={"lib": a["lib"], "api": a["id"], "name": a["name"], "option": o["name"]},
                            rerun=rerun, key_parts=[a["lib"], a["id"], o["name"], o.get("takes")]))
     for row in d["options_removed"]:
         a, o = row["api"], row["option"]
