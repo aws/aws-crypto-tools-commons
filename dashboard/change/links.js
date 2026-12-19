@@ -231,36 +231,45 @@ const nameOf = pattern => String(pattern).replace(/(\s*\{\d+\})+\s*$/, "").repla
 // ---------- test results ----------
 // A run whose display name left a pattern's argument unfilled, like "... go-v1->rust-v1 {1}", ends in no
 // language for the report, which counts it under "(none)". Its name still says the languages, so its counts
-// move to them. A pass, a failure or a gated run is each language's. A skip is the language's that its reason
-// names, like a known bug declared for go, and counts as that language's own skip; a skip that names neither
-// is both languages'.
+// move to them, each counted once. A pass, a failure or a gated run is each language's. A skip whose reason
+// names a language, like a known bug declared for go, is that language's own skip, and the other side's
+// "skipped because of the other side"; a skip that names neither is both languages' own.
+// lead is the first language of the pair, the one that encrypts.
 const PAIR_END = /\s+(?:ref:)?([a-z][a-z-]*?)-v\d+(?:->([a-z][a-z-]*?)-v\d+)?(?:\s+\{\d+\})+$/;
 function ownLanguages(c, langs) {
   const none = langs.indexOf("(none)"), m = c.n.match(PAIR_END);
   if (none < 0 || !m || !c.r[none].some(Boolean)) return c;
   const pair = [...new Set([m[1], m[2]].filter(Boolean))];
   const r = c.r.map(x => [...x]), [p, f, gated, other, skip] = c.r[none];
-  const why = {};
-  for (const [w, by] of Object.entries(c.why || {})) why[w] = { ...by };
-  // The skips whose reason names one of the pair: that language's.
-  let named = 0;
-  const skipsOf = {};
-  for (const by of Object.values(c.why || {})) for (const l of pair) if (by[l]) { skipsOf[l] = (skipsOf[l] || 0) + by[l]; named += by[l]; }
-  const unnamed = Math.max(other + skip - named, 0);
+  const skips = other + skip;
+  const named = pair.filter(l => Object.values(c.why || {}).some(by => by[l]));
   for (const l of pair) {
     const k = langs.indexOf(l);
     if (k < 0) continue;
-    r[k] = [r[k][0] + p, r[k][1] + f, r[k][2] + gated, r[k][3], r[k][4] + (skipsOf[l] || 0) + unnamed];
+    const own = !named.length || named.includes(l);
+    r[k] = [r[k][0] + p, r[k][1] + f, r[k][2] + gated, r[k][3] + (own ? 0 : skips), r[k][4] + (own ? skips : 0)];
   }
   r[none] = [0, 0, 0, 0, 0];
-  for (const w of Object.keys(why)) if (why[w]["(none)"]) {
-    for (const l of pair) why[w][l] = (why[w][l] || 0) + why[w]["(none)"];
-    delete why[w]["(none)"];
+  const why = {};
+  for (const [w, by] of Object.entries(c.why || {})) {
+    why[w] = { ...by };
+    if (why[w]["(none)"]) { for (const l of (named.length ? named : pair)) why[w][l] = (why[w][l] || 0) + why[w]["(none)"]; delete why[w]["(none)"]; }
   }
-  return { ...c, n: c.n.slice(0, m.index), r, why };
+  const lead = m[2] ? { [m[1]]: [p, p + f + gated + skips] } : null;
+  return { ...c, n: c.n.slice(0, m.index), r, why, lead };
+}
+// The runs each language led in, from a pair case: {lang: [passed, runs]}. null for a case that isn't a pair.
+function leadOf(c) {
+  if (c.lead) return c.lead;
+  const pairs = Object.entries(c.p || {});
+  if (!pairs.length) return null;
+  const out = {};
+  for (const [k, [p, f, g, o]] of pairs) { const a = k.split(">")[0]; const x = out[a] ??= [0, 0]; x[0] += p; x[1] += p + f + g + o; }
+  return out;
 }
 // One case's runs in one language, from the report's [passed, failed, not supported, skipped by the other
-// server, skipped], as counts: {pass, fail, unsupported, bug, contract, skip, bugs: {id: runs}, contracts}.
+// server, skipped], as counts: {pass, fail, unsupported, bug, contract, partner, skip, bugs: {id: runs}, contracts}.
+// partner counts the runs the other side of a pair skipped, like a decrypt after an encrypt that hit a known bug.
 // A skip for a known bug counts under bug and its id, and one for a contract exception (a contract test that
 // the component's override turns off) under contract with its reason; another skip counts under skip. null
 // when the language ran nothing.
@@ -269,7 +278,7 @@ const KNOWN_BUG = "KNOWN BUG ";
 // exception: <reason>", which is read too, for any component.
 const CONTRACT = /^(?:CONTRACT EXCEPTION|[\w -]*\bcontract exception): /i;
 function resultOf(counts, why, lang) {
-  const [p, f, gated, , other] = counts;
+  const [p, f, gated, partner, other] = counts;
   const bugs = {}, contracts = [];
   let contract = 0;
   for (const [w, by] of Object.entries(why || {})) {
@@ -278,13 +287,13 @@ function resultOf(counts, why, lang) {
     else if (CONTRACT.test(w)) { contract += by[lang]; contracts.push(w.replace(CONTRACT, "")); }
   }
   const bugRuns = Object.values(bugs).reduce((a, b) => a + b, 0);
-  if (!p && !f && !gated && !other) return null;
+  if (!p && !f && !gated && !other && !partner) return null;
   const bug = Math.min(bugRuns, other), con = Math.min(contract, other - bug);
-  return { pass: p, fail: f, unsupported: gated, bug, contract: con, skip: Math.max(other - bug - con, 0), bugs, contracts,
+  return { pass: p, fail: f, unsupported: gated, bug, contract: con, partner, skip: Math.max(other - bug - con, 0), bugs, contracts,
     why: Object.keys(why || {}).filter(w => !w.startsWith(KNOWN_BUG) && !CONTRACT.test(w) && (why[w] || {})[lang]) };
 }
 // Two results of one test in one language as one: their counts added up.
-const COUNTS = ["pass", "fail", "unsupported", "bug", "contract", "skip"];
+const COUNTS = ["pass", "fail", "unsupported", "bug", "contract", "partner", "skip"];
 function worse(a, b) {
   if (!a) return b;
   if (!b) return a;
@@ -292,6 +301,7 @@ function worse(a, b) {
     message: a.message || b.message };
   for (const k of COUNTS) out[k] = (a[k] || 0) + (b[k] || 0);
   for (const [id, n] of Object.entries(b.bugs || {})) out.bugs[id] = (out.bugs[id] || 0) + n;
+  if (a.lead || b.lead) out.lead = [(a.lead || [0, 0])[0] + (b.lead || [0, 0])[0], (a.lead || [0, 0])[1] + (b.lead || [0, 0])[1]];
   return out;
 }
 // What a result says on its own. state is fail when a run failed, pass when every run passed, mixed when some
@@ -299,9 +309,11 @@ function worse(a, b) {
 // run, and ran whether any passed or failed.
 function stateOfResult(r) {
   const runs = COUNTS.reduce((n, k) => n + (r[k] || 0), 0);
-  const rest = [["bug", r.bug], ["unsupported", r.unsupported], ["contract", r.contract], ["skip", r.skip]].sort((a, b) => b[1] - a[1]);
+  const rest = [["bug", r.bug], ["unsupported", r.unsupported], ["contract", r.contract], ["partner", r.partner], ["skip", r.skip]].sort((a, b) => b[1] - a[1]);
   const state = r.fail ? "fail" : r.pass === runs ? "pass" : r.pass ? "mixed" : rest[0][1] ? rest[0][0] : "skip";
-  return { ...r, runs, state, ran: !!(r.pass || r.fail), bugs: Object.keys(r.bugs || {}), bugRuns: r.bugs || {} };
+  // A language that led runs of a pair test and passed none of them ran it only on the other side.
+  const onlyFollows = !!r.lead && r.lead[1] > 0 && r.lead[0] === 0;
+  return { ...r, runs, state, ran: !!(r.pass || r.fail), onlyFollows, bugs: Object.keys(r.bugs || {}), bugRuns: r.bugs || {} };
 }
 // Whether a run built a language from PR id, or from nothing the links know of (a run with no record).
 const builtFrom = (run, lang, id) => !run || !run.built || !run.built[lang] || !run.built[lang].pr || run.built[lang].pr === id;
@@ -319,7 +331,10 @@ function build(inputs) {
   const note = x => unmeasured.push({ lib: "", lang: "", pr: "", why: "", url: "", what: "", ...x, id: `${x.kind}|${x.lib || ""}|${x.lang || ""}|${x.pr || ""}${x.what ? `|${x.what}` : ""}` });
 
   // What read.js couldn't read, which makes every count below a floor.
-  for (const e of inputs.readErrors || []) note({ kind: "read", lib: e.lib || "", pr: e.pr || "", what: e.what, state: "err", why: e.why });
+  // feeds says what reads the data: "problems" (a problem kind, so every count is a floor), "views" (only view
+  // 2), or "none" (an older copy that a newer one replaced, which is said in the tooltip of nothing).
+  for (const e of inputs.readErrors || []) if (e.feeds !== "none")
+    note({ kind: "read", lib: e.lib || "", lang: (e.langs || []).join(", "), pr: e.pr || "", what: e.what, state: "err", why: e.why, raw: e.raw || e.why, url: e.url || "", feeds: e.feeds || "problems" });
 
   // ---- rules, the code that cites them, and the components (spec files) they are in ----
   const rules = new Map(), components = new Map();
@@ -386,11 +401,16 @@ function build(inputs) {
     const file = t.path ? fileAt.get(fileId(t.repo, t.path)) : null;
     return !!file && (file.status === "added" || file.lines === null || (t.spans || []).some(s => file.lines.some(n => n >= s.line && n <= s.end)));
   };
+  // A test is new when its file is, or the change adds the line of its test annotation; else an edit of an old test.
+  const newTest = t => {
+    const file = t.path ? fileAt.get(fileId(t.repo, t.path)) : null;
+    return !!file && (file.status === "added" || file.lines === null || (t.spans || []).some(s => file.lines.includes(s.line)));
+  };
   const testOf = (product, lib, t, kind = "test server") => {
     const id = `${product}|${t.cls}|${t.method || t.name}`;
     if (!tests.has(id)) tests.set(id, { id, kind, product, lib, cls: t.cls, method: t.method || "", methods: t.methods || 1,
       name: t.label || nameOf(t.name || t.method || ""), repo: t.repo || null, sha: t.sha || null, path: t.path || null,
-      line: t.start || t.line || 0, end: t.end || 0, added: addedTest(t), features: t.features || [], rules: [], results: {}, runs: 0, unitTest: false });
+      line: t.start || t.line || 0, end: t.end || 0, added: addedTest(t), isNew: newTest(t), features: t.features || [], rules: [], results: {}, runs: 0, unitTest: false });
     return tests.get(id);
   };
   const runs = {};
@@ -439,6 +459,8 @@ function build(inputs) {
         const r = resultOf(c.r[li], c.why, l);
         if (!r) return;
         if (r.fail) r.message = (c.err || {})[l] || "";
+        const lead = leadOf(c);
+        if (lead) r.lead = lead[l] || [0, 0];
         test.results[l] = worse(test.results[l], r);
       });
     }
@@ -447,7 +469,7 @@ function build(inputs) {
     for (const t of mine) if (fileAt.has(fileId(t.repo, t.path)) && !t.iface) testOf(product, lib, t);
     for (const t of tests.values()) if (t.lib === lib && !t.path) {
       const s = mine.find(x => x.cls === t.cls && namesRun(x.name, t.name));
-      if (s) Object.assign(t, { repo: s.repo, sha: s.sha, path: s.path, line: s.start, end: s.end, added: addedTest(s) });
+      if (s) Object.assign(t, { repo: s.repo, sha: s.sha, path: s.path, line: s.start, end: s.end, added: addedTest(s), isNew: newTest(s) });
     }
   }
   for (const t of tests.values()) {
@@ -463,8 +485,10 @@ function build(inputs) {
   // The lines each test ran, in each language, from the run's per-test coverage: test.lines[lang] is
   // {repo, sha, files: {path: [line]}}. A language with none is "not measured".
   const linesAt = new Map(), measured = {};
+  const unreadLines = {};
   for (const [lib, cov] of Object.entries(inputs.coverage || {})) {
     measured[lib] = [...new Set((cov.rows || []).map(r => r.lang))];
+    unreadLines[lib] = cov.unread || [];
     for (const row of cov.rows || []) {
       const id = caseTest.get(`${row.cls}\u0000${row.name}`);
       const t = id && tests.get(id);
@@ -501,7 +525,7 @@ function build(inputs) {
     if (!tests.has(id)) {
       const file = fileAt.get(fileId(a.repo, a.path));
       tests.set(id, { id, kind: "local", product: null, lib: cb.lib, cls: a.path.split("/").pop(), method: "", methods: 1, name: `${a.path.split("/").pop()} line ${a.line}`,
-        repo: a.repo, sha: a.sha, path: a.path, line: a.line, end: a.line, added: changedAt(file, a.line), rules: [], results: {}, langs: cb.langs, runs: 0 });
+        repo: a.repo, sha: a.sha, path: a.path, line: a.line, end: a.line, added: changedAt(file, a.line), isNew: !!file && (file.status === "added" || changedAt(file, a.line)), rules: [], results: {}, langs: cb.langs, runs: 0 });
     }
     const t = tests.get(id);
     if (!t.rules.includes(r.id)) t.rules.push(r.id);
@@ -519,23 +543,28 @@ function build(inputs) {
       b.langs[s.language] ??= [];
       b.configs.push({ lang: s.language, repo: s.repo, path: s.bugPath });
     }
-    // A bug that a PR's bug-config.json puts in is one the PR adds; one that it takes out is one the PR fixes.
-    for (const s of run.servers || []) for (const f of files.filter(x => x.repo === s.repo && x.path === s.bugPath && builtFrom(runs[lib], s.language, x.pr))) {
-      const ids = list => new Set(list.flatMap(l => [...l.matchAll(/"([\w-]+)"/g)].map(m => m[1])));
-      const was = ids(f.removed), now = ids(f.added);
-      for (const id of now) if (!was.has(id)) bugOf(id, lib).added.push({ pr: f.pr, lang: s.language });
-      for (const id of was) if (!now.has(id)) bugOf(id, lib).removed.push({ pr: f.pr, lang: s.language });
-    }
     for (const b of bugs.values()) if (b.lib === lib) b.description ||= ((run.bugCatalog || {})[b.id] || {}).description || "";
-    // A feature that a PR's feature-config.json, next to the server's bug-config.json, newly marks unsupported:
-    // a decision of the change, not a gap.
-    for (const s of run.servers || []) {
-      const path = String(s.bugPath || "").replace(/bug-config\.json$/, "feature-config.json");
-      for (const f of files.filter(x => x.repo === s.repo && x.path === path && builtFrom(runs[lib], s.language, x.pr))) {
-        const ids = list => new Set(list.filter(l => /"unsupportedFeatures"/.test(l)).flatMap(l => [...l.split(":").slice(1).join(":").matchAll(/"([\w-]+)"/g)].map(m => m[1])));
-        const was = ids(f.removed);
-        for (const feature of ids(f.added)) if (!was.has(feature)) declared.push({ lib, lang: s.language, feature, pr: f.pr });
-      }
+  }
+  // Each PR's bug-config.json and feature-config.json at its head and base (read.js configs): a bug its head
+  // declares and its base doesn't is one the PR adds; one its base declares and its head doesn't, one it takes
+  // out. A feature its head marks unsupported and its base doesn't is a decision of the change, not a gap.
+  // Only a PR the run built a language from counts for that language.
+  for (const c of inputs.configs || []) {
+    if (!builtFrom(runs[c.lib], c.lang, c.pr)) continue;
+    if (c.bugs) {
+      const was = new Set(c.bugs.base), now = new Set(c.bugs.head);
+      for (const id of now) if (!was.has(id)) bugOf(id, c.lib).added.push({ pr: c.pr, lang: c.lang });
+      for (const id of was) if (!now.has(id)) bugOf(id, c.lib).removed.push({ pr: c.pr, lang: c.lang });
+    }
+    if (c.unsupported) for (const feature of c.unsupported.head) if (!c.unsupported.base.includes(feature)) declared.push({ lib: c.lib, lang: c.lang, feature, pr: c.pr });
+  }
+  // A PR of the change that the run didn't build, in the repository of a PR that adds a bug, which edits a file
+  // that PR edits and doesn't declare the bug at its head: it may fix the bug.
+  for (const b of bugs.values()) for (const a of b.added) {
+    const byA = new Set(files.filter(f => f.pr === a.pr).map(f => f.path));
+    for (const c of (inputs.configs || []).filter(c => c.pr !== a.pr && L_REPO(c.pr) === L_REPO(a.pr) && c.lang === a.lang && c.bugs && !c.bugs.head.includes(b.id))) {
+      const both = files.filter(f => f.pr === c.pr && byA.has(f.path) && f.kind === "library").map(f => f.path);
+      if (both.length && !(b.mayFix ||= []).some(x => x.pr === c.pr)) b.mayFix.push({ pr: c.pr, files: both });
     }
   }
   for (const t of tests.values()) for (const [l, r] of Object.entries(t.results)) for (const id of r.bugs) {
@@ -596,7 +625,8 @@ function build(inputs) {
   // not measured there.
   for (const lib of Object.keys(inputs.coverage || {})) for (const k of edited) {
     const [l, lang] = k.split("|");
-    if (l === lib && (runs[lib] || {}).state === "done" && runs[lib].langs.includes(lang) && !measured[lib].includes(lang))
+    // A language whose coverage read failed has its own "couldn't read" line.
+    if (l === lib && (runs[lib] || {}).state === "done" && runs[lib].langs.includes(lang) && !measured[lib].includes(lang) && !(inputs.coverage[lib].unread || []).includes(lang))
       note({ kind: "lines", lib, lang, state: "none", why: `the ${lang} test server wrote no per-test coverage` });
   }
   // Duvet test reach: a test annotation whose test never runs the code under its rule's annotation.
@@ -611,7 +641,7 @@ function build(inputs) {
   return { source: inputs.source || "", prs, stale: inputs.stale || [], files, codebases, edited,
     rules: [...rules.values()].map(r => ({ ...r, codebases: [...r.codebases], inReport: [...r.inReport] })),
     components: [...components.values()].map(c => ({ ...c, codebases: [...c.codebases], readers: [...c.readers] })),
-    measured, testsOnLine: Object.fromEntries(linesAt), tests: [...tests.values()], bugs: [...bugs.values()], libraries: [...libraries.values()],
+    measured, unreadLines, testsOnLine: Object.fromEntries(linesAt), tests: [...tests.values()], bugs: [...bugs.values()], libraries: [...libraries.values()],
     findings, reach, unmeasured, runs, declared, mutation: inputs.mutation || [] };
 }
 
@@ -638,7 +668,7 @@ const codebaseLangs = cb => cb.label === "dafny" ? `Dafny builds ${cb.langs.join
 // What GitHub says a check did, by its conclusion: failed, or was cancelled. Both block a required check.
 const CHECK_FAILED = ["FAILURE", "TIMED_OUT", "STARTUP_FAILURE", "ACTION_REQUIRED", "ERROR"], CHECK_CANCELLED = ["CANCELLED"];
 
-const Links = { build, testsInSource, namesRun, resultOf, worse, stateOfResult, filesOf, fileKind, editedOf, letters, ruleId, fileId, lineId, libraryId,
+const Links = { build, testsInSource, namesRun, resultOf, ownLanguages, leadOf, worse, stateOfResult, filesOf, fileKind, editedOf, letters, ruleId, fileId, lineId, libraryId,
   repoPath, specOf, prId, prName, short, get, LISTS, codebaseOf, codebaseName, codebaseLangs, changedAt, nameOf, CHECK_FAILED, CHECK_CANCELLED, COUNTS };
 if (node) module.exports = Links;
 else window.ChangeLinks = Links;

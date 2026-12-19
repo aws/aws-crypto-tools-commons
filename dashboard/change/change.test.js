@@ -157,9 +157,13 @@ test("a run whose name left an argument unfilled counts for the languages its na
   assert.deepStrictEqual(Object.keys(testNamed(build({ cases }), "mustBeDefined").results).sort(), ["go", "java"]);
 });
 
-test("a bug that bug-config.json puts in is one the PR adds, one it takes out is one it fixes, and one it keeps is neither", () => {
-  const rustFiles = [{ path: "mpl/test-server/bug-config.json", status: "modified", patch: "@@ -1 +1 @@\n-[\"old-bug\", \"kept\"]\n+[\"kept\", \"new-bug\"]" }];
-  const links = build({ rustFiles });
+test("a bug that bug-config.json declares at a PR's head and not its base is one it adds, the other way one it takes out", () => {
+  // Read from the files, not the diff: a patch that lists ids on lines of their own says nothing here.
+  const rustFiles = [{ path: "mpl/test-server/bug-config.json", status: "modified", patch: "@@ -1 +1,3 @@\n-[]\n+[\n+  \"junk\"\n+]" }];
+  const i = inputs({ rustFiles });
+  i.configs = [{ lib: "MPL", lang: "rust", repo: RUST, pr: `${RUST}#211`, bugs: { head: ["kept", "new-bug"], base: ["old-bug", "kept"] } }];
+  const links = L.build(i);
+  assert.ok(!links.bugs.some(x => x.id === "junk"));
   const b = id => links.bugs.find(x => x.id === id) || { added: [], removed: [] };
   assert.deepStrictEqual(b("new-bug").added, [{ pr: `${RUST}#211`, lang: "rust" }]);
   assert.deepStrictEqual(b("old-bug").removed, [{ pr: `${RUST}#211`, lang: "rust" }]);
@@ -186,7 +190,10 @@ test("a pair run whose name left an argument unfilled counts its known-bug skips
     why: { "KNOWN BUG go-bug": { go: 1 } }, err: {} },
     { c: "MultiKeyringTest", n: "[multi] a keyring must be defined rust-v1->go-v1 {1}", r: [[1, 0, 0, 0, 0], [0, 0, 0, 0, 0], [0, 0, 0, 0, 0], [0, 0, 0, 0, 0]], why: {}, err: {} }];
   const t = testNamed(build({ cases }), "mustBeDefined");
-  assert.deepStrictEqual([t.results.go.pass, t.results.go.bug, t.results.go.runs, t.results.rust.pass, t.results.rust.bug, t.results.rust.runs], [1, 1, 2, 1, 0, 1]);
+  // rust decrypts in the run that go's bug skips: its run counts, as the other side's skip.
+  assert.deepStrictEqual([t.results.go.pass, t.results.go.bug, t.results.go.runs, t.results.rust.pass, t.results.rust.partner, t.results.rust.runs], [1, 1, 2, 1, 1, 2]);
+  // go led one run and passed none: it ran the test only as the decrypting side.
+  assert.deepStrictEqual([t.results.go.lead, t.results.go.onlyFollows, t.results.rust.onlyFollows], [[0, 1], true, false]);
   assert.strictEqual(P.runWords(t.results.go), "1 of 2 runs pass, 1 skip for go-bug");
   assert.deepStrictEqual(build({ cases }).bugs.find(b => b.id === "go-bug").langs.go, [t.id]);
 });
@@ -215,9 +222,10 @@ test("a run says what it built each language from: the PR its Override line name
   assert.strictEqual(T.viewOf(links, [], "library", "MPL|rust").sections.find(s => s.id === "results").shown[0].sub, "built from rust#211 at o211, not its head s211");
   // A second rust PR of the change that the run didn't build: its tests didn't run, and a bug it declares is no problem.
   i.prs.push(pr(RUST, 212, { files: [{ path: "mpl/test-server/bug-config.json", status: "modified", patch: '@@ -1 +1 @@\n-[]\n+["new-bug"]' }] }));
+  i.configs = [{ lib: "MPL", lang: "rust", repo: RUST, pr: `${RUST}#212`, bugs: { head: ["new-bug"], base: [] } }];
   links = L.build(i);
   const ps = P.problemsOf(links);
-  assert.ok(texts(links, ps).includes("unmeasured: rust#212's tests didn't run: rust results are from rust#211"), texts(links, ps).join("\n"));
+  assert.ok(texts(links, ps).includes("unmeasured: rust#212 isn't in the commons test server run: rust results are from rust#211"), texts(links, ps).join("\n"));
   assert.ok(!ps.some(p => p.kind === "bug" && p.fields.bug === "new-bug"));
 });
 
@@ -227,22 +235,50 @@ test("two PRs of the change that edit the same files must merge one after the ot
   assert.ok(texts(links, ps).includes("merge: rust#211 and rust#212 both edit multi_keyring.rs: merge one, then update the other"), texts(links, ps).join("\n"));
 });
 
-test("a read that failed is a line under Not measured, and the first line gives no count", () => {
+test("a read that failed is a line under Not measured; one that problems read leads the first line, one only view 2 reads doesn't", () => {
   const i = inputs();
-  i.readErrors = [{ what: "the MPL test sources", why: "GitHub 502" }];
-  const links = L.build(i), ps = P.problemsOf(links);
-  assert.ok(texts(links, ps).includes("unmeasured: Couldn't read the MPL test sources: GitHub 502"), texts(links, ps).join("\n"));
-  assert.match(P.verdictOf(ps, links).text, /^Not ready: couldn't read 1 thing/);
+  i.readErrors = [{ what: "the MPL test sources", why: "GitHub answered 502" }];
+  let links = L.build(i), ps = P.problemsOf(links);
+  assert.ok(texts(links, ps).includes("unmeasured: Couldn't read the MPL test sources from GitHub (GitHub answered 502)"), texts(links, ps).join("\n"));
+  const v = P.verdictOf(ps, links);
+  assert.deepStrictEqual([v.ready, v.text, v.sub], [false, "Not ready: 3 to fix, 1 not read", "couldn't read 1 thing, so this isn't the whole list"]);
+  // Per-test coverage feeds only view 2: the count stands, and the change still isn't ready.
+  i.readErrors = [{ what: "rust#211's per-test coverage", why: "GitHub answered 500", feeds: "views", langs: ["rust"] }];
+  i.coverage = { MPL: { rows: [], unread: ["rust"] } };
+  links = L.build(i); ps = P.problemsOf(links);
+  assert.deepStrictEqual(P.verdictOf(ps, links).text, "Not ready: 3 things to fix");
+  // No second line says the rust server wrote no per-test coverage: it couldn't be read.
+  assert.ok(!links.unmeasured.some(u => u.kind === "lines"), JSON.stringify(links.unmeasured));
+  // A copy that a newer one replaced says nothing.
+  i.readErrors = [{ what: "an older report", why: "GitHub answered 500", feeds: "none" }];
+  assert.ok(!L.build(i).unmeasured.some(u => u.kind === "read"));
+  // With only drafts left and a failed read, the change is not ready.
+  const j = inputs({ cases: CASES().slice(2) });
+  j.codebases = [];
+  for (const p of j.prs) p.draft = true;
+  j.readErrors = [{ what: "x", why: "y", feeds: "views" }];
+  const l3 = L.build(j);
+  assert.strictEqual(P.verdictOf(P.problemsOf(l3), l3).ready, false);
+});
+
+test("drafts block, even when every other line is grey: checked, decided or an old gap", () => {
+  const j = inputs({ cases: CASES().slice(2) });
+  j.codebases = [];
+  for (const p of j.prs) p.draft = true;
+  j.prs[1].checked = { lines: ["mpl"] };
+  const l = L.build(j), ps = P.problemsOf(l);
+  assert.ok(ps.some(p => p.kind === "checked"));
+  assert.deepStrictEqual(P.verdictOf(ps, l), { ready: false, text: "Ready except: commons#101 and rust#211 are drafts", sub: "" });
 });
 
 test("what CI checked and found fine is one grey line per PR, never counted", () => {
   const i = inputs();
   i.prs[1].checked = { lines: ["mpl"], branches: ["mpl"], mutation: ["mpl"] };
   const links = L.build(i), ps = P.problemsOf(links);
-  assert.ok(texts(links, ps).includes("checked: rust#211: every line it changes runs, every branch is taken and no mutant survives"), texts(links, ps).join("\n"));
+  assert.ok(texts(links, ps).includes("checked: rust#211's own CI: every line it changes runs, every branch is taken and no mutant survives"), texts(links, ps).join("\n"));
   i.prs[1].findings = [{ kind: "mutant-survived", file: "mpl/src/keyring/multi_keyring.rs", line: 11, evidence: { mutant: { description: "x" } } }];
   const l2 = L.build(i);
-  assert.ok(texts(l2, P.problemsOf(l2)).includes("checked: rust#211: every line it changes runs and every branch is taken"));
+  assert.ok(texts(l2, P.problemsOf(l2)).includes("checked: rust#211's own CI: every line it changes runs and every branch is taken"));
 });
 
 test("a contract exception reads as one fact, from the reason the test server writes, for any component", () => {
@@ -301,6 +337,7 @@ test("the new tests of a rule that a language's test server doesn't support say 
   decided.runs.MPL.servers[0].bugPath = "test-server/mpl/go-v1-server/bug-config.json";
   decided.runs.MPL.servers.push({ language: "java", repo: MPL, bugPath: "test-server/mpl/java-v1-server/bug-config.json", bugs: [], unsupported: [] });
   decided.prs[2].files.push({ path: "test-server/mpl/java-v1-server/feature-config.json", status: "modified", patch: decided.prs[2].files[0].patch });
+  decided.configs = ["go", "java"].map(lang => ({ lib: "MPL", lang, repo: MPL, pr: `${MPL}#9`, unsupported: { head: ["multi"], base: [] } }));
   const d = L.build(decided), dps = P.problemsOf(d);
   assert.ok(texts(d, dps).includes("decided: MPL#9 marks the `multi` feature unsupported in the Dafny test servers, so 2 rules aren't tested there"), texts(d, dps).join("\n"));
   assert.ok(!P.groupsOf(dps).find(g => g.id === "decided").counts);
@@ -314,9 +351,9 @@ test("a test that fails or skips for a known bug in a language the change doesn'
   const { links, ps } = all();
   const lines = texts(links, ps);
   assert.ok(lines.includes("existing: MultiKeyringTest: failsWhenGeneratorFails fails in java"), lines.join("\n"));
-  assert.ok(lines.includes("existing: go-bug skips the one run of MultiKeyringTest: failsWhenGeneratorFails in go"), lines.join("\n"));
+  assert.ok(lines.includes("existing: go: go-bug skips the one run of MultiKeyringTest: failsWhenGeneratorFails"), lines.join("\n"));
   // A test that skips for a bug in some runs only, in rust, which the change edits: in the new code, with its counts.
-  assert.ok(lines.includes("new: go-bug skips 1 of 4 runs of MultiKeyringTest: failsWhenGeneratorFails in rust"), lines.join("\n"));
+  assert.ok(lines.includes("new: rust: go-bug skips 1 of 4 runs of MultiKeyringTest: failsWhenGeneratorFails"), lines.join("\n"));
   const rustFails = inputs();
   rustFails.runs.MPL.cases[0].r[3] = [0, 1, 0, 0, 0];
   const l2 = L.build(rustFails);
@@ -606,7 +643,9 @@ test("the first line says how many things aren't measured after the things to fi
 });
 
 test("a contract exception excuses a test from citing a rule; a MAY rule needs no test", () => {
-  const t = { added: true, rules: [], kind: "test server", results: { go: { contract: 1, runs: 1 } } };
+  const t = { added: true, isNew: true, rules: [], kind: "test server", results: { go: { contract: 1, runs: 1 } } };
+  // An old test the change edits isn't a new test that cites no rule.
+  assert.ok(!P.citesNoRule({ ...t, isNew: false, results: { go: { pass: 1, runs: 1 } } }));
   assert.ok(!P.citesNoRule(t));
   assert.ok(P.citesNoRule({ ...t, results: { go: { pass: 1, runs: 1 } } }));
   const i = inputs();
@@ -639,7 +678,7 @@ test("the rust code a PR edits cites no spec rule, when the language's annotatio
   const i = inputs();
   i.codebases[0].specs = { "framework/other.md": { title: "Other", reqs: [req("x", "It MUST.", [["C", "src/other.rs", 1, ""]])] } };
   const links = L.build(i), ps = P.problemsOf(links);
-  assert.ok(texts(links, ps).includes("new: The rust code rust#211 edits cites no spec rule: multi_keyring.rs"), texts(links, ps).join("\n"));
+  assert.ok(texts(links, ps).includes("new: rust#211: no rust annotation cites a rule of Multi-Keyring; the files it edits with none: multi_keyring.rs"), texts(links, ps).join("\n"));
   // A PR that edits no library code of that language says nothing.
   i.prs[1].files = [{ path: "README.md", status: "modified", patch: "@@ -1 +1 @@\n-a\n+b" }];
   const l2 = L.build(i);

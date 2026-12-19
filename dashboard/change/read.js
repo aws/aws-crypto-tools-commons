@@ -50,6 +50,8 @@ async function prsOf(text) {
 async function namingOf(n) {
   const q = encodeURIComponent(`"${C.COMMONS_REPO.split("/")[1]}#${n}" is:pr is:open org:${C.COMMONS_REPO.split("/")[0]}`);
   const found = await C.pages(`search/issues?q=${q}`, "items", 3);
+  // A full third page may have left results out, so the change isn't known in full.
+  if (found.length >= 300) throw new Error("GitHub's search found more than 300 PRs that name it");
   const out = [];
   for (const item of found) {
     const repo = item.repository_url.split("/repos/")[1];
@@ -122,7 +124,7 @@ async function findingsOf(p) {
 
 // The libraries the change is about: the ones whose code its language PRs change or test, and the ones
 // whose test server tests its commons PR changes.
-async function libsOf(source, prs, files) {
+async function libsOf(source, prs, files, errors = []) {
   const libs = new Set();
   for (const k of L.editedOf(files)) libs.add(k.split("|")[0]);
   for (const f of files.filter(f => f.repo === C.COMMONS_REPO)) {
@@ -131,7 +133,7 @@ async function libsOf(source, prs, files) {
   }
   // A change of only tests or config in a language's repository is about the code whose folders hold them.
   if (!libs.size) {
-    const scope = await C.prScope(source).catch(() => null);
+    const scope = await C.prScope(source).catch(e => { errors.push({ what: "which code the PR changes", why: plainError(e), feeds: "problems" }); return null; });
     for (const k of (scope && scope.changed) || []) libs.add(k.split("|")[0]);
   }
   // A commons PR that names no PR changes every library's tests: All checks shows them all, and so would this.
@@ -173,14 +175,32 @@ async function sourcesOf(product, sha, classes, changed, errors = []) {
 
 // The lines each test of a test server run ran, from its per-test coverage: [{cls, name, lang, repo, sha,
 // files}]. name is the test's run name without its language server, as the run's results name it.
+// A name that left an argument unfilled, like "… rust-v1->rust-v1 {1}", loses that too, as links.js ownLanguages
+// does for the run's results, so the two join. unread passes on the report artifacts that didn't read.
 async function coverageOf(product, run) {
   const rows = await perTestCoverage(product, run);
-  return rows.filter(r => r.source !== "fuzz" && r.files).map(r => {
+  const out = rows.filter(r => r.source !== "fuzz" && r.files).map(r => {
     const hash = String(r.test).indexOf("#"), words = hash >= 0 ? r.test.slice(hash + 1) : r.test;
-    const m = words.match(/^(.*\S)\s+(?:ref:)?[a-z][\w-]*?-v\d+(?:->[a-z][\w-]*?-v\d+)?$/i);
+    const m = words.match(/^(.*\S)\s+(?:ref:)?[a-z][\w-]*?-v\d+(?:->[a-z][\w-]*?-v\d+)?(?:\s+\{\d+\})*$/i);
     return { cls: hash >= 0 ? r.test.slice(0, hash).split(".").pop() : "", name: m ? m[1] : words, lang: r.language, repo: r.repository, sha: r.commit, files: r.files };
   });
+  out.unread = rows.unread || [];
+  return out;
 }
+
+// A read's error in plain words: "GitHub answered 500", "GitHub's rate limit ran out", or the error's own words
+// when they aren't GitHub's. The raw text goes to the line's tooltip.
+function plainError(e) {
+  const m = String((e && e.message) || e || "");
+  const code = m.match(/\bGitHub (\d{3})\b/);
+  if (/rate limit/i.test(m) || (code && code[1] === "403" && /rate/i.test(m))) return "GitHub's rate limit ran out";
+  if (code) return `GitHub answered ${code[1]}`;
+  return m.length > 120 ? m.slice(0, 119) + "…" : m;
+}
+// A bug-config.json's bug ids: a list of ids, or of {id} objects.
+const bugIds = j => !j ? [] : (Array.isArray(j) ? j : j.bugs || []).map(x => typeof x === "string" ? x : x && x.id).filter(Boolean);
+// The languages a repository builds for a library, like ["rust"] for rust's MPL.
+const langsOf = (repo, lib) => C.IMPLEMENTATIONS.filter(i => i.repo === repo && i.lib === lib).map(i => i.lang);
 
 // What a summary's data says, in the links' words: done, ci (CI still running), none or err.
 function stateOf(st, wait) {
@@ -197,18 +217,28 @@ async function read(text, progress = () => {}, { components = [], Compare = null
   const { source, prs: raw, errors = [] } = await prsOf(text);
   if (!raw.length) return null;
   // Each read that fails is a "couldn't read" line, never a smaller change.
-  const failed = (what, extra = {}) => e => { errors.push({ what, why: (e && e.message) || String(e), ...extra }); return null; };
-  const stale = await C.staleOverridesFor(source).catch(() => []);
+  // feeds says whether a problem kind reads the data ("problems") or only view 2 does ("views").
+  const failed = (what, extra = {}) => e => { errors.push({ what, why: plainError(e), raw: (e && e.message) || String(e), feeds: "problems", ...extra }); return null; };
+  const stale = (await C.staleOverridesFor(source).catch(failed("which PRs the Override line names are merged"))) || [];
   progress("Reading each PR's files and checks…");
-  const wait = await C.ciWaitFor(source).catch(() => new Map());
+  const wait = (await C.ciWaitFor(source).catch(failed("whether CI is still running"))) || new Map();
+  // Whether CI is still running on one PR. ciWaitFor knows one PR per repository, so a second PR there is read on its own.
+  const waitOf = async p => {
+    const w = wait.get && wait.get(p.repo);
+    if (w && String(w.url || "").endsWith(`/pull/${p.n}/checks`)) return w;
+    if (!w) return null;
+    const runs = await C.pages(`repos/${p.repo}/actions/runs?head_sha=${p.pr.head.sha}`, "workflow_runs", 10).catch(failed(`whether CI is still running on ${L.prName(p)}`, { pr: `${p.repo}#${p.n}` }));
+    return runs ? { ...C.ciDone(runs, p.repo), url: `https://github.com/${p.repo}/pull/${p.n}/checks` } : null;
+  };
   const prs = await Promise.all(raw.map(async p => {
     const [files, req, findings, branch] = await Promise.all([
       C.prFiles(p), requiredOf(p.repo, p.n).catch(e => ({ error: e.message || String(e) })),
       p.repo === C.COMMONS_REPO ? null : findingsOf(p).catch(failed("its pr-findings", { pr: `${p.repo}#${p.n}` })),
-      C.defaultBranch(p.repo).catch(() => "")]);
+      C.defaultBranch(p.repo).catch(failed(`${p.repo}'s default branch`, { pr: `${p.repo}#${p.n}` }))]);
     let waitsOn = null;
-    if (p.pr.base.ref !== branch) {
-      const [under] = await ghJson(`repos/${p.repo}/pulls?head=${p.repo.split("/")[0]}:${encodeURIComponent(p.pr.base.ref)}&state=open&per_page=5`).catch(() => []);
+    if (branch && p.pr.base.ref !== branch) {
+      const [under] = (await ghJson(`repos/${p.repo}/pulls?head=${p.repo.split("/")[0]}:${encodeURIComponent(p.pr.base.ref)}&state=open&per_page=5`)
+        .catch(failed(`which PR ${L.prName(p)} is stacked on`, { pr: `${p.repo}#${p.n}` }))) || [];
       if (under) waitsOn = { repo: p.repo, n: under.number, title: under.title };
     }
     const checks = req.checks || [];
@@ -219,12 +249,13 @@ async function read(text, progress = () => {}, { components = [], Compare = null
         failed: checks.filter(c => FAILED.has(c.conclusion)).map(c => ({ name: c.name, url: c.url, required: c.required })),
         cancelled: checks.filter(c => CANCELLED.has(c.conclusion)).length, running: req.running, total: checks.length,
         required: checks.filter(c => c.required).map(c => ({ name: c.name, url: c.url, conclusion: c.conclusion })) },
-      wait: (wait.get && wait.get(p.repo)) || null, findings: findings ? findings.findings : null, checked: findings ? findings.checked : null };
+      wait: await waitOf(p), findings: findings ? findings.findings : null, checked: findings ? findings.checked : null,
+      baseSha: p.pr.base.sha || "" };
   }));
   const files = L.filesOf(prs);
-  const libs = await libsOf(source, raw, files);
+  const libs = await libsOf(source, raw, files, errors);
   const inputs = { source, prs, stale: stale.map(p => ({ repo: p.repo, n: p.n, merged: !!p.pr.merged_at })), codebases: [], runs: {}, sources: [], fuzz: {}, coverage: {},
-    readErrors: errors };
+    configs: [], readErrors: errors };
   for (const lib of libs) {
     progress(`Reading ${lib}'s duvet reports, test server and fuzz runs…`);
     const product = C.LIBRARY[lib].product;
@@ -247,13 +278,24 @@ async function read(text, progress = () => {}, { components = [], Compare = null
         const built = (tests.results.built || []).filter(b => String(b.component).startsWith("library:")).map(b => ({ lang: b.component.split(":")[1],
           repo: b.repository.includes("/") ? b.repository : `aws/${b.repository}`, ref: b.reference, commit: b.commit }));
         Object.assign(run, { repo: tests.run.repo, sha: tests.run.headSha, note: tests.run.note || "", langs: tests.results.langs, cases: tests.results.cases, built,
-          bugCatalog: tests.decl.bugCatalog, servers: await Promise.all(tests.decl.servers.map(async s => {
-            // A server in a repository the change has a PR in declares the bugs of that PR's head, which the
-            // run's Override line built it from.
-            const pr = raw.find(p => p.repo === s.repo);
-            const bugs = pr ? await ghRaw(s.repo, s.bugPath, pr.pr.head.sha).then(JSON.parse).catch(() => s.bugs || []) : s.bugs || [];
-            return { language: s.language, repo: s.repo, bugPath: s.bugPath, bugs, unsupported: s.unsupported || [], supported: s.supported || [] };
-          })) });
+          bugCatalog: tests.decl.bugCatalog, servers: tests.decl.servers.map(s => ({ language: s.language, repo: s.repo, bugPath: s.bugPath,
+            featurePath: String(s.bugPath || "").replace(/bug-config\.json$/, "feature-config.json"), bugs: s.bugs || [], unsupported: s.unsupported || [], supported: s.supported || [] })) });
+        // Each server's bug-config.json and feature-config.json at the head and base of each PR of the change in
+        // its repository: which bugs and unsupported features each PR puts in or takes out.
+        for (const s of run.servers) for (const p of raw.filter(x => x.repo === s.repo)) {
+          const at = async (path, sha) => sha ? JSON.parse(await ghRaw(s.repo, path, sha)) : null;
+          const both = async path => {
+            const [head, base] = await Promise.all([at(path, p.pr.head.sha).catch(e => e), at(path, p.pr.base.sha).catch(() => null)]);
+            if (head instanceof Error) { if (!/404/.test(head.message)) failed(`${path.split("/").pop()} of ${L.prName(p)}`, { pr: `${p.repo}#${p.n}` })(head); return null; }
+            return { head, base };
+          };
+          const [bugs, features] = await Promise.all([both(s.bugPath), both(s.featurePath)]);
+          inputs.configs.push({ lib, lang: s.language, repo: s.repo, pr: `${p.repo}#${p.n}`,
+            bugs: bugs && { head: bugIds(bugs.head), base: bugIds(bugs.base) },
+            unsupported: features && { head: (features.head || {}).unsupportedFeatures || [], base: ((features.base || {}).unsupportedFeatures) || [] } });
+          // The run built the server from this PR when the Override line names it: its declared bugs are the head's.
+          if (bugs && p.named) s.bugs = bugIds(bugs.head);
+        }
         const sha = tests.run.repo === C.COMMONS_REPO ? tests.run.headSha : "main";
         const changed = files.filter(f => f.repo === C.COMMONS_REPO).map(f => f.path);
         inputs.sources.push(...await sourcesOf(product, sha, new Set(tests.results.cases.map(c => c.c)), changed, errors));
@@ -261,8 +303,14 @@ async function read(text, progress = () => {}, { components = [], Compare = null
         // so each language PR's run adds its rows.
         const runs = [tests.run, ...(await Promise.all(raw.filter(p => p.repo !== tests.run.repo && C.IMPLEMENTATIONS.some(i => i.repo === p.repo && i.lib === lib))
           .map(p => resolveRun(product, `${p.repo}#${p.n}`).catch(failed(`the ${lib} test server run of ${L.prName(p)}`, { lib, pr: `${p.repo}#${p.n}` }))))).filter(Boolean)];
-        const rows = (await Promise.all(runs.map(r => coverageOf(product, r).catch(e => (failed(`the ${lib} per-test coverage`, { lib })(e), []))))).flat();
-        inputs.coverage[lib] = { rows };
+        // Per-test coverage feeds only view 2, so a read that fails doesn't stop the first line's count.
+        const covered = await Promise.all(runs.map(async r => {
+          const who = r.repo === C.COMMONS_REPO ? "the commons test server run" : L.prName(raw.find(p => p.repo === r.repo) || { repo: r.repo, n: "" });
+          const rows = await coverageOf(product, r).catch(e => (failed(`${who}'s per-test coverage`, { lib, feeds: "views", url: r.url || "", langs: langsOf(r.repo, lib) })(e), null));
+          if (rows) for (const u of rows.unread) errors.push({ what: `an older report of ${who}`, why: plainError({ message: u.why }), raw: u.why, feeds: "none", lib, url: r.url || "" });
+          return { rows: rows || [], failed: !rows, langs: langsOf(r.repo, lib) };
+        }));
+        inputs.coverage[lib] = { rows: covered.flatMap(c => c.rows), unread: [...new Set(covered.filter(c => c.failed).flatMap(c => c.langs))] };
       }
       inputs.runs[lib] = run;
     }
@@ -284,7 +332,7 @@ async function read(text, progress = () => {}, { components = [], Compare = null
 // Reads a change and joins it up: links.js's links, or null for main.
 const links = async (text, progress) => { const inputs = await read(text, progress); return inputs && L.build(inputs); };
 
-const api = { read, links, prsOf, commonsOf, namingOf, requiredOf, findingsOf, sourcesOf, stateOf, FAILED, CANCELLED, BLOCKING };
+const api = { read, links, plainError, bugIds, prsOf, commonsOf, namingOf, requiredOf, findingsOf, sourcesOf, stateOf, FAILED, CANCELLED, BLOCKING };
 if (node) module.exports = api;
 else window.ChangeRead = api;
 })();

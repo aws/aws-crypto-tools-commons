@@ -304,7 +304,8 @@ function addTestcase(cases, attrs, body, gateLog) {
   // A padding gate skip is a missing capability too, like a feature gate skip.
   const gated = msg.startsWith("feature-gated") || msg.startsWith("padding-gated");
   if (msg.startsWith("feature-gated")) featuresIn(msg).forEach(f => c.f.add(f));
-  for (const lab of labels.length ? labels : ["(none)"]) {
+  // A run of one language against itself, like rust-v1->rust-v1, is one run of that language, not two.
+  for (const lab of labels.length ? [...new Set(labels)] : ["(none)"]) {
     const l = langOf(lab), r = c.langs[l] ??= [0, 0, 0, 0, 0];
     const idx = status !== 2 ? status : blamed.size && !blamed.has(lab) ? 3 : gated ? 2 : 4;
     r[idx]++;
@@ -541,7 +542,10 @@ async function reportCoverage(zip, entries) {
 async function fetchCoverage(product, run, progress, update = () => {}) {
   const arts = await reportArtifacts(run.repo, run.databaseId, product);
   if (!arts.length) throw new Error(`run ${run.databaseId} has no ${product}-test-server-reports artifact`);
-  const parts = await Promise.all(arts.map(art => cachedArtifact(run.repo, art, progress, reportCoverage, "cov3")));
+  // An older attempt's artifact that doesn't read is passed over, as perTestCoverage does.
+  const settled = await Promise.allSettled(arts.map(art => cachedArtifact(run.repo, art, progress, reportCoverage, "cov3")));
+  if (settled.every(p => p.status !== "fulfilled")) throw settled[0].reason;
+  const parts = settled.filter(p => p.status === "fulfilled").map(p => p.value);
   // The newest artifact comes first, so it wins when two report one language.
   const reports = [];
   for (const part of parts) for (const r of part) if (!reports.some(x => x.meta.language === r.meta.language)) reports.push(r);
@@ -563,15 +567,27 @@ async function fetchCoverage(product, run, progress, update = () => {}) {
 // it: one JSON per line, {test, junit_id, source, language, repository, commit, status, files}, where
 // files maps a path in repository to the lines that one test ran at commit. -> every line of every
 // such file in the run's report artifacts, as written. A run with none gives [].
+// A run that ran twice has a report artifact per attempt. The newest that reads gives each language's rows,
+// so an older attempt's artifact that GitHub can't serve is passed over; rows.unread lists the artifacts that
+// didn't read, and the call throws only when none did.
 async function perTestCoverage(product, run) {
   const arts = await reportArtifacts(run.repo, run.databaseId, product);
-  const parts = await Promise.all(arts.map(art => cachedArtifact(run.repo, art, () => {}, async (zip, entries) => {
+  const parts = await Promise.allSettled(arts.map(art => cachedArtifact(run.repo, art, () => {}, async (zip, entries) => {
     const out = [];
     for (const e of entries.filter(x => /(^|\/)per-test-coverage\/[^/]+\.jsonl$/.test(x.name)))
       for (const row of (await zipText(zip, e)).split("\n")) if (row.trim()) out.push(JSON.parse(row));
     return out;
   }, "ptrec1")));
-  return parts.flat();
+  const rows = [], langs = new Set(), unread = [];
+  parts.forEach((p, i) => {
+    if (p.status !== "fulfilled") return void unread.push({ artifact: arts[i].name, id: arts[i].id, why: (p.reason && p.reason.message) || String(p.reason) });
+    const mine = new Set(p.value.map(r => r.language));
+    rows.push(...p.value.filter(r => !langs.has(r.language)));
+    mine.forEach(l => langs.add(l));
+  });
+  if (arts.length && unread.length === arts.length) throw new Error(unread[0].why);
+  rows.unread = unread;
+  return rows;
 }
 
 // source: "" for the newest green run on commons main, else anything resolveRun takes.
