@@ -1299,3 +1299,9 @@ test("a side's comment with a blank line under it still names that side; an empt
   assert.deepStrictEqual(T.scenarioItems({ body: empty, bodyLine: 1, repo: "r", sha: "s", path: "T.java" }).map(i => [i.text, i.state]),
     [["It doesn't apply here: x.md#a: with a generator, it MUST fail", "info"]]);
 });
+
+test("statements before a test's first commented side set it up, and aren't a side with no comment", () => {
+  const body = ["  @KeyringTest", "  void t(Mpl mpl) {", "    Keyring k = mpl.k();", "", "    // k encrypts: succeeds", "    k.a();", "", "    k.b();", "  }"].join("\n");
+  assert.deepStrictEqual(T.scenarioItems({ body, bodyLine: 1, repo: "r", sha: "s", path: "T.java" }).map(i => [i.text, i.state]),
+    [["set up", "info"], ["k encrypts: succeeds", "info"], ["this side has no comment", "warn"]]);
+});

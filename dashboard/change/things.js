@@ -157,12 +157,16 @@ function scenarioItems(t) {
   for (let k = blocks.length - 2; k >= 0; k--) if (!blocks[k].some(([l]) => commentOf(l) === undefined) && blocks[k].some(([l]) => commentOf(l)))
     blocks.splice(k, 2, [...blocks[k], ...blocks[k + 1]]);
   const out = [];
-  for (const b of blocks.filter(b => b.some(([l]) => !isNote(l) && commentOf(l) === undefined))) {
+  const sides = blocks.filter(b => b.some(([l]) => !isNote(l) && commentOf(l) === undefined));
+  const firstSide = sides.findIndex(b => b.some(([l]) => !isNote(l) && commentOf(l)));
+  sides.forEach((b, k) => {
     const notes = b.filter(([l]) => !isNote(l) && commentOf(l));
     const stmt = b.find(([l]) => commentOf(l) === undefined);
     if (notes.length) out.push({ text: notes.map(([l]) => commentOf(l).trim()).join(" "), state: "info", open: open(notes[0][1]) });
+    // Statements before the first side with a comment set the sides up; after it, a block with none is a side with no comment.
+    else if (firstSide > k) out.push({ text: "set up", sub: stmt[0].trim(), state: "info", open: open(stmt[1]) });
     else out.push({ text: "this side has no comment", sub: stmt[0].trim(), state: "warn", open: open(stmt[1]) });
-  }
+  });
   if (useContract) out.unshift({ text: `From ${t.contract}'s ${t.method}`, state: "info", head: true, open: open(0) });
   // An empty body is a test that doesn't apply here, when a @ContractException says why.
   const why = String(t.body || "").match(/@ContractException\(\s*reason\s*=\s*((?:"(?:[^"\\]|\\.)*"\s*\+?\s*)+)/);
