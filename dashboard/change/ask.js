@@ -56,11 +56,14 @@ function askFor(what, links, problems, folders = {}) {
   }
   if (what.old) {
     const v = T.viewOf(links, problems, "component", what.old.component);
-    const rules = v ? v.sections.find(s => s.id === "rules") : null;
-    const old = rules ? [...rules.shown, ...(rules.more ? rules.more.items : [])].filter(i => i.state === "info").map(i => `${i.text} (${i.sub})`) : [];
+    // The component's old gaps: its rules the change doesn't touch, and the gaps of rules it does touch that are in
+    // a language's code the change doesn't edit.
+    const sec = v ? v.sections.find(s => s.id === "old") : null;
+    const old = [...(sec ? [...sec.shown, ...(sec.more ? sec.more.items : [])].map(i => `${i.text} (${i.sub})`) : []),
+      ...problems.filter(p => p.group === "old" && p.fields.component === what.old.component).map(p => p.text)];
     const comp = L.get(links, "component", what.old.component);
     return { title: P.cut(what.old.text, 80), prompt: promptOf(`These are old gaps in ${comp && comp.title || what.old.component}: the change ${links.source} didn't make them, and doesn't need to fix them. Say which are worth fixing, and how.`,
-      [["Old gaps", what.old.text], ["Rules the change doesn't touch", capped(old)]],
+      [["Old gaps", what.old.text], ["Its old gaps", capped(old)]],
       ["Read each rule and say whether a test or a duvet annotation should cite it, and where.", "Don't change any code."], ["duvet-annotation-patterns"]) };
   }
   const v = T.viewOf(links, problems, what.kind, what.id);

@@ -553,6 +553,199 @@ test("an old-gaps line's prompt says the gaps are old and asks for no fix", () =
   const a = A.askOf(P.oldGapsOf(links)[0].id, links, ps);
   assert.match(a.prompt, /^These are old gaps in Multi-Keyring: the change #101 didn't make them, and doesn't need to fix them\./);
   assert.match(a.prompt, /Don't change any code\./);
+  // It lists the old gaps: Q4, which nothing touches, and Q2's Dafny gap, in code the change doesn't edit, not Q1.
+  assert.match(a.prompt, /each child keyring/);
+  assert.match(a.prompt, /If the generator keyring fails OnEncrypt.*no Dafny annotation cites it/);
+  assert.doesNotMatch(a.prompt.split("Its old gaps")[1], /On keyring initialization, a keyring MUST define at least one of the following:” \(multi-keyring\.md#inputs\)/);
+});
+
+// ---------- each part of the problems, one at a time ----------
+const dfy = "AwsCryptographicMaterialProviders/dafny/AwsCryptographicMaterialProviders/src/Keyrings/MultiKeyring.dfy";
+// The change also edits the Dafny file that holds the component's annotations, so Dafny's gaps are new.
+const dafnyEdited = (more = {}) => ({ dafnyFile: dfy, prs: [pr(MPL, 7, { files: [{ path: dfy, status: "modified", patch: "@@ -5,1 +5,1 @@\n-a\n+b" }] })], ...more });
+
+test("Before merging: all of a change's PRs are drafts, CI never ran, a reviewer asked for changes", () => {
+  const i = inputs({ cases: CASES().slice(2) });
+  i.codebases = [];
+  i.prs.push(pr(MPL, 7));
+  for (const p of i.prs) p.draft = true;
+  let links = L.build(i);
+  assert.strictEqual(P.verdictOf(P.problemsOf(links), links).text, "Ready except: all 3 PRs are drafts");
+  i.prs[1].wait = { done: false, waiting: 0, never: "CI never ran on its head" };
+  i.prs[2].review = "CHANGES_REQUESTED";
+  links = L.build(i);
+  const lines = texts(links, P.problemsOf(links));
+  assert.ok(lines.includes("merge: rust#211: CI never ran on its head"), lines.join("\n"));
+  assert.ok(lines.includes("merge: MPL#7: a reviewer asked for changes"), lines.join("\n"));
+});
+
+test("a required check that was cancelled blocks, and says it was cancelled", () => {
+  const i = inputs();
+  i.prs[1].ci.required = [{ name: "Build", conclusion: "CANCELLED" }];
+  const links = L.build(i);
+  assert.ok(texts(links, P.problemsOf(links)).includes("merge: rust#211: the required check Build was cancelled"));
+});
+
+test("an old test that fails in a language the change edits, and a test that never reaches its rule's code there, are the change's", () => {
+  const i = inputs();
+  i.prs[0].files = [];
+  i.runs.MPL.cases[1].r[3] = [0, 1, 0, 0, 0];
+  let links = L.build(i);
+  assert.ok(P.problemsOf(links).some(p => p.kind === "fails" && p.langs[0] === "rust"));
+  const x = { state: "never-reaches", test_annotation: { repository: COMMONS, commit: "s101", path: "other/T.java", line: 3 }, requirement: { target: `spec/${SPEC}#inputs`, quote: Q1 } };
+  links = build({ reach: { state: "done", mode: "changed", findings: [x] } });
+  assert.ok(P.problemsOf(links).some(p => p.kind === "reach" && p.thing.kind === "code"));
+});
+
+test("the first line says how many things aren't measured after the things to fix", () => {
+  const i = inputs({ run: { ...run(CASES()), state: "ci" } });
+  i.prs[1].mergeableState = "dirty";
+  const links = L.build(i), ps = P.problemsOf(links);
+  assert.deepStrictEqual(P.verdictOf(ps, links), { ready: false, text: "Not ready: 1 thing to fix", sub: "and 1 thing not measured" });
+});
+
+test("a contract exception excuses a test from citing a rule; a MAY rule needs no test", () => {
+  const t = { added: true, rules: [], kind: "test server", results: { go: { contract: 1, runs: 1 } } };
+  assert.ok(!P.citesNoRule(t));
+  assert.ok(P.citesNoRule({ ...t, results: { go: { pass: 1, runs: 1 } } }));
+  const i = inputs();
+  i.codebases[0].specs[SPEC].reqs.push(req("onencrypt", "The keyring MAY log.", [["C", "src/keyring/multi_keyring.rs", 11, ""]], "MAY"));
+  const links = L.build(i);
+  assert.ok(ruleOf(links, "The keyring MAY log.").touched);
+  assert.ok(!P.problemsOf(links).some(p => p.thing.id === ruleOf(links, "The keyring MAY log.").id));
+});
+
+test("a language whose code the change edits has the component, even with no annotation or test run of it", () => {
+  const rustOnly = { key: "MPL|rust", label: "rust", lib: "MPL", langs: ["rust"], repo: RUST, state: "done" };
+  const links = build({ cases: [] });
+  links.components.find(c => c.id === SPEC).codebases = [];
+  assert.ok(P.hasComponent(links, rustOnly, SPEC));
+  assert.ok(!P.hasComponent(links, { ...rustOnly, key: "MPL|go", langs: ["go"] }, SPEC));
+});
+
+test("in code the change edits, a language's gaps are new, merged per component, and its rule items say so", () => {
+  const cases = CASES();
+  cases[1].r[1] = [0, 0, 1, 0, 0]; cases[1].r[2] = [0, 0, 1, 0, 0]; cases[1].why = {};
+  const { links, ps } = all(dafnyEdited({ cases }));
+  const lines = texts(links, ps);
+  assert.ok(lines.includes("new: Multi-Keyring: the Dafny test servers don't support the new tests of 2 rules"), lines.join("\n"));
+  const comp = T.viewOf(links, ps, "component", SPEC).sections.find(s => s.id === "rules");
+  const item = [...comp.shown, ...(comp.more ? comp.more.items : [])].find(i => i.open.id === ruleOf(links, Q2).id);
+  assert.match(item.sub, /The Dafny test servers don't support its new tests/);
+});
+
+test("the rust code a PR edits cites no spec rule, when the language's annotations cite none of the change's components", () => {
+  const i = inputs();
+  i.codebases[0].specs = { "framework/other.md": { title: "Other", reqs: [req("x", "It MUST.", [["C", "src/other.rs", 1, ""]])] } };
+  const links = L.build(i), ps = P.problemsOf(links);
+  assert.ok(texts(links, ps).includes("new: The rust code rust#211 edits cites no spec rule: multi_keyring.rs"), texts(links, ps).join("\n"));
+  // A PR that edits no library code of that language says nothing.
+  i.prs[1].files = [{ path: "README.md", status: "modified", patch: "@@ -1 +1 @@\n-a\n+b" }];
+  const l2 = L.build(i);
+  assert.ok(!P.problemsOf(l2).some(p => p.kind === "component-unread"));
+});
+
+test("links note what wasn't measured: per-test lines, a PR's findings, an edited library's duvet report", () => {
+  const i = inputs({ coverage: { MPL: { rows: [] } } });
+  i.prs[1].findings = null;
+  i.codebases[0].state = "none";
+  i.codebases[0].why = "no report yet";
+  const kinds = L.build(i).unmeasured.map(u => u.kind).sort();
+  assert.deepStrictEqual(kinds, ["duvet", "findings", "lines"]);
+});
+
+test("a run built from a PR's head branch is that PR's results", () => {
+  const i = inputs();
+  i.runs.MPL.built = [{ lang: "rust", repo: RUST, ref: "h211", commit: "other" }];
+  assert.strictEqual(L.build(i).runs.MPL.from.rust, "rust#211");
+});
+
+test("a rule's row says when a language's code comes from main", () => {
+  const i = inputs();
+  i.codebases[1].from = "main";
+  const links = L.build(i);
+  assert.match(T.ruleRow(ruleOf(links, Q1), links.codebases[1], links).text, /\(from main\)$/);
+});
+
+test("view 1's lines open GitHub for a merge problem of one PR, and the fold of nothing is left out", () => {
+  const i = inputs();
+  i.prs[1].mergeableState = "dirty";
+  i.prs[0].files = [];
+  const links = L.build(i), m = T.changeOf(links, P.problemsOf(links));
+  const merge = m.groups.find(g => g.id === "merge").lines[0];
+  assert.deepStrictEqual(merge.open, { url: i.prs[1].url });
+  assert.ok(!m.folds.some(f => f.id === "tests"), m.folds.map(f => f.label).join("\n"));
+  assert.match(V.changeHtml(m, { source: "#101" }), /data-url="https:\/\/github.com\/aws\/aws-crypto-tools-rust\/pull\/211"[^>]*>rust#211 has merge conflicts with main<\/a><button class="ask" data-ask="/);
+});
+
+test("two rules that read the same as far as a line shows start with their sections", () => {
+  const i = inputs();
+  const same = "If a cache entry is found and the entry's TTL has not expired, the hierarchical keyring MUST use those materials for this very operation and no other.";
+  i.codebases[0].specs[SPEC].reqs.push(req("onencrypt", same + " On encrypt.", [["C", "src/keyring/multi_keyring.rs", 11, ""]]),
+    req("ondecrypt", same + " On decrypt.", [["C", "src/keyring/multi_keyring.rs", 11, ""]]));
+  const links = L.build(i), ps = P.problemsOf(links);
+  const rules = T.viewOf(links, ps, "change", "#101") && T.changeOf(links, ps).folds.find(f => f.id === "rules");
+  const texts2 = [...rules.shown, ...(rules.more ? rules.more.items : [])].map(x => x.text).filter(t => /cache entry/.test(t)).sort();
+  assert.deepStrictEqual(texts2.map(t => t.split(":")[0]), ["ondecrypt", "onencrypt"]);
+});
+
+test("a component's view shows its old gaps, unfolded, since an old-gaps line opens it", () => {
+  const { links, ps } = all();
+  const old = T.viewOf(links, ps, "component", SPEC).sections.find(s => s.id === "old");
+  assert.ok(old.open && !old.more && old.shown.some(i => /each child keyring/.test(i.text)), JSON.stringify(old));
+});
+
+test("a thing with nothing to look at but something not measured says so, not that all is fine", () => {
+  const { links, ps } = all();
+  const v = T.viewOf(links, ps, "code", L.lineId(RUST, "mpl/src/keyring/other.rs", 99));
+  assert.strictEqual(v.status.state, "unknown");
+});
+
+// ---------- view.js and panel.js clicks ----------
+// A stand-in for a page's element: its click listener, and clicks on elements with the given data attributes.
+function clicks() {
+  const on = [];
+  const root = { addEventListener: (type, f) => on.push(f) };
+  const click = data => on.forEach(f => f({ preventDefault() {}, stopPropagation() {}, target: { closest: sel => {
+    const key = Object.keys(data).find(k => sel === `[data-${k}]`);
+    return key ? { dataset: { [key.replace(/-(\w)/g, (_, c) => c.toUpperCase())]: data[key] } } : null;
+  } } }));
+  return { root, click };
+}
+
+test("Back in view 2 goes to the thing before, and from the first thing clears the panel", () => {
+  const { links, ps } = all();
+  const shown = [];
+  const { root, click } = clicks();
+  V.attach(root, { state: () => ({ links, problems: ps }), show: (html, kind, id) => shown.push(kind ? `${kind}|${id}` : null) });
+  click({ thing: `component|${SPEC}` });
+  click({ thing: `rule|${ruleOf(links, Q1).id}` });
+  click({ back: "" });
+  click({ back: "" });
+  assert.deepStrictEqual(shown, [`component|${SPEC}`, `rule|${ruleOf(links, Q1).id}`, `component|${SPEC}`, null]);
+});
+
+test("panel.js: the same pick as the page draws again keeps what was clicked, and an older read never wins", async () => {
+  const Panel = require("./panel.js");
+  const answers = {};
+  const read = source => new Promise(ok => { answers[source] = ok; });
+  const { root, click } = clicks();
+  global.window = { open() {} };
+  const p = Panel.create(root, () => {}, { read });
+  const first = p.read("#1"), second = p.read("#101");
+  answers["#101"](inputs());
+  await second;
+  answers["#1"]({ ...inputs(), source: "#1" });
+  await first;
+  assert.strictEqual(p.state.links.source, "#101");
+  p.pickRule(SPEC, "inputs", Q1);
+  click({ thing: `component|${SPEC}` });
+  assert.match(p.html(), /Multi-Keyring: the spec file/);
+  p.pickRule(SPEC, "inputs", Q1);
+  assert.match(p.html(), /Multi-Keyring: the spec file/);
+  p.pickRule(SPEC, "onencrypt", Q2);
+  assert.match(p.html(), /onencrypt/);
+  delete global.window;
 });
 
 // ---------- view.js ----------
@@ -654,6 +847,26 @@ test("read.js: a failed read is recorded, never a smaller change, and the tree r
     assert.deepStrictEqual(await R.sourcesOf("mpl", "s1", new Set(["X"]), [], errors), []);
     assert.deepStrictEqual(errors, [{ what: "the mpl test sources", why: "GitHub 500" }]);
   } finally { r2(); }
+});
+
+test("read.js: a language PR joins its commons PR's change only while that is open, and a stacked PR waits on the one below", async () => {
+  const line = "```\nTest-Server-Override: aws/aws-crypto-tools-commons#9\n```";
+  let restore = standIn({ [`repos/${RUST}/pulls/2`]: ghPr(RUST, 2, line), [`repos/${COMMONS}/pulls/9`]: { ...ghPr(COMMONS, 9), state: "closed" } });
+  try { assert.strictEqual(await R.commonsOf(`${RUST}#2`), ""); } finally { restore(); }
+  const commons = { repo: COMMONS, n: 9, pr: ghPr(COMMONS, 9) };
+  const two = { repo: RUST, n: 2, pr: { ...ghPr(RUST, 2), base: { ref: "lucmcdon/below" } } };
+  restore = standIn({ [`repos/${COMMONS}/pulls/9`]: commons.pr, [`repos/${RUST}/pulls?head=aws:lucmcdon%2Fbelow`]: [{ number: 1, title: "below" }],
+    prsFor: { "#9": [commons, two] }, search: [], files: {},
+    graphql: () => ({ data: { repository: { pullRequest: { reviewDecision: "", commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { pageInfo: { hasNextPage: false },
+      nodes: [{ __typename: "CheckRun", name: "Build", status: "COMPLETED", conclusion: "SUCCESS", isRequired: true, checkSuite: { id: "A" } },
+        { __typename: "CheckRun", name: "Lint", status: "COMPLETED", conclusion: "FAILURE", isRequired: false, checkSuite: { id: "A" } }] } } } }] } } } } }) });
+  try {
+    const i = await R.read("#9");
+    const p = i.prs.find(x => x.n === 2);
+    assert.deepStrictEqual(p.waitsOn, { repo: RUST, n: 1, title: "below" });
+    assert.deepStrictEqual(p.ci.required.map(c => c.name), ["Build"]);
+    assert.deepStrictEqual(p.ci.failed, [{ name: "Lint", url: undefined, required: false }]);
+  } finally { restore(); }
 });
 
 test("read.js: a language with no PR in the change reads main's report and says so", async () => {

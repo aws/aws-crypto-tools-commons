@@ -138,9 +138,12 @@ const findingItem = f => ({ text: f.kind === "line-not-run" ? `No test runs ${fi
 // A rule as one item, with its own problems' words under it.
 // Problems that aren't things to fix (old gaps, what the change decides, what CI checked) don't count.
 const NOT_FIXES = new Set(["old", "decided", "checked"]);
-const ruleItem = (r, problems) => {
+// Two rules of one spec that read the same as far as a line shows, like a hierarchical keyring's OnEncrypt and
+// OnDecrypt rules, start with their sections.
+const sameStart = (r, links) => !!links && links.rules.some(x => x.id !== r.id && x.spec === r.spec && x.section !== r.section && quote(x) === quote(r));
+const ruleItem = (r, problems, links = null) => {
   const mine = problems.filter(p => p.thing.kind === "rule" && p.thing.id === r.id && !NOT_FIXES.has(p.group));
-  return { text: quote(r), sub: [`${r.spec.split("/").pop()}#${r.section}`, ...mine.map(P.shortOf)].join(" · "),
+  return { text: sameStart(r, links) ? `${r.section}: ${quote(r)}` : quote(r), sub: [`${r.spec.split("/").pop()}#${r.section}`, ...mine.map(P.shortOf)].join(" · "),
     state: mine.some(p => P.KIND[p.kind].severity === "bad") ? "bad" : mine.length ? "warn" : r.touched ? "ok" : "info", open: { kind: "rule", id: r.id } };
 };
 const prUrl = (links, id) => (L.get(links, "pr", id) || {}).url || `https://github.com/${id.replace("#", "/pull/")}`;
@@ -185,7 +188,7 @@ const KINDS = [
       { id: "components", name: "Components", fold: "all", label: items => `Components: ${items.length}`,
         items: (x, links) => links.components.filter(c => c.mine).map(c => ({ text: c.title, sub: c.id, state: "info", open: { kind: "component", id: c.id } })) },
       { id: "rules", name: "Rules", fold: "all", label: items => `Rules its tests or code cite: ${items.length}`,
-        items: (x, links, ps) => links.rules.filter(r => r.touched).map(r => ruleItem(r, ps)) },
+        items: (x, links, ps) => links.rules.filter(r => r.touched).map(r => ruleItem(r, ps, links)) },
       { id: "tests", name: "Tests", fold: "all", label: items => `Tests it adds or edits: ${items.length}`,
         items: (x, links) => links.tests.filter(t => t.added).map(t => testItem(t, links)) },
       { id: "libraries", name: "Libraries", fold: "all", label: items => `Libraries: ${items.length}`,
@@ -213,7 +216,7 @@ const KINDS = [
         return { text: `${name}: annotations cite ${cited} of ${plural(rs.length, "rule")} · tests run ${ran}`, state: cited === rs.length && ran === rs.length ? "ok" : "info",
           open: { kind: "library", id: L.libraryId(cb.lib, cb.langs[0]) } };
       }) },
-      { id: "rules", name: "The rules the change's tests or code cite", items: (c, links, ps) => c.rules.map(id => L.get(links, "rule", id)).filter(r => r.touched).map(r => ruleItem(r, ps)) },
+      { id: "rules", name: "The rules the change's tests or code cite", items: (c, links, ps) => c.rules.map(id => L.get(links, "rule", id)).filter(r => r.touched).map(r => ruleItem(r, ps, links)) },
       // Its other rules with a gap: the old gaps, shown, since a click on an old-gaps line opens them here.
       { id: "old", name: "Old gaps: its other rules that no test or annotation cites", fold: "all", open: true, items: (c, links) => c.rules.map(id => L.get(links, "rule", id))
         .filter(r => !r.touched && r.level !== "MAY" && ((!r.tests.length && !Object.keys(r.exceptions).length) || codebasesOf(links, c.id).some(cb => cb.state === "done" && r.inReport.includes(cb.key)
@@ -246,7 +249,7 @@ const KINDS = [
     relations: [
       { id: "source", name: "Its code", items: t => t.path ? [{ text: `${fileName(t.path)} line ${t.line}`, sub: t.methods > 1 ? `${t.methods} methods: ${P.cut(t.method, 120)}` : t.method, state: "info",
         open: code(t.repo, t.sha, t.path, t.line) }] : [{ text: "Its source wasn't found in commons", state: "none" }] },
-      { id: "rules", name: "Rules it cites", items: (t, links, ps) => t.rules.length ? t.rules.map(id => ruleItem(L.get(links, "rule", id), ps))
+      { id: "rules", name: "Rules it cites", items: (t, links, ps) => t.rules.length ? t.rules.map(id => ruleItem(L.get(links, "rule", id), ps, links))
         : [{ text: "It cites no rule", state: t.added ? "warn" : "info" }] },
       { id: "results", name: "Result in each language", items: (t, links) => resultItems(t, links) },
       { id: "lines", name: "Lines it runs in each language", when: t => t.kind !== "local" && !t.unitTest, items: (t, links) => (links.runs[t.lib] || { langs: [] }).langs.map(l => {
@@ -268,7 +271,7 @@ const KINDS = [
         text: `${L.short(f.pr)} ${f.status === "added" ? "adds this file" : `edits ${plural((f.lines || []).length, "line")}`}`, sub: x.line ? (L.changedAt(f, x.line) ? "including this line" : "not this line") : "",
         state: "info", open: { url: `${prUrl(links, f.pr)}/files` } })) },
       { id: "tests", name: "Tests that run it", when: x => isCode(x.path) && !!x.line, items: (x, links) => lineTests(x, links) },
-      { id: "rules", name: "The rule it is for", when: x => isCode(x.path), items: (x, links, ps) => rulesAt(links, x.repo, x.path, x.line).map(o => ruleItem(o.rule, ps)) },
+      { id: "rules", name: "The rule it is for", when: x => isCode(x.path), items: (x, links, ps) => rulesAt(links, x.repo, x.path, x.line).map(o => ruleItem(o.rule, ps, links)) },
       { id: "findings", name: "Mutants and lines no test catches", when: x => isCode(x.path), items: (x, links) => links.findings.filter(f => f.repo === x.repo && f.file === x.path && (!x.line || f.line === x.line)
         && /^(line-not-run|mutant)/.test(f.kind)).map(findingItem) },
     ] },

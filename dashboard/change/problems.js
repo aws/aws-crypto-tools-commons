@@ -502,7 +502,8 @@ function linesOf(problems, links) {
   for (const x of out) {
     const p = x.problems[0], m = KIND[p.kind].merge;
     const many = x.problems.length > 1;
-    x.text = many ? m.words(x.problems, links) : m && m.words ? m.words(x.problems, links) : p.text;
+    // A problem whose kind merges by no key, like a review that asks for changes, is a line of its own words.
+    x.text = many || (m && m.words && m.by(p)) ? m.words(x.problems, links) : p.text;
     // A line of several problems opens the list of them (things.js's line kind).
     x.id = many ? `${p.kind}|${m.by(p)}` : p.id;
     x.thing = many ? (m.thing ? m.thing(x.problems, links) : { kind: "line", id: x.id }) : p.thing;
