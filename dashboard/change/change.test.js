@@ -642,7 +642,10 @@ test("a line the language's line coverage doesn't count says so, not that per-te
   const cov = { MPL: { rows: [covRow("[multi, raw-aes] failsWhenGeneratorFails", [11])], counted: [{ lang: "rust", repo: RUST, files: { [RS]: [11, 32] } }] } };
   const links = build({ coverage: cov }), ps = P.problemsOf(links);
   const at = n => tests_(T.viewOf(links, ps, "code", L.lineId(RUST, RS, n))).tests;
-  assert.deepStrictEqual(at(33).map(x => x.slice(0, 2)), [["none", "rust: its coverage counts no code on this line"]]);
+  assert.deepStrictEqual(at(33)[0].slice(0, 2), ["none", "rust: its coverage counts no code on this line"]);
+  // Line 33 is under Q2's annotation, so the test that cites Q2 follows, as the test that should run it.
+  assert.match(at(33)[1][1], /failsWhenGeneratorFails/);
+  assert.match(at(33)[1][2], /^cites its rule · /);
   // A line it counts and no test ran keeps per-test coverage's words.
   assert.deepStrictEqual(at(32).map(x => x[1]), ["rust: per-test coverage recorded nothing here"]);
 });

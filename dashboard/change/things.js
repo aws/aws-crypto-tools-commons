@@ -291,7 +291,10 @@ function lineTests(x, links) {
     // A line the language's line coverage doesn't count is no code to it: per-test coverage can't say a test ran it.
     const counts = ((links.counted || {})[l] || {})[`${x.repo}|${x.path}`];
     if (counts && !counts.includes(x.line)) { items.push({ text: `${l}: its coverage counts no code on this line`, uncounted: true, state: "none",
-      sub: "a comment or blank line, or code the coverage can't see, like the body of a Rust #[async_trait] method" }); continue; }
+      sub: "a comment or blank line, or code the coverage can't see, like the body of a Rust #[async_trait] method" });
+      // The tests that cite the rule this line is for are the ones that should run it.
+      for (const t of reach(l)) if (!items.some(i => i.open && i.open.id === t.id)) items.push({ ...testItem(t, links), sub: `cites its rule · ${summaryOf(t, links)}` });
+      continue; }
     const near = reach(l);
     items.push(unrun && !near.length ? { text: `${l}: no test runs it`, sub: "its PR's CI says so too", state: "bad" }
       : { text: `${l}: per-test coverage recorded nothing here`, state: "none",
