@@ -48,7 +48,8 @@ test("a spec with no report on main is not faded", () => {
 // query is the page's URL query. Returns the elements, for what the page drew in them.
 // columns, when given, are the Duvet summary's columns for every library, in place of what it reads.
 // files, when given, maps a part of a GitHub API URL to the text it returns.
-async function open(query, columns = null, files = {}) {
+// change, when given, is what read.js reads for a PR's change; else the read never ends.
+async function open(query, columns = null, files = {}, change = null) {
   const read = f => fs.readFileSync(path.join(__dirname, f), "utf8");
   const inline = html.split("<script>")[1].split("</script>")[0];
   const fetch = async url => {
@@ -64,7 +65,11 @@ async function open(query, columns = null, files = {}) {
   els.body = doc.body;
   const stub = columns ? `Checks.summaries.duvet.load = (lib, source, tell) => tell({ lib, source, loading: false, error: null, prs: [], columns: ${JSON.stringify(columns)} });` : "";
   const code = read("../test-servers/loader.js") + "\n" + read("../checks.js") + "\nconst Checks = window.Checks;\n"
-    + read("../summaries/duvet.js") + "\n" + read("../summaries/tests.js") + "\n" + read("../code/tree.js") + "\n" + stub + "\n" + inline;
+    + read("../summaries/duvet.js") + "\n" + read("../summaries/tests.js") + "\n" + read("../summaries/fuzz.js") + "\n" + read("../code/tree.js") + "\n"
+    + ["links", "read", "problems", "things", "ask", "view", "panel"].map(f => read(`../change/${f}.js`)).join("\n")
+    // change.test.js tests read.js on a stand-in GitHub; here it answers change, or never.
+    + `\nwindow.ChangeRead = { ...window.ChangeRead, read: async () => (${change ? JSON.stringify(change) : "new Promise(() => {})"}) };`
+    + "\nconst { ChangePanel } = window;\n" + stub + "\n" + inline;
   new Function("window", "document", "fetch", "location", "localStorage", "sessionStorage", "history", "requestAnimationFrame", code)(
     { parent: { postMessage() {} }, postMessage() {} }, doc, fetch, { search: query, origin: "http://x" },
     storage(), storage(), { replaceState() {} }, f => setTimeout(f, 0));
@@ -101,6 +106,21 @@ test("?spec= with a quote opens the spec and the requirement, and marks it", asy
   // A click anywhere drops the mark.
   els.body.on.click.forEach(f => f({ target: { closest: () => null } }));
   assert.doesNotMatch(els.detail.innerHTML, /hit/);
+});
+
+test("on a PR, an open requirement shows the change's view of its rule first, and on main it doesn't", async () => {
+  const pr = { repo: "aws/aws-crypto-tools-rust", n: 7, title: "t", url: "u", state: "open", draft: false, mergeableState: "clean", base: "main", head: "h", sha: "s",
+    defaultBranch: "main", waitsOn: null, findings: [], ci: { failed: [], running: 0, total: 1 }, wait: { done: true, waiting: 0, never: "" },
+    files: [{ path: "mpl/src/k.rs", status: "modified", patch: "@@ -3,1 +3,1 @@\n-a\n+b" }] };
+  const change = { source: "aws/aws-crypto-tools-rust#7", prs: [pr], stale: [], runs: {}, sources: [], fuzz: {}, coverage: {},
+    codebases: [{ ...COLUMNS[0], key: "MPL|rust", lib: "MPL", from: "pr" }] };
+  const q = "&quote=" + encodeURIComponent("The keyring MUST fail.");
+  const els = await open(AT.replace("?run=", PR) + q, COLUMNS, {}, change);
+  await new Promise(r => setTimeout(r, 50));
+  assert.match(els.detail.innerHTML, /<div class="change-panel"><div class="dim change-panel-head">In the change aws\/aws-crypto-tools-rust#7<\/div><div class="thing">/);
+  assert.match(els.detail.innerHTML, /MUST rule in framework\/aws-kms\/aws-kms-keyring\.md#ondecrypt/);
+  const main = await open(AT + q, COLUMNS, {}, change);
+  assert.doesNotMatch(main.detail.innerHTML, /change-panel/);
 });
 
 test("?spec= without a quote marks the section's row", async () => {

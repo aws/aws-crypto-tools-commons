@@ -33,7 +33,8 @@ const replies = {
   "repos/aws/aws-crypto-tools-rust/pulls/7/files?per_page=100&page=1": [{ filename: "mpl/src/k.rs" }],
 };
 
-async function open(runs, query) {
+// change, when given, is what read.js reads for a PR's change; else the read never ends.
+async function open(runs, query, change = null) {
   const fetch = async url => {
     const reply = replies[url.replace("https://api.github.com/", "")];
     return { ok: reply !== undefined, status: reply === undefined ? 404 : 200, json: async () => structuredClone(reply), text: async () => JSON.stringify(reply) || "" };
@@ -51,7 +52,12 @@ async function open(runs, query) {
     };
     perTestCoverage = async () => structuredClone(RUNS.perTest || []);
     Checks.summaries.tests.readCitations = async () => ({ classes: RUNS.classes || {} });`;
-  const code = read("loader.js") + "\n" + read("../checks.js") + "\nconst Checks = window.Checks;\n" + read("../summaries/tests.js") + "\n" + load + "\n" + inline;
+  const code = read("loader.js") + "\n" + read("../checks.js") + "\nconst Checks = window.Checks;\n" + read("../summaries/tests.js") + "\n"
+    + read("../summaries/duvet.js") + "\n" + read("../summaries/fuzz.js") + "\n"
+    + ["links", "read", "problems", "things", "ask", "view", "panel"].map(f => read(`../change/${f}.js`)).join("\n")
+    // change.test.js tests read.js on a stand-in GitHub; here it answers change, or never.
+    + `\nwindow.ChangeRead = { ...window.ChangeRead, read: async () => (${change ? JSON.stringify(change) : "new Promise(() => {})"}) };`
+    + "\nconst { ChangePanel } = window;\n" + load + "\n" + inline;
   new Function("window", "document", "fetch", "location", "localStorage", "sessionStorage", "history", "requestAnimationFrame", code)(
     { parent: { postMessage() {} }, postMessage() {} }, { getElementById: el }, fetch, { search: query, origin: "http://x" },
     storage(), storage(), { replaceState() {} }, f => setTimeout(f, 0));
@@ -168,6 +174,27 @@ test("on one server, the tests show problems first, a chip each, and a known bug
   // A second click closes it.
   click({ "data-case": { case: "3", row: "t3" } }, "DIV", "pane");
   assert.doesNotMatch(els.pane.innerHTML, /testinfo/);
+});
+
+test("on a PR, an opened test shows the change's view of it first, and on main it doesn't", async () => {
+  const r = run([1, 1, 1]);
+  const kase = { c: "C", m: "s1", n: "s1", f: ["aws-kms-keyring"], why: {}, err: { rust: "boom" }, r: [[0, 1, 0, 0, 0]] };
+  r.results.cases.push(kase);
+  const pr = { repo: "aws/aws-crypto-tools-rust", n: 7, title: "t", url: "u", state: "open", draft: false, mergeableState: "clean", base: "main", head: "h", sha: "s",
+    defaultBranch: "main", waitsOn: null, findings: [], ci: { failed: [], running: 0, total: 1 }, wait: { done: true, waiting: 0, never: "" }, files: [] };
+  const change = { source: "aws/aws-crypto-tools-rust#7", prs: [pr], stale: [], codebases: [], sources: [], fuzz: {}, coverage: {},
+    runs: { MPL: { state: "done", url: "u", repo: "aws/aws-crypto-tools-commons", sha: "c", langs: ["rust"], bugCatalog: {}, servers: [], cases: [{ c: "C", n: "s1", r: [[0, 1, 0, 0, 0]], why: {}, err: { rust: "boom" } }] } } };
+  const { els, click } = await open({ main: r, pr: r }, "?lib=MPL&lang=rust&run=" + encodeURIComponent("aws/aws-crypto-tools-rust#7"), change);
+  await wait();
+  click({ "td[data-lib]": { lib: "MPL", lang: "rust", open: "feature", f: "aws-kms-keyring" } }, "TD");
+  assert.doesNotMatch(els.pane.innerHTML, /change-panel/);
+  click({ "data-case": { case: "3", row: "t3" } }, "DIV", "pane");
+  assert.match(els.pane.innerHTML, /<div class="change-panel"><div class="dim change-panel-head">In the change aws\/aws-crypto-tools-rust#7<\/div><div class="thing">/);
+  assert.match(els.pane.innerHTML, /<h2>C: s1<\/h2>/);
+  const main = await open({ main: r }, "?lib=MPL&lang=rust&run=", change);
+  main.click({ "td[data-lib]": { lib: "MPL", lang: "rust", open: "feature", f: "aws-kms-keyring" } }, "TD");
+  main.click({ "data-case": { case: "3", row: "t3" } }, "DIV", "pane");
+  assert.doesNotMatch(main.els.pane.innerHTML, /change-panel/);
 });
 
 test("the library's Test servers cell opens every feature on its language, about that language first", async () => {

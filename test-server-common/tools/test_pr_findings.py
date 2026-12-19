@@ -213,6 +213,8 @@ class Findings(unittest.TestCase):
         self.assertEqual((f["level"], f["line"]), ("warn", 1))
         self.assertEqual((f["what"], f["why"], f["fix"]),
                          ("New API: K keyring.", [], "Check how callers pass its option on the dashboard's API types page."))
+        # The dashboard's change view names the API from its evidence, not from the words.
+        self.assertEqual(f["evidence"]["name"], "K keyring")
 
     def test_every_finding_has_a_fix(self):
         self.assertEqual([f["kind"] for f in self.findings if not f["fix"]], [])
@@ -626,6 +628,8 @@ class Api(unittest.TestCase):
             "New option `key_id` on the K keyring, taking `&str`.",
             ["It takes text as is, but the rule says: Text is not a key."],
             "Check how callers pass it on the dashboard's API types page."))
+        # The change view merges the APIs that get one option into one line, by these fields.
+        self.assertEqual((f["evidence"]["name"], f["evidence"]["option"]), ("K keyring", "key_id"))
 
     def test_a_rule_the_option_breaks_is_named(self):
         rules = {"rules": {"mpl|k-keyring|keyId": {"refuse": ["text"], "why": "Text is not a key."}}}

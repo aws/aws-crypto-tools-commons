@@ -3,9 +3,9 @@
 // extension's sandbox, which both have loader.js's ghJson, ghRaw and cachedArtifact, and Checks with its
 // summaries. Load it after ../checks.js, ../summaries/*.js and links.js.
 //
-// A change is a commons PR and the language PRs that its Test-Server-Override line names. A language PR whose
-// own Override line names a commons PR is in that commons PR's change, last when the commons PR doesn't name
-// it. A PR with neither is a change of one.
+// A change is a commons PR, the language PRs that its Test-Server-Override line names, and every open PR whose
+// own Override line names that commons PR. Whichever of them is picked, the change is the same.
+// A PR with no Override line, outside any change, is a change of one.
 // Each language's results come from the change's PR in that language's repository. When the change has no PR
 // there, they come from main, and the links say "main" for them.
 (() => {
@@ -32,9 +32,68 @@ async function prsOf(text) {
   const commons = await commonsOf(text);
   const source = commons || text;
   const prs = [...await C.prsFor(source)];
-  if (!prs.some(x => x.repo.toLowerCase() === p.repo.toLowerCase() && x.n === p.n)) prs.push(...await C.prsFor(text));
+  const has = (repo, n) => prs.some(x => x.repo.toLowerCase() === repo.toLowerCase() && x.n === n);
+  const top = C.parsePR(source);
+  if (top.repo === C.COMMONS_REPO) for (const q of await namingOf(top.n)) if (!has(q.repo, q.n)) prs.push(q);
+  if (!has(p.repo, p.n)) prs.push(...await C.prsFor(text));
   return { source, prs };
 }
+// The open PRs whose Override line names commons PR n: [{repo, n, pr}], found with GitHub's search and kept
+// only when their own line names it.
+async function namingOf(n) {
+  const q = encodeURIComponent(`"${C.COMMONS_REPO.split("/")[1]}#${n}" is:pr is:open org:${C.COMMONS_REPO.split("/")[0]}`);
+  const found = await C.pages(`search/issues?q=${q}`, "items", 3).catch(() => []);
+  const out = [];
+  for (const item of found) {
+    const repo = item.repository_url.split("/repos/")[1];
+    if (repo === C.COMMONS_REPO || !C.overridesOf(item.body).some(x => x.repo === C.COMMONS_REPO && x.n === n)) continue;
+    out.push({ repo, n: item.number, pr: await ghJson(`repos/${repo}/pulls/${item.number}`) });
+  }
+  return out.sort((a, b) => a.repo.localeCompare(b.repo) || a.n - b.n);
+}
+
+// What GitHub requires before a PR merges, from GraphQL: its review decision and every check of its head, each
+// with whether a rule requires it. -> {review, checks: [{name, url, conclusion, required}], running}.
+const CHECKS = `query($owner: String!, $name: String!, $n: Int!, $after: String) {
+  repository(owner: $owner, name: $name) { pullRequest(number: $n) { reviewDecision
+    commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100, after: $after) { pageInfo { hasNextPage endCursor }
+      nodes { __typename
+        ... on CheckRun { name conclusion status detailsUrl isRequired(pullRequestNumber: $n) }
+        ... on StatusContext { context state targetUrl isRequired(pullRequestNumber: $n) } } } } } } } } } }`;
+async function graphql(body) {
+  const res = await fetch("https://api.github.com/graphql", { method: "POST",
+    headers: { Authorization: `Bearer ${token()}`, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (!res.ok) throw new Error(`GitHub ${res.status} for GraphQL`);
+  const j = await res.json();
+  if (j.errors) throw new Error(j.errors[0].message);
+  return j.data;
+}
+async function requiredOf(repo, n) {
+  const [owner, name] = repo.split("/");
+  let after = null, review = "";
+  const checks = [];
+  let running = 0;
+  for (let page = 0; page < 30; page++) {
+    const pr = (await graphql({ query: CHECKS, variables: { owner, name, n, after } })).repository.pullRequest;
+    review = pr.reviewDecision || "";
+    const roll = ((pr.commits.nodes[0] || {}).commit || {}).statusCheckRollup;
+    if (!roll) break;
+    for (const c of roll.contexts.nodes) {
+      const run = c.__typename === "CheckRun";
+      const conclusion = run ? (c.status === "COMPLETED" ? c.conclusion : "RUNNING") : c.state === "PENDING" ? "RUNNING" : c.state;
+      if (conclusion === "RUNNING") running++;
+      checks.push({ name: run ? c.name : c.context, url: run ? c.detailsUrl : c.targetUrl, conclusion, required: !!c.isRequired });
+    }
+    if (!roll.contexts.pageInfo.hasNextPage) break;
+    after = roll.contexts.pageInfo.endCursor;
+  }
+  // A rerun adds a check with the same name, and the newest, which GitHub lists last, counts.
+  const latest = new Map();
+  for (const c of checks) latest.set(c.name, c);
+  return { review, checks: [...latest.values()], running };
+}
+// A check's conclusion that means it failed. A cancelled run didn't fail; it was stopped.
+const FAILED = new Set(["FAILURE", "TIMED_OUT", "STARTUP_FAILURE", "ACTION_REQUIRED", "ERROR"]);
 
 // The findings in a PR's pr-findings artifact on its head, or null when its CI uploaded none.
 async function findingsOf(p) {
@@ -70,7 +129,15 @@ async function libsOf(source, prs, files) {
 // implement, and the test files the change adds or edits. [{repo, sha, path, text}]
 async function sourcesOf(product, sha, classes, changed) {
   let tree;
-  try { tree = (await ghJson(`repos/${C.COMMONS_REPO}/git/trees/${encodeURIComponent(sha)}?recursive=1`)).tree.map(x => x.path); }
+  try {
+    const whole = await ghJson(`repos/${C.COMMONS_REPO}/git/trees/${encodeURIComponent(sha)}?recursive=1`);
+    tree = whole.tree.map(x => x.path);
+    // GitHub cuts a big tree short and says so; then the product's tests folder is read as a tree of its own.
+    if (whole.truncated) {
+      const tests = await ghJson(`repos/${C.COMMONS_REPO}/git/trees/${encodeURIComponent(`${sha}:${product}/test-server/tests`)}?recursive=1`);
+      tree = tests.tree.map(x => `${product}/test-server/tests/${x.path}`);
+    }
+  }
   catch { return []; }
   const javas = tree.filter(p => p.startsWith(product + "/test-server/tests/") && p.endsWith(".java"));
   const byName = new Map(javas.map(p => [p.split("/").pop().replace(/\.java$/, ""), p]));
@@ -109,7 +176,9 @@ function stateOf(st, wait) {
 }
 
 // Reads the change that the PR box value text is in: links.js's inputs. progress(words) says what is read.
-async function read(text, progress = () => {}) {
+// components, when given, are the components (components.json entries) whose mutation results to read with
+// Compare, for the Problems panel's mutants: inputs.mutation is [{comp, data}].
+async function read(text, progress = () => {}, { components = [], Compare = null } = {}) {
   progress("Finding the PRs of the change…");
   const { source, prs: raw } = await prsOf(text);
   if (!raw.length) return null;
@@ -117,19 +186,22 @@ async function read(text, progress = () => {}) {
   progress("Reading each PR's files and checks…");
   const wait = await C.ciWaitFor(source).catch(() => new Map());
   const prs = await Promise.all(raw.map(async p => {
-    const [files, cis, findings, branch] = await Promise.all([
-      C.prFiles(p), C.ciFor(`${p.repo}#${p.n}`).catch(() => null), p.repo === C.COMMONS_REPO ? null : findingsOf(p).catch(() => null),
+    const [files, req, findings, branch] = await Promise.all([
+      C.prFiles(p), requiredOf(p.repo, p.n).catch(e => ({ error: e.message || String(e) })), p.repo === C.COMMONS_REPO ? null : findingsOf(p).catch(() => null),
       C.defaultBranch(p.repo).catch(() => "")]);
     let waitsOn = null;
     if (p.pr.base.ref !== branch) {
       const [under] = await ghJson(`repos/${p.repo}/pulls?head=${p.repo.split("/")[0]}:${encodeURIComponent(p.pr.base.ref)}&state=open&per_page=5`).catch(() => []);
       if (under) waitsOn = { repo: p.repo, n: under.number, title: under.title };
     }
-    const ci = cis && cis[0] ? cis[0].ci : null;
+    const checks = req.checks || [];
     return { repo: p.repo, n: p.n, title: p.pr.title, url: p.pr.html_url, state: p.pr.merged_at ? "merged" : p.pr.state,
-      draft: !!p.pr.draft, mergeableState: p.pr.mergeable_state || "", base: p.pr.base.ref, head: p.pr.head.ref, sha: p.pr.head.sha,
+      draft: !!p.pr.draft, mergeableState: p.pr.mergeable_state || "", review: req.review || "", base: p.pr.base.ref, head: p.pr.head.ref, sha: p.pr.head.sha,
       defaultBranch: branch, waitsOn, files: files.map(f => ({ path: f.filename, status: f.status, patch: f.patch })),
-      ci: ci && { failed: ci.failed.map(c => ({ name: c.name, url: c.html_url })), running: ci.running, total: ci.total },
+      ci: req.error ? { error: req.error, failed: [], required: [], running: 0, total: 0 } : {
+        failed: checks.filter(c => FAILED.has(c.conclusion)).map(c => ({ name: c.name, url: c.url, required: c.required })),
+        cancelled: checks.filter(c => c.conclusion === "CANCELLED").length, running: req.running, total: checks.length,
+        required: checks.filter(c => c.required).map(c => ({ name: c.name, url: c.url, conclusion: c.conclusion })) },
       wait: (wait.get && wait.get(p.repo)) || null, findings };
   }));
   const files = L.filesOf(prs);
@@ -144,7 +216,8 @@ async function read(text, progress = () => {}) {
     for (const col of duvet.columns) {
       const inPr = raw.some(p => p.repo === col.repo);
       const c = inPr ? col : onMain.columns.find(x => x.key === col.key) || col;
-      inputs.codebases.push({ key: c.key, label: c.label, lib, langs: c.langs, repo: c.repo, dir: c.dir, from: inPr ? "pr" : "main",
+      // The MPL's and the ESDK's rust reports are both "rust", so a codebase's key names its library.
+      inputs.codebases.push({ key: `${lib}|${c.key}`, label: c.label, lib, langs: c.langs, repo: c.repo, dir: c.dir, from: inPr ? "pr" : "main",
         state: stateOf(c.state, wait.get && wait.get(c.repo)), why: c.why || "", ref: c.ref || "", specs: c.specs || null,
         base: c.base ? { specs: c.base.specs } : null, reach: c.reach || null });
     }
@@ -152,7 +225,10 @@ async function read(text, progress = () => {}) {
       const w = wait.get && wait.get(tests.run ? tests.run.repo : C.COMMONS_REPO);
       const run = { state: stateOf(tests.state, w), why: tests.reason || tests.error || "", url: tests.run ? tests.run.url : "" };
       if (tests.state === "done") {
-        Object.assign(run, { repo: tests.run.repo, sha: tests.run.headSha, note: tests.run.note || "", langs: tests.results.langs, cases: tests.results.cases,
+        // What each language's library was built from, from the run's resolution record.
+        const built = (tests.results.built || []).filter(b => String(b.component).startsWith("library:")).map(b => ({ lang: b.component.split(":")[1],
+          repo: b.repository.includes("/") ? b.repository : `aws/${b.repository}`, ref: b.reference, commit: b.commit }));
+        Object.assign(run, { repo: tests.run.repo, sha: tests.run.headSha, note: tests.run.note || "", langs: tests.results.langs, cases: tests.results.cases, built,
           bugCatalog: tests.decl.bugCatalog, servers: await Promise.all(tests.decl.servers.map(async s => {
             // A server in a repository the change has a PR in declares the bugs of that PR's head, which the
             // run's Override line built it from.
@@ -175,9 +251,14 @@ async function read(text, progress = () => {}) {
     if (fuzz) {
       inputs.fuzz[lib] = fuzz.phase === "done"
         ? { state: "done", url: fuzz.run ? fuzz.run.url : "", cases: fuzz.fuzz.cases.flatMap(c => [...new Set(c.labels.map(l => l.replace(/-v\d+$/, "")))]
-          .map(lang => ({ cls: c.cls, method: c.method, lang, st: c.st, msg: c.msg }))) }
+          .map(lang => ({ cls: c.cls, method: c.method, lang, st: c.st, msg: c.msg, bug: ((c.msg || "").match(/^KNOWN BUG (\S+?)(?::|\s|$)/) || [])[1] || "" }))) }
         : { state: fuzz.phase === "running" ? "ci" : fuzz.phase === "error" ? "err" : "none", why: fuzz.reason || fuzz.error || "" };
     }
+  }
+  if (Compare && components.length) {
+    progress("Reading the mutation results…");
+    inputs.mutation = await Promise.all(components.filter(c => !c.fromSpec)
+      .map(async comp => ({ comp, data: await Compare.load(comp, source, () => {}, { mutationOnly: true }) })));
   }
   return inputs;
 }
@@ -185,7 +266,7 @@ async function read(text, progress = () => {}) {
 // Reads a change and joins it up: links.js's links, or null for main.
 const links = async (text, progress) => { const inputs = await read(text, progress); return inputs && L.build(inputs); };
 
-const api = { read, links, prsOf, commonsOf, findingsOf, sourcesOf, stateOf };
+const api = { read, links, prsOf, commonsOf, namingOf, requiredOf, findingsOf, sourcesOf, stateOf, FAILED };
 if (node) module.exports = api;
 else window.ChangeRead = api;
 })();

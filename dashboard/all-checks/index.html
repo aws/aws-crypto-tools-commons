@@ -63,7 +63,8 @@ const ui = { lib: Checks.readLibrary(), lang: Checks.readLanguage(), source: rea
 // is mains.
 let datas = {}, mains = {}, fulls = {}, parent = null, loadKey = null, scope = null, scopeError = null, wait = null;
 // change: the change that the PR is in (../change/): {key, links, problems, prs, error, step}, or null on main.
-// thing: the thing the side column shows (../change/things.js), as [kind, id], or null for side.js's column.
+// thing: the thing the side column shows (../change/things.js), as [kind, id, back], or null. back says whether
+// it has a thing to go back to. With a PR and no thing, the side column is empty until a thing is clicked.
 // folds: the folded parts of the change view that the reader opened.
 let change = null, thing = null;
 const folds = new Set();
@@ -189,11 +190,12 @@ function drawPage() {
   const checks = toggle + (scopeError ? `<div class="errors">Couldn't read what the PR changes: ${escHtml(scopeError)}</div>` : "")
     + (scope && !ui.all ? changedHtml(sums) : gridHtml());
   // With a PR, the change comes first and the grid folds under it.
-  $("body").innerHTML = !change ? checks : change.links ? ChangeView.changeHtml(change.links, change.problems, { grid: checks })
+  $("body").innerHTML = !change ? checks : change.links ? ChangeView.changeHtml(ChangeThings.changeOf(change.links, change.problems), { grid: checks, source: change.links.source })
     : `<div class="note">${change.error ? `Couldn't read the change: ${escHtml(change.error)}` : `<i class="spin"></i>${escHtml(change.step)}`}</div>` + checks;
   for (const d of $("body").querySelectorAll ? $("body").querySelectorAll("details[data-fold]") : []) if (folds.has(d.dataset.fold)) d.open = true;
   $("side").innerHTML = thing && change && change.links
     ? ChangeView.thingHtml(ChangeThings.viewOf(change.links, change.problems, thing[0], thing[1]), { back: thing[2] })
+    : change ? `<p class="dim side-hint">Click a problem, a rule, a test or a file to see everything about it here.</p>`
     : Side.html({ source: ui.source, lang: ui.lang, impls: grid().impls, datas, mains, parent, components: sums, onRead: later });
 }
 // A fold of the change view that the reader opens stays open when the page draws again.
@@ -204,7 +206,7 @@ $("body").addEventListener("toggle", e => {
 // A click on a problem, a rule, a test or another thing of the change shows it in the side column.
 ChangeView.attach($("split"), {
   state: () => change && change.links ? change : { links: null, problems: [] },
-  show: (html, kind, id) => { thing = kind ? [kind, id, html.includes('data-back=""')] : null; draw(); },
+  show: (html, kind, id, back) => { thing = kind ? [kind, id, back] : null; draw(); },
 });
 
 // One check's cell for one library and language: on a PR, against the PR's parent.

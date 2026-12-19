@@ -91,66 +91,81 @@ function editedOf(files) {
 const changedAt = (file, line) => !!file && (file.lines === null || file.lines.includes(line));
 
 // ---------- test server tests in commons ----------
-// The tests in one commons Java test file: [{cls, method, name, line, end, rules: [{target, quote}]}]. name is
-// the display name pattern that JUnit writes each run under: the name in its @KeyringTest, @ParameterizedTest
-// or @DisplayName, else "[features] method" for a @KeyringTest or the method's name. rules are its duvet test
-// annotations: "//= spec/...#section", "//= type=test" and "//# quote" lines inside the method.
+// The tests in one commons Java test file: [{cls, iface, method, name, line, start, end, spans, methods, rules}].
+// name is the display name pattern that JUnit writes each run under: the name in its @KeyringTest,
+// @ParameterizedTest or @DisplayName, else "[features] method" for a @KeyringTest, else the method's name.
+// line is the test annotation's line, start the method's line, and end the line of the method's closing brace.
+// rules are its duvet test annotations: "//= spec/...#section", "//= type=test" and "//# quote" lines in the method.
 // The line that declares a file's class or interface, past its comments.
 const DECLARATION = /^\s*(?:(?:public|protected|private|abstract|final|static|sealed)\s+)*(class|interface|enum|record)\s+(\w+)/m;
-const TEST_ANNOTATION = /^\s*@(\w*Test|TestFactory|TestTemplate)\b(?:\(([^)]*)\))?/;
+const TEST_ANNOTATION = /^\s*@(\w*Test|TestFactory|TestTemplate)\b/;
 const METHOD = /^\s*(?:(?:public|protected|private|static|default|final|synchronized)\s+)*(?:<[^>]+>\s+)?[\w<>[\],.\s]+?\s+(\w+)\s*\(/;
+// A line of Java without its strings, characters and // comment, so its brackets can be counted.
+const bare = t => t.replace(/"(?:\\.|[^"\\])*"/g, '""').replace(/'(?:\\.|[^'\\])'/g, "''").replace(/\/\/.*$/, "");
+const count = (t, ch) => t.split(ch).length - 1;
 function testsInSource(text) {
   const lines = String(text).split("\n");
   const decl = String(text).match(DECLARATION) || [];
   const cls = decl[2] || "", iface = decl[1] === "interface";
   const feature = (String(text).match(/@KeyringFeature\(\{?([^)}]*)\}?\)/) || [])[1];
   const features = feature ? [...feature.matchAll(/"([^"]+)"/g)].map(m => m[1]) : [];
+  // An annotation's arguments can go on over several lines: k's annotation joined until its brackets close,
+  // and the line after it.
+  const joined = k => {
+    let t = lines[k], j = k;
+    while (j + 1 < lines.length && count(bare(t), "(") > count(bare(t), ")")) t += " " + lines[++j].trim();
+    return [t.replace(/\s+/g, " "), j + 1];
+  };
   const out = [];
-  let pending = null, cur = null;
   for (let k = 0; k < lines.length; k++) {
-    let t = lines[k];
-    // An annotation's arguments can go on over several lines: join them until its brackets close.
-    if (/^\s*@\w*Test\w*\s*\(/.test(t)) {
-      const at = k;
-      while (k + 1 < lines.length && (t.match(/\(/g) || []).length > (t.match(/\)/g) || []).length) t += " " + lines[++k].trim();
-      if (k > at) t = t.replace(/\s+/g, " ");
+    const ann = lines[k].match(TEST_ANNOTATION);
+    if (!ann) continue;
+    let [t, j] = joined(k);
+    const named = t.match(/\bname\s*=\s*"((?:[^"\\]|\\.)*)"/);
+    let name = named ? named[1] : null;
+    // The method's other annotations, like @DisplayName, come before it.
+    while (j < lines.length && /^\s*@/.test(lines[j])) {
+      const [u, next] = joined(j);
+      const display = u.match(/^\s*@DisplayName\(\s*"((?:[^"\\]|\\.)*)"/);
+      if (display && !name) name = display[1];
+      j = next;
     }
-    const ann = t.match(TEST_ANNOTATION);
-    if (ann) {
-      const named = t.match(/\bname\s*=\s*"((?:[^"\\]|\\.)*)"/);
-      pending = { kind: ann[1], name: named ? named[1] : null, line: k + 1 };
-      continue;
+    const m = j < lines.length && lines[j].match(METHOD);
+    if (!m) continue;
+    // The method ends where its body's brackets close.
+    let depth = 0, opened = false, end = j;
+    for (let q = j; q < lines.length; q++) {
+      const b = bare(lines[q]);
+      depth += count(b, "{") - count(b, "}");
+      if (count(b, "{")) opened = true;
+      end = q;
+      if (opened && depth <= 0) break;
+      if (!opened && /;\s*$/.test(b)) break;
     }
-    const display = t.match(/^\s*@DisplayName\(\s*"((?:[^"\\]|\\.)*)"/);
-    if (display && pending) { pending.name = pending.name || display[1]; continue; }
-    if (pending && /^\s*@/.test(t)) continue;
-    const m = pending && t.match(METHOD);
-    if (m) {
-      if (cur) cur.end = pending.line - 1;
-      const name = pending.name || (pending.kind === "KeyringTest" && features.length ? `[${features.join(", ")}] ${m[1]}` : m[1]);
-      out.push(cur = { cls, iface, method: m[1], name, line: k + 1, end: lines.length, rules: [] });
-      pending = null;
-      continue;
+    const rules = [];
+    for (let q = j; q <= end; q++) {
+      const target = lines[q].match(/^\s*\/\/=\s*(spec\/\S+|specification\/\S+)\s*$/);
+      if (target) { rules.push({ target: target[1], quote: "", test: false }); continue; }
+      const last = rules[rules.length - 1];
+      if (last && /^\s*\/\/=\s*type=test\s*$/.test(lines[q])) last.test = true;
+      else if (last && /^\s*\/\/#/.test(lines[q])) last.quote += " " + lines[q].replace(/^\s*\/\/#\s?/, "");
     }
-    const target = cur && t.match(/^\s*\/\/=\s*(spec\/\S+|specification\/\S+)\s*$/);
-    if (target) { cur.rules.push({ target: target[1], quote: "", test: false }); continue; }
-    const last = cur && cur.rules[cur.rules.length - 1];
-    if (last && /^\s*\/\/=\s*type=test\s*$/.test(t)) last.test = true;
-    else if (last && /^\s*\/\/#/.test(t)) last.quote += " " + t.replace(/^\s*\/\/#\s?/, "");
+    name = name || (ann[1] === "KeyringTest" && features.length ? `[${features.join(", ")}] ${m[1]}` : m[1]);
+    out.push({ cls, iface, method: m[1], name, line: k + 1, start: j + 1, end: end + 1, spans: [{ line: k + 1, end: end + 1 }], methods: 1,
+      rules: rules.filter(r => r.test).map(r => ({ target: r.target, quote: r.quote.trim() })) });
+    k = end;
   }
-  for (const x of out) x.rules = x.rules.filter(r => r.test).map(r => ({ target: r.target, quote: r.quote.trim() }));
   // Methods whose runs share one name pattern, like "[cmc] {0} {1}", can't be told apart in the report, so
-  // they are one test.
+  // they are one test of several methods.
   const merged = [];
   for (const x of out) {
     const same = merged.find(y => y.name === x.name && /\{\d+\}/.test(x.name));
-    if (same) {
-      same.method += `, ${x.method}`; same.end = Math.max(same.end, x.end); same.rules.push(...x.rules);
-      // Its name says its methods, since the pattern alone, like "[cmc]", says nothing.
-      const methods = same.method.split(", ");
-      same.label = `${same.name.replace(/\s*\{\d+\}/g, "").trim()} ${methods[0]} and ${methods.length - 1} more`;
-    }
-    else merged.push(x);
+    if (!same) { merged.push(x); continue; }
+    same.method += `, ${x.method}`; same.spans.push(...x.spans); same.rules.push(...x.rules); same.methods++;
+    same.end = Math.max(same.end, x.end);
+    // Its name says its methods, since the pattern alone, like "[cmc]", says nothing.
+    const first = same.method.split(", ")[0];
+    same.label = `${same.name.replace(/\s*\{\d+\}/g, "").trim()} ${first} and ${same.methods - 1} more`;
   }
   return merged;
 }
@@ -188,27 +203,33 @@ function ownLanguages(c, langs) {
   }
   return { ...c, n: c.n.slice(0, m.index), r, why };
 }
-// One run's counts in one language, [passed, failed, not supported, skipped by the other server, skipped], as
-// one result: fail, bug (skipped for a known bug, with its id), pass, unsupported or skip. Failing comes first.
+// One case's runs in one language, from the report's [passed, failed, not supported, skipped by the other
+// server, skipped], as counts: {pass, fail, unsupported, bug, skip, bugs: {id: runs}}. A skip for a known bug
+// counts under bug and its id; another skip counts under skip. null when the language ran nothing.
 const KNOWN_BUG = "KNOWN BUG ";
 function resultOf(counts, why, lang) {
   const [p, f, gated, , other] = counts;
-  const bugs = Object.entries(why || {}).filter(([w, by]) => w.startsWith(KNOWN_BUG) && by[lang]).map(([w]) => w.slice(KNOWN_BUG.length));
-  if (f) return { state: "fail", runs: f };
-  if (bugs.length) return { state: "bug", bugs, runs: other };
-  if (p) return { state: "pass", runs: p };
-  if (gated) return { state: "unsupported", runs: gated };
-  if (other) return { state: "skip", runs: other, why: Object.keys(why || {}).filter(w => (why[w] || {})[lang]).join("; ") };
-  return null;
+  const bugs = {};
+  for (const [w, by] of Object.entries(why || {})) if (w.startsWith(KNOWN_BUG) && by[lang]) bugs[w.slice(KNOWN_BUG.length)] = by[lang];
+  const bugRuns = Object.values(bugs).reduce((a, b) => a + b, 0);
+  if (!p && !f && !gated && !other) return null;
+  return { pass: p, fail: f, unsupported: gated, bug: Math.min(bugRuns, other), skip: Math.max(other - bugRuns, 0), bugs,
+    why: Object.keys(why || {}).filter(w => !w.startsWith(KNOWN_BUG) && (why[w] || {})[lang]) };
 }
-// Two results of one test in one language as one: a failure wins, then a known bug, then a pass.
-const ORDER = ["fail", "bug", "pass", "skip", "unsupported"];
+// Two results of one test in one language as one: their counts added up.
 function worse(a, b) {
   if (!a) return b;
   if (!b) return a;
-  const [x, y] = ORDER.indexOf(a.state) <= ORDER.indexOf(b.state) ? [a, b] : [b, a];
-  return { ...x, runs: (x.runs || 0) + (x.state === y.state ? y.runs || 0 : 0), bugs: [...new Set([...(x.bugs || []), ...(y.state === "bug" ? y.bugs : [])])],
-    message: x.message || y.message };
+  const out = { bugs: { ...a.bugs }, why: [...new Set([...(a.why || []), ...(b.why || [])])], message: a.message || b.message };
+  for (const k of ["pass", "fail", "unsupported", "bug", "skip"]) out[k] = (a[k] || 0) + (b[k] || 0);
+  for (const [id, n] of Object.entries(b.bugs || {})) out.bugs[id] = (out.bugs[id] || 0) + n;
+  return out;
+}
+// What a result says on its own: fail when a run failed, pass when one passed, then bug (every run skipped
+// for a known bug), unsupported or skip. ran says whether any run passed or failed.
+function stateOfResult(r) {
+  const state = r.fail ? "fail" : r.pass ? "pass" : r.bug ? "bug" : r.unsupported ? "unsupported" : "skip";
+  return { ...r, state, ran: !!(r.pass || r.fail), bugs: Object.keys(r.bugs || {}), bugRuns: r.bugs || {} };
 }
 
 // ---------- building ----------
@@ -217,26 +238,24 @@ function build(inputs) {
   const files = filesOf(prs);
   const fileAt = new Map(files.map(f => [f.id, f]));
   const edited = editedOf(files);
-  const notes = [];
+  // What wasn't read, so a view says "not measured" and never "fine": [{id, kind, lib, lang, pr, state, why, url}].
+  // kind is tests, fuzz, duvet, findings or lines; state is ci (CI still running), none or err.
+  const unmeasured = [];
+  const note = x => unmeasured.push({ lib: "", lang: "", pr: "", why: "", url: "", ...x, id: `${x.kind}|${x.lib || ""}|${x.lang || ""}|${x.pr || ""}` });
 
-  // ---- the libraries: one per language of each library the change is about ----
-  const libraries = new Map();
-  const libraryOf = (lib, lang) => {
-    const id = libraryId(lib, lang);
-    if (!libraries.has(id)) {
-      const impl = C.implementationOf(lib, lang);
-      const pr = impl && prs.find(p => p.repo === impl.repo);
-      libraries.set(id, { id, lib, lang, repo: impl ? impl.repo : "", from: pr ? "pr" : "main", pr: pr ? pr.id : null, edited: edited.has(id) });
-    }
-    return libraries.get(id);
-  };
-
-  // ---- rules and the code that implements them ----
+  // ---- rules, the code that cites them, and the components (spec files) they are in ----
   const rules = new Map(), components = new Map();
   const codebases = (inputs.codebases || []).map(c => ({ ...c, from: c.from || "pr" }));
   // Two reports can be built from two versions of a spec, which can word a rule a little differently. A
   // quote that holds the other's words, in the same section, is the same rule.
   const bySection = new Map();
+  const componentOf = (spec, title) => {
+    const id = specOf(spec);
+    if (!components.has(id)) components.set(id, { id, title: title || id, rules: [], codebases: new Set(), readers: new Set() });
+    const c = components.get(id);
+    if (title && c.title === id) c.title = title;
+    return c;
+  };
   const ruleOf = (spec, r, title) => {
     let id = ruleId(spec, r.sec, r.q);
     const sectionKey = `${specOf(spec)}#${String(r.sec).toLowerCase()}`, q = letters(r.q);
@@ -244,33 +263,34 @@ function build(inputs) {
       const twin = (bySection.get(sectionKey) || []).find(x => { const o = letters(x.quote); return o && (o.includes(q) || q.includes(o)); });
       if (twin) id = twin.id;
     }
+    const component = componentOf(spec, title);
     if (!rules.has(id)) {
-      const component = specOf(spec);
-      rules.set(id, { id, spec: component, section: r.sec, quote: r.q, level: r.lvl || "", component,
+      rules.set(id, { id, spec: component.id, section: r.sec, quote: r.q, level: r.lvl || "", component: component.id,
         code: {}, local: {}, exceptions: {}, tests: [], codebases: new Set(), inReport: new Set(), changedInSpec: false, touched: false });
       (bySection.get(sectionKey) || bySection.set(sectionKey, []).get(sectionKey)).push(rules.get(id));
-      if (!components.has(component)) components.set(component, { id: component, title: title || component, rules: [], codebases: new Set() });
-      components.get(component).rules.push(id);
+      component.rules.push(id);
     }
-    if (title && components.get(specOf(spec)).title === specOf(spec)) components.get(specOf(spec)).title = title;
     return rules.get(id);
   };
   for (const cb of codebases) {
     if (cb.state !== "done") continue;
-    for (const [spec, sp] of Object.entries(cb.specs || {})) for (const r of sp.reqs) {
-      const rule = ruleOf(spec, r, sp.title);
-      rule.inReport.add(cb.key);
-      for (const [kind, src, line, why] of r.ann) {
-        const generated = /(^|\/)build\/test-server-duvet\//.test(src);
-        const path = repoPath(cb.dir, src);
-        const at = { codebase: cb.key, repo: cb.repo, sha: cb.ref, path, line };
-        if (kind === "C" || kind === "I") (rule.code[cb.key] ??= []).push({ ...at, implied: kind === "I" });
-        else if (kind === "T" && !generated) (rule.local[cb.key] ??= []).push(at);
-        else if (kind === "E") (rule.exceptions[cb.key] ??= []).push({ ...at, why });
-        if (kind !== "T" || !generated) { rule.codebases.add(cb.key); components.get(rule.component).codebases.add(cb.key); }
+    for (const [spec, sp] of Object.entries(cb.specs || {})) {
+      // A report that lists a spec but read none of its rules doesn't read it.
+      if (sp.reqs.length) componentOf(spec, sp.title).readers.add(cb.key);
+      for (const r of sp.reqs) {
+        const rule = ruleOf(spec, r, sp.title);
+        rule.inReport.add(cb.key);
+        for (const [kind, src, line, why] of r.ann) {
+          const generated = /(^|\/)build\/test-server-duvet\//.test(src);
+          const path = repoPath(cb.dir, src);
+          const at = { codebase: cb.key, repo: cb.repo, sha: cb.ref, path, line };
+          if (kind === "C" || kind === "I") (rule.code[cb.key] ??= []).push({ ...at, implied: kind === "I" });
+          else if (kind === "T" && !generated) (rule.local[cb.key] ??= []).push(at);
+          else if (kind === "E") (rule.exceptions[cb.key] ??= []).push({ ...at, why });
+          if (kind !== "T" || !generated) { rule.codebases.add(cb.key); components.get(rule.component).codebases.add(cb.key); }
+        }
       }
     }
-    for (const lang of cb.langs) libraryOf(cb.lib, lang);
   }
 
   // ---- test server tests: their source in commons, and their results ----
@@ -283,19 +303,29 @@ function build(inputs) {
     const m = String(s.text).match(/^\s*(?:(?:public|abstract|final)\s+)*class\s+(\w+)[^{]*?\bimplements\s+([\w\s,<>]+?)\s*\{/m);
     return m ? [m[1], m[2].split(",").map(x => x.replace(/<.*$/, "").trim())] : [null, []];
   }));
+  // A test is the change's when its file is new, or a line the change adds or edits is inside one of its methods.
+  const addedTest = t => {
+    const file = t.path ? fileAt.get(fileId(t.repo, t.path)) : null;
+    return !!file && (file.status === "added" || file.lines === null || (t.spans || []).some(s => file.lines.some(n => n >= s.line && n <= s.end)));
+  };
   const testOf = (product, lib, t, kind = "test server") => {
     const id = `${product}|${t.cls}|${t.method || t.name}`;
-    if (!tests.has(id)) {
-      const file = t.path ? fileAt.get(fileId(t.repo, t.path)) : null;
-      const added = !!file && (file.status === "added" || (file.lines || []).some(n => n >= t.line - 3 && n <= (t.end || t.line)));
-      tests.set(id, { id, kind, product, lib, cls: t.cls, method: t.method || "", name: t.label || (t.name || t.method || "").replace(/\s*\{\d+\}/g, "").trim(),
-        repo: t.repo || null, sha: t.sha || null, path: t.path || null, line: t.line || 0, end: t.end || 0, added, rules: [], results: {}, runs: 0 });
-    }
+    if (!tests.has(id)) tests.set(id, { id, kind, product, lib, cls: t.cls, method: t.method || "", methods: t.methods || 1,
+      name: t.label || (t.name || t.method || "").replace(/\s*\{\d+\}/g, "").trim(), repo: t.repo || null, sha: t.sha || null, path: t.path || null,
+      line: t.start || t.line || 0, end: t.end || 0, added: addedTest(t), rules: [], results: {}, runs: 0, unitTest: false });
     return tests.get(id);
   };
+  const runs = {};
   for (const [lib, run] of Object.entries(inputs.runs || {})) {
     const product = (C.LIBRARY[lib] || {}).product || lib.toLowerCase();
-    if (run.state !== "done") { notes.push({ lib, kind: "tests", state: run.state, why: run.why || "", url: run.url || "" }); continue; }
+    // Which PR, or main, each language's results come from: the code the run built it from.
+    const from = {};
+    for (const b of run.built || []) {
+      const pr = prs.find(p => p.repo === b.repo && (p.sha === b.commit || p.head === b.ref));
+      from[b.lang] = pr ? pr.name : "main";
+    }
+    runs[lib] = { state: run.state, why: run.why || "", url: run.url || "", langs: (run.langs || []).filter(l => l !== "(none)"), from };
+    if (run.state !== "done") { note({ kind: "tests", lib, state: run.state, why: run.why, url: run.url }); continue; }
     const mine = sourceTests.filter(t => t.path && t.path.startsWith(product + "/"));
     // A run's case belongs to the test of its class whose name pattern it fits; a contract's default
     // methods, like KeyringContract's, are in their interface's file.
@@ -305,29 +335,32 @@ function build(inputs) {
         || mine.find(t => (parents.get(c.c) || []).includes(t.cls) && namesRun(t.name, c.n)) || { cls: c.c, method: "", name: c.n };
       const test = testOf(product, lib, t.cls === c.c ? t : { ...t, cls: c.c });
       caseTest.set(`${c.c}\u0000${c.n}`, test.id);
-      if (!test.path && t.path) Object.assign(test, { repo: t.repo, sha: t.sha, path: t.path, line: t.line, end: t.end });
+      if (!test.path && t.path) Object.assign(test, { repo: t.repo, sha: t.sha, path: t.path, line: t.start || t.line, end: t.end });
       test.runs++;
       run.langs.forEach((l, li) => {
-        // A test that runs no language server, like a check of the test's own model, has its result under
-        // "commons".
-        if (l === "(none)" && run.langs.length > 1 && c.r.some((x, k) => k !== li && x.some(Boolean))) return;
-        const r = resultOf(c.r[li], c.why, l === "(none)" ? "(none)" : l);
-        if (r && l === "(none)") { test.results.commons = worse(test.results.commons, r); return; }
+        // A run of no language server, like a check of the tests' own model, is a unit test of commons.
+        if (l === "(none)") {
+          if (c.r.some((x, k) => k !== li && x.some(Boolean))) return;
+          const r = resultOf(c.r[li], c.why, l);
+          if (r) { test.unitTest = true; test.results.commons = worse(test.results.commons, r); }
+          return;
+        }
+        const r = resultOf(c.r[li], c.why, l);
         if (!r) return;
-        if (r.state === "fail") r.message = (c.err || {})[l] || "";
+        if (r.fail) r.message = (c.err || {})[l] || "";
         test.results[l] = worse(test.results[l], r);
       });
     }
-    // A test whose file is in the change but that no run ran yet.
-    // A contract's tests run under the classes that implement it, so its own file names no test.
+    // A test whose file is in the change, though no run ran it yet. A contract's tests run under the classes
+    // that implement it, so its own file names no test.
     for (const t of mine) if (fileAt.has(fileId(t.repo, t.path)) && !t.iface) testOf(product, lib, t);
     for (const t of tests.values()) if (t.lib === lib && !t.path) {
       const s = mine.find(x => x.cls === t.cls && namesRun(x.name, t.name));
-      if (s) Object.assign(t, { repo: s.repo, sha: s.sha, path: s.path, line: s.line, end: s.end });
+      if (s) Object.assign(t, { repo: s.repo, sha: s.sha, path: s.path, line: s.start, end: s.end, added: addedTest(s) });
     }
   }
   for (const t of tests.values()) {
-    const s = sourceTests.find(x => x.path === t.path && x.line === t.line);
+    const s = sourceTests.find(x => x.path === t.path && x.start === t.line);
     for (const a of s ? s.rules : []) {
       const target = specOf(a.target), at = target.lastIndexOf("#");
       const spec = target.slice(0, at), sec = target.slice(at + 1).toLowerCase(), q = letters(a.quote);
@@ -337,33 +370,37 @@ function build(inputs) {
     }
   }
   // The lines each test ran, in each language, from the run's per-test coverage: test.lines[lang] is
-  // {repo, sha, files: {path: [line]}}. A language with none says "not measured".
-  const linesAt = new Map();
-  for (const [lib, cov] of Object.entries(inputs.coverage || {})) for (const row of cov.rows || []) {
-    const id = caseTest.get(`${row.cls}\u0000${row.name}`);
-    const t = id && tests.get(id);
-    if (!t) continue;
-    const at = (t.lines ??= {})[row.lang] ??= { repo: row.repo, sha: row.sha, files: {} };
-    for (const [path, ls] of Object.entries(row.files || {})) {
-      const into = at.files[path] ??= [];
-      for (const n of ls) if (!into.includes(n)) into.push(n);
-      for (const n of ls) {
-        const k = lineId(row.repo, path, n);
-        const list = linesAt.get(k) || linesAt.set(k, []).get(k);
-        if (!list.some(x => x.test === t.id && x.lang === row.lang)) list.push({ test: t.id, lang: row.lang });
+  // {repo, sha, files: {path: [line]}}. A language with none is "not measured".
+  const linesAt = new Map(), measured = {};
+  for (const [lib, cov] of Object.entries(inputs.coverage || {})) {
+    measured[lib] = [...new Set((cov.rows || []).map(r => r.lang))];
+    for (const row of cov.rows || []) {
+      const id = caseTest.get(`${row.cls}\u0000${row.name}`);
+      const t = id && tests.get(id);
+      if (!t) continue;
+      const at = (t.lines ??= {})[row.lang] ??= { repo: row.repo, sha: row.sha, files: {} };
+      for (const [path, ls] of Object.entries(row.files || {})) {
+        const into = at.files[path] ??= [];
+        for (const n of ls) if (!into.includes(n)) into.push(n);
+        for (const n of ls) {
+          const k = lineId(row.repo, path, n);
+          const list = linesAt.get(k) || linesAt.set(k, []).get(k);
+          if (!list.some(x => x.test === t.id && x.lang === row.lang)) list.push({ test: t.id, lang: row.lang });
+        }
       }
     }
   }
-  // Fuzz cases are tests too: one per class and method, with a result in each language.
+  // Fuzz cases are tests too: one per class and method, with a result in each language. No fuzz run is not a
+  // gap, since fuzz runs only when CI asks for it; a run still going, or one that couldn't be read, is.
   for (const [lib, f] of Object.entries(inputs.fuzz || {})) {
-    if (f.state !== "done") { notes.push({ lib, kind: "fuzz", state: f.state, why: f.why || "", url: f.url || "" }); continue; }
+    if (f.state !== "done") { if (f.state !== "none") note({ kind: "fuzz", lib, state: f.state, why: f.why, url: f.url }); continue; }
     const product = (C.LIBRARY[lib] || {}).product || lib.toLowerCase();
     for (const c of f.cases) {
       const t = testOf(product, lib, { cls: c.cls.split(".").pop(), method: `fuzz ${c.method}`, name: `fuzz: ${c.method}` }, "fuzz");
       t.runs++;
-      const r = c.st === "fail" ? { state: "fail", runs: 1, message: c.msg } : c.st === "pass" ? { state: "pass", runs: 1 }
-        : /KNOWN BUG (\S+?)(?::|\s|$)/.test(c.msg) ? { state: "bug", runs: 1, bugs: [c.msg.match(/KNOWN BUG (\S+?)(?::|\s|$)/)[1]] } : { state: "skip", runs: 1, why: c.msg };
-      t.results[c.lang] = worse(t.results[c.lang], r);
+      const bug = c.st === "skip" && c.bug;
+      t.results[c.lang] = worse(t.results[c.lang], { pass: c.st === "pass" ? 1 : 0, fail: c.st === "fail" ? 1 : 0, unsupported: 0,
+        bug: bug ? 1 : 0, skip: c.st === "skip" && !bug ? 1 : 0, bugs: bug ? { [c.bug]: 1 } : {}, message: c.st === "fail" ? c.msg : "" });
     }
   }
   // Local tests: a language's own test annotations, one test per annotation.
@@ -372,25 +409,24 @@ function build(inputs) {
     const id = `local|${a.repo}|${a.path}:${a.line}`;
     if (!tests.has(id)) {
       const file = fileAt.get(fileId(a.repo, a.path));
-      tests.set(id, { id, kind: "local", product: null, lib: cb.lib, cls: a.path.split("/").pop(), method: "", name: `${a.path.split("/").pop()} line ${a.line}`,
+      tests.set(id, { id, kind: "local", product: null, lib: cb.lib, cls: a.path.split("/").pop(), method: "", methods: 1, name: `${a.path.split("/").pop()} line ${a.line}`,
         repo: a.repo, sha: a.sha, path: a.path, line: a.line, end: a.line, added: changedAt(file, a.line), rules: [], results: {}, langs: cb.langs, runs: 0 });
     }
     const t = tests.get(id);
     if (!t.rules.includes(r.id)) t.rules.push(r.id);
     if (!r.tests.includes(id)) r.tests.push(id);
   }
+  for (const t of tests.values()) for (const l of Object.keys(t.results)) t.results[l] = stateOfResult(t.results[l]);
 
   // ---- known bugs: the tests each one skips, and the PRs that add or remove it ----
   const bugs = new Map();
-  const bugOf = (id, lib) => bugs.get(id) || bugs.set(id, { id, lib, description: "", langs: {}, added: [], removed: [], tests: [] }).get(id);
+  const bugOf = (id, lib) => bugs.get(id) || bugs.set(id, { id, lib, description: "", langs: {}, added: [], removed: [], tests: [], configs: [] }).get(id);
   for (const [lib, run] of Object.entries(inputs.runs || {})) {
     if (run.state !== "done") continue;
-    for (const [id, b] of Object.entries(run.bugCatalog || {})) if (bugs.has(id) || (run.servers || []).some(s => (s.bugs || []).includes(id))) bugOf(id, lib).description = b.description || "";
     for (const s of run.servers || []) for (const id of s.bugs || []) {
       const b = bugOf(id, lib);
-      b.description ||= ((run.bugCatalog || {})[id] || {}).description || "";
-      (b.langs[s.language] ??= []);
-      b.configs = [...(b.configs || []), { lang: s.language, repo: s.repo, path: s.bugPath }];
+      b.langs[s.language] ??= [];
+      b.configs.push({ lang: s.language, repo: s.repo, path: s.bugPath });
     }
     // A bug that a PR's bug-config.json puts in is one the PR adds; one that it takes out is one the PR fixes.
     for (const s of run.servers || []) for (const f of files.filter(x => x.repo === s.repo && x.path === s.bugPath)) {
@@ -401,20 +437,20 @@ function build(inputs) {
     }
     for (const b of bugs.values()) if (b.lib === lib) b.description ||= ((run.bugCatalog || {})[b.id] || {}).description || "";
   }
-  for (const t of tests.values()) for (const [l, r] of Object.entries(t.results)) for (const id of r.state === "bug" ? r.bugs : []) {
+  for (const t of tests.values()) for (const [l, r] of Object.entries(t.results)) for (const id of r.bugs) {
     const b = bugOf(id, t.lib);
     (b.langs[l] ??= []).includes(t.id) || b.langs[l].push(t.id);
     b.tests.includes(t.id) || b.tests.push(t.id);
   }
 
   // ---- which rules the change is about ----
-  // A rule is the change's when a test the change adds or edits cites it, when code the change adds or edits
-  // carries its annotation, or when the change edits its spec text. The change is about every rule of the
-  // components (spec files) of those rules, so a rule of the component that nothing tests shows too.
+  // A rule is the change's (touched) when a test the change adds or edits cites it, when code the change adds or
+  // edits carries its annotation, or when the change edits its spec text. A component is the change's (mine)
+  // when one of its rules is; its other rules are old, and only its own view lists them.
   const touched = new Set();
   for (const t of tests.values()) if (t.added) t.rules.forEach(id => touched.add(id));
   for (const r of rules.values()) for (const list of [...Object.values(r.code), ...Object.values(r.local)]) for (const a of list)
-    if (changedAt(fileAt.get(fileId(a.repo, a.path)), a.line) && fileAt.has(fileId(a.repo, a.path))) touched.add(r.id);
+    if (fileAt.has(fileId(a.repo, a.path)) && changedAt(fileAt.get(fileId(a.repo, a.path)), a.line)) touched.add(r.id);
   for (const f of files.filter(f => f.kind === "spec")) {
     const added = letters(f.added.join(" "));
     for (const r of rules.values()) if (f.path.endsWith(r.spec) && letters(r.quote) && added.includes(letters(r.quote))) { r.changedInSpec = f.id; touched.add(r.id); }
@@ -423,16 +459,49 @@ function build(inputs) {
   for (const r of rules.values()) { r.mine = mine.has(r.component); r.touched = touched.has(r.id); }
   for (const c of components.values()) c.mine = mine.has(c.id);
 
+  // ---- the libraries: each language's code that the change edits, or that has a component of the change ----
+  const libraries = new Map();
+  const libraryOf = (lib, lang) => {
+    const id = libraryId(lib, lang);
+    if (!libraries.has(id)) {
+      const impl = C.implementationOf(lib, lang);
+      const pr = impl && prs.find(p => p.repo === impl.repo);
+      const cb = codebases.find(c => c.lib === lib && c.langs.includes(lang));
+      libraries.set(id, { id, lib, lang, repo: impl ? impl.repo : "", from: pr ? "pr" : "main", pr: pr ? pr.id : null, edited: edited.has(id), codebase: cb ? cb.key : null });
+    }
+    return libraries.get(id);
+  };
+  for (const k of edited) { const [lib, lang] = k.split("|"); libraryOf(lib, lang); }
+  for (const cb of codebases) {
+    const reads = [...components.values()].some(c => c.mine && c.readers.has(cb.key));
+    const edits = cb.langs.some(l => edited.has(libraryId(cb.lib, l)));
+    if (reads || edits) for (const l of cb.langs) libraryOf(cb.lib, l);
+  }
+  // A library the change edits whose duvet report wasn't read is not measured.
+  for (const cb of codebases) if (cb.state !== "done" && cb.langs.some(l => edited.has(libraryId(cb.lib, l))))
+    note({ kind: "duvet", lib: cb.lib, lang: cb.langs.join(", "), state: cb.state, why: cb.why });
+
   // ---- the findings that each language PR's CI wrote ----
   const findings = [];
-  for (const p of prs) for (const f of p.findings || []) {
-    const impl = C.IMPLEMENTATIONS.find(i => i.repo === p.repo && f.file && C.ownsFile(i, f.file) && (!i.dirs || i.dirs.some(d => f.file.startsWith(d))));
-    findings.push({ ...f, pr: p.id, repo: p.repo, sha: p.sha, lib: impl ? impl.lib : null, lang: impl ? impl.lang : null });
+  for (const p of prs) {
+    if (p.findings === null && p.repo !== C.COMMONS_REPO && files.some(f => f.pr === p.id && f.kind === "library"))
+      note({ kind: "findings", pr: p.id, state: p.wait && !p.wait.done && !p.wait.never ? "ci" : "none", why: "its CI wrote no pr-findings for its head" });
+    for (const f of p.findings || []) {
+      const impl = C.IMPLEMENTATIONS.find(i => i.repo === p.repo && f.file && C.ownsFile(i, f.file) && (!i.dirs || i.dirs.some(d => f.file.startsWith(d))));
+      findings.push({ ...f, pr: p.id, repo: p.repo, sha: p.sha, lib: impl ? impl.lib : null, lang: impl ? impl.lang : null });
+    }
+  }
+  // A language the change edits whose test server run wrote no per-test coverage: which lines each test runs is
+  // not measured there.
+  for (const lib of Object.keys(inputs.coverage || {})) for (const k of edited) {
+    const [l, lang] = k.split("|");
+    if (l === lib && (runs[lib] || {}).state === "done" && runs[lib].langs.includes(lang) && !measured[lib].includes(lang))
+      note({ kind: "lines", lib, lang, state: "none", why: `the ${lang} test server wrote no per-test coverage` });
   }
   // Duvet test reach: a test annotation whose test never runs the code under its rule's annotation.
   const reach = [];
   for (const cb of codebases) if (cb.reach && cb.reach.state === "done") for (const x of cb.reach.findings || []) {
-    if (x.state !== "never-reaches" && x.state !== "no-region") continue;
+    if (x.state !== "never-reaches") continue;
     const t = x.test_annotation || {};
     reach.push({ codebase: cb.key, lib: cb.lib, langs: cb.langs, from: cb.from, state: x.state, repo: t.repository || cb.repo, sha: t.commit || cb.ref,
       path: t.path || "", line: t.line || 0, target: (x.requirement || {}).target || "", quote: (x.requirement || {}).quote || "", regions: x.regions || [] });
@@ -440,32 +509,32 @@ function build(inputs) {
 
   return { source: inputs.source || "", prs, stale: inputs.stale || [], files, codebases, edited,
     rules: [...rules.values()].map(r => ({ ...r, codebases: [...r.codebases], inReport: [...r.inReport] })),
-    components: [...components.values()].map(c => ({ ...c, codebases: [...c.codebases] })),
-    measured: Object.fromEntries(Object.entries(inputs.coverage || {}).map(([lib, c]) => [lib, [...new Set((c.rows || []).map(r => r.lang))]])),
-    testsOnLine: Object.fromEntries(linesAt), tests: [...tests.values()], bugs: [...bugs.values()], libraries: [...libraries.values()], findings, reach, notes,
-    runs: Object.fromEntries(Object.entries(inputs.runs || {}).map(([lib, r]) => [lib, { state: r.state, why: r.why || "", url: r.url || "", langs: (r.langs || []).filter(l => l !== "(none)") }])) };
+    components: [...components.values()].map(c => ({ ...c, codebases: [...c.codebases], readers: [...c.readers] })),
+    measured, testsOnLine: Object.fromEntries(linesAt), tests: [...tests.values()], bugs: [...bugs.values()], libraries: [...libraries.values()],
+    findings, reach, unmeasured, runs, mutation: inputs.mutation || [] };
 }
 
 // ---------- looking things up ----------
-// An index of the links by id, made once per links object.
+// Each kind of thing's list in the links and the field that is its id. A kind that things.js adds names its
+// own list, so looking it up needs no entry here.
+const LISTS = { rule: ["rules", "id"], test: ["tests", "id"], bug: ["bugs", "id"], component: ["components", "id"], library: ["libraries", "id"],
+  file: ["files", "id"], pr: ["prs", "id"], codebase: ["codebases", "key"], unmeasured: ["unmeasured", "id"] };
 const INDEX = new WeakMap();
-function indexOf(links) {
-  if (!INDEX.has(links)) INDEX.set(links, {
-    rule: new Map(links.rules.map(r => [r.id, r])), test: new Map(links.tests.map(t => [t.id, t])),
-    bug: new Map(links.bugs.map(b => [b.id, b])), component: new Map(links.components.map(c => [c.id, c])),
-    library: new Map(links.libraries.map(l => [l.id, l])), file: new Map(links.files.map(f => [f.id, f])),
-    pr: new Map(links.prs.map(p => [p.id, p])), codebase: new Map(links.codebases.map(c => [c.key, c])),
-  });
-  return INDEX.get(links);
+// The thing of kind with id: list names its list in the links ("rules") and key its id field, for a kind not in LISTS.
+function get(links, kind, id, list = null, key = "id") {
+  if (!INDEX.has(links)) INDEX.set(links, new Map());
+  const by = INDEX.get(links), [name, field] = list ? [list, key] : LISTS[kind] || [];
+  if (!name || !links[name]) return null;
+  if (!by.has(name)) by.set(name, new Map(links[name].map(x => [x[field], x])));
+  return by.get(name).get(id) || null;
 }
-const get = (links, kind, id) => (indexOf(links)[kind] || new Map()).get(id) || null;
 // The duvet report that one language's library reads: its own, or its Dafny repository's.
 const codebaseOf = (links, lib, lang) => links.codebases.find(c => c.lib === lib && c.langs.includes(lang)) || null;
 // A codebase's name for a reader: "rust", or "Dafny (go, java, net, python, rust-dafny)".
 const codebaseName = cb => cb.label === "dafny" ? `Dafny (${cb.langs.join(", ")})` : cb.label;
 
-const Links = { build, testsInSource, namesRun, resultOf, worse, filesOf, fileKind, editedOf, letters, ruleId, fileId, lineId, libraryId,
-  repoPath, specOf, prId, prName, short, indexOf, get, codebaseOf, codebaseName, changedAt };
+const Links = { build, testsInSource, namesRun, resultOf, worse, stateOfResult, filesOf, fileKind, editedOf, letters, ruleId, fileId, lineId, libraryId,
+  repoPath, specOf, prId, prName, short, get, LISTS, codebaseOf, codebaseName, changedAt };
 if (node) module.exports = Links;
 else window.ChangeLinks = Links;
 })();
