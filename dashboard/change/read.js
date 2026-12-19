@@ -38,7 +38,7 @@ async function prsOf(text) {
   for (const x of prs) x.named = x.repo !== C.COMMONS_REPO;
   const errors = [];
   if (top.repo === C.COMMONS_REPO) {
-    const naming = await namingOf(top.n).catch(e => { errors.push({ what: "the PRs that name this change", why: e.message || String(e) }); return []; });
+    const naming = await namingOf(top.n).catch(e => { errors.push({ what: "the PRs that name this change", why: plainError(e), raw: e.message || String(e), feeds: "problems" }); return []; });
     for (const q of naming) if (!has(q.repo, q.n)) prs.push(q);
   }
   if (!has(p.repo, p.n)) prs.push(...await C.prsFor(text));
@@ -72,7 +72,12 @@ const CHECKS = `query($owner: String!, $name: String!, $n: Int!, $after: String)
 async function graphql(body) {
   const res = await fetch("https://api.github.com/graphql", { method: "POST",
     headers: { Authorization: `Bearer ${token()}`, "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  if (!res.ok) throw new Error(`GitHub ${res.status} for GraphQL`);
+  if (!res.ok) {
+    const head = name => res.headers && res.headers.get ? res.headers.get(name) : null;
+    if ((res.status === 403 || res.status === 429) && head("x-ratelimit-remaining") === "0")
+      throw Object.assign(new Error(`GitHub's rate limit ran out (GitHub ${res.status} for GraphQL)`), { rate: true, resetAt: +(head("x-ratelimit-reset") || 0) * 1000 });
+    throw new Error(`GitHub ${res.status} for GraphQL`);
+  }
   const j = await res.json();
   if (j.errors) throw new Error(j.errors[0].message);
   return j.data;
@@ -154,7 +159,7 @@ async function sourcesOf(product, sha, classes, changed, errors = []) {
       tree = tests.tree.map(x => `${product}/test-server/tests/${x.path}`);
     }
   }
-  catch (e) { errors.push({ what: `the ${product} test sources`, why: e.message || String(e) }); return []; }
+  catch (e) { errors.push({ what: `the ${product} test sources`, why: plainError(e), raw: e.message || String(e), feeds: "problems" }); return []; }
   const javas = tree.filter(p => p.startsWith(product + "/test-server/tests/") && p.endsWith(".java"));
   const byName = new Map(javas.map(p => [p.split("/").pop().replace(/\.java$/, ""), p]));
   const want = new Set([...classes].map(c => byName.get(c)).filter(Boolean));
@@ -163,7 +168,7 @@ async function sourcesOf(product, sha, classes, changed, errors = []) {
   const take = async path => {
     if (seen.has(path)) return;
     seen.add(path);
-    const text = await ghRaw(C.COMMONS_REPO, path, sha).catch(e => { errors.push({ what: path.split("/").pop(), why: e.message || String(e) }); return null; });
+    const text = await ghRaw(C.COMMONS_REPO, path, sha).catch(e => { errors.push({ what: path.split("/").pop(), why: plainError(e), raw: e.message || String(e), feeds: "problems" }); return null; });
     if (text === null) return;
     out.push({ repo: C.COMMONS_REPO, sha, path, text });
     const impl = text.match(/\bimplements\s+([\w\s,<>]+?)\s*\{/);
@@ -212,7 +217,26 @@ function stateOf(st, wait) {
 // Reads the change that the PR box value text is in: links.js's inputs. progress(words) says what is read.
 // components, when given, are the components (components.json entries) whose mutation results to read with
 // Compare, for the Problems panel's mutants: inputs.mutation is [{comp, data}].
-async function read(text, progress = () => {}, { components = [], Compare = null } = {}) {
+// The last read of each change that no rate limit cut short, {inputs, at}, for the page's life.
+const kept = new Map();
+// A clock time like "03:30", in the reader's time zone.
+const clock = ms => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+// Reads a change. When GitHub's rate limit runs out, the view keeps what it read last, with its time: the
+// answer is that read, with a read error that says so, so every count still says it isn't the whole story.
+async function read(text, progress = () => {}, opts = {}) {
+  const errorsOf = x => (x && x.readErrors) || [];
+  const rate = e => !!(e && (e.rate || /rate limit/i.test(String(e.message || e.why || e.raw || ""))));
+  let inputs, err = null;
+  try { inputs = await readOnce(text, progress, opts); } catch (e) { if (!rate(e)) throw e; err = e; }
+  const cut = err || errorsOf(inputs).find(rate);
+  const last = kept.get(text);
+  if (!cut) { if (inputs) kept.set(text, { inputs, at: Date.now() }); return inputs; }
+  if (!last) { if (err) throw err; return inputs; }
+  const resetAt = (err && err.resetAt) || 0;
+  const why = `GitHub's rate limit ran out: showing what was read at ${clock(last.at)}${resetAt ? `; it resets at ${clock(resetAt)}` : ""}`;
+  return { ...last.inputs, readErrors: [...errorsOf(last.inputs), { what: "the change again", why, raw: String((err && err.message) || why), feeds: "problems", rate: true, at: last.at, resetAt }] };
+}
+async function readOnce(text, progress = () => {}, { components = [], Compare = null } = {}) {
   progress("Finding the PRs of the change…");
   const { source, prs: raw, errors = [] } = await prsOf(text);
   if (!raw.length) return null;

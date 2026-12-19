@@ -254,12 +254,14 @@ function cellHtml(c, attrs = "") {
   c = c || { state: "empty" };
   const style = c.state === "part" ? ` style="--f:${(+c.f || 0).toFixed(2)}"` : "";
   const title = c.title ? ` title="${escHtml(c.title)}"` : "";
+  // facts are the cell's counts as data, like {caught, notCaught}, for a reader that isn't a person: Kiro's side bar.
+  const facts = c.facts ? ` data-facts="${escHtml(JSON.stringify(c.facts))}"` : "";
   const sub = c.sub ? `<small>${escHtml(c.sub)}</small>` : "";
   // A loading cell with no text keeps the height of one line. Its spinner sits on that line: the cell
   // stacks its children, so a spinner on its own would add a line.
   const text = STATE_TEXT[c.state] || (c.text ? escHtml(c.text) : "&nbsp;");
   const main = c.state === "load" ? `<span><i class="spin"></i>${text}</span>` : text;
-  return `<td ${attrs}><span class="cell v-${c.state}${c.sel ? " sel" : ""}${c.same ? " same" : ""}"${style}${title}>${main}${sub}</span></td>`;
+  return `<td ${attrs}><span class="cell v-${c.state}${c.sel ? " sel" : ""}${c.same ? " same" : ""}"${style}${title}${facts}>${main}${sub}</span></td>`;
 }
 // One line naming the states the cells on screen are in, in a fixed order. While every cell loads the
 // line is empty, but it keeps its height, so the page under it doesn't move when the names arrive.
@@ -718,7 +720,7 @@ function versusMain(cell, main, row, parent = "main", all = false) {
   const sub = delta ? `${sign(delta)}${plural(Math.abs(delta), unit(of))}`
     : counts ? `${sign(counts)}${fmt(Math.abs(counts))} ${words(cell.text)}`
     : `${label}: ${main.state === "part" ? main.text : STATE_NAMES[main.state]}`;
-  return { ...cell, sub, title: title(`this PR: ${cell.text}${cell.sub ? `, ${cell.sub}` : ""}\n${label}: ${was}`) };
+  return { ...cell, sub, title: title(`this PR: ${cell.text}${cell.sub ? `, ${cell.sub}` : ""}\n${label}: ${was}`), facts: { ...cell.facts, versus: { label, was } } };
 }
 // The parent's label from parentOf's answer: "main" while it is read and on main.
 const labelOf = parent => parent ? parent.label : "main";

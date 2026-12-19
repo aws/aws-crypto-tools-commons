@@ -21,6 +21,13 @@ const token = () => localStorage.getItem("github-dashboard-token") || "";
 // An answer about one commit, like a file at a commit SHA, never changes, so gh doesn't ask again.
 // An artifact's zip is left out: cachedArtifact keeps what is read from it.
 const AT_COMMIT = /[?&]ref=[0-9a-f]{40}(&|$)|\/git\/trees\/[0-9a-f]{40}|\/commits\/[0-9a-f]{40}$/;
+// GitHub's refusal as an Error. A used-up rate limit says so and carries resetAt, when it resets, in ms.
+async function ghError(res, path) {
+  const head = name => res.headers && res.headers.get ? res.headers.get(name) : null;
+  if ((res.status === 403 || res.status === 429) && head("x-ratelimit-remaining") === "0")
+    return Object.assign(new Error(`GitHub's rate limit ran out (GitHub ${res.status} for ${path})`), { rate: true, resetAt: +(head("x-ratelimit-reset") || 0) * 1000 });
+  return new Error(`GitHub ${res.status} for ${path}: ${(await res.text()).slice(0, 200)}`);
+}
 async function gh(path, accept = "application/vnd.github+json") {
   const key = `gh1:${accept} ${path}`, zip = /\/zip$/.test(path);
   const kept = zip ? undefined : await cacheGet(key).catch(() => undefined);
@@ -30,7 +37,7 @@ async function gh(path, accept = "application/vnd.github+json") {
   if (kept && kept.etag) headers["If-None-Match"] = kept.etag;
   const res = await fetch("https://api.github.com/" + path, { headers });
   if (res.status === 304 && kept) return again();
-  if (!res.ok) throw new Error(`GitHub ${res.status} for ${path}: ${(await res.text()).slice(0, 200)}`);
+  if (!res.ok) throw await ghError(res, path);
   const etag = res.headers && res.headers.get("etag");
   if (!zip && res.clone && (etag || AT_COMMIT.test(path))) {
     const body = await res.clone().text();

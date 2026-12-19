@@ -131,7 +131,7 @@ function mutationCell(impl, mutation) {
   const cell = C.shareCell(caught, caught + notCaught,
     `${C.fmt(caught)} caught, ${C.fmt(notCaught)} not caught` + (byReason ? `\nNot caught, by reason:\n${byReason}` : "")
     + (mutation.changed ? "\nOnly the lines this PR changes were mutated." : ""));
-  return { ...cell, sub: `${C.fmt(notCaught)} not caught` };
+  return { ...cell, sub: `${C.fmt(notCaught)} not caught`, facts: { caught, notCaught, notCovered: 0, reasons: [...reasons].sort((a, b) => b[1] - a[1]) } };
 }
 
 // The not caught mutants of every implementation, by the reason that no test catches them: {impls, rows}.

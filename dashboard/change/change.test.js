@@ -194,6 +194,8 @@ test("a pair run whose name left an argument unfilled counts its known-bug skips
   assert.deepStrictEqual([t.results.go.pass, t.results.go.bug, t.results.go.runs, t.results.rust.pass, t.results.rust.partner, t.results.rust.runs], [1, 1, 2, 1, 1, 2]);
   // go led one run and passed none: it ran the test only as the decrypting side.
   assert.deepStrictEqual([t.results.go.lead, t.results.go.onlyFollows, t.results.rust.onlyFollows], [[0, 1], true, false]);
+  // So go didn't run it as its own: a rule's "runs it" counts rust only.
+  assert.deepStrictEqual([P.ranHere(t.results.go), P.ranHere(t.results.rust)], [false, true]);
   assert.strictEqual(P.runWords(t.results.go), "1 of 2 runs pass, 1 skip for go-bug");
   assert.deepStrictEqual(build({ cases }).bugs.find(b => b.id === "go-bug").langs.go, [t.id]);
 });
@@ -279,6 +281,10 @@ test("what CI checked and found fine is one grey line per PR, never counted", ()
   i.prs[1].findings = [{ kind: "mutant-survived", file: "mpl/src/keyring/multi_keyring.rs", line: 11, evidence: { mutant: { description: "x" } } }];
   const l2 = L.build(i);
   assert.ok(texts(l2, P.problemsOf(l2)).includes("checked: rust#211's own CI: every line it changes runs and every branch is taken"));
+  // A line no test runs takes "every line it changes runs" out.
+  i.prs[1].findings = [{ kind: "line-not-run", file: "mpl/src/keyring/multi_keyring.rs", line: 11, end_line: 11 }];
+  const l3 = L.build(i);
+  assert.ok(texts(l3, P.problemsOf(l3)).includes("checked: rust#211's own CI: every branch is taken and no mutant survives"), texts(l3, P.problemsOf(l3)).join("\n"));
 });
 
 test("a contract exception reads as one fact, from the reason the test server writes, for any component", () => {
@@ -291,7 +297,37 @@ test("a contract exception reads as one fact, from the reason the test server wr
     assert.ok(P.byContract(t), w);
     assert.ok(!ps.some(p => p.thing.id === t.id));
     assert.deepStrictEqual(T.resultItems(t, links).map(x => x.state), ["info"]);
+    // Its row in a list is a fact too, not a warning.
+    assert.strictEqual(T.testItem(t, links).state, "info");
   }
+});
+
+test("the old-gap rule asks whether the change edits a file the language's annotations of the component are in", () => {
+  // rust#211 edits multi_keyring.rs, where rust's annotations of the multi-keyring are.
+  let links = build();
+  const cb = links.codebases.find(c => c.key === "MPL|rust");
+  assert.strictEqual(P.editsComponent(links, cb, SPEC), true);
+  // An edit to another rust file of the library isn't an edit of the component.
+  links = build({ rustFiles: [{ path: "mpl/src/keyring/other.rs", status: "modified", patch: "@@ -1,1 +1,1 @@\n-a\n+b" }] });
+  assert.ok(links.edited.has("MPL|rust"));
+  assert.strictEqual(P.editsComponent(links, links.codebases.find(c => c.key === "MPL|rust"), SPEC), false);
+});
+
+test("a language has a component when a test of it runs there, even with no annotation and no edit", () => {
+  const links = build();
+  // failsWhenGeneratorFails runs (and fails) in java; nothing runs in python.
+  assert.strictEqual(P.hasComponent(links, { key: "X|java", lib: "MPL", langs: ["java"] }, SPEC), true);
+  assert.strictEqual(P.hasComponent(links, { key: "X|python", lib: "MPL", langs: ["python"] }, SPEC), false);
+});
+
+test("a known bug's line counts only the runs of the tests the change adds or edits", () => {
+  const cases = CASES();
+  // encryptsAndDecrypts isn't the change's; give it a go-bug skip in go too.
+  cases[2].r[1] = [0, 0, 0, 0, 1];
+  cases[2].why = { "KNOWN BUG go-bug": { go: 1 } };
+  const links = build({ cases }), b = L.get(links, "bug", "go-bug");
+  assert.deepStrictEqual(P.bugSkips(links, b, "go", true).map(x => x.test.method), ["failsWhenGeneratorFails"]);
+  assert.deepStrictEqual(P.bugSkips(links, b, "go").map(x => x.test.method).sort(), ["encryptsAndDecrypts", "failsWhenGeneratorFails"]);
 });
 
 test("a kind of thing outside links.js's own lists is looked up from the list it names", () => {
@@ -1021,7 +1057,8 @@ test("read.js: a failed read is recorded, never a smaller change, and the tree r
   C.pages = async () => { throw new Error("GitHub 403: rate limited"); };
   try {
     const r = await R.prsOf("#9");
-    assert.deepStrictEqual(r.errors, [{ what: "the PRs that name this change", why: "GitHub 403: rate limited" }]);
+    // In plain words, with GitHub's own text kept for the tooltip.
+    assert.deepStrictEqual(r.errors, [{ what: "the PRs that name this change", why: "GitHub's rate limit ran out", raw: "GitHub 403: rate limited", feeds: "problems" }]);
   } finally { restore(); }
   // A truncated tree is read again, as the product's tests folder.
   const asked = [];
@@ -1034,7 +1071,7 @@ test("read.js: a failed read is recorded, never a smaller change, and the tree r
     const errors = [];
     global.ghJson = async () => { throw new Error("GitHub 500"); };
     assert.deepStrictEqual(await R.sourcesOf("mpl", "s1", new Set(["X"]), [], errors), []);
-    assert.deepStrictEqual(errors, [{ what: "the mpl test sources", why: "GitHub 500" }]);
+    assert.deepStrictEqual(errors, [{ what: "the mpl test sources", why: "GitHub answered 500", raw: "GitHub 500", feeds: "problems" }]);
   } finally { r2(); }
 });
 
@@ -1061,7 +1098,7 @@ test("read.js: a language PR joins its commons PR's change only while that is op
 test("read.js: a language with no PR in the change reads main's report and says so", async () => {
   const commons = { repo: COMMONS, n: 9, pr: ghPr(COMMONS, 9) };
   const col = (key, repo, state) => ({ key, label: key, langs: [key], repo, dir: "", state, why: "", ref: "x", specs: {} });
-  const restore = standIn({ [`repos/${COMMONS}/pulls/9`]: commons.pr, prsFor: { "#9": [commons] }, search: [],
+  const restore = standIn({ [`repos/${COMMONS}/pulls/9`]: commons.pr, prsFor: { "#9": [commons] }, search: [], files: {},
     files: { [`${COMMONS}#9`]: [{ filename: "mpl/test-server/tests/src/test/java/a/X.java", status: "added", patch: "@@ -0,0 +1 @@\n+x" }] },
     graphql: () => ({ data: { repository: { pullRequest: { reviewDecision: null, commits: { nodes: [] } } } } }) },
   { duvet: { "#9": { columns: [col("rust", RUST, "none")] }, "": { columns: [col("rust", RUST, "done")] } } });
@@ -1071,4 +1108,118 @@ test("read.js: a language with no PR in the change reads main's report and says 
     assert.deepStrictEqual([cb.from, cb.state], ["main", "done"]);
     assert.deepStrictEqual(i.runs.MPL.state, "none");
   } finally { restore(); }
+});
+
+test("read.js: when GitHub's rate limit runs out, the change keeps its last read, says when it was read and when the limit resets", async () => {
+  const commons = { repo: COMMONS, n: 9, pr: ghPr(COMMONS, 9) };
+  const restore = standIn({ [`repos/${COMMONS}/pulls/9`]: commons.pr, prsFor: { "#9": [commons] }, search: [], files: {},
+    graphql: () => ({ data: { repository: { pullRequest: { reviewDecision: "", commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { pageInfo: { hasNextPage: false }, nodes: [] } } } }] } } } } }) });
+  try {
+    const first = await R.read("#9");
+    assert.ok(first && first.prs.length === 1 && !first.readErrors.some(e => e.rate));
+    // Now every read of the PR list is refused for the rate limit.
+    const reset = new Date(2026, 11, 19, 4, 11).getTime();
+    C.prsFor = async () => { throw Object.assign(new Error("GitHub's rate limit ran out (GitHub 403 for repos/x)"), { rate: true, resetAt: reset }); };
+    const again = await R.read("#9");
+    assert.deepStrictEqual(again.prs, first.prs);
+    const e = again.readErrors.find(x => x.rate);
+    assert.match(e.why, /^GitHub's rate limit ran out: showing what was read at \d\d:\d\d; it resets at 04:11$/);
+    // The page says it, and the first line keeps its count but says it is the last read's, never "Ready to merge".
+    const links = L.build(again), ps = P.problemsOf(links);
+    assert.ok(texts(links, ps).includes(`unmeasured: ${e.why}`), texts(links, ps).join("\n"));
+    const v = P.verdictOf(ps, links);
+    assert.deepStrictEqual([v.ready, v.text, v.sub], [false, "Not ready: 0 things to fix when last read", e.why]);
+    // A change never read before has nothing to keep: the error stands.
+    await assert.rejects(R.read("#10"), /rate limit/);
+  } finally { restore(); }
+});
+
+test("loader.js: GitHub's refusal for a used-up rate limit says so, with when it resets", async () => {
+  // loader.js is a page script of globals, so it runs here in a context of its own.
+  const src = require("fs").readFileSync(require("path").join(__dirname, "../test-servers/loader.js"), "utf8");
+  const Lo = { ghError: require("vm").runInNewContext(`${src}\n;ghError`, { window: {}, localStorage: { getItem: () => null }, sessionStorage: { getItem: () => null }, console }) };
+  const headers = { get: n => ({ "x-ratelimit-remaining": "0", "x-ratelimit-reset": "1800000000" })[n] || null };
+  const e = await Lo.ghError({ status: 403, headers, text: async () => "rate limited" }, "repos/x");
+  assert.deepStrictEqual([e.rate, e.resetAt, /rate limit ran out/.test(e.message)], [true, 1800000000000, true]);
+  const other = await Lo.ghError({ status: 403, headers: { get: () => "5" }, text: async () => "forbidden" }, "repos/x");
+  assert.deepStrictEqual([other.rate, other.message], [undefined, "GitHub 403 for repos/x: forbidden"]);
+});
+
+test("read.js: every read that fails is recorded: a test source, pr-findings, per-test coverage, fuzz, and a language PR's run", async () => {
+  // commons#9 names rust#2, whose MPL code it edits; every read after the PR list fails.
+  const line = "```\nTest-Server-Override: aws/aws-crypto-tools-rust#2\n```";
+  const commons = { repo: COMMONS, n: 9, pr: ghPr(COMMONS, 9, line) }, two = { repo: RUST, n: 2, pr: ghPr(RUST, 2) };
+  const restore = standIn({ [`repos/${COMMONS}/pulls/9`]: commons.pr, prsFor: { "#9": [commons, two] }, search: [],
+    files: { [`${RUST}#2`]: [{ filename: "mpl/src/keyring/multi_keyring.rs", status: "modified", patch: "@@ -1,1 +1,1 @@\n-a\n+b" }] },
+    [`repos/${COMMONS}/git/trees/s9`]: { tree: [{ path: "mpl/test-server/tests/src/test/java/a/MultiKeyringTest.java" }] },
+    graphql: () => ({ data: { repository: { pullRequest: { reviewDecision: "", commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { pageInfo: { hasNextPage: false }, nodes: [] } } } }] } } } } }) });
+  const saved = { tests: C.summaries.tests, fuzz: C.summaries.fuzz };
+  C.summaries.tests = { load: async () => ({ state: "done", run: { repo: COMMONS, headSha: "s9", url: "https://github.com/run/1" },
+    results: { built: [], langs: ["rust"], cases: [{ c: "MultiKeyringTest" }] }, decl: { bugCatalog: {}, servers: [] } }) };
+  C.summaries.fuzz = { load: async () => { throw new Error("GitHub 502 for fuzz"); } };
+  C.artifactsOnCommit = async () => { throw new Error("GitHub 500 for artifacts"); };
+  global.ghRaw = async () => { throw new Error("GitHub 500 for a file"); };
+  global.perTestCoverage = async () => { throw new Error("GitHub 500 for coverage"); };
+  global.resolveRun = async () => { throw new Error("GitHub 504 for runs"); };
+  try {
+    const inputs = await R.read("#9");
+    const got = inputs.readErrors.map(e => [e.what, e.why, e.feeds]).sort();
+    assert.deepStrictEqual(got, [
+      ["MultiKeyringTest.java", "GitHub answered 500", "problems"],
+      ["its pr-findings", "GitHub answered 500", "problems"],
+      ["the MPL fuzz results", "GitHub answered 502", "problems"],
+      ["the MPL test server run of rust#2", "GitHub answered 504", "problems"],
+      ["the commons test server run's per-test coverage", "GitHub answered 500", "views"]]);
+    // rust#2 is named by commons#9's Override line; commons#9 itself isn't.
+    assert.deepStrictEqual(inputs.prs.map(p => [p.n, p.named]), [[9, false], [2, true]]);
+  } finally { Object.assign(C.summaries, saved); restore(); }
+});
+
+test("view.js: a grey group says it isn't counted, and a line's tooltip names its languages", () => {
+  const i = inputs();
+  i.prs[1].checked = { lines: ["mpl"] };
+  const links = L.build(i), m = T.changeOf(links, P.problemsOf(links));
+  const html = V.changeHtml(m, { source: "#101" });
+  assert.match(html, /<h3>Checked and fine <small>1 · not counted<\/small><\/h3>/);
+  assert.doesNotMatch(html, /<h3>In the new code <small>\d+ · not counted/);
+  const bug = m.groups.flatMap(g => g.lines).find(l => /go-bug/.test(l.text));
+  assert.ok(bug && bug.tip, JSON.stringify(m.groups));
+  assert.ok(html.includes(` title="${bug.tip}">`), bug.tip);
+});
+
+// loader.js is a page script of globals; this runs it in a context of its own, with stand-ins for what it reads.
+function loaderContext(more = {}) {
+  const src = require("fs").readFileSync(require("path").join(__dirname, "../test-servers/loader.js"), "utf8");
+  const ctx = require("vm").createContext({ window: {}, localStorage: { getItem: () => null }, sessionStorage: { getItem: () => null }, console, ...more });
+  require("vm").runInContext(src, ctx);
+  return ctx;
+}
+
+test("loader.js: a contract exception keeps its whole reason, and a pair of one language is one run", () => {
+  const ctx = loaderContext();
+  const why = "CONTRACT EXCEPTION: multi-keyring.md#onencrypt: [rust-v1] keyrings already include a plaintext data key, so the contract's (go-v1) case doesn't apply here at all";
+  assert.strictEqual(ctx.reasonOf(why), why.slice(0, 180));
+  const cases = new Map();
+  ctx.addTestcase(cases, ' classname="a.MultiKeyringTest" name="[multi] x rust-v1-&gt;rust-v1"', "");
+  ctx.addTestcase(cases, ' classname="a.MultiKeyringTest" name="[multi] x rust-v1-&gt;go-v1"', "");
+  const c = [...cases.values()][0];
+  assert.deepStrictEqual(JSON.parse(JSON.stringify([c.langs.rust[0], c.langs.go[0]])), [2, 1]);
+});
+
+test("loader.js: per-test coverage keeps the newest report that reads for each language, and fails only when none reads", async () => {
+  const arts = [{ id: 2, name: "mpl-test-server-reports", created_at: "2" }, { id: 1, name: "mpl-test-server-reports", created_at: "1" }];
+  const rows = { 2: [{ language: "rust", test: "a" }], 1: [{ language: "rust", test: "old" }, { language: "go", test: "b" }] };
+  const ctx = loaderContext();
+  ctx.reportArtifacts = async () => arts;
+  ctx.cachedArtifact = async (repo, art) => { if (ctx.broken.includes(art.id)) throw new Error(`GitHub 500 for ${art.id}`); return rows[art.id]; };
+  ctx.broken = [1];
+  let out = await ctx.perTestCoverage("mpl", { repo: "r", databaseId: 9 });
+  const plain = x => JSON.parse(JSON.stringify(x));
+  assert.deepStrictEqual(plain([out.map(r => r.test), out.unread.map(u => u.id)]), [["a"], [1]]);
+  ctx.broken = [];
+  out = await ctx.perTestCoverage("mpl", { repo: "r", databaseId: 9 });
+  // The newer report's rust rows win; go comes from the older one.
+  assert.deepStrictEqual(plain(out.map(r => r.test)), ["a", "b"]);
+  ctx.broken = [1, 2];
+  await assert.rejects(ctx.perTestCoverage("mpl", { repo: "r", databaseId: 9 }), /GitHub 500/);
 });

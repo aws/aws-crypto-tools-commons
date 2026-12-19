@@ -293,10 +293,11 @@ function casesCell(cases, lang, where) {
     [unsupported, "not supported"], [k - bugRuns - unsupported, "skipped for another reason"]])}` + (bugs.length ? `\nKnown bugs: ${bugs.join(", ")}` : "");
   // A cell with known bugs says how many skipped its cases.
   const sub = bugs.length ? { sub: Checks.plural(bugs.length, "known bug") } : {};
-  if (!p && !f) return { state:"zero", text:"none ran", title };
-  if (f) return { state:"fail", text:`${Checks.fmt(f)} failed`, ...sub, title };
-  if (bugs.length) return { state:"warn", text:`${Checks.fmt(p)} passed`, ...sub, title };
-  return { state:"pass", text:`${Checks.fmt(p)} passed`, ...sub, title };
+  const facts = { passed: p, failed: f, bugSkips: bugRuns, bugs, unsupported, other: k - bugRuns - unsupported };
+  if (!p && !f) return { state:"zero", text:"none ran", title, facts };
+  if (f) return { state:"fail", text:`${Checks.fmt(f)} failed`, ...sub, title, facts };
+  if (bugs.length) return { state:"warn", text:`${Checks.fmt(p)} passed`, ...sub, title, facts };
+  return { state:"pass", text:`${Checks.fmt(p)} passed`, ...sub, title, facts };
 }
 
 // The fuzz cases one server took part in, as a grid cell.

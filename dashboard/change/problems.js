@@ -473,7 +473,8 @@ function unmeasuredWords(u, links) {
     findings: `${pr}: lines no test runs, branches and mutants are not measured: ${u.state === "ci" ? "CI is still running" : u.why}`,
     lines: `${u.lib} ${u.lang}: which lines each test runs is not measured: ${u.why}`,
     unbuilt: `${pr} isn't in the commons test server run: ${u.why}`,
-    read: `Couldn't read ${u.what} from GitHub (${cut(String(u.why).replace(/^GitHub answered/, "it answered"), 80)})${u.feeds === "views" ? "; the lines each test runs aren't shown" : ""}`,
+    // A rate limit that kept the last read says so in its own words: what was read when, and when it resets.
+    read: u.rate ? u.why : `Couldn't read ${u.what} from GitHub (${cut(String(u.why).replace(/^GitHub answered/, "it answered"), 80)})${u.feeds === "views" ? "; the lines each test runs aren't shown" : ""}`,
   }[u.kind] || `${u.kind}: ${state}`;
 }
 
@@ -576,6 +577,9 @@ function verdictOf(problems, links) {
   const drafts = problems.filter(p => KIND[p.kind].alone);
   const running = links.prs.filter(p => p.state === "open" && ((p.wait && !p.wait.done && !p.wait.never) || (p.ci && p.ci.running))).map(p => p.name);
   const sub = [running.length && `CI is still running on ${andList(running)}`, fix && unmeasured && `and ${plural(unmeasured, "thing")} not measured`].filter(Boolean).join(" · ");
+  // A rate limit that kept the last read: its counts are that read's, and the line says when it was.
+  const kept = links.unmeasured.find(u => u.kind === "read" && u.rate);
+  if (kept) return { ready: false, text: `Not ready: ${plural(fix, "thing")} to fix when last read`, sub: kept.why };
   if (unread) return { ready: false, text: `Not ready: ${fix ? `${fix} to fix, ` : ""}${unread} not read`, sub: [`couldn't read ${plural(unread, "thing")}, so this isn't the whole list`, running.length && `CI is still running on ${andList(running)}`].filter(Boolean).join(" · ") };
   if (fix) return { ready: false, text: `Not ready: ${plural(fix, "thing")} to fix`, sub };
   if (unmeasured) return { ready: false, text: `Not ready: ${plural(unmeasured, "thing")} not measured`, sub };

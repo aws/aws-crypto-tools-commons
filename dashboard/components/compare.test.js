@@ -167,7 +167,7 @@ const go = kms.implementations[0];
 
 test("a component's tests on a server are new when the parent ran none of them, else compared with the parent's", () => {
   const now = run(114, 1211, "bug-1");
-  assert.deepStrictEqual(Object.entries(Compare.testsChange(kms, go, now, run(0, 1211))).filter(([k]) => k !== "title"),
+  assert.deepStrictEqual(Object.entries(Compare.testsChange(kms, go, now, run(0, 1211))).filter(([k]) => k !== "title" && k !== "facts"),
     [["state", "warn"], ["text", "+114 passed"], ["sub", "+1 known bug"]]);
   const same = Compare.testsChange(kms, go, now, now);
   assert.deepStrictEqual([same.text, same.sub, same.same], ["114 passed", "same as main", true]);

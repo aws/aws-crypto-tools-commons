@@ -334,7 +334,7 @@ function build(inputs) {
   // feeds says what reads the data: "problems" (a problem kind, so every count is a floor), "views" (only view
   // 2), or "none" (an older copy that a newer one replaced, which is said in the tooltip of nothing).
   for (const e of inputs.readErrors || []) if (e.feeds !== "none")
-    note({ kind: "read", lib: e.lib || "", lang: (e.langs || []).join(", "), pr: e.pr || "", what: e.what, state: "err", why: e.why, raw: e.raw || e.why, url: e.url || "", feeds: e.feeds || "problems" });
+    note({ kind: "read", lib: e.lib || "", lang: (e.langs || []).join(", "), pr: e.pr || "", what: e.what, state: "err", why: e.why, raw: e.raw || e.why, url: e.url || "", feeds: e.feeds || "problems", rate: !!e.rate });
 
   // ---- rules, the code that cites them, and the components (spec files) they are in ----
   const rules = new Map(), components = new Map();
