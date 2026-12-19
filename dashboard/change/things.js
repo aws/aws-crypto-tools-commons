@@ -142,7 +142,9 @@ const commentOf = l => { const m = l.match(/^\s*\/\/\s?(.*)$/); return m && m[1]
 // statements between blank lines; one with no comment of its own says so, with its first line, so the gap shows.
 // A test that only calls its contract's method takes the contract's sides.
 function scenarioItems(t) {
-  const own = String(t.body || "").split("\n"), useContract = t.contractBody && own.filter(l => l.trim() && !isNote(l) && !/^\s*(@|public|\}|\{)/.test(l)).length <= 1;
+  // The statements inside the method's braces, past its annotations and comments.
+  const own = String(t.body || "").split("\n"), open0 = own.findIndex(l => /\{\s*$/.test(l));
+  const useContract = t.contractBody && own.slice(open0 + 1, -1).filter(l => l.trim() && commentOf(l) === undefined).length <= 1;
   const lines = useContract ? t.contractBody.split("\n") : own, at = useContract ? t.contractAt : { repo: t.repo, sha: t.sha, path: t.path, line: t.bodyLine || t.line };
   const open = k => code(at.repo, at.sha, at.path, at.line + k);
   const first = lines.findIndex(l => /\{\s*$/.test(l)), body = lines.map((l, k) => [l, k]).slice(first + 1, -1);
@@ -153,6 +155,9 @@ function scenarioItems(t) {
     const cur = blocks[blocks.length - 1];
     if (!cur.length && isNote(x[0]) && blocks.length > 1) { blocks.pop(); blocks[blocks.length - 1].push(x); } else cur.push(x);
   }
+  // A block that starts with an assertion checks the side above it.
+  for (let k = blocks.length - 1; k > 0; k--) { const first = blocks[k].find(([l]) => commentOf(l) === undefined);
+    if (first && /^\s*(assert|verify|expect)/.test(first[0]) && blocks[k - 1].some(([l]) => commentOf(l) === undefined)) blocks.splice(k - 1, 2, [...blocks[k - 1], ...blocks[k]]); }
   // A comment with a blank line under it still names the side that follows it.
   for (let k = blocks.length - 2; k >= 0; k--) if (!blocks[k].some(([l]) => commentOf(l) === undefined) && blocks[k].some(([l]) => commentOf(l)))
     blocks.splice(k, 2, [...blocks[k], ...blocks[k + 1]]);
@@ -481,7 +486,7 @@ const KINDS = [
     relations: [
       { id: "rules", name: "What it checks", open: true, fold: "all", items: (t, links, ps) => t.rules.length ? t.rules.map(id => ({ ...ruleItem(L.get(links, "rule", id), ps, links), sub: "" }))
         : [{ text: "It cites no rule", state: P.citesNoRule(t) ? "warn" : "info" }] },
-      { id: "scenarios", name: "What it does, in its comments", open: true, fold: "all", when: t => !!t.body, items: t => scenarioItems(t) },
+      { id: "scenarios", name: "What it does, in its comments", open: true, fold: "all", ordered: true, when: t => !!t.body, items: t => scenarioItems(t) },
       { id: "source", name: "Its code", open: true, items: t => t.path ? [
         { text: `${fileName(t.path)} line ${t.bodyLine || t.line}`, sub: t.methods > 1 ? `${t.methods} methods: ${P.cut(t.method, 120)}` : "", state: "info", code: t.body || "", lang: "java",
           open: code(t.repo, t.sha, t.path, t.bodyLine || t.line) },
@@ -675,7 +680,9 @@ function filesTree(links, problems) {
 // – when one is not measured, else ·.
 // A list with nothing to look at shows whole up to SHOW_ALL items; a longer one shows its first SHOW_FIRST.
 const SHOW_ALL = 8, SHOW_FIRST = 3;
+// With mode "ordered" every item shows in the order given, like a test's sides, which follow its code.
 function foldOf(items, mode = "look") {
+  if (mode === "ordered") return { shown: [...items], more: null };
   const rank = { bad: 0, warn: 1, ci: 2, ok: 3, info: 4, none: 5, old: 6 };
   // An item with head, like a line that says a fold's shared words once, stays first.
   const sorted = [...items].sort((a, b) => (b.head ? 1 : 0) - (a.head ? 1 : 0) || rank[a.state] - rank[b.state]);
@@ -706,7 +713,7 @@ function viewOf(links, problems, kind, id) {
     ? { ...l, text: P.shortOf(l.problems[0]) } : l).map(lineModel);
   const sections = k.relations.filter(r => !r.when || r.when(x, links)).map(r => {
     const items = (r.items(x, links, problems) || []).filter(Boolean);
-    return { id: r.id, name: typeof r.name === "function" ? r.name(x, links) : r.name, open: !!r.open, badge: lookCount(items), ...foldOf(items, r.fold) };
+    return { id: r.id, name: typeof r.name === "function" ? r.name(x, links) : r.name, open: !!r.open, badge: lookCount(items), ...foldOf(items, r.ordered ? "ordered" : r.fold) };
   }).filter(s => s.shown.length || s.more);
   const all = sections.flatMap(s => [...s.shown, ...(s.more ? s.more.items : [])]);
   const status = lines.length ? { state: "problems", words: `${plural(lines.length, "problem")}` }

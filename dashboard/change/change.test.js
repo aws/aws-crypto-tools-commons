@@ -1305,3 +1305,10 @@ test("statements before a test's first commented side set it up, and aren't a si
   assert.deepStrictEqual(T.scenarioItems({ body, bodyLine: 1, repo: "r", sha: "s", path: "T.java" }).map(i => [i.text, i.state]),
     [["set up", "info"], ["k encrypts: succeeds", "info"], ["this side has no comment", "warn"]]);
 });
+
+test("a block that starts with an assertion checks the side above it, and the sides keep the code's order", () => {
+  const body = ["  @KeyringTest", "  void t(Mpl mpl) {", "    // no data key: succeeds", "    k.a();", "", "    assertThat(x).noCalls();", "", "    k.b();", "  }"].join("\n");
+  const items = T.scenarioItems({ body, bodyLine: 1, repo: "r", sha: "s", path: "T.java" });
+  assert.deepStrictEqual(items.map(i => i.text), ["no data key: succeeds", "this side has no comment"]);
+  assert.deepStrictEqual(T.foldOf(items, "ordered").shown.map(i => i.text), ["no data key: succeeds", "this side has no comment"]);
+});
