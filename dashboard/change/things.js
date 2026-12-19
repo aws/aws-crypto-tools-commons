@@ -324,7 +324,7 @@ function lineTests(x, links) {
   const on = links.testsOnLine[L.lineId(x.repo, x.path, x.line)] || [];
   const lib = (links.libraries.find(l => l.repo === x.repo && C.ownsFile(C.implementationOf(l.lib, l.lang) || {}, x.path)) || {}).lib;
   const langs = lib ? links.libraries.filter(l => l.lib === lib && l.repo === x.repo).map(l => l.lang) : [];
-  const items = on.map(o => ({ ...testItem(L.get(links, "test", o.test), links), sub: `in ${o.lang}` }));
+  const items = on.map(o => ({ ...testItem(L.get(links, "test", o.test), links), sub: `runs it in ${o.lang} · ${resultOf(L.get(links, "test", o.test), o.lang, links).words}` }));
   // The tests that pass in a language and cite the rule whose annotation is nearest above the line: the rule's
   // view says they run it, so a line their coverage misses is a gap in the coverage, not in the tests.
   const reach = l => rulesAt(links, x.repo, x.path, x.line).flatMap(o => o.rule.tests).map(id => L.get(links, "test", id))
@@ -502,7 +502,7 @@ const KINDS = [
       { id: "open", name: "The code", items: (x, links) => [{ text: x.line ? `Open ${fileName(x.path)} at line ${x.line}` : `Open ${fileName(x.path)}`, state: "info",
         open: code(x.repo, shaOf(links, x.repo), x.path, x.line || 1) }] },
       { id: "change", name: "What the change does to it", items: (x, links) => links.files.filter(f => f.repo === x.repo && f.path === x.path).map(f => ({
-        text: `${L.short(f.pr)} ${f.status === "added" ? "adds this file" : `edits ${plural((f.lines || []).length, "line")}`}`, sub: x.line ? (L.changedAt(f, x.line) ? "including this line" : "not this line") : "",
+        text: `${L.short(f.pr)} ${f.status === "added" ? "adds this file" : `edits ${plural((f.lines || []).length, "line")}`}`, sub: x.line ? (L.changedAt(f, x.line) ? "including this line" : "") : "",
         state: "info", open: { url: `${prUrl(links, f.pr)}/files` } })) },
       { id: "lines", name: "Its lines that tests run or the change changes", open: true, fold: "all", when: x => isCode(x.path) && !x.line, items: (x, links) => fileLines(x, links) },
       { id: "tests", name: "Tests that run it", open: true, when: x => isCode(x.path) && !!x.line, items: (x, links) => lineTests(x, links) },
@@ -683,7 +683,7 @@ const lookCount = items => items.reduce((n, i) => n + (LOOK.has(i.state) ? 1 : 0
 // ---------- the views' models ----------
 // A problem line as both views draw it: its words, its severity, what a click opens, and its Ask Kiro id.
 const lineModel = x => ({ text: x.text, severity: x.severity, kind: x.kind, open: x.url && (x.thing.kind === "change" || x.thing.kind === "unmeasured") ? { url: x.url } : x.thing, ask: x.id,
-  tip: (x.langs || []).length ? `Languages: ${x.langs.join(", ")}` : "" });
+  tip: (x.langs || []).length ? `Languages: ${x.langs.join(", ")}` : "", pr: x.pr || ((x.problems || [])[0] || {}).pr || "" });
 
 // View 2, one thing: {kind, name, title, quote, ask, status, problems, sections}, or null when the links have no
 // such thing. status is "problems", "fine" (every item below is known and fine) or "unknown", with its words.
