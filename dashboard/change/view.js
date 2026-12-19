@@ -14,7 +14,8 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 // `code` in a line's words shows as code.
 const words = s => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>");
 const askButton = id => `<button class="ask" data-ask="${esc(id)}" title="Ask Kiro">✦ Ask Kiro</button>`;
-const MARK = { bad: "✗", warn: "⚠", ci: "…", ok: "✓", info: "·", none: "–", old: "·" };
+// A fact (info) or an old gap has no mark: its grey text says it is nothing to fix.
+const MARK = { bad: "✗", warn: "⚠", ci: "…", ok: "✓", info: "", none: "–", old: "" };
 
 // What a click on a line or an item opens, as attributes.
 function openAttrs(open) {
@@ -27,14 +28,14 @@ function openAttrs(open) {
 // One item, and the items nested under it.
 function itemHtml(i) {
   const tag = i.open ? "a" : "span";
-  const own = `<span class="mk">${MARK[i.state] || "·"}</span><${tag}${openAttrs(i.open)}>${words(i.text)}</${tag}>${i.sub ? ` <small>${words(i.sub)}</small>` : ""}`
+  const own = `<span class="mk">${MARK[i.state] ?? ""}</span><${tag}${openAttrs(i.open)}>${words(i.text)}</${tag}>${i.sub ? ` <small>${words(i.sub)}</small>` : ""}`
     + (i.open && i.open.kind ? askButton(`${i.open.kind}|${i.open.id}`) : "");
   if (!i.children || !i.children.length) return `<li class="it ${esc(i.state)}">${own}</li>`;
-  return `<li class="it ${esc(i.state)} tree"><details${i.folder ? "" : " open"}><summary>${own}</summary><ul class="its">${i.children.map(itemHtml).join("")}</ul></details></li>`;
+  return `<li class="it ${esc(i.state)} tree"><details${i.folder && !i.expand ? "" : " open"}><summary>${own}</summary><ul class="its">${i.children.map(itemHtml).join("")}</ul></details></li>`;
 }
 // A fold's items: what shows, then the rest under one line whose mark says what it holds.
 const foldHtml = f => `<ul class="its">${f.shown.map(itemHtml).join("")}</ul>`
-  + (f.more ? `<details class="more"><summary>${esc(f.more.mark)} ${esc(f.more.label)}</summary><ul class="its">${f.more.items.map(itemHtml).join("")}</ul></details>` : "");
+  + (f.more ? `<details class="more"><summary>${f.more.mark ? `${esc(f.more.mark)} ` : ""}${esc(f.more.label)}</summary><ul class="its">${f.more.items.map(itemHtml).join("")}</ul></details>` : "");
 // One problem line: its words, what it opens, and Ask Kiro.
 const lineHtml = x => `<li class="pb ${esc(x.severity)}"><a${openAttrs(x.open)}${x.tip ? ` title="${esc(x.tip)}"` : ""}>${words(x.text)}</a>${askButton(x.ask)}</li>`;
 
@@ -48,7 +49,7 @@ function changeHtml(m, { grid = "", merge = false, source = "" } = {}) {
   for (const g of m.groups) h += `<div class="pgroup ${g.counts ? "" : "dim"}"><h3>${esc(g.name)} <small>${g.lines.length}${g.counts ? "" : " · not counted"}</small></h3><ul class="pbs">${g.lines.map(lineHtml).join("")}</ul></div>`;
   if (m.old.length) h += `<div class="pgroup old"><h3>Old gaps in its components <small>not counted</small></h3><ul class="pbs">${m.old.map(lineHtml).join("")}</ul></div>`;
   for (const f of m.folds) h += `<details class="cfold" data-fold="${esc(f.id)}"><summary>${esc(f.label)}${f.badge ? ` <small class="bad">${f.badge} to look at</small>` : ""}</summary>${foldHtml(f)}`
-    + (f.id === "prs" ? `<div class="prbtns">${merge ? `<button class="btn" data-change-act="merge">Squash and merge all</button> ` : ""}<button class="btn" data-ask="change|${esc(source)}">✦ Ask Kiro to review all</button></div>` : "")
+    + (f.actions ? `<div class="prbtns">${merge ? `<button class="btn" data-change-act="merge">Squash and merge all</button> ` : ""}<button class="btn" data-ask="change|${esc(source)}">✦ Ask Kiro to review all</button></div>` : "")
     + `</details>`;
   if (grid) h += `<details class="cfold" data-fold="grid"><summary>Checks, by language</summary>${grid}</details>`;
   return h + `</section>`;
@@ -58,7 +59,7 @@ function changeHtml(m, { grid = "", merge = false, source = "" } = {}) {
 // v is things.js viewOf's model. back says whether to draw a Back link.
 function thingHtml(v, { back = false } = {}) {
   if (!v) return `<div class="thing"><p class="dim">This isn't part of the change.</p></div>`;
-  let h = `<div class="thing">${back ? `<a class="back" data-back="">← Back</a>` : ""}<div class="tkind">${esc(v.name)}</div><h2>${words(v.title)}</h2>`
+  let h = `<div class="thing">${back ? `<a class="back" data-back="">← Back</a>` : ""}${v.name ? `<div class="tkind">${esc(v.name)}</div>` : ""}<h2>${words(v.title)}</h2>`
     + (v.quote ? `<blockquote class="spec">${words(v.quote)}</blockquote>` : "") + askButton(v.ask);
   if (v.problems.length) h += `<div class="pgroup"><h3>Problems <small>${v.problems.length}</small></h3><ul class="pbs">${v.problems.map(lineHtml).join("")}</ul></div>`;
   else if (v.status.words) h += `<p class="status ${esc(v.status.state)}">${v.status.state === "fine" ? "✓ " : "– "}${esc(v.status.words)}</p>`;

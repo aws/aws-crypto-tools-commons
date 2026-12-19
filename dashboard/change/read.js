@@ -307,10 +307,15 @@ async function read(text, progress = () => {}, { components = [], Compare = null
         const covered = await Promise.all(runs.map(async r => {
           const who = r.repo === C.COMMONS_REPO ? "the commons test server run" : L.prName(raw.find(p => p.repo === r.repo) || { repo: r.repo, n: "" });
           const rows = await coverageOf(product, r).catch(e => (failed(`${who}'s per-test coverage`, { lib, feeds: "views", url: r.url || "", langs: langsOf(r.repo, lib) })(e), null));
-          if (rows) for (const u of rows.unread) errors.push({ what: `an older report of ${who}`, why: plainError({ message: u.why }), raw: u.why, feeds: "none", lib, url: r.url || "" });
-          return { rows: rows || [], failed: !rows, langs: langsOf(r.repo, lib) };
+          if (!rows) return { rows: [], unread: langsOf(r.repo, lib) };
+          // A report that GitHub won't give can hold a language the reports it gave don't, like a run's first
+          // attempt that wrote rust's per-test coverage when the second didn't. Such a language is unread, not empty.
+          const missing = rows.unread.length ? langsOf(r.repo, lib).filter(l => !rows.some(x => x.lang === l)) : [];
+          if (missing.length) failed(`${who}'s ${missing.length < langsOf(r.repo, lib).length ? `${missing.join(" and ")} ` : ""}per-test coverage`, { lib, feeds: "views", url: r.url || "", langs: missing })(new Error(rows.unread[0].why));
+          else for (const u of rows.unread) errors.push({ what: `an older report of ${who}`, why: plainError({ message: u.why }), raw: u.why, feeds: "none", lib, url: r.url || "" });
+          return { rows, unread: missing };
         }));
-        inputs.coverage[lib] = { rows: covered.flatMap(c => c.rows), unread: [...new Set(covered.filter(c => c.failed).flatMap(c => c.langs))] };
+        inputs.coverage[lib] = { rows: covered.flatMap(c => c.rows), unread: [...new Set(covered.flatMap(c => c.unread))] };
       }
       inputs.runs[lib] = run;
     }

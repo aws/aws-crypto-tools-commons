@@ -54,7 +54,7 @@ async function open(runs, query, change = null) {
     Checks.summaries.tests.readCitations = async () => ({ classes: RUNS.classes || {} });`;
   const code = read("loader.js") + "\n" + read("../checks.js") + "\nconst Checks = window.Checks;\n" + read("../summaries/tests.js") + "\n"
     + read("../summaries/duvet.js") + "\n" + read("../summaries/fuzz.js") + "\n"
-    + ["links", "read", "problems", "things", "ask", "view", "panel"].map(f => read(`../change/${f}.js`)).join("\n")
+    + ["links", "read", "kinds", "problems", "things", "ask", "view", "panel"].map(f => read(`../change/${f}.js`)).join("\n")
     // change.test.js tests read.js on a stand-in GitHub; here it answers change, or never.
     + `\nwindow.ChangeRead = { ...window.ChangeRead, read: async () => (${change ? JSON.stringify(change) : "new Promise(() => {})"}) };`
     + "\nconst { ChangePanel } = window;\n" + load + "\n" + inline;

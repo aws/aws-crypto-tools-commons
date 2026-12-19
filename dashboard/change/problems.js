@@ -1,6 +1,7 @@
 // dashboard/change/problems.js: what is wrong with one change, from links.js's links.
 // A problem is something the change causes or reveals, of one of the kinds in KINDS.
-// The same kinds apply to every change, and a new kind of check adds one entry to KINDS.
+// The same kinds apply to every change. KINDS go into kinds.js's registry, which things.js reads too; a new kind
+// of check is one entry there, with a find(links) that answers its problems.
 // Each kind says, as data, its group, its words, and how its problems merge into one line of the view.
 //
 // A problem is {id, kind, thing, fields, langs, lib, codebase, pr, file, line, end, url, facts, group}.
@@ -15,6 +16,7 @@
 "use strict";
 const node = typeof module !== "undefined";
 const L = node ? require("./links.js") : window.ChangeLinks;
+const K = node ? require("./kinds.js") : window.ChangeKinds;
 
 // ---------- words ----------
 // A rule's text without its markdown: links, a list item's dash, and _emphasis_ or *emphasis*.
@@ -148,7 +150,7 @@ const KINDS = [
   { id: "component-unread", group: "new", severity: "bad", ask: "duvet-annotation-patterns",
     steps: "Find the code in these files that does a rule of the change's components, and give it the rule's duvet annotation. A file that no rule is about needs none.",
     text: f => `${f.pr}: no ${f.where} annotation cites a rule of ${f.titles.length === 1 ? f.titles[0] : plural(f.titles.length, "component")}; the files it edits with none: ${andList(f.files.length > 3 ? [...f.files.slice(0, 3), `${f.files.length - 3} more`] : f.files)}` },
-  { id: "component-unread-old", group: "old", severity: "info", steps: "Nothing to fix in this change.", text: f => `${f.title}: no ${f.where} annotation cites any of its rules`, old: f => `no ${f.where} annotation cites any of its rules` },
+  { id: "component-unread-old", group: "old", severity: "info", steps: "Nothing to fix in this change.", whole: true, text: f => `${f.title}: no ${f.where} annotation cites any of its rules`, old: f => `no ${f.where} annotation cites any of its rules` },
   { id: "untested", group: "new", severity: "bad", ask: "test-server-tests", steps: "Write a test that runs these lines and checks what they do.",
     text: f => f.condition ? `No test makes \`${f.condition}\` ${f.outcome} (${f.file} line ${f.line})` : f.what ? `${noStop(f.what)} (${f.file} line ${f.line})` : `No test runs ${f.file} ${f.lines}` },
   { id: "mutant", group: "new", severity: "bad", ask: "test-server-mutation-reasons", steps: "Write a test that fails on this mutant, or give the mutant a reason in the component's mutation reasons file.",
@@ -173,8 +175,9 @@ const KINDS = [
   { id: "checked", group: "checked", severity: "ok", steps: "Nothing to fix.", text: f => `${f.pr}'s own CI: ${andList(f.parts)}` },
   { id: "unmeasured", group: "unmeasured", severity: "warn", steps: "Find why CI wrote no data for this, and make it write it.", text: f => f.words },
 ];
-const KIND = Object.fromEntries(KINDS.map(k => [k.id, k]));
-const RANK = Object.fromEntries(KINDS.map((k, i) => [k.id, i]));
+K.add({ problems: KINDS });
+const KIND = K.problem;
+const rankOf = id => K.problems.indexOf(K.problem[id]);
 const shortOf = p => (KIND[p.kind].short || KIND[p.kind].text)(p.fields);
 
 // ---------- finding them ----------
@@ -398,11 +401,14 @@ function problemsOf(links) {
   for (const u of links.unmeasured) add({ kind: "unmeasured", thing: { kind: "unmeasured", id: u.id }, where: u.id, lib: u.lib, pr: u.pr || null, url: u.url,
     langs: u.lang ? u.lang.split(", ") : [], fields: { words: unmeasuredWords(u, links), read: u.kind === "read", feeds: u.feeds || "", raw: u.raw || "" } });
 
+  // The problems of the kinds added to the registry after these.
+  for (const k of K.problems) if (k.find) for (const p of k.find(links) || []) add({ ...p, kind: k.id });
+
   // A draft shows only when nothing else that counts or blocks is left: a grey line doesn't hide it.
   for (const p of out) p.group = groupOf(p, links);
   const weighs = p => !KIND[p.kind].alone && GROUPS.some(g => g.id === p.group && (g.counts || g.blocks));
   const kept = out.some(weighs) ? out.filter(p => !KIND[p.kind].alone) : out;
-  return kept.sort((a, b) => RANK[a.kind] - RANK[b.kind] || a.text.localeCompare(b.text));
+  return kept.sort((a, b) => rankOf(a.kind) - rankOf(b.kind) || a.text.localeCompare(b.text));
 }
 // Whether a language's code has a component: its annotations cite one of the component's rules, the change edits
 // its code, or a test of the component runs in it. A language with none of these, like a native library that
@@ -429,8 +435,10 @@ function bugSkips(links, b, lang, added = false) {
 }
 // What a known bug skips, in words: "all 4 runs of CmcModelTest, and 6 of 375 runs of CmcTransitionTest".
 // Two tests or fewer are named; more are counted.
-const shortTest = t => t.methods > 1 ? t.cls : cut(testName(t), 70);
+const shortName = t => t.methods > 1 ? t.cls : cut(testName(t), 70);
 function skipsWords(skips, noun = "test") {
+  // Two tests of one class are named by their methods, so the words never say one class twice.
+  const shortTest = t => skips.filter(x => x.test.cls === t.cls).length > 1 ? cut(testName(t), 70) : shortName(t);
   const runsOf = x => x.k === x.n ? (x.n === 1 ? `the one run of ${shortTest(x.test)}` : `all ${x.n} runs of ${shortTest(x.test)}`) : `${x.k} of ${x.n} runs of ${shortTest(x.test)}`;
   if (skips.length <= 2) return andList(skips.map(runsOf));
   const whole = skips.filter(x => x.k === x.n), part = skips.filter(x => x.k !== x.n);
@@ -465,7 +473,7 @@ function unmeasuredWords(u, links) {
     findings: `${pr}: lines no test runs, branches and mutants are not measured: ${u.state === "ci" ? "CI is still running" : u.why}`,
     lines: `${u.lib} ${u.lang}: which lines each test runs is not measured: ${u.why}`,
     unbuilt: `${pr} isn't in the commons test server run: ${u.why}`,
-    read: `Couldn't read ${u.what} from GitHub (${cut(u.why, 80)})${u.feeds === "views" ? "; the lines each test runs aren't shown" : ""}`,
+    read: `Couldn't read ${u.what} from GitHub (${cut(String(u.why).replace(/^GitHub answered/, "it answered"), 80)})${u.feeds === "views" ? "; the lines each test runs aren't shown" : ""}`,
   }[u.kind] || `${u.kind}: ${state}`;
 }
 
@@ -544,9 +552,14 @@ function oldGapsOf(links, problems = []) {
     const count = (cb, words, n) => { if (!n) return; const m = byCodebase.get(cb.key) || byCodebase.set(cb.key, new Map()).get(cb.key); m.set(words, (m.get(words) || 0) + n); };
     for (const cb of links.codebases.filter(cb => cb.state === "done" && c.readers.includes(cb.key) && hasComponent(links, cb, c.id)))
       count(cb, KIND["rule-no-cite"].old({ where: L.codebaseName(cb) }), old.filter(r => r.inReport.includes(cb.key) && !r.code[cb.key] && !r.exceptions[cb.key]).length);
-    for (const p of mine) { const cb = L.get(links, "codebase", p.codebase); if (cb) count(cb, KIND[p.kind].old({ where: L.codebaseName(cb) }), 1); }
+    // A kind whose old words are about the whole component, like "no rust annotation cites any of its rules", has no count.
+    const whole = [];
+    for (const p of mine) { const cb = L.get(links, "codebase", p.codebase); if (!cb) continue;
+      const words = KIND[p.kind].old({ where: L.codebaseName(cb) });
+      if (KIND[p.kind].whole) { if (!whole.includes(words)) whole.push(words); } else count(cb, words, 1); }
     const parts = [noTest && `${plural(noTest, "old rule")} no test cites`];
     for (const m of byCodebase.values()) for (const [words, n] of m) parts.push(`${plural(n, "rule")} ${words}`);
+    parts.push(...whole);
     if (parts.filter(Boolean).length) out.push({ id: `old|${c.id}`, text: `${c.title}: ${parts.filter(Boolean).join(", ")}`, thing: { kind: "component", id: c.id }, component: c.id, old: true });
   }
   return out;
@@ -571,7 +584,7 @@ function verdictOf(problems, links) {
   return { ready: true, text: "Ready to merge", sub: "" };
 }
 
-const api = { ranHere, hasComponent, editsComponent, bugSkips, skipsWords, declaredFor, runWords, unmeasuredWords, byContract, citesNoRule, KINDS, KIND, GROUPS, problemsOf, groupOf, groupsOf, linesOf, oldGapsOf, verdictOf, shortOf, mergeAdjacent, testName, resultWords, quoteOf, cut, plural, andList, STATE_WORDS };
+const api = { ranHere, hasComponent, editsComponent, bugSkips, skipsWords, declaredFor, runWords, unmeasuredWords, byContract, citesNoRule, KINDS: K.problems, KIND, GROUPS, problemsOf, groupOf, groupsOf, linesOf, oldGapsOf, verdictOf, shortOf, mergeAdjacent, testName, resultWords, quoteOf, cut, plural, andList, STATE_WORDS };
 if (node) module.exports = api;
 else window.ChangeProblems = api;
 })();
