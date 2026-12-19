@@ -136,7 +136,8 @@ const rangesOf = ls => { const xs = [...new Set(ls)].sort((a, b) => a - b), out 
   for (const n of xs) { const last = out[out.length - 1]; if (last && last[1] === n - 1) last[1] = n; else out.push([n, n]); }
   return out.map(([a, b]) => a === b ? `${a}` : `${a}–${b}`).join(", "); };
 const isNote = l => /^\s*\/\/[=#]/.test(l);
-const commentOf = l => (l.match(/^\s*\/\/\s?(.*)$/) || [])[1];
+// A plain comment's words; an empty "//", which joins duvet annotations, is none.
+const commentOf = l => { const m = l.match(/^\s*\/\/\s?(.*)$/); return m && m[1].trim() ? m[1] : m ? "" : undefined; };
 // Each side of a test, as its own comment says it, like "child keyring's OnEncrypt fails: fails". A side is a run of
 // statements between blank lines; one with no comment of its own says so, with its first line, so the gap shows.
 // A test that only calls its contract's method takes the contract's sides.
@@ -146,16 +147,38 @@ function scenarioItems(t) {
   const open = k => code(at.repo, at.sha, at.path, at.line + k);
   const first = lines.findIndex(l => /\{\s*$/.test(l)), body = lines.map((l, k) => [l, k]).slice(first + 1, -1);
   const blocks = [[]];
-  for (const x of body) { if (!x[0].trim()) { if (blocks[blocks.length - 1].length) blocks.push([]); } else blocks[blocks.length - 1].push(x); }
+  // A block that starts with a duvet annotation checks the side above it, so it is part of that side.
+  for (const x of body) {
+    if (!x[0].trim()) { if (blocks[blocks.length - 1].length) blocks.push([]); continue; }
+    const cur = blocks[blocks.length - 1];
+    if (!cur.length && isNote(x[0]) && blocks.length > 1) { blocks.pop(); blocks[blocks.length - 1].push(x); } else cur.push(x);
+  }
   const out = [];
   for (const b of blocks.filter(b => b.some(([l]) => !isNote(l) && commentOf(l) === undefined))) {
-    const notes = b.filter(([l]) => !isNote(l) && commentOf(l) !== undefined);
+    const notes = b.filter(([l]) => !isNote(l) && commentOf(l));
     const stmt = b.find(([l]) => commentOf(l) === undefined);
     if (notes.length) out.push({ text: notes.map(([l]) => commentOf(l).trim()).join(" "), state: "info", open: open(notes[0][1]) });
     else out.push({ text: "this side has no comment", sub: stmt[0].trim(), state: "warn", open: open(stmt[1]) });
   }
   if (useContract) out.unshift({ text: `From ${t.contract}'s ${t.method}`, state: "info", head: true, open: open(0) });
   return out.length ? out : [{ text: "Its body has no statement", state: "none" }];
+}
+// The mutants a test caught, from the mutation results' killed_by: a JUnit id like
+// "[class:a.b.AwsKmsKeyringTest]/[test-template:kmsKeyIdMustBeValid(...)]" names its class and method.
+function killsOf(t, links) {
+  const out = [];
+  for (const { comp, data } of links.mutation || []) for (const [key, r] of Object.entries((data || {}).mutation || {})) {
+    if (!r || r.status !== "done") continue;
+    const lang = key.split("|")[1], impl = (comp.implementations || []).find(i => `${i.lib}|${i.lang}` === key);
+    for (const p of r.parts || []) for (const m of (p.results || {}).mutants || []) {
+      if (m.status !== "killed") continue;
+      const mine = [].concat(m.killed_by || []).some(k => { const j = String(k).match(/\[class:(?:[\w$]+\.)*([\w$]+)\]\/\[[\w-]+:([\w$]+)/); return j && j[1] === t.cls && t.method.split(", ").includes(j[2]); });
+      if (!mine) continue;
+      const repo = impl ? (C.implementationOf(impl.lib, impl.lang) || {}).repo : "", sha = (p.results.summary || {}).commit || ((p.art || {}).workflow_run || {}).head_sha || "";
+      out.push({ text: `${lang}: \`${m.description || m.kind || "a change"}\` at ${fileName(m.file)}:${m.line}`, state: "ok", open: repo ? code(repo, sha, m.file, m.line) : undefined });
+    }
+  }
+  return out;
 }
 // A cell of the inputs grid: what one input did in one language.
 function cellOf(r, links) {
@@ -446,9 +469,9 @@ const KINDS = [
     title: t => P.testName(t),
     componentsOf: (t, links) => t.rules.map(id => (L.get(links, "rule", id) || {}).component).filter(Boolean),
     relations: [
-      { id: "rules", name: "What it checks", open: true, items: (t, links, ps) => t.rules.length ? t.rules.map(id => ({ ...ruleItem(L.get(links, "rule", id), ps, links), sub: "" }))
+      { id: "rules", name: "What it checks", open: true, fold: "all", items: (t, links, ps) => t.rules.length ? t.rules.map(id => ({ ...ruleItem(L.get(links, "rule", id), ps, links), sub: "" }))
         : [{ text: "It cites no rule", state: P.citesNoRule(t) ? "warn" : "info" }] },
-      { id: "scenarios", name: "What it does, in its comments", open: true, when: t => !!t.body, items: t => scenarioItems(t) },
+      { id: "scenarios", name: "What it does, in its comments", open: true, fold: "all", when: t => !!t.body, items: t => scenarioItems(t) },
       { id: "source", name: "Its code", open: true, items: t => t.path ? [
         { text: `${fileName(t.path)} line ${t.bodyLine || t.line}`, sub: t.methods > 1 ? `${t.methods} methods: ${P.cut(t.method, 120)}` : "", state: "info", code: t.body || "", lang: "java",
           open: code(t.repo, t.sha, t.path, t.bodyLine || t.line) },
@@ -457,8 +480,8 @@ const KINDS = [
         ...(t.contract && !t.contractAt ? [{ text: `It is ${t.contract}'s shared test, run for ${t.cls}`, state: "info", open: code(t.repo, t.sha, t.path, t.line) }] : [])]
         : [{ text: "Its source wasn't found in commons", state: "none" }] },
       { id: "inputs", name: "What it runs over", open: true, when: t => (t.inputs || []).length > 0, items: (t, links) => inputItems(t, links) },
-      { id: "results", name: "Result in each language", open: true, items: (t, links) => resultItems(t, links) },
-      { id: "lines", name: "What it runs in each language", open: true, when: t => t.kind !== "local" && !t.unitTest, items: (t, links) => [...reachItems(t, links), ...(links.runs[t.lib] || { langs: [] }).langs.filter(l => l !== "(none)").map(l => {
+      { id: "results", name: "Result in each language", open: true, fold: "all", items: (t, links) => resultItems(t, links) },
+      { id: "lines", name: "What it runs in each language", open: true, fold: "all", when: t => t.kind !== "local" && !t.unitTest, items: (t, links) => [...reachItems(t, links), ...(links.runs[t.lib] || { langs: [] }).langs.filter(l => l !== "(none)").map(l => {
         const at = (t.lines || {})[l];
         if (!at) return { text: `${l}: not measured`, state: "none", sub: notMeasured(links, t.lib, l)
           || (P.ranHere(t.results[l]) ? "per-test coverage holds no line for this test" : `it didn't run in ${l}`) };
@@ -468,6 +491,8 @@ const KINDS = [
         return { text: `${l}: ${plural(files.reduce((n, [, ls]) => n + ls.length, 0), "library line")} in ${plural(files.length, "file")}`, state: "info",
           children: files.map(([p, ls]) => ({ text: `${fileName(p)}: ${P.cut(rangesOf(ls), 80)}`, sub: [p, edits(p) && "the change edits it"].filter(Boolean).join(" · "), state: "info", open: code(at.repo, at.sha, p, Math.min(...ls)) })) };
       })] },
+      // Only when the mutation results name the test that caught each mutant.
+      { id: "kills", name: "What it catches", open: true, fold: "all", when: (t, links) => killsOf(t, links).length > 0, items: (t, links) => killsOf(t, links) },
     ] },
   { id: "code", name: "Code",
     find: (links, id) => ({ id, ...codeAt(id) }),
