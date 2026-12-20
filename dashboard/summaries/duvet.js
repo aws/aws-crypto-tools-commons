@@ -49,6 +49,20 @@ function parseReport(html, folders) {
   }
   return specs;
 }
+// The specs whose annotations a report holds but whose text it doesn't, so its annotations match no rule:
+// {spec: how many annotations cite it}.
+function textlessOf(html, folders) {
+  const m = html.match(/<script type="application\/json" id=result>([\s\S]*?)<\/script>/);
+  if (!m) return {};
+  const j = JSON.parse(m[1]), out = {};
+  const read = new Set(Object.entries(j.specifications).filter(([, sp]) => sp.requirements.length).map(([path]) => path.replace(SPEC_PREFIX, "")));
+  for (const a of j.annotations) {
+    if ((a.type || "CITATION") === "SPEC" || !a.target_path) continue;
+    const k = a.target_path.replace(SPEC_PREFIX, "");
+    if (folders.includes(k.split("/")[0]) && !read.has(k)) out[k] = (out[k] || 0) + 1;
+  }
+  return out;
+}
 
 // What one requirement still needs: done (code and a test, or an implication), exception, part (code or a
 // test only), todo or missing. na when the report does not have it.
@@ -176,13 +190,14 @@ function columnsOf(lib) {
 }
 
 async function readDuvet(col, art) {
-  const specs = await cachedArtifact(col.repo, art, () => {}, async (zip, entries) => {
+  const { specs, textless } = await cachedArtifact(col.repo, art, () => {}, async (zip, entries) => {
     const e = entries.find(x => x.name.endsWith(".html"));
     if (!e) throw new Error("the artifact has no HTML report");
-    return parseReport(await zipText(zip, e), col.folders);
-  }, `duvet3:${col.folders.join(",")}`);
+    const html = await zipText(zip, e);
+    return { specs: parseReport(html, col.folders), textless: textlessOf(html, col.folders) };
+  }, `duvet4:${col.folders.join(",")}`);
   const run = art.workflow_run;
-  return { specs, branch: run.head_branch, ref: run.head_sha, created: art.created_at,
+  return { specs, textless, branch: run.head_branch, ref: run.head_sha, created: art.created_at,
     run: `https://github.com/${col.repo}/actions/runs/${run.id}` };
 }
 const readJson = (repo, art) => cachedArtifact(repo, art, () => {}, async (zip, entries) => {
@@ -291,7 +306,7 @@ const DAFNY_NOTE = "From the Dafny code's duvet report. It doesn't cover this la
 const fromDafny = (c, col) => !col.key.endsWith("|dafny") || !["pass", "part", "zero", "fail"].includes(c.state) ? c
   : { ...c, sub: "from Dafny", title: `${c.title ? c.title + "\n" : ""}${DAFNY_NOTE}` };
 
-const summary = { load, cells, parseReport, state, isDone, lint, count, duvetCell, reachCell, columnsOf, wholeRun, REACH_BAD, reachOf, reachCounts, blindWhy };
+const summary = { load, cells, parseReport, textlessOf, state, isDone, lint, count, duvetCell, reachCell, columnsOf, wholeRun, REACH_BAD, reachOf, reachCounts, blindWhy };
 if (typeof module !== "undefined") module.exports = summary;
 else Checks.summaries.duvet = summary;
 })();

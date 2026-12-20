@@ -147,6 +147,10 @@ const reportArtifact = async (repo, runId, product) => (await reportArtifacts(re
 //   a run: https://github.com/<owner>/<repo>/actions/runs/<id>, or <id> (commons)
 //     -> that run if it is this product's; otherwise this product's run on the same commit
 //   a commit SHA or a branch name (commons)
+// How a finished run that wrote no reports ended, in words, by its conclusion.
+const ENDED = { startup_failure: "failed to start (startup_failure)", failure: "failed before it wrote its reports", cancelled: "was cancelled",
+  timed_out: "timed out", action_required: "is waiting for a maintainer to approve it", skipped: "was skipped" };
+
 // Each product's TestServer is its own workflow run, so one PR or commit gives
 // every product its own run.
 async function resolveRun(product, text) {
@@ -166,13 +170,25 @@ async function resolveRun(product, text) {
   } else {
     branch = text;
   }
+  // The finished test server runs that wrote no reports, newest first, so the error can say how the newest ended.
+  const empty = [];
   const newest = async query => {
     const runs = (await ghJson(`repos/${repo}/actions/runs?${query}&status=completed&per_page=50`)).workflow_runs;
-    for (const run of runs) if (await reportArtifact(repo, run.id, product)) return runInfo(repo, run);
+    for (const run of runs) {
+      if (await reportArtifact(repo, run.id, product)) return runInfo(repo, run);
+      if (/test ?server/i.test(run.name || "")) empty.push(run);
+    }
     return null;
   };
   const found = (sha && await newest("head_sha=" + sha)) || (branch && await newest("branch=" + encodeURIComponent(branch)));
-  if (!found) throw new Error(`no finished run with ${product}-test-server-reports for "${text}" in ${repo}`);
+  if (!found) {
+    const last = empty[0];
+    const e = new Error(last ? `the test server run for "${text}" in ${repo} ${ENDED[last.conclusion] || `ended as ${last.conclusion}`}, so it wrote no ${product}-test-server-reports`
+      : `no finished run with ${product}-test-server-reports for "${text}" in ${repo}`);
+    // none says that no run wrote reports, which is not a read that failed; ended says how the newest test server run ended.
+    Object.assign(e, { none: true, ended: last ? { conclusion: last.conclusion, words: ENDED[last.conclusion] || `ended as ${last.conclusion}`, url: last.html_url } : null });
+    throw e;
+  }
   // When the shown run is from an older commit on the branch, say why in plain words: CI is still running
   // on the latest commit, or it has no test server run.
   if (sha && found.headSha !== sha) {

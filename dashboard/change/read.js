@@ -108,8 +108,9 @@ const FAILED = new Set(L.CHECK_FAILED);
 const CANCELLED = new Set(L.CHECK_CANCELLED);
 const BLOCKING = new Set([...FAILED, ...CANCELLED]);
 
-// A PR's pr-findings artifact on its head: {findings, checked}, where checked names the project folders whose
-// results each check read, like {lines: ["mpl"], mutation: ["mpl"]}. null when its CI uploaded none.
+// A PR's pr-findings artifact on its head: {findings, checked, measured}, where checked names the project folders whose
+// results each check read, like {lines: ["mpl"], mutation: ["mpl"]}, and measured counts what they hold of the PR's
+// added code lines, {lines, branches, mutants}, or is null when the artifact is older than that. null when its CI uploaded none.
 async function findingsOf(p) {
   const arts = await C.artifactsOnCommit(p.repo, p.pr.head.sha);
   const art = arts.find(a => a.name === "pr-findings");
@@ -117,8 +118,8 @@ async function findingsOf(p) {
   return cachedArtifact(p.repo, art, () => {}, async (zip, entries) => {
     const e = entries.find(x => x.name.endsWith("findings.json"));
     const j = e ? JSON.parse(await zipText(zip, e)) : {};
-    return { findings: j.findings || [], checked: j.checked || {} };
-  }, "findings2");
+    return { findings: j.findings || [], checked: j.checked || {}, measured: j.measured || null };
+  }, "findings3");
 }
 
 // The libraries the change is about: the ones whose code its language PRs change or test, and the ones
@@ -267,7 +268,7 @@ async function readOnce(text, progress = () => {}, { components = [], Compare = 
         failed: checks.filter(c => FAILED.has(c.conclusion)).map(c => ({ name: c.name, url: c.url, required: c.required })),
         cancelled: checks.filter(c => CANCELLED.has(c.conclusion)).length, running: req.running, total: checks.length,
         required: checks.filter(c => c.required).map(c => ({ name: c.name, url: c.url, conclusion: c.conclusion })) },
-      wait: await waitOf(p), findings: findings ? findings.findings : null, checked: findings ? findings.checked : null,
+      wait: await waitOf(p), findings: findings ? findings.findings : null, checked: findings ? findings.checked : null, measured: findings ? findings.measured : null,
       baseSha: p.pr.base.sha || "" };
   }));
   const files = L.filesOf(prs);
@@ -285,7 +286,7 @@ async function readOnce(text, progress = () => {}, { components = [], Compare = 
       const c = inPr ? col : onMain.columns.find(x => x.key === col.key) || col;
       // The MPL's and the ESDK's rust reports are both "rust", so a codebase's key names its library.
       inputs.codebases.push({ key: `${lib}|${c.key}`, label: c.label, lib, langs: c.langs, repo: c.repo, dir: c.dir, from: inPr ? "pr" : "main",
-        state: stateOf(c.state, wait.get && wait.get(c.repo)), why: c.why || "", ref: c.ref || "", specs: c.specs || null,
+        state: stateOf(c.state, wait.get && wait.get(c.repo)), why: c.why || "", ref: c.ref || "", specs: c.specs || null, textless: c.textless || {},
         base: c.base ? { specs: c.base.specs } : null, reach: c.reach || null });
     }
     if (tests) {
@@ -320,9 +321,11 @@ async function readOnce(text, progress = () => {}, { components = [], Compare = 
         // A language's own CI runs the test server too, and only there does its server write per-test coverage,
         // so each language PR's run adds its rows.
         const runs = [tests.run, ...(await Promise.all(raw.filter(p => p.repo !== tests.run.repo && C.IMPLEMENTATIONS.some(i => i.repo === p.repo && i.lib === lib))
-          .map(p => resolveRun(product, `${p.repo}#${p.n}`).catch(e => /^no finished run with/.test(String(e && e.message))
-            // A PR whose own CI hasn't finished a test server run has no per-test coverage to read yet: not a failed read.
-            ? (errors.push({ what: `${L.prName(p)}'s own test server run`, why: "none has finished yet, so its per-test coverage isn't read", raw: rawOf(e), feeds: "views", none: true, lib, pr: `${p.repo}#${p.n}` }), null)
+          .map(p => resolveRun(product, `${p.repo}#${p.n}`).catch(e => e && e.none
+            // A PR whose own CI has no test server run with reports has no per-test coverage to read: not a failed read.
+            // When its run ended without them, the words say how; else none has finished yet.
+            ? (errors.push({ what: `${L.prName(p)}'s own test server run`, why: `${e.ended ? e.ended.words : "none has finished yet"}, so its per-test coverage isn't read`,
+              raw: rawOf(e), feeds: "views", none: true, lib, pr: `${p.repo}#${p.n}`, url: e.ended ? e.ended.url : "" }), null)
             : failed(`the ${lib} test server run of ${L.prName(p)}`, { lib, pr: `${p.repo}#${p.n}` })(e))))).filter(Boolean)];
         // Per-test coverage feeds only view 2, so a read that fails doesn't stop the first line's count.
         const covered = await Promise.all(runs.map(async r => {

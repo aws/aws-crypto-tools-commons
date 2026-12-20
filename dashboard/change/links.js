@@ -48,6 +48,11 @@ const specOf = target => String(target).replace(SPEC_PREFIX, "");
 const ruleId = (spec, sec, quote) => `${specOf(spec)}#${String(sec).toLowerCase()}|${letters(quote)}`;
 const fileId = (repo, path) => `${repo}|${path}`;
 const lineId = (repo, path, line) => `${repo}|${path}:${line}`;
+// How alike two quotes are: the share of their words that both have, from 0 to 1.
+const wordsOf = s => new Set(String(s).toLowerCase().match(/[a-z0-9-]+/g) || []);
+const overlap = (a, b) => { const x = wordsOf(a), y = wordsOf(b); const both = [...x].filter(w => y.has(w)).length; return both / Math.max(x.size, y.size, 1); };
+// Two quotes this alike, in one section, are one rule in two versions of the spec.
+const REWORDED = 0.85;
 // The lines of code in library files that were read, by "repo|path": not blank, a comment, an attribute like #[async_trait],
 // or only brackets.
 // Each is [line, indent], so a view can tell where the code under an annotation ends: where the indent drops below its first line's.
@@ -63,10 +68,11 @@ const repoPath = (dir, file) => {
 // ---------- the files a PR adds or edits ----------
 // What a changed file is, for the views: a spec, a test server test (in commons), a test, library code that a
 // language ships, the test server's own code or config, or something else, like CI.
-function fileKind(repo, path) {
+// Library code is a source file that an implementation's code folders hold.
+function fileKind(repo, path, impl) {
   if (/\.md$/.test(path) && /(^|\/)(spec|specification|aws-encryption-sdk-specification|specs)\//.test(path)) return "spec";
   if (repo === C.COMMONS_REPO && /\/test-server\/tests\//.test(path)) return "test server test";
-  if (C.isLibraryCode(path)) return "library";
+  if (impl && C.isLibraryCode(path)) return "library";
   if (/(^|\/)tests?\/|_test\.\w+$|\.test\.\w+$|Test\.java$/.test(path)) return "test";
   if (/test-server/.test(path)) return "test server";
   return "other";
@@ -79,7 +85,7 @@ function filesOf(prs) {
   for (const p of prs) for (const f of p.files || []) {
     const impl = C.IMPLEMENTATIONS.find(i => i.repo === p.repo && C.ownsFile(i, f.path) && (!i.dirs || i.dirs.some(d => f.path.startsWith(d))));
     const removed = String(f.patch || "").split("\n").filter(l => l.startsWith("-") && !l.startsWith("---")).map(l => l.slice(1));
-    out.push({ id: fileId(p.repo, f.path), repo: p.repo, path: f.path, pr: prId(p), sha: p.sha, status: f.status, kind: fileKind(p.repo, f.path),
+    out.push({ id: fileId(p.repo, f.path), repo: p.repo, path: f.path, pr: prId(p), sha: p.sha, status: f.status, kind: fileKind(p.repo, f.path, impl),
       lines: typeof f.patch === "string" ? [...C.addedLines(f.patch)] : null, added: typeof f.patch === "string" ? addedText(f.patch) : [],
       removed, lib: impl ? impl.lib : null, lang: impl ? impl.lang : null });
   }
@@ -498,8 +504,13 @@ function build(inputs) {
     for (const a of s ? s.rules : []) {
       const target = specOf(a.target), at = target.lastIndexOf("#");
       const spec = target.slice(0, at), sec = target.slice(at + 1).toLowerCase(), q = letters(a.quote);
-      const rule = [...rules.values()].find(r => r.spec === spec && r.section.toLowerCase() === sec && q && (letters(r.quote).includes(q) || q.includes(letters(r.quote))));
-      if (rule) { if (!t.rules.includes(rule.id)) t.rules.push(rule.id); if (!rule.tests.includes(t.id)) rule.tests.push(t.id); }
+      const here = [...rules.values()].filter(r => r.spec === spec && r.section.toLowerCase() === sec);
+      // A test can quote a newer version of the spec than a report holds, like "SHA-384" where the report says
+      // "SHA-512": the rule of its section whose words are nearly all the same is that rule, reworded.
+      const exact = here.find(r => q && (letters(r.quote).includes(q) || q.includes(letters(r.quote))));
+      const near = !exact && q ? here.map(r => [r, overlap(r.quote, a.quote)]).filter(([, n]) => n >= REWORDED).sort((x, y) => y[1] - x[1])[0] : null;
+      const rule = exact || (near && near[0]);
+      if (rule) { if (!t.rules.includes(rule.id)) t.rules.push(rule.id); if (!rule.tests.includes(t.id)) rule.tests.push(t.id); if (!exact) (t.reworded ??= []).push(rule.id); }
       else (t.unknownRules ??= []).push(a.target);
     }
   }

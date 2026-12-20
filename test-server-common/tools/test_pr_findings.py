@@ -235,6 +235,15 @@ class Findings(unittest.TestCase):
     def test_nothing_is_missing_when_every_check_uploaded_results(self):
         self.assertEqual(self.pr.missing, [])
 
+    def test_measured_counts_only_what_the_results_hold_of_the_added_code_lines(self):
+        # k.rs adds 11 lines: the coverage counts 4, one has branches, and 2 mutants are on them.
+        self.assertEqual(pf.measured(self.pr), {"lines": 4, "branches": 1, "mutants": 2})
+        # With no coverage and no mutants read, every count is 0: nothing was checked.
+        empty = pf.PR.__new__(pf.PR)
+        empty.files, empty.rows, empty.excludes = self.pr.files, self.pr.rows, self.pr.excludes
+        empty.local, empty.server, empty.branches, empty.mutants = {}, {}, {}, {}
+        self.assertEqual(pf.measured(empty), {"lines": 0, "branches": 0, "mutants": 0})
+
 
 # Conformance findings as the tool writes them with `source` and `model`: one on a line the PR adds,
 # one on a file the PR doesn't change, one deferred and one accepted.

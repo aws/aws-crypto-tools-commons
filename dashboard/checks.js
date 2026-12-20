@@ -694,7 +694,9 @@ const prChanges = p => memo(`changes:${p.repo}#${p.n}`, async () =>
 // Whether a changed file is code that a library ships: a source file outside the folders of tests, test
 // servers, examples and benchmarks.
 const SOURCE_FILE = /\.(rs|java|kt|py|js|mjs|ts|go|cs|c|h|cc|cpp|hpp|dfy|smithy)$/;
-const NOT_SHIPPED = /(^|\/)([\w-]*test-server[\w-]*|tests?|test-?vectors|examples?|benches|benchmarks?|fuzz)\/|_test\.go$/i;
+// A folder named like these, or hidden like .github, holds code that no library ships: tests, test servers,
+// examples, benchmarks, CI scripts and this dashboard.
+const NOT_SHIPPED = /(^|\/)([\w-]*test-server[\w-]*|tests?|test-?vectors|examples?|benches|benchmarks?|fuzz|scripts?|dashboard|\.[\w.-]+)\/|_test\.go$/i;
 const isLibraryCode = f => SOURCE_FILE.test(f) && !NOT_SHIPPED.test(f);
 
 // The code whose own tests ran on one of prsFor's PRs: CI uploaded its coverage, mutation or test reach
@@ -897,7 +899,7 @@ const Checks = { REPO_RUST, REPO_ESDK, REPO_MPL, REPO_DBESDK, SPEC_REPORT, LIBRA
   implementationOf, ownsFile, readLibrary, writeLibrary, libraryBox, readAll, writeAll, allToggleHtml, pickAll, LANGUAGES, readLanguage, writeLanguage, languageBox, gridOf,
   addedLines, prFiles: prFileList, prChanges, isLibraryCode, scopeFor, prScope, parentOf, labelOf, matters, versusMain, openCheck, dragWidth, STATE_NAMES, cellHtml, legendHtml, pctText, shareCell, fmt, plural, countsText,
   ROWS, ROW, SUMMARIES, EXAMPLE_LIBRARIES, applies, rowsOf, cellOf, prCellOf, everyLine, prRowsOf, gridHtml, gridClicks, detailHeadHtml, commitHtml, runHtml,
-  workflowUrl, unreadOf, unreadCell, unreadNoteHtml, readWhy, readError, networkError, ghFetch, whyOf, retryHtml, unreadHtml,
+  workflowUrl, unreadOf, unreadCell, unreadNoteHtml, readWhy, rateOf, readError, networkError, ghFetch, whyOf, retryHtml, unreadHtml,
   COMMONS_REPO, parsePR, sourceHtml, fromHtml, overridesOf, prsFor, staleOverridesFor, ciOf, ciLine, ciFor, CI_WORKFLOW, ciDone, ciWaitFor, whileCi,
   defaultBranch, pages, artifactOnMain, artifactsOnCommit, artifactFor, summaries };
 if (typeof module !== "undefined") module.exports = Checks;

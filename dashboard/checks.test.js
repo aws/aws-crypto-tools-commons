@@ -49,7 +49,8 @@ test("each file a PR changes maps to its changed lines, or to null when GitHub l
 test("a library's code is its source files, not its tests, test servers, examples, benchmarks or build files", () => {
   const code = ["mpl/src/aws_kms/aws_kms_keyring.rs", "src/main/java/A.java", "dafny/src/Index.dfy", "modules/kms/src/index.ts"];
   const notCode = ["mpl/tests/t.rs", "esdk/test-server/src/keyring.rs", "test-server/mpl/go-v1-server/wire.go", "esdk/examples/a.rs",
-    "esdk/Makefile", "src/test/java/ATest.java", "go/a_test.go", "TestVectors/x.dfy", "esdk/benches/b.rs", "mpl/.duvet/config.toml"];
+    "esdk/Makefile", "src/test/java/ATest.java", "go/a_test.go", "TestVectors/x.dfy", "esdk/benches/b.rs", "mpl/.duvet/config.toml",
+    ".github/scripts/coverage_lcov.py", "dashboard/checks.js", "scripts/smithy-conformance/check.py"];
   assert.deepStrictEqual(code.filter(C.isLibraryCode), code);
   assert.deepStrictEqual(notCode.filter(C.isLibraryCode), []);
 });

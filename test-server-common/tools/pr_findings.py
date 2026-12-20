@@ -26,9 +26,12 @@ The token comes from GH_TOKEN or GITHUB_TOKEN, or else from `gh auth token`.
 findings.json:
   {"schema": 1, "repository", "pr", "title", "head", "base_ref", "ci_commit", "runs": [<run id>],
    "dashboard": <the PR's page on the dashboard>, "read": {<check>: [<what was read>]},
-   "missing": [<what had no results>], "checked": {<check>: [<project folder>]}, "findings": [<finding>]}
+   "missing": [<what had no results>], "checked": {<check>: [<project folder>]},
+   "measured": {"lines": <n>, "branches": <n>, "mutants": <n>}, "findings": [<finding>]}
   checked lists, for each check that comments on lines, the project folders whose results the run read,
   and "" when the check covers the whole pull request.
+  measured counts what those results hold of the lines the PR adds to code: the lines a coverage tool counts,
+  the lines with branches, and the mutants. A check that read results with none of them checked nothing.
   A finding:
   {"key", "check", "kind", "level", "file", "line", "end_line", "side", "title", "what", "why": [<sentence>],
    "fix", "evidence": {...}, "patch": [<old line>, <new line>] or null, "rerun": [<shell command>],
@@ -1152,6 +1155,21 @@ def build_findings(pr, dashboard=DASHBOARD):
     return out
 
 
+def measured(pr):
+    """How many of the lines the PR adds to code the coverage counts, how many have branches, and how many
+    mutants are on them."""
+    lines = branches = mutants = 0
+    for f in pr.files:
+        file = f["file"]
+        if not CODE_FILE.search(file) or pr.excluded(file):
+            continue
+        added = set(pr.changed(file))
+        lines += sum(1 for n in added if pr.run_state(file, n) != "none")
+        branches += sum(1 for n in added if pr.branches.get(file, {}).get(n))
+        mutants += sum(len(ms) for n, ms in pr.mutants.get(file, {}).items() if n in added)
+    return {"lines": lines, "branches": branches, "mutants": mutants}
+
+
 def check_findings(pr):
     out = []
     for c in pr.checks:
@@ -1611,7 +1629,7 @@ def build(args):
            "base_ref": pr.base_ref, "ci_commit": pr.ci_commit, "runs": [r["id"] for r in pr.runs],
            "dashboard": pr.dashboard(args.dashboard), "read": dict(pr.read), "missing": pr.missing,
            "checked": {check: sorted(folders) for check, folders in pr.checked.items()},
-           "errors": pr.errors, "findings": findings}
+           "measured": measured(pr), "errors": pr.errors, "findings": findings}
     text = json.dumps(out, indent=1) + "\n"
     if args.out:
         Path(args.out).write_text(text)
