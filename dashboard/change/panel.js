@@ -17,7 +17,15 @@ const V = node ? require("./view.js") : window.ChangeView;
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 // read is read.js's read, given so a test can stand in for GitHub.
-function create(pane, redraw, { read = (...a) => window.ChangeRead.read(...a) } = {}) {
+// The change's components come from Compare.componentsForChange, as on All checks and in Kiro, when the page has Compare.
+const readChange = async (source, step) => {
+  const Compare = window.Compare;
+  if (!Compare) return window.ChangeRead.read(source, step);
+  const config = await fetch("../components/components.json", { cache: "no-store" }).then(r => r.json()).catch(() => null);
+  const components = config ? await Compare.componentsForChange(config, source).catch(() => []) : [];
+  return window.ChangeRead.read(source, step, { components, Compare });
+};
+function create(pane, redraw, { read = readChange } = {}) {
   const st = { source: "", links: null, problems: [], step: "", error: "", picked: null, shown: null };
   let reading = 0;
   // Clicks inside the panel open a related thing, go Back, or Ask Kiro (view.js attach).

@@ -13,7 +13,7 @@
 (() => {
 "use strict";
 const node = typeof module !== "undefined";
-const C = node ? require("../checks.js") : window.Checks;
+const C = node ? require("../checks.js") : window.Checks, Checks0 = C;
 
 // The columns, in order, and the check page each one opens.
 const COLUMNS = [
@@ -261,6 +261,48 @@ async function componentsOf(config, source) {
   }));
 }
 
+// The spec files that a PR's added duvet annotations cite, under each of the spec's folder names.
+function specsOf(files) {
+  const out = new Set();
+  for (const f of files || []) for (const l of String(f.patch || "").split("\n")) {
+    const m = l.match(/^\+.*\/\/=\s*(?:spec|specification|aws-encryption-sdk-specification)\/([\w./-]+\.md)(?:#|\s*$)/);
+    if (m) out.add(m[1]);
+  }
+  return [...out].sort();
+}
+// A spec file's name in title case, like "Multi-Keyring", until its duvet reports give its title.
+const specTitle = spec => String(spec).split("/").pop().replace(/\.md$/, "").split("-").map(w => w && w[0].toUpperCase() + w.slice(1)).join("-");
+// The components of a change, which every view reads: [comp]. On main, every component of components.json.
+// On a PR, the spec files that its added duvet annotations cite, and those of the open commons PR that its
+// Test-Server-Override line names; the components whose tests or reasons that commons PR changes
+// (componentsOf); and for a language PR, those whose code it changes in its own repository. A spec with an
+// entry in components.json takes that entry. Any other is {id, name, spec, implementations: [], fromSpec: true}.
+// gh reads GitHub's JSON: loader.js's ghJson by default. Checks and about (componentsOf) can be replaced too.
+async function componentsForChange(config, source, { gh = path => ghJson(path), Checks: C = Checks0, about = componentsOf } = {}) {
+  if (!source) return config.components;
+  const p = C.parsePR(source);
+  if (!p) return [];
+  const isCommons = p.repo === C.COMMONS_REPO;
+  let commons = isCommons ? source : "";
+  // A language PR whose description can't be read is still about its own code.
+  if (!isCommons) commons = await (async () => {
+    const named = C.overridesOf((await gh(`repos/${p.repo}/pulls/${p.n}`)).body).find(o => o.repo === C.COMMONS_REPO);
+    const j = named && await gh(`repos/${named.repo}/pulls/${named.n}`);
+    return j && !j.merged_at && j.state !== "closed" ? `#${named.n}` : "";
+  })().catch(() => "");
+  const named = commons ? await about(config, commons) : [];
+  const commonsFiles = commons ? await C.prFiles(C.parsePR(commons)) : [];
+  const ownFiles = isCommons ? [] : await C.prFiles(p);
+  const specs = specsOf([...commonsFiles, ...ownFiles]);
+  const files = ownFiles.map(f => f.filename), repo = p.repo.toLowerCase();
+  // An implementation's files are paths, or folders that end in "/".
+  const changes = c => !isCommons && c.implementations.some(i => String((C.implementationOf(i.lib, i.lang) || {}).repo).toLowerCase() === repo
+    && (i.files || []).some(f => files.some(x => x === f || (f.endsWith("/") && x.startsWith(f)))));
+  const listed = config.components.filter(c => changes(c) || named.some(n => n.id === c.id) || specs.includes(c.spec));
+  const bare = specs.filter(s => !listed.some(c => c.spec === s)).map(spec => ({ id: spec, name: specTitle(spec), spec, implementations: [], fromSpec: true }));
+  return [...listed, ...bare.sort((x, y) => x.name.localeCompare(y.name))];
+}
+
 // The component's tests on one server: the tests summary's featureTotals, or null when the run has no
 // such server or isn't read.
 function featureOn(comp, impl, tests) {
@@ -280,7 +322,9 @@ function testsChange(comp, impl, tests, parentTests, label = "main") {
   const now = featureOn(comp, impl, tests), was = featureOn(comp, impl, parentTests) || { t: [0, 0], bugs: [] };
   const [p] = now.t, [wp, wf] = was.t, bugs = now.bugs.length - was.bugs.length;
   const title = `${cell.title}\n${label}: ${C.countsText([[wp, "passed"], [wf, "failed"]]) || "none ran"}`;
-  if (!wp && !wf) return { ...cell, text: `+${C.fmt(p)} passed`, sub: now.bugs.length ? signed(now.bugs.length, bugWords(now.bugs.length)) : "", title };
+  // The count is of runs, since a pair test runs once per pair of languages; its known bugs skip some of them.
+  if (!wp && !wf) return { ...cell, text: `+${C.fmt(p)} passed`, sub: now.bugs.length ? `${C.fmt(now.bugs.length)} ${bugWords(now.bugs.length)} ${now.bugs.length === 1 ? "skips" : "skip"} some runs` : "",
+    title: `${title}\n+${C.fmt(p)} passed: runs of the component's tests that pass here and that ${label} doesn't have. A pair test runs once for each pair of languages.` };
   if (p === wp && !bugs) return { ...cell, same: true, sub: `same as ${label}`, title };
   return { ...cell, sub: p !== wp ? signed(p - wp, "passed") : signed(bugs, bugWords(bugs)), title };
 }
@@ -432,7 +476,7 @@ function load(comp, source, onUpdate = () => {}, { testsOnly = false, mutationOn
 }
 
 const api = { COLUMNS, NO_BRANCHES, inFiles, scopeStats, scopeOf, forComponent, testsCell, coverageCells, mutationCell, reasonRows,
-  rowMutants, reasonTable, duvetCell, rowCells, load, addedText, componentsOf, featureOn, testsChange, otherCell, noReasonCell, SUMMARY_ROWS, summaryOf,
+  rowMutants, reasonTable, duvetCell, rowCells, load, addedText, componentsOf, componentsForChange, specsOf, featureOn, testsChange, otherCell, noReasonCell, SUMMARY_ROWS, summaryOf,
   sameTestsWords };
 if (node) module.exports = api;
 else window.Compare = api;

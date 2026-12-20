@@ -63,7 +63,7 @@ function runWords(r) {
     if (r.fail) return r.fail === n && n > 1 ? `all ${n} runs fail` : `fails${n > 1 ? ` in ${plural(r.fail, "run")}` : ""}`;
     if (bugs.length) return `skips for ${Object.keys(r.bugRuns || r.bugs).find(id => (r.bugRuns || r.bugs)[id])}${n > 1 ? `, all ${n} runs` : ""}`;
     if (r.unsupported) return "not supported";
-    if (r.contract) return `doesn't apply here: ${cut((r.contracts || [])[0] || "a contract exception turns it off", 80)}`;
+    if (r.contract) return `doesn't apply here: ${cut((r.contracts || [])[0] || "it is off for this component, by a contract exception", 80)}`;
     return `skipped${(r.why || []).length ? `: ${cut(r.why[0], 70)}` : ""}`;
   }
   return `${r.pass} of ${plural(n, "run")} pass${parts.length ? `, ${parts.join(", ")}` : ""}`;
@@ -128,9 +128,10 @@ const KINDS = [
   { id: "fails", group: "by language", severity: "bad", ask: "test-server-tests", steps: "Read the failure, find whether the test or the code is wrong, and fix the one that is.",
     text: f => `${f.test} fails in ${f.lang}`, short: f => `fails in ${f.lang}` },
   { id: "bug", group: "by language", severity: "warn", ask: "test-server-plugin", steps: "Fix the bug in the language's code, then take it out of the server's bug-config.json.",
-    text: f => f.adds ? `${f.langs}: ${f.pr} declares known bug ${f.bug}, and it skips none of the change's tests`
-      : `${f.langs}: ${f.bug} skips ${f.what}`,
-    short: f => f.adds ? `${f.langs}: ${f.pr} declares it, and it skips none of the change's tests` : `${f.langs}: skips ${f.what}`,
+    // The bug first, then what it skips, then its languages, which are often many.
+    text: f => f.adds ? `Known bug ${f.bug}: ${f.pr} declares it in ${f.langs}, and it skips none of the change's tests`
+      : `Known bug ${f.bug} skips ${f.what}, in ${f.langs}`,
+    short: f => f.adds ? `${f.pr} declares it in ${f.langs}, and it skips none of the change's tests` : `skips ${f.what}, in ${f.langs}`,
     merge: { by: p => `${p.thing.id}|${p.fields.adds ? "adds" : p.fields.what}|${p.fields.pr || ""}`,
       words: list => KIND.bug.text({ ...list[0].fields, langs: andList(list.map(p => p.fields.langs)) }), thing: list => list[0].thing } },
   { id: "no-run", group: "new", severity: "bad", ask: "test-server-plugin", steps: "Make the test run in at least one language: fix the known bug or serve its feature in a test server.",
@@ -160,11 +161,12 @@ const KINDS = [
     text: f => `${f.pr}: no ${f.where} annotation cites a rule of ${f.titles.length === 1 ? f.titles[0] : plural(f.titles.length, "component")}; the files it edits with none: ${andList(f.files.length > 3 ? [...f.files.slice(0, 3), `${f.files.length - 3} more`] : f.files)}` },
   { id: "component-unread-old", group: "old", severity: "info", steps: "Nothing to fix in this change.", whole: true, text: f => `${f.title}: no ${f.where} annotation cites any of its rules`, old: f => `no ${f.where} annotation cites any of its rules` },
   { id: "untested", group: "new", severity: "bad", ask: "test-server-tests", steps: "Write a test that runs these lines and checks what they do.",
-    text: f => f.condition ? `No test makes \`${f.condition}\` ${f.outcome} (${f.file} line ${f.line})` : f.what ? `${noStop(f.what)} (${f.file} line ${f.line})`
-      : f.mutants ? `The tests that mutation testing ran never reach ${f.file} ${f.lines}, so its ${plural(f.mutants, "mutant")} can't be caught` : `No test runs ${f.file} ${f.lines}` },
+    text: f => { const also = f.also ? `, and its ${plural(f.also, "mutant")} can't be caught` : "";
+      return f.condition ? `No test makes \`${f.condition}\` ${f.outcome} (${f.file} line ${f.line})${also}` : f.what ? `${noStop(f.what)} (${f.file} line ${f.line})${also}`
+        : f.mutants ? `The tests that mutation testing ran never reach ${f.file} ${f.lines}, so ${/–/.test(f.lines) ? "their" : "its"} ${plural(f.mutants, "mutant")} can't be caught` : `No test runs ${f.file} ${f.lines}`; } },
   { id: "mutant", group: "new", severity: "bad", ask: "test-server-mutation-reasons", steps: "Write a test that fails on this mutant, or give the mutant a reason in the component's mutation reasons file.",
     text: f => `No test catches \`${cut(f.change, 70)}\` at ${f.file} line ${f.line}` },
-  { id: "no-reason", group: "new", severity: "bad", ask: "test-server-mutation-reasons",
+  { id: "no-reason", group: "by language", severity: "bad", ask: "test-server-mutation-reasons",
     steps: "Write a test that catches each mutant, or give it a reason in the component's mutation reasons file.",
     text: f => `${f.title}: ${plural(f.n, `${f.lang} mutant`)} that no test catches ${f.n === 1 ? "has" : "have"} no reason` },
   { id: "reach", group: "new", severity: "bad", ask: "test-server-tests", steps: "Make the test run the code under the rule's annotation, or move the annotation to the code the rule is about.",
@@ -279,7 +281,8 @@ function problemsOf(links) {
   // Test annotations of the change's tests that quote words no report holds: they match no rule, so they count nowhere.
   const lost = links.tests.filter(t => t.added && (t.unknownRules || []).length), nLost = lost.reduce((n, t) => n + t.unknownRules.length, 0);
   if (lost.length) add({ kind: "unmeasured", thing: change, where: "unknown-rules", lib: lost[0].lib,
-    fields: { words: `${plural(nLost, "test annotation")} of the change's tests ${nLost === 1 ? "quotes" : "quote"} text that is no MUST, SHOULD or MAY rule in any duvet report, so ${nLost === 1 ? "it counts" : "they count"} for no rule` },
+    // One test is named; more are listed in the line's facts.
+    fields: { words: `${lost.length === 1 ? `${testName(lost[0])}: ${plural(nLost, "test annotation")}` : `${plural(nLost, "test annotation")} of ${lost.length} of the change's tests`} ${nLost === 1 ? "quotes" : "quote"} text that is no MUST, SHOULD or MAY rule in any duvet report, so ${nLost === 1 ? "it counts" : "they count"} for no rule` },
     facts: [["Tests", lost.map(t => `${testName(t)}: ${t.unknownRules.join(", ")}`)]] });
 
   // A test the change adds that runs in no language, and one that cites no rule.
@@ -364,14 +367,20 @@ function problemsOf(links) {
   for (const f of mergeAdjacent(links.findings.filter(f => f.kind === "line-not-run")))
     add({ kind: "untested", thing: { kind: "code", id: L.lineId(f.repo, f.file, f.line) }, where: `${f.line}-${f.end_line}`, langs: f.lang ? [f.lang] : [], lib: f.lib,
       pr: f.pr, file: f.file, line: f.line, end: f.end_line, fields: { file: fileName(f.file), lines: lines(f.line, f.end_line) } });
+  // A line's mutants that no test reaches go on its branch's line, when it has one: one line per line of code.
+  const unreached = links.findings.filter(f => f.kind === "mutant-not-covered");
+  const mutantsOn = f => unreached.filter(m => m.pr === f.pr && m.file === f.file && m.line === f.line);
+  const mutantCount = m => ((m.evidence || {}).mutants || []).length || 1;
   for (const f of links.findings.filter(f => f.kind === "branch-not-taken")) {
-    const e = f.evidence || {};
+    const e = f.evidence || {}, ms = mutantsOn(f);
     add({ kind: "untested", thing: { kind: "code", id: L.lineId(f.repo, f.file, f.line) }, where: `branch ${f.line} ${e.condition || f.what}`, langs: f.lang ? [f.lang] : [], lib: f.lib,
-      pr: f.pr, file: f.file, line: f.line, end: f.end_line || f.line, fields: { file: fileName(f.file), line: f.line, condition: e.condition || "", outcome: e.outcome || "", what: f.what } });
+      pr: f.pr, file: f.file, line: f.line, end: f.end_line || f.line, fields: { file: fileName(f.file), line: f.line, condition: e.condition || "", outcome: e.outcome || "", what: f.what,
+        also: ms.reduce((n, m) => n + mutantCount(m), 0) } });
   }
-  for (const f of links.findings.filter(f => f.kind === "mutant-not-covered"))
+  const branched = new Set(links.findings.filter(f => f.kind === "branch-not-taken").map(f => `${f.pr}|${f.file}|${f.line}`));
+  for (const f of unreached.filter(f => !branched.has(`${f.pr}|${f.file}|${f.line}`)))
     add({ kind: "untested", thing: { kind: "code", id: L.lineId(f.repo, f.file, f.line) }, where: `mutants ${f.line}`, langs: f.lang ? [f.lang] : [], lib: f.lib,
-      pr: f.pr, file: f.file, line: f.line, end: f.end_line || f.line, fields: { file: fileName(f.file), lines: lines(f.line, f.end_line), mutants: ((f.evidence || {}).mutants || []).length || 1 } });
+      pr: f.pr, file: f.file, line: f.line, end: f.end_line || f.line, fields: { file: fileName(f.file), lines: lines(f.line, f.end_line), mutants: mutantCount(f) } });
   for (const f of links.findings.filter(f => f.kind === "mutant-survived")) {
     const y = (f.evidence || {}).mutant || {};
     add({ kind: "mutant", thing: { kind: "code", id: L.lineId(f.repo, f.file, f.line) }, where: `${f.line} ${y.description || f.what}`, langs: f.lang ? [f.lang] : [], lib: f.lib,
@@ -468,9 +477,9 @@ function problemsOf(links) {
   return out.sort((a, b) => rankOf(a.kind) - rankOf(b.kind) || a.text.localeCompare(b.text));
 }
 // What a PR's own CI measured of the library lines it changes: {lines, branches, mutants, changed, lib, blind}.
-// pr-findings counts lines, branches and mutants itself; an older pr-findings doesn't, so lines and branches
-// are then the changed lines that the commons run's coverage counts, and mutants are known only when one of
-// those is. changed is how many library lines it changes, and blind why its coverage can't see code, if it says.
+// pr-findings counts lines, branches and mutants itself. An older pr-findings counts only lines: the changed
+// lines the commons run's coverage counts. changed is how many library lines it changes, and blind why its
+// coverage can't see code, if it says.
 function measuredOf(links, p) {
   const files = links.files.filter(f => f.pr === p.id && f.kind === "library" && (f.lines || []).length);
   const changed = files.reduce((n, f) => n + f.lines.length, 0);
@@ -671,7 +680,7 @@ function verdictOf(problems, links) {
   const reads = !unread.length ? "" : `${plural(unread.length, "thing")} couldn't be read: ${unread.length > 1 ? "like " : ""}${failedRead(unread[0])}`;
   if (fix) return { ready: false, text: `Not ready: ${plural(fix, "thing")} to fix${unread.length ? `; ${reads}` : ""}`, sub, state };
   if (unread.length) return { ready: false, text: `Nothing to fix in what was read; ${reads}`, sub, state };
-  return { ready: true, text: running.length ? "Nothing to fix so far" : "Nothing to fix", sub, state };
+  return { ready: true, running: running.length > 0, text: running.length ? "Nothing to fix so far" : "Nothing to fix", sub, state };
 }
 
 const api = { ranHere, hasComponent, editsComponent, bugSkips, skipsWords, declaredFor, runWords, unmeasuredWords, byContract, citesNoRule, KINDS: K.problems, KIND, GROUPS, problemsOf, groupOf, groupsOf, stateOf, linesOf, oldGapsOf, verdictOf, shortOf, mergeAdjacent, testName, resultWords, quoteOf, cut, plural, andList, STATE_WORDS };

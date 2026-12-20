@@ -168,7 +168,8 @@ const go = kms.implementations[0];
 test("a component's tests on a server are new when the parent ran none of them, else compared with the parent's", () => {
   const now = run(114, 1211, "bug-1");
   assert.deepStrictEqual(Object.entries(Compare.testsChange(kms, go, now, run(0, 1211))).filter(([k]) => k !== "title" && k !== "facts"),
-    [["state", "warn"], ["text", "+114 passed"], ["sub", "+1 known bug"]]);
+    [["state", "warn"], ["text", "+114 passed"], ["sub", "1 known bug skips some runs"]]);
+  assert.match(Compare.testsChange(kms, go, now, run(0, 1211)).title, /A pair test runs once for each pair of languages\.$/);
   const same = Compare.testsChange(kms, go, now, now);
   assert.deepStrictEqual([same.text, same.sub, same.same], ["114 passed", "same as main", true]);
   assert.strictEqual(Compare.testsChange(kms, go, now, run(100, 1211, "bug-1"), "#179").sub, "+14 passed");
@@ -223,4 +224,33 @@ test("a commons PR is about a component when it adds the component's feature or 
   } finally {
     Object.assign(Checks, { prsFor, prFiles });
   }
+});
+
+test("a language PR's components are its override line's commons PR's, and the specs its own annotations cite", async () => {
+  const { prsFor, prFiles } = Checks;
+  const files = { [Checks.COMMONS_REPO]: [{ filename: "mpl/test-server/tests/src/test/java/K.java", patch: '+  @KeyringTest(feature = "aws-kms")' }],
+    "aws/aws-crypto-tools-rust": [{ filename: "mpl/src/x.rs", patch: "+//= spec/framework/made-up-thing.md#a" }] };
+  Checks.prsFor = async source => [{ repo: Checks.parsePR(source).repo, n: Checks.parsePR(source).n }];
+  Checks.prFiles = async p => files[p.repo];
+  const gh = async path => path.endsWith("aws-crypto-tools-rust/pulls/2") ? { body: "```\nTest-Server-Override: aws/aws-crypto-tools-commons#1\n```" } : { state: "open" };
+  try {
+    const comps = await Compare.componentsForChange(config, "aws/aws-crypto-tools-rust#2", { gh });
+    assert.deepStrictEqual(comps.map(c => [c.id, !!c.fromSpec]), [["aws-kms-keyring", false], ["framework/made-up-thing.md", true]]);
+    assert.strictEqual(comps[1].name, "Made-Up-Thing");
+    // A merged commons PR on the override line isn't read: its tests are on main already.
+    const merged = await Compare.componentsForChange(config, "aws/aws-crypto-tools-rust#2", { gh: async path => path.endsWith("pulls/2") ? (await gh(path)) : { state: "closed", merged_at: "x" } });
+    assert.deepStrictEqual(merged.map(c => c.id), ["framework/made-up-thing.md"]);
+    // A description that can't be read leaves the PR its own code.
+    const unread = await Compare.componentsForChange(config, "aws/aws-crypto-tools-rust#2", { gh: async () => { throw new Error("404"); } });
+    assert.deepStrictEqual(unread.map(c => c.id), ["framework/made-up-thing.md"]);
+  } finally {
+    Object.assign(Checks, { prsFor, prFiles });
+  }
+});
+
+test("specsOf reads the spec files that added duvet annotations cite, under each of the spec's folder names", () => {
+  const patch = ["+//= spec/framework/aws-kms/aws-kms-keyring.md#initialization", "+  # //= aws-encryption-sdk-specification/client-apis/encrypt.md",
+    "+//= specification/framework/multi-keyring.md#x", "-//= spec/framework/removed.md#x", " //= spec/framework/unchanged.md#x", "+//= type=test"].join("\n");
+  assert.deepStrictEqual(Compare.specsOf([{ filename: "a.java", patch }]),
+    ["client-apis/encrypt.md", "framework/aws-kms/aws-kms-keyring.md", "framework/multi-keyring.md"]);
 });

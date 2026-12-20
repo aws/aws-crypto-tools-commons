@@ -252,7 +252,7 @@ async function readOnce(text, progress = () => {}, { components = [], Compare = 
   const prs = await Promise.all(raw.map(async p => {
     const [files, req, findings, branch] = await Promise.all([
       C.prFiles(p), requiredOf(p.repo, p.n).catch(e => ({ error: e.message || String(e) })),
-      p.repo === C.COMMONS_REPO ? null : findingsOf(p).catch(failed("its pr-findings", { pr: `${p.repo}#${p.n}` })),
+      p.repo === C.COMMONS_REPO ? null : findingsOf(p).catch(failed(`${L.prName(p)}'s pr-findings`, { pr: `${p.repo}#${p.n}` })),
       C.defaultBranch(p.repo).catch(failed(`${p.repo}'s default branch`, { pr: `${p.repo}#${p.n}` }))]);
     let waitsOn = null;
     if (branch && p.pr.base.ref !== branch) {

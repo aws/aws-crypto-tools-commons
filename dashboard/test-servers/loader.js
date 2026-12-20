@@ -153,9 +153,14 @@ const ENDED = { startup_failure: "failed to start (startup_failure)", failure: "
 
 // Each product's TestServer is its own workflow run, so one PR or commit gives
 // every product its own run. A run is this product's when its workflow file is <product>-test-server*.yml
-// or its name is "<product> TestServer". Mutation, fuzz and duvet runs, and other products' runs, are not.
-const ownRun = (product, run) => new RegExp(`(^|/)${product}-test-server[\\w-]*\\.ya?ml$`).test(run.path || "")
-  || (run.name || "").toLowerCase().replace(/[^a-z]/g, "") === `${product}testserver`;
+// or its name is "<product> TestServer". In a language's repository, it is also the workflow that its
+// implementations name in Checks' testServerRun, like rust's ci.yml. Mutation, fuzz and duvet runs, and other
+// products' runs, are not.
+const testServerRuns = (product, repo) => ((window.Checks || {}).IMPLEMENTATIONS || [])
+  .filter(i => i.testServerRun && i.repo === repo && (window.Checks.LIBRARY[i.lib] || {}).product === product).map(i => i.testServerRun);
+const ownRun = (product, run, repo = "") => new RegExp(`(^|/)${product}-test-server[\\w-]*\\.ya?ml$`).test(run.path || "")
+  || (run.name || "").toLowerCase().replace(/[^a-z]/g, "") === `${product}testserver`
+  || testServerRuns(product, repo).some(f => String(run.path || "").split("/").pop() === f);
 
 async function resolveRun(product, text) {
   text = text.trim();
@@ -180,7 +185,7 @@ async function resolveRun(product, text) {
     const runs = (await ghJson(`repos/${repo}/actions/runs?${query}&status=completed&per_page=50`)).workflow_runs;
     for (const run of runs) {
       if (await reportArtifact(repo, run.id, product)) return runInfo(repo, run);
-      if (ownRun(product, run)) empty.push(run);
+      if (ownRun(product, run, repo)) empty.push(run);
     }
     return null;
   };

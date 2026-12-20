@@ -34,6 +34,8 @@ const LIBRARY = Object.fromEntries(LIBRARIES.map(l => [l.name, l]));
 //   dirs, not    the folders its files are in, for a repository with more than one library
 //   coverage     its own tests' line coverage: local-coverage-* artifacts of .lcov files
 //   mutation, reach, perTest, conformance   the artifact names of those checks
+//   testServerRun  the workflow file of its own repository whose runs write its product's test server reports,
+//                like rust's ci.yml
 //   componentMutation  the artifact names of mutation runs of single components, which the mutation
 //                check reads only when there are no mutation artifacts
 //   duvet        the duvet report artifact; duvetDir is the folder its paths start from, and duvetSpecs
@@ -64,7 +66,7 @@ const IMPLEMENTATIONS = [
     duvetCi: "ci_codebuild_batch.yml" },
   { lib: "ESDK", lang: "rust", repo: REPO_RUST, dirs: ["esdk/"], not: ["esdk/shims/"], coverage: ["local-coverage-esdk"],
     mutation: ["mutation-results-esdk"], duvet: "esdk-duvet-report", duvetDir: "esdk", reach: ["duvet-test-reach-esdk-rust"], coverageBlind: RUST_BLIND,
-    perTest: ["per-test-coverage-esdk"], conformance: ["smithy-conformance-esdk"], proofs: "esdk", linesCi: "library_rust_coverage_report.yml" },
+    perTest: ["per-test-coverage-esdk"], conformance: ["smithy-conformance-esdk"], proofs: "esdk", linesCi: "library_rust_coverage_report.yml", testServerRun: "ci.yml" },
   { lib: "ESDK", lang: "rust-cpp", repo: REPO_RUST, dirs: ["esdk/shims/aws-esdk-cpp/"], coverage: ["local-coverage-cpp-shim"], mutation: [],
     duvet: "aws-esdk-cpp-duvet-report", duvetDir: "esdk/shims/aws-esdk-cpp", duvetSpecs: ["shim"], reach: [],
     conformance: ["smithy-conformance-esdk-shims-aws-esdk-cpp"], linesCi: "library_cpp_coverage_report.yml" },
@@ -74,7 +76,7 @@ const IMPLEMENTATIONS = [
     perTest: ["per-test-coverage-mpl"], conformance: ["smithy-conformance-mpl"] },
   { lib: "MPL", lang: "rust", repo: REPO_RUST, dirs: ["mpl/"], coverage: ["local-coverage-mpl"], mutation: ["mutation-results-mpl"],
     duvet: "mpl-duvet-report", duvetDir: "mpl", reach: ["duvet-test-reach-mpl-rust"], coverageBlind: RUST_BLIND,
-    perTest: ["per-test-coverage-mpl"], conformance: ["smithy-conformance-mpl"], proofs: "mpl", linesCi: "library_rust_coverage_report.yml" },
+    perTest: ["per-test-coverage-mpl"], conformance: ["smithy-conformance-mpl"], proofs: "mpl", linesCi: "library_rust_coverage_report.yml", testServerRun: "ci.yml" },
   // The MPL's push CI fails at startup, so its Daily CI is the one that verifies main.
   // The MPL's mutation testing runs the whole library, and some components on their own.
   ...dafnyLangs("MPL", REPO_MPL, "mpl", ["go", "java", "net", "python", "rust-dafny"],

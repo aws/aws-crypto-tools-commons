@@ -150,7 +150,7 @@ function readChange(key) {
   const mine = () => loadKey === key && change && change.key === key;
   ChangeRead.prsOf(ui.source).then(r => { if (mine()) change.prs = r.prs; }, () => {});
   // The change's components' mutation results, so view 1 counts the mutants no reason explains, as the grid does.
-  componentsFor(ui.source).catch(() => []).then(components => ChangeRead.read(ui.source, step => { if (mine()) { change.step = step; later(); } }, { components, Compare })).then(inputs => {
+  changeComponentsFor(ui.source).catch(() => []).then(components => ChangeRead.read(ui.source, step => { if (mine()) { change.step = step; later(); } }, { components, Compare })).then(inputs => {
     if (!mine()) return;
     const links = ChangeLinks.build(inputs);
     Object.assign(change, { links, problems: ChangeProblems.problemsOf(links), step: "" });
@@ -163,8 +163,10 @@ const grid = () => Checks.gridOf(scope ? scope.all : null, ui.lib, ui.lang);
 
 // components.json, read once.
 let config = null;
-const componentsFor = async source =>
-  Compare.componentsOf(await (config ||= fetch("../components/components.json", { cache: "no-store" }).then(r => r.json())), source);
+const configOf = () => config ||= fetch("../components/components.json", { cache: "no-store" }).then(r => r.json());
+const componentsFor = async source => Compare.componentsOf(await configOf(), source);
+// The change's components, as Kiro reads them, so both say the same first line.
+const changeComponentsFor = async source => Compare.componentsForChange(await configOf(), source);
 // Each component's block for the PR, against its parent.
 const summaries = () => comps.map(c => Compare.summaryOf(c, compDatas[c.id], compMains[c.id], Checks.labelOf(parent), scope && scope.all));
 
