@@ -98,7 +98,7 @@ async function read(data, tell) {
       servers: serversOf(got.decl, got.results) });
   } catch (err) {
     const error = err.message || String(err);
-    return /^no (finished|successful) /.test(error) ? Object.assign(data, { state: "none", reason: "no run yet", error })
+    return err.none ? Object.assign(data, { state: "none", reason: "no run yet", error })
       : Object.assign(data, { state: "err", error });
   }
 }

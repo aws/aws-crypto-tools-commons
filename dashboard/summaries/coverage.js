@@ -200,7 +200,7 @@ async function loadLibrary(data, onUpdate) {
   try {
     if (product) {
       data.run = source ? await resolveRun(product, source) : await latestGreenRun(product);
-      if (!data.run) throw new Error(`no successful ${product}-test-server.yml run on main`);
+      if (!data.run) throw Object.assign(new Error(`no successful ${product}-test-server.yml run on main`), { none: true });
       const ref = data.run.repo === COMMONS ? data.run.headSha : "main";
       const entries = JSON.parse(await ghRaw(COMMONS, `${product}/test-server/config/server-config.json`, ref)).entries;
       data.servers = entries.map(e => e.language);
@@ -232,7 +232,7 @@ async function loadLibrary(data, onUpdate) {
   } catch (err) {
     data.error = err.message || String(err);
     // No run yet is expected (CI still going, or nothing ran for this commit).
-    data.serverPhase = /^no (finished|successful) /.test(data.error) ? "norun" : "error";
+    data.serverPhase = err.none ? "norun" : "error";
   }
   // Languages with code and local coverage but no test server: their own tests alone.
   for (const impl of C.implementationsOf(lib).filter(i => i.coverage.length && !data.servers.includes(i.lang))) {

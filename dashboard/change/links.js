@@ -182,10 +182,10 @@ function testsInSource(text) {
     if (!same) { merged.push(x); continue; }
     same.method += `, ${x.method}`; same.spans.push(...x.spans); same.rules.push(...x.rules); same.methods++;
     same.end = Math.max(same.end, x.end);
-    // Its name says its methods, since the pattern alone, like "[cmc]", says nothing.
+    // Its name is the pattern's words; a pattern of no words, like "[cmc]", names its first method.
     const first = same.method.split(", ")[0];
     const words = nameOf(same.name).replace(/^\[[^\]]*\]\s*/, "");
-    same.label = words ? `${words} (${same.methods} methods)` : `${same.name.replace(/\s*\{\d+\}/g, "").trim()} ${first} and ${same.methods - 1} more`;
+    same.label = words ? words : `${same.name.replace(/\s*\{\d+\}/g, "").trim()} ${first} and ${same.methods - 1} more`;
   }
   return merged;
 }
@@ -632,7 +632,10 @@ function build(inputs) {
       const impl = C.implementationOf(lib, lang);
       const pr = impl && prs.find(p => p.repo === impl.repo);
       const cb = codebases.find(c => c.lib === lib && c.langs.includes(lang));
-      libraries.set(id, { id, lib, lang, repo: impl ? impl.repo : "", from: pr ? "pr" : "main", pr: pr ? pr.id : null, edited: edited.has(id), codebase: cb ? cb.key : null });
+      // Every PR of the change that edits this library's code, else the PR of its repository.
+      const editing = [...new Set(files.filter(f => f.kind === "library" && f.lib === lib && f.lang === lang).map(f => f.pr))];
+      libraries.set(id, { id, lib, lang, repo: impl ? impl.repo : "", from: pr ? "pr" : "main", pr: pr ? pr.id : null, prs: editing.length ? editing : pr ? [pr.id] : [],
+        edited: edited.has(id), codebase: cb ? cb.key : null });
     }
     return libraries.get(id);
   };

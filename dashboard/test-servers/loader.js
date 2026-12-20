@@ -152,7 +152,11 @@ const ENDED = { startup_failure: "failed to start (startup_failure)", failure: "
   timed_out: "timed out", action_required: "is waiting for a maintainer to approve it", skipped: "was skipped" };
 
 // Each product's TestServer is its own workflow run, so one PR or commit gives
-// every product its own run.
+// every product its own run. A run is this product's when its workflow file is <product>-test-server*.yml
+// or its name is "<product> TestServer". Mutation, fuzz and duvet runs, and other products' runs, are not.
+const ownRun = (product, run) => new RegExp(`(^|/)${product}-test-server[\\w-]*\\.ya?ml$`).test(run.path || "")
+  || (run.name || "").toLowerCase().replace(/[^a-z]/g, "") === `${product}testserver`;
+
 async function resolveRun(product, text) {
   text = text.trim();
   let m, repo = COMMONS, sha = null, branch = null;
@@ -176,7 +180,7 @@ async function resolveRun(product, text) {
     const runs = (await ghJson(`repos/${repo}/actions/runs?${query}&status=completed&per_page=50`)).workflow_runs;
     for (const run of runs) {
       if (await reportArtifact(repo, run.id, product)) return runInfo(repo, run);
-      if (/test ?server/i.test(run.name || "")) empty.push(run);
+      if (ownRun(product, run)) empty.push(run);
     }
     return null;
   };
@@ -638,7 +642,7 @@ async function loadProduct(label, progress, source = "") {
   const product = PRODUCTS[label];
   progress(`Finding the ${label} run…`);
   const run = source ? await resolveRun(product, source) : await latestGreenRun(product);
-  if (!run) throw new Error(`no successful ${product}-test-server.yml run on main`);
+  if (!run) throw Object.assign(new Error(`no successful ${product}-test-server.yml run on main`), { none: true });
   progress(`Reading ${label} declarations…`);
   // A server built from the run's own repo is read at the run's commit, so a
   // feature-config.json change on a branch shows up with that branch's run.
