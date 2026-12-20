@@ -69,7 +69,7 @@ function later() {
 // ---------- drawing ----------
 function draw() {
   $("from").innerHTML = Checks.sourceHtml(ui.source);
-  if (configError) return void ($("body").innerHTML = `<div class="errors">Couldn't read components.json: ${escHtml(configError)}</div>`);
+  if (configError) return void ($("body").innerHTML = `<div class="errors">Couldn't read components.json: ${escHtml(configError)} ${Checks.retryHtml()}</div>`);
   if (!token()) return void ($("body").innerHTML = `<div class="note">Add a GitHub token on the dashboard's Settings page.</div>`);
   if (ui.source && !Checks.parsePR(ui.source)) return void ($("body").innerHTML = `<div class="note">That is not a pull request: use a URL, owner/repo#N, or #N for commons.</div>`);
   const comp = component();

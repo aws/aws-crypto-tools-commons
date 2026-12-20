@@ -202,7 +202,7 @@ test("an open requirement shows its code once, with the lines to reach marked, t
 test("a snippet whose file can't be read is its link and the error, in one line", async () => {
   const { els } = await openFirst({});
   await new Promise(r => setTimeout(r, 100));
-  assert.match(els.lists.innerHTML, /<div class="msg bad"><a data-code="mpl\/src\/k.rs" data-repo="aws\/aws-crypto-tools-rust" data-sha="r1" data-line="3" data-end="3"><code>k.rs:3<\/code><\/a> couldn't be read: GitHub 404/);
+  assert.match(els.lists.innerHTML, /<div class="msg bad"><a data-code="mpl\/src\/k.rs" data-repo="aws\/aws-crypto-tools-rust" data-sha="r1" data-line="3" data-end="3"><code>k.rs:3<\/code><\/a> couldn't be read: not found on GitHub/);
 });
 
 // The page's "code snippets" section on its own, with the page's own plain and letterOnly.
@@ -303,7 +303,7 @@ test("with the Language box empty, every language with a report shows, and one w
 test("a file that can't be read says so under its annotation", async () => {
   const els = await open(AT + QUOTE, TWO);
   await settle();
-  assert.match(els.detail.innerHTML, /<span class="kind k-C">code<\/span><code class="dim" title="src\/k.rs">k.rs:3<\/code><\/div><div class="msg bad">Couldn't read it: GitHub 404/);
+  assert.match(els.detail.innerHTML, /<span class="kind k-C">code<\/span><code class="dim" title="src\/k.rs">k.rs:3<\/code><\/div><div class="msg bad">Couldn&#39;t read it: not found on GitHub /);
 });
 
 // The page's "Duvet test reach: an open requirement" pure part, with the snippet section it uses.

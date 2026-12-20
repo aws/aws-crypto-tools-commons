@@ -51,6 +51,7 @@ function changeHtml(m, { grid = "", merge = false, source = "" } = {}) {
   const v = m.verdict;
   let h = `<section class="change-view"><div class="verdict ${v.ready ? "ready" : "not"}">${v.ready ? "✓" : "✗"} ${esc(v.text)}`
     + (v.sub ? ` <small>${esc(v.sub)}</small>` : "") + `${askButton(`change|${source}`)}</div>`;
+  if ((m.top || []).length) h += `<ul class="its ctop">${m.top.map(itemHtml).join("")}</ul>`;
   for (const g of m.groups) h += `<div class="pgroup ${g.counts ? "" : "dim"}"><h3>${esc(g.name)} <small>${g.lines.length}${g.counts ? "" : " · not counted"}</small></h3><ul class="pbs">${g.lines.map(lineHtml).join("")}</ul></div>`;
   if (m.old.length) h += `<div class="pgroup old"><h3>Old gaps in its components <small>not counted</small></h3><ul class="pbs">${m.old.map(lineHtml).join("")}</ul></div>`;
   for (const f of m.folds) h += `<details class="cfold" data-fold="${esc(f.id)}"><summary>${esc(f.label)}${f.badge ? ` <small class="bad">${f.badge} to look at</small>` : ""}</summary>${foldHtml(f)}`

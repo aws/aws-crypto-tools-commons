@@ -459,7 +459,7 @@ function repoCard(repo, impls, datas, onRead) {
   const f = read("repo:" + repo, repoFacts(repo), onRead);
   let h = `<section class="card"><h2><a href="https://github.com/${esc(repo)}" target="_blank">${esc(short(repo))}</a></h2>`;
   if (f === undefined) return h + `<p>${reading}</p></section>`;
-  if (f.error) return h + `<p class="errors">Couldn't read it: ${esc(f.error)}</p></section>`;
+  if (f.error) return h + `<p class="errors">${C.unreadHtml("Couldn't read it", f.error)}</p></section>`;
   let any = false;
   if (f.ci.failed.length) {
     any = true;
@@ -491,7 +491,7 @@ function html({ source, lang, impls, datas, mains = {}, parent = null, component
   if (source) {
     const prs = read("prs:" + source, () => C.prsFor(source), onRead);
     out.push(prs === undefined ? `<section class="card"><p>${reading}</p></section>`
-      : prs.error ? `<section class="card"><p class="errors">Couldn't read the PR: ${esc(prs.error)}</p></section>`
+      : prs.error ? `<section class="card"><p class="errors">${C.unreadHtml("Couldn't read the PR", prs.error)}</p></section>`
       : prCard(prs, source, impls, datas, mains, parent, components, onRead));
   }
   const repos = [...new Set(impls.map(i => i.repo))];

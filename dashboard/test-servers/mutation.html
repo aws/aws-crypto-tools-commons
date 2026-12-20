@@ -416,7 +416,7 @@ function componentHtml(comp) {
   // The grid above counts only the lines that the PR changes, so its cells can say "no changes".
   if (ui.source && !ui.all && t.cols.length) h += `<div class="note">This counts every mutant of the ${esc(comp.name)}, not only those on the lines that this PR changes.</div>`;
   if (t.reading.length) h += `<div class="note"><i class="spin"></i>Reading ${esc(and(t.reading.map(nameOf)))}…</div>`;
-  for (const e of t.errors) h += `<div class="errors">Couldn't read ${esc(nameOf(e.impl))}: ${esc(e.error)}</div>`;
+  for (const e of t.errors) h += `<div class="errors">${Checks.unreadHtml(`Couldn't read ${nameOf(e.impl)}`, e.error)}</div>`;
   if (t.none.length) h += `<div class="note">No mutation results ${ui.source ? "for this PR" : "on main"} in ${esc(and(t.none.map(nameOf)))}.</div>`;
   if (!t.cols.length) return h;
   const span = t.cols.length + 2;
@@ -448,7 +448,7 @@ function componentHtml(comp) {
 
 function acrossHtml() {
   const list = componentsShown();
-  if (shownError) return `<div class="errors">Couldn't read the components: ${esc(shownError)}</div>`;
+  if (shownError) return `<div class="errors">${Checks.unreadHtml("Couldn't read the components", shownError)}</div>`;
   return (list || []).filter(comp => !ui.lib || comp.implementations.some(i => i.lib === ui.lib)).map(componentHtml).join("");
 }
 
@@ -483,7 +483,7 @@ function draw() {
   $("toggle").innerHTML = !problem && ui.source ? Checks.allToggleHtml(ui.all, scope === undefined ? "" : toggleNone()) : "";
   if (problem) { $("grid").innerHTML = `<div class="note">${esc(problem)}</div>`; $("detail").innerHTML = ""; return; }
   if (scope === undefined) { $("grid").innerHTML = `<div class="note"><i class="spin"></i>Reading what the PR changes…</div>`; $("detail").innerHTML = ""; return; }
-  $("grid").innerHTML = (scopeError ? `<div class="errors">Couldn't read what the PR changes: ${esc(scopeError)}</div>` : "") + gridHtml();
+  $("grid").innerHTML = (scopeError ? `<div class="errors">${Checks.unreadHtml("Couldn't read what the PR changes", scopeError)}</div>` : "") + gridHtml();
   const { libs, langs } = grid();
   $("detail").innerHTML = !ui.lang ? acrossHtml()
     : ui.lib && libs.includes(ui.lib) && langs.includes(ui.lang) ? detailHtml(ui.lib, ui.lang) : "";

@@ -193,3 +193,23 @@ test("a commons PR about a component shows that component's block and one line f
   await new Promise(r => setTimeout(r, 50));
   assert.ok(win.loads.includes("mutation MPL #5") && win.loads.includes("mutation MPL "));
 });
+
+test("a cell that couldn't be read says why on the page, with a Try again button", async () => {
+  const { els } = await open({ rust: { tests: { state: "err", text: "couldn't read", title: "GitHub 401 for repos/x" } } }, "?lib=MPL");
+  assert.match(els.body.innerHTML, /<span class="cell v-err"[^>]*>couldn&#39;t read<small>GitHub sign-in expired: sign in again<\/small><button class="btn retry" data-retry=""/);
+});
+
+test("a change that couldn't be read says why above the grid, with a Try again button", async () => {
+  const sha = "a".repeat(40);
+  const R = "repos/aws/aws-crypto-tools-rust";
+  const reset = new Date(); reset.setHours(16, 11, 0, 0);
+  // The change's read fails the way readError fails it for a used-up rate limit.
+  const fail = `ChangeRead.read = () => Promise.reject(new Error(Checks.readWhy({ status: 403, headers: { "x-ratelimit-remaining": "0", "x-ratelimit-reset": "${reset.getTime() / 1000}" } })));`;
+  const { els } = await open({}, "?lib=MPL&run=" + encodeURIComponent("aws/aws-crypto-tools-rust#7"), {
+    [`${R}/pulls/7`]: { html_url: "u", title: "t", head: { sha, ref: "k" }, base: { ref: "main" },
+      body: "", state: "open", user: { login: "l" }, changed_files: 1, additions: 1, deletions: 0 },
+    [`${R}/pulls/7/files?per_page=100&page=1`]: [{ filename: "mpl/src/k.rs" }],
+  }, fail);
+  await new Promise(r => setTimeout(r, 50));
+  assert.match(els.body.innerHTML, /^<div class="note">Couldn&#39;t read the change: GitHub&#39;s rate limit ran out; it resets at 4:11 PM <button class="btn retry" data-retry=""[^>]*>Try again<\/button><\/div>/);
+});

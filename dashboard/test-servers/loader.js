@@ -23,6 +23,8 @@ const token = () => localStorage.getItem("github-dashboard-token") || "";
 const AT_COMMIT = /[?&]ref=[0-9a-f]{40}(&|$)|\/git\/trees\/[0-9a-f]{40}|\/commits\/[0-9a-f]{40}$/;
 // GitHub's refusal as an Error. A used-up rate limit says so and carries resetAt, when it resets, in ms.
 async function ghError(res, path) {
+  // On a page, checks.js's readError says why in plain words.
+  if (typeof window !== "undefined" && window.Checks && window.Checks.readError) return window.Checks.readError(res, path);
   const head = name => res.headers && res.headers.get ? res.headers.get(name) : null;
   if ((res.status === 403 || res.status === 429) && head("x-ratelimit-remaining") === "0")
     return Object.assign(new Error(`GitHub's rate limit ran out (GitHub ${res.status} for ${path})`), { rate: true, resetAt: +(head("x-ratelimit-reset") || 0) * 1000 });
@@ -35,7 +37,9 @@ async function gh(path, accept = "application/vnd.github+json") {
   if (kept && AT_COMMIT.test(path)) return again();
   const headers = { Accept: accept, Authorization: "Bearer " + token() };
   if (kept && kept.etag) headers["If-None-Match"] = kept.etag;
-  const res = await fetch("https://api.github.com/" + path, { headers });
+  let res;
+  try { res = await fetch("https://api.github.com/" + path, { headers }); }
+  catch (e) { throw typeof window !== "undefined" && window.Checks && window.Checks.networkError ? window.Checks.networkError(e) : e; }
   if (res.status === 304 && kept) return again();
   if (!res.ok) throw await ghError(res, path);
   const etag = res.headers && res.headers.get("etag");

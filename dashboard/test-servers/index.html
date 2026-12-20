@@ -402,7 +402,7 @@ function draw() {
   const toggle = ui.source ? Checks.allToggleHtml(ui.all) : "";
   if (scope === undefined) return note(`<i class="spin"></i>Reading what the PR changes…`, toggle);
   const missing = link.missing ? `<div class="note">The test “${esc(link.test)}” is not in this run.</div>` : "";
-  $("grid").innerHTML = missing + toggle + (scopeError ? `<div class="errors">Couldn't read what the PR changes: ${esc(scopeError)}</div>` : "") + gridHtml();
+  $("grid").innerHTML = missing + toggle + (scopeError ? `<div class="errors">${Checks.unreadHtml("Couldn't read what the PR changes", scopeError)}</div>` : "") + gridHtml();
   drawDetail();
   drawPane();
 }
@@ -696,7 +696,7 @@ const citeChip = c => {
 // What a list filtered by "Duvet annotation only" says while the test source is read, or when it couldn't
 // be; "" once it is read.
 const citedOnlyNote = () => cites === undefined ? `<div class="note"><i class="spin"></i>Reading the test source…</div>`
-  : cites.error ? `<div class="errors">Couldn't read the test source: ${esc(cites.error)}</div>` : "";
+  : cites.error ? `<div class="errors">${Checks.unreadHtml("Couldn't read the test source", cites.error)}</div>` : "";
 // A cited section in plain words: "spec/framework/aws-kms/aws-kms-keyring.md#ondecrypt" is "OnDecrypt",
 // "...#decrypt-data-key" is "Decrypt data key". specName is its spec's file name, "aws-kms-keyring".
 function sectionWords(cite) {
@@ -737,7 +737,7 @@ function ranOf(c, labels) {
 // there is more than one. A case with none gets nothing.
 function caseLinesHtml(c, labels) {
   if (ran === undefined) return `<span class="dim">Lines it runs: <i class="spin"></i>reading…</span>`;
-  if (ran.error) return `<span class="dim">Couldn't read the line data: ${esc(ran.error)}</span>`;
+  if (ran.error) return `<span class="dim">${Checks.unreadHtml("Couldn't read the line data", ran.error)}</span>`;
   const recs = ranOf(c, labels);
   return recs.map(r => linesLink(r, `Lines it runs${recs.length > 1 ? ` on ${esc(r.labels.join(" → "))}` : ""} ↗`)).filter(Boolean).join(" · ");
 }
@@ -846,7 +846,7 @@ function renderTree(cases, keyPrefix) {
   const order = [...groups].sort(([a, x], [b, y]) => (!a) - (!b) || worst(x) - worst(y) || y.length - x.length || a.localeCompare(b));
   // A section's spec is named only when the sections come from more than one spec.
   const specs = new Set([...groups.keys()].filter(Boolean).map(specName));
-  let h = cites.error ? `<div class="errors">Couldn't read the test source: ${esc(cites.error)}</div>` : "";
+  let h = cites.error ? `<div class="errors">${Checks.unreadHtml("Couldn't read the test source", cites.error)}</div>` : "";
   if (!s) h += langHeadHtml();
   for (const [cite, rs] of order) {
     rs.sort((a, b) => RANK[a.st] - RANK[b.st] || a.c.n.localeCompare(b.c.n));

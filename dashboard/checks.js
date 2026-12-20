@@ -48,6 +48,9 @@ const LIBRARY = Object.fromEntries(LIBRARIES.map(l => [l.name, l]));
 // "not shown yet" (unreadCell).
 // Duvet test reach needs the line of Dafny that each generated line came from. Dafny writes that only for each function.
 const DAFNY_REACH = "Dafny's generated code names the line of Dafny of each function, not of each line, so a test's lines can't be matched to the Dafny lines its annotations cite.";
+// Why rust's test reach can't check some test annotations: its line coverage counts no line inside an #[async_trait]
+// method, so a rule whose code is there has no line a test could be seen to run.
+const RUST_BLIND = "rust's coverage counts no line inside an #[async_trait] method";
 const dafnyLangs = (lib, repo, prefix, langs, more = {}) => langs.map(lang => ({ lib, lang, repo, dafny: true,
   coverage: [`local-coverage-${prefix}-${lang}`], mutation: [], reach: [], reachWhy: DAFNY_REACH, duvet: SPEC_REPORT, ...more }));
 const IMPLEMENTATIONS = [
@@ -60,7 +63,7 @@ const IMPLEMENTATIONS = [
   { lib: "ESDK", lang: "python", repo: "aws/aws-encryption-sdk-python", coverage: ["local-coverage-esdk", "local-coverage-esdk-mpl"], mutation: [], reach: [],
     duvetCi: "ci_codebuild_batch.yml" },
   { lib: "ESDK", lang: "rust", repo: REPO_RUST, dirs: ["esdk/"], not: ["esdk/shims/"], coverage: ["local-coverage-esdk"],
-    mutation: ["mutation-results-esdk"], duvet: "esdk-duvet-report", duvetDir: "esdk", reach: ["duvet-test-reach-esdk-rust"],
+    mutation: ["mutation-results-esdk"], duvet: "esdk-duvet-report", duvetDir: "esdk", reach: ["duvet-test-reach-esdk-rust"], coverageBlind: RUST_BLIND,
     perTest: ["per-test-coverage-esdk"], conformance: ["smithy-conformance-esdk"], proofs: "esdk", linesCi: "library_rust_coverage_report.yml" },
   { lib: "ESDK", lang: "rust-cpp", repo: REPO_RUST, dirs: ["esdk/shims/aws-esdk-cpp/"], coverage: ["local-coverage-cpp-shim"], mutation: [],
     duvet: "aws-esdk-cpp-duvet-report", duvetDir: "esdk/shims/aws-esdk-cpp", duvetSpecs: ["shim"], reach: [],
@@ -70,7 +73,7 @@ const IMPLEMENTATIONS = [
     mutation: ["mutation-results-mpl"], duvet: "mpl-duvet-report", duvetDir: "mpl", reach: ["duvet-test-reach-mpl-java"],
     perTest: ["per-test-coverage-mpl"], conformance: ["smithy-conformance-mpl"] },
   { lib: "MPL", lang: "rust", repo: REPO_RUST, dirs: ["mpl/"], coverage: ["local-coverage-mpl"], mutation: ["mutation-results-mpl"],
-    duvet: "mpl-duvet-report", duvetDir: "mpl", reach: ["duvet-test-reach-mpl-rust"],
+    duvet: "mpl-duvet-report", duvetDir: "mpl", reach: ["duvet-test-reach-mpl-rust"], coverageBlind: RUST_BLIND,
     perTest: ["per-test-coverage-mpl"], conformance: ["smithy-conformance-mpl"], proofs: "mpl", linesCi: "library_rust_coverage_report.yml" },
   // The MPL's push CI fails at startup, so its Daily CI is the one that verifies main.
   // The MPL's mutation testing runs the whole library, and some components on their own.
@@ -232,6 +235,82 @@ function dragWidth(handle, target, { key, min = 120, max = Infinity, from = "rig
   });
 }
 
+// ---------- why a read of GitHub failed ----------
+// A time like "4:11 PM", in the reader's time zone.
+const resetClock = ms => new Date(ms).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+// One header of an answer: headers is a Headers, a plain object, or null.
+const headerOf = (headers, name) => !headers ? null
+  : typeof headers.get === "function" ? headers.get(name) : headers[name] ?? headers[name.toLowerCase()] ?? null;
+// Whether an answer is GitHub's rate limit, and when it resets in ms (0 when GitHub doesn't say).
+function rateOf({ status = 0, headers = null, message = "" } = {}) {
+  const left = headerOf(headers, "x-ratelimit-remaining"), after = headerOf(headers, "retry-after");
+  const rate = (status === 403 || status === 429) && (left === "0" || after != null || /rate limit/i.test(message));
+  const reset = +headerOf(headers, "x-ratelimit-reset") * 1000 || (+after ? Date.now() + +after * 1000 : 0);
+  return { rate, reset: rate ? reset : 0 };
+}
+// Why a read of GitHub failed, in plain words. status, headers and message (GitHub's JSON message) are GitHub's
+// answer; network is true when fetch threw, so GitHub never answered.
+function readWhy({ status = 0, headers = null, message = "", network = false } = {}) {
+  // The extension's local server sets X-CT-Why when it answers for GitHub, like when it can't reach it.
+  const own = headerOf(headers, "x-ct-why");
+  if (own) return own;
+  if (network) return "couldn't reach GitHub";
+  if (status === 401) return "GitHub sign-in expired: sign in again";
+  const { rate, reset } = rateOf({ status, headers, message });
+  if (rate) return `GitHub's rate limit ran out${reset ? `; it resets at ${resetClock(reset)}` : ""}`;
+  if (status === 403) return `GitHub refused the read${message ? `: ${message}` : ""}`;
+  if (status === 404) return "not found on GitHub";
+  if (status >= 500) return `GitHub had an error (${status}); try again`;
+  return `GitHub answered ${status}${message ? `: ${message}` : ""}`;
+}
+// The Error for GitHub's answer res to a read of path: its message is readWhy's words. It keeps status, reset
+// (ms, for a rate limit), and raw: GitHub's own answer, for a tooltip. rate and resetAt are for older readers.
+async function readError(res, path = "") {
+  const raw = res.text ? await res.text().catch(() => "") : "";
+  let message = "";
+  try { message = String(JSON.parse(raw).message || ""); } catch { /* not JSON */ }
+  const { rate, reset } = rateOf({ status: res.status, headers: res.headers, message });
+  return Object.assign(new Error(readWhy({ status: res.status, headers: res.headers, message })),
+    { status: res.status, reset, raw: `GitHub ${res.status} for ${path}: ${raw.slice(0, 200)}`, ...(rate ? { rate, resetAt: reset } : {}) });
+}
+// The Error for a fetch that threw: GitHub never answered.
+const networkError = e => Object.assign(new Error(readWhy({ network: true })), { network: true, raw: String((e && e.message) || e) });
+// fetch that throws readError or networkError when the read fails.
+async function ghFetch(url, init, path = url) {
+  let res;
+  try { res = await fetch(url, init); } catch (e) { throw networkError(e); }
+  if (!res.ok) throw await readError(res, path);
+  return res;
+}
+// The plain reason in an error, or in the words a read kept of one, like "GitHub 502 for repos/x: …".
+function whyOf(x) {
+  if (!x) return "";
+  if (typeof x === "object" && x.status && x.message) return x.message;
+  const m = String((x && x.message) || x);
+  if (/^(Failed to fetch|NetworkError|fetch failed|Load failed)/i.test(m)) return readWhy({ network: true });
+  if (/rate limit/i.test(m)) return /^GitHub's rate limit ran out/.test(m) ? m.replace(/ \(GitHub \d{3}[^)]*\)/, "") : "GitHub's rate limit ran out";
+  const code = m.match(/\b(?:GitHub|HTTP|answered) (\d{3})\b/);
+  if (code) {
+    let message = "";
+    try { message = String(JSON.parse(m.slice(m.indexOf(": ") + 2)).message || ""); } catch { /* no JSON */ }
+    return readWhy({ status: +code[1], message });
+  }
+  return m.length > 120 ? m.slice(0, 119) + "…" : m;
+}
+// A Try again button for a read that failed. A click reloads the page: no failed read is kept (loader.js and
+// the extension's server keep only good answers), so the reload asks GitHub again.
+// With small set, it fits in a grid cell.
+const retryHtml = (small = false) => `<button class="btn retry" data-retry=""${small ? ' style="font-size:11px;padding:0 6px;margin-top:2px"' : ""} title="Read it from GitHub again">Try again</button>`;
+// The words for a read that failed, with why and a Try again button, like "Couldn't read the PR: <why>".
+const unreadHtml = (what, err) => `${escHtml(what)}: ${escHtml(whyOf(err))} ${retryHtml()}`;
+if (typeof document !== "undefined" && document.addEventListener) document.addEventListener("click", e => {
+  const b = e.target && e.target.closest && e.target.closest("[data-retry]");
+  if (!b) return;
+  // A grid cell's own click opens its details, so this click stops here.
+  e.preventDefault(); e.stopPropagation();
+  location.reload();
+}, true);
+
 // ---------- cells ----------
 // A cell is {state, text, sub, f, title}. state is one of:
 //   pass  all of it passes          part  some of it (f is the share, 0 to 1)   zero  none of it yet
@@ -246,7 +325,7 @@ function dragWidth(handle, target, { key, min = 120, max = Infinity, from = "rig
 //   ci    no results yet, because CI on the PR is still running (whileCi)
 const STATE_NAMES = { pass: "all good", part: "partly", zero: "none yet", fail: "failed", warn: "known bugs", blue: "exception",
   review: "to review", deferred: "deferred, passes", gen: "generated", unread: "not shown yet",
-  none: "no check", na: "doesn't apply", empty: "no code", load: "loading", err: "couldn't read", ci: "CI running" };
+  none: "no check", na: "doesn't apply", empty: "no code", load: "reading", err: "couldn't read", ci: "CI running", cant: "can't check" };
 // These states say the same words in every cell, so no cell of the grid is blank.
 const STATE_TEXT = { none: "no check", unread: "not shown yet", na: "doesn't apply", empty: "no code", ci: "CI running" };
 // attrs goes on the <td>; a cell with sel set gets the outline of the cell the reader clicked.
@@ -256,17 +335,20 @@ function cellHtml(c, attrs = "") {
   const title = c.title ? ` title="${escHtml(c.title)}"` : "";
   // facts are the cell's counts as data, like {caught, notCaught}, for a reader that isn't a person: Kiro's side bar.
   const facts = c.facts ? ` data-facts="${escHtml(JSON.stringify(c.facts))}"` : "";
-  const sub = c.sub ? `<small>${escHtml(c.sub)}</small>` : "";
+  // A cell that couldn't be read says why under its words, and has a Try again button.
+  const why = c.state === "err" && !c.sub ? whyOf(c.title) : "";
+  const sub = (c.sub || why ? `<small>${escHtml(c.sub || why)}</small>` : "") + (c.state === "err" ? retryHtml(true) : "");
   // A loading cell with no text keeps the height of one line. Its spinner sits on that line: the cell
   // stacks its children, so a spinner on its own would add a line.
-  const text = STATE_TEXT[c.state] || (c.text ? escHtml(c.text) : "&nbsp;");
+  // A cell still reading says so, never a count it may change.
+  const text = STATE_TEXT[c.state] || (c.text ? escHtml(c.text) : c.state === "load" ? "reading" : "&nbsp;");
   const main = c.state === "load" ? `<span><i class="spin"></i>${text}</span>` : text;
   return `<td ${attrs}><span class="cell v-${c.state}${c.sel ? " sel" : ""}${c.same ? " same" : ""}"${style}${title}${facts}>${main}${sub}</span></td>`;
 }
 // One line naming the states the cells on screen are in, in a fixed order. While every cell loads the
 // line is empty, but it keeps its height, so the page under it doesn't move when the names arrive.
 function legendHtml(states) {
-  const order = ["pass", "part", "zero", "gen", "review", "warn", "fail", "blue", "deferred", "ci", "unread", "none", "na", "empty", "err"];
+  const order = ["pass", "part", "zero", "gen", "review", "warn", "fail", "blue", "deferred", "ci", "cant", "unread", "none", "na", "empty", "err"];
   const shown = order.filter(s => states.has(s));
   return `<div class="legend">${shown.map(s => `<span><i class="v-${s}"${s === "part" ? ' style="--f:.5"' : ""}></i>${STATE_NAMES[s]}</span>`).join("")}</div>`;
 }
@@ -815,7 +897,7 @@ const Checks = { REPO_RUST, REPO_ESDK, REPO_MPL, REPO_DBESDK, SPEC_REPORT, LIBRA
   implementationOf, ownsFile, readLibrary, writeLibrary, libraryBox, readAll, writeAll, allToggleHtml, pickAll, LANGUAGES, readLanguage, writeLanguage, languageBox, gridOf,
   addedLines, prFiles: prFileList, prChanges, isLibraryCode, scopeFor, prScope, parentOf, labelOf, matters, versusMain, openCheck, dragWidth, STATE_NAMES, cellHtml, legendHtml, pctText, shareCell, fmt, plural, countsText,
   ROWS, ROW, SUMMARIES, EXAMPLE_LIBRARIES, applies, rowsOf, cellOf, prCellOf, everyLine, prRowsOf, gridHtml, gridClicks, detailHeadHtml, commitHtml, runHtml,
-  workflowUrl, unreadOf, unreadCell, unreadNoteHtml,
+  workflowUrl, unreadOf, unreadCell, unreadNoteHtml, readWhy, readError, networkError, ghFetch, whyOf, retryHtml, unreadHtml,
   COMMONS_REPO, parsePR, sourceHtml, fromHtml, overridesOf, prsFor, staleOverridesFor, ciOf, ciLine, ciFor, CI_WORKFLOW, ciDone, ciWaitFor, whileCi,
   defaultBranch, pages, artifactOnMain, artifactsOnCommit, artifactFor, summaries };
 if (typeof module !== "undefined") module.exports = Checks;

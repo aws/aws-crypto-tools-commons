@@ -17,12 +17,13 @@
 const node = typeof module !== "undefined";
 const L = node ? require("./links.js") : window.ChangeLinks;
 const K = node ? require("./kinds.js") : window.ChangeKinds;
+const C = node ? require("../checks.js") : window.Checks;
 
 // ---------- words ----------
 // A rule's text without its markdown: links, a list item's dash, and _emphasis_ or *emphasis*.
 const quoteOf = q => String(q || "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/(^|\s)[-*] (?=\S)/, "$1")
   .replace(/(^|[\s(])([_*]{1,2})(\S[^_*]*?)\2(?=[\s.,;:)]|$)/g, "$1$3").replace(/\s+/g, " ").trim();
-const cut = (s, n = 90) => String(s).length > n ? String(s).slice(0, n - 1).replace(/\s+\S*$/, "") + "…" : String(s);
+const cut = (s, n = 90) => String(s).length > n ? String(s).slice(0, n - 1).replace(/\s+\S*$/, "").replace(/[\s…]+$/, "") + "…" : String(s);
 const quoted = r => `“${cut(quoteOf(r.quote), 80)}”`;
 const fileName = p => String(p).split("/").pop();
 const lines = (a, b) => b && b !== a ? `lines ${a}–${b}` : `line ${a}`;
@@ -91,6 +92,7 @@ const GROUPS = [
 //   merge      fields that problems of the kind share to be one line, and words(list) for that line, with
 //              thing(list), what the line opens
 //   alone      the problem shows only when nothing else is left to fix
+//   ownSection a thing kind whose view says this problem in a section of its own, so its problems don't repeat it
 //   steps, ask  what Ask Kiro's prompt says to do, and the skill that helps, named only "if you have it"
 const prsWords = list => {
   const names = list.map(p => p.fields.pr);
@@ -157,6 +159,11 @@ const KINDS = [
     text: f => `No test catches \`${cut(f.change, 70)}\` at ${f.file} line ${f.line}` },
   { id: "reach", group: "new", severity: "bad", ask: "test-server-tests", steps: "Make the test run the code under the rule's annotation, or move the annotation to the code the rule is about.",
     text: f => `${f.test} never runs the ${f.where} code of ${f.quote}` },
+  // A test annotation whose code the language's coverage counts no line of: nobody knows whether the test runs it.
+  { id: "reach-cant", group: "unmeasured", severity: "warn", ownSection: "test", ask: "test-server-tests", steps: "Make the language's line coverage count the code under the rule's annotation, so test reach can check it.",
+    text: f => `${f.where}: ${f.n === 1 ? "1 test annotation can't" : `${f.n} test annotations can't`} be checked, because ${f.why}`,
+    short: f => `${f.where}: can't check whether it runs its rule's code, because ${f.why}`,
+    merge: { by: p => p.codebase, words: list => KIND["reach-cant"].text({ ...list[0].fields, n: list.length }) } },
   { id: "spec-changed", group: "spec", severity: "bad", ask: "duvet-annotation-patterns", steps: "Add code and a test for the changed rule, with their duvet annotations.",
     text: f => `The changed rule ${f.quote} has ${andList(f.none)} yet` },
   { id: "spec-old", group: "spec", severity: "bad", ask: "duvet-annotation-patterns", steps: "Make the code's and the tests' duvet quotes match the spec's new text.",
@@ -173,7 +180,10 @@ const KINDS = [
   { id: "declared", group: "decided", severity: "info", steps: "Nothing to fix: the change marks this feature unsupported on purpose. Check that it should.",
     text: f => `${f.pr} marks the \`${f.feature}\` feature unsupported in the ${f.where} test servers, so ${plural(f.n, "rule")} ${f.n === 1 ? "isn't" : "aren't"} tested there` },
   { id: "checked", group: "checked", severity: "ok", steps: "Nothing to fix.", text: f => `${f.pr}'s own CI: ${andList(f.parts)}` },
-  { id: "unmeasured", group: "unmeasured", severity: "warn", steps: "Find why CI wrote no data for this, and make it write it.", text: f => f.words },
+  // The languages of one library whose test servers wrote no per-test coverage are one line.
+  { id: "unmeasured", group: "unmeasured", severity: "warn", steps: "Find why CI wrote no data for this, and make it write it.", text: f => f.words,
+    merge: { by: p => p.fields.noLines || "", words: list => list.length === 1 ? list[0].fields.words
+      : `${list[0].lib} ${andList(list.flatMap(p => p.langs))}: which lines each test runs is not measured: their test servers write no per-test coverage` } },
 ];
 K.add({ problems: KINDS });
 const KIND = K.problem;
@@ -206,7 +216,7 @@ function problemsOf(links) {
       fields: { pr, on: L.prName(p.waitsOn) }, facts: [["Waits on", `${p.waitsOn.repo}#${p.waitsOn.n} ${p.waitsOn.title || ""}`.trim()]] });
     if (p.wait && p.wait.never) add({ ...at, kind: "merge-noci", url: `${p.url}/checks`, fields: { pr, why: p.wait.never } });
     const ci = p.ci || {};
-    if (ci.error) add({ ...at, kind: "unmeasured", url: `${p.url}/checks`, where: "checks", fields: { words: `Couldn't read ${pr}'s checks: ${ci.error}` } });
+    if (ci.error) add({ ...at, kind: "unmeasured", url: `${p.url}/checks`, where: "checks", fields: { words: `Couldn't read ${pr}'s checks: ${C.whyOf(ci.error)}` } });
     const failed = (ci.required || []).filter(c => L.CHECK_FAILED.includes(c.conclusion) || L.CHECK_CANCELLED.includes(c.conclusion));
     const cancelled = failed.filter(c => L.CHECK_CANCELLED.includes(c.conclusion)).length;
     if (failed.length) add({ ...at, kind: "merge-checks", url: `${p.url}/checks`, fields: { pr, n: failed.length, name: failed[0].name, cancelled },
@@ -340,18 +350,24 @@ function problemsOf(links) {
       facts: [["Why", (f.why || []).join(" ")]] });
   }
 
-  // A test the change adds, or one of a language whose code it edits, that cites a rule but never runs its code.
+  // A test the change adds, or one of a language whose code it edits, that cites a rule but never runs its code,
+  // or whose rule's code that language's coverage can't see.
   const seen = new Set();
   for (const x of links.reach) {
+    if (x.verdict === "reached") continue;
     const t = links.tests.find(t => t.path === x.path && t.line <= x.line && x.line <= (t.end || t.line))
       || links.tests.find(t => t.kind === "local" && t.path === x.path && t.line === x.line);
     if (!(t && t.added) && !x.langs.some(l => links.edited.has(L.libraryId(x.lib, l)))) continue;
-    const key = `${x.codebase}|${x.path}:${x.line}`;
+    const key = `${x.codebase}|${x.path}:${x.line}|${x.rule || x.quote}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    const cb = get("codebase", x.codebase);
-    add({ kind: "reach", thing: t ? { kind: "test", id: t.id } : { kind: "code", id: L.lineId(x.repo, x.path, x.line) }, where: key, codebase: x.codebase, langs: x.langs, lib: x.lib,
-      file: x.path, line: x.line, fields: { test: t ? testName(t) : `${fileName(x.path)} line ${x.line}`, where: cb ? L.codebaseName(cb) : x.codebase, quote: quoted(x) } });
+    const cb = get("codebase", x.codebase), where = cb ? L.codebaseName(cb) : x.codebase;
+    const thing = t ? { kind: "test", id: t.id } : { kind: "code", id: L.lineId(x.repo, x.path, x.line) };
+    const name = t ? testName(t) : `${fileName(x.path)} line ${x.line}`;
+    if (x.verdict === "cant-check") add({ kind: "reach-cant", thing, where: key, codebase: x.codebase, langs: x.langs, lib: x.lib, file: x.path, line: x.line,
+      fields: { test: name, where, quote: quoted(x), why: x.why, n: 1 }, facts: [["Rule", quoted(x)], ["Its code", (x.regions || []).map(r => `${r.path} lines ${(r.region || [r.line]).join("–")}`)]] });
+    else add({ kind: "reach", thing, where: key, codebase: x.codebase, langs: x.langs, lib: x.lib,
+      file: x.path, line: x.line, fields: { test: name, where, quote: quoted(x) } });
   }
 
   // Spec text the change edits: a changed rule with no code or tests yet, and code or tests that quote text the
@@ -399,7 +415,8 @@ function problemsOf(links) {
 
   // What wasn't measured.
   for (const u of links.unmeasured) add({ kind: "unmeasured", thing: { kind: "unmeasured", id: u.id }, where: u.id, lib: u.lib, pr: u.pr || null, url: u.url,
-    langs: u.lang ? u.lang.split(", ") : [], fields: { words: unmeasuredWords(u, links), read: u.kind === "read", feeds: u.feeds || "", raw: u.raw || "" } });
+    langs: u.lang ? u.lang.split(", ") : [], fields: { words: unmeasuredWords(u, links), read: u.kind === "read", feeds: u.feeds || "", raw: u.raw || "",
+      noLines: u.kind === "lines" && u.state === "none" ? `lines|${u.lib}` : "" } });
 
   // The problems of the kinds added to the registry after these.
   for (const k of K.problems) if (k.find) for (const p of k.find(links) || []) add({ ...p, kind: k.id });
@@ -474,7 +491,7 @@ function unmeasuredWords(u, links) {
     lines: `${u.lib} ${u.lang}: which lines each test runs is not measured: ${u.why}`,
     unbuilt: `${pr} isn't in the commons test server run: ${u.why}`,
     // A rate limit that kept the last read says so in its own words: what was read when, and when it resets.
-    read: u.rate ? u.why : `Couldn't read ${u.what} from GitHub (${cut(String(u.why).replace(/^GitHub answered/, "it answered"), 80)})${u.feeds === "views" ? "; the lines each test runs aren't shown" : ""}`,
+    read: u.rate ? u.why : u.none ? `${u.what}: ${u.why}` : `Couldn't read ${u.what}: ${cut(C.whyOf(u.why), 160)}${u.feeds === "views" ? "; the lines each test runs aren't shown" : ""}`,
   }[u.kind] || `${u.kind}: ${state}`;
 }
 

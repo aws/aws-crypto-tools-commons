@@ -102,8 +102,20 @@ function count(specs, keep = () => true, only = null) {
   return out;
 }
 
-// Test reach: ok runs the code; never-reaches and no-region don't. not-run and no-coverage were not checked.
-const REACH_BAD = new Set(["never-reaches", "no-region"]);
+// Test reach, from a finding's state: "reached" (ok), "not-reached" (never-reaches: the test runs none of the code
+// under the rule's annotation), "cant-check" (no-region: the coverage counts no line of that code, so nobody knows),
+// or "not-checked" (not-run, no-coverage). Every view reads a finding through reachOf, so they say the same.
+const REACH = { ok: "reached", "never-reaches": "not-reached", "no-region": "cant-check" };
+const reachOf = f => REACH[(f || {}).state] || "not-checked";
+const REACH_BAD = new Set(["never-reaches"]);
+// Why the coverage of a language counts no line of a rule's code: its implementation's coverageBlind, else plain words.
+const blindWhy = (lib, lang) => (C.implementationOf(lib, lang) || {}).coverageBlind || `${lang}'s coverage counts no line of the code under those annotations`;
+// The reach findings by reachOf: {reached, "not-reached", "cant-check", "not-checked"}, each a count.
+function reachCounts(findings) {
+  const n = { reached: 0, "not-reached": 0, "cant-check": 0, "not-checked": 0 };
+  for (const f of findings || []) n[reachOf(f)]++;
+  return n;
+}
 
 const cell = {
   load: () => ({ state: "load", text: "" }),
@@ -134,11 +146,14 @@ function reachCell(col, pr) {
   if (!col.reach) return cell.na();
   const waiting = notLoaded(col.reach);
   if (waiting) return waiting;
-  const fs = col.reach.findings || [];
-  const ok = fs.filter(f => f.state === "ok").length, bad = fs.filter(f => REACH_BAD.has(f.state)).length;
-  const title = `${C.fmt(ok)} of ${C.plural(ok + bad, "test annotation")} run their code`;
-  if (!pr) return C.shareCell(ok, ok + bad, title);
-  if (bad) return { state: "fail", text: `${C.fmt(bad)} not reached`, title };
+  const n = reachCounts(col.reach.findings), ok = n.reached, bad = n["not-reached"], cant = n["cant-check"];
+  // A test annotation whose code the coverage can't see is neither reached nor not reached: it is counted apart.
+  const title = [`${C.fmt(ok)} of ${C.plural(ok + bad, "checked test annotation")} run their code`,
+    cant ? `${C.plural(cant, "test annotation")} can't be checked: ${col.reach.blind || "the coverage counts no line of their code"}` : ""].filter(Boolean).join("\n");
+  const sub = cant ? `${C.fmt(cant)} can't check` : "";
+  if (!pr) return ok + bad ? { ...C.shareCell(ok, ok + bad, title), sub } : cant ? { state: "cant", text: `${C.fmt(cant)} can't check`, title } : C.shareCell(0, 0, title);
+  if (bad) return { state: "fail", text: `${C.fmt(bad)} not reached`, sub, title };
+  if (cant) return { state: "cant", text: `${C.fmt(cant)} can't check`, sub: ok ? `${C.fmt(ok)} reached` : "", title };
   if (ok) return { state: "pass", text: "all reached", title };
   return { state: "zero", text: "no changes", title };
 }
@@ -237,7 +252,7 @@ function load(lib, source = "", onUpdate = () => {}) {
           const reports = (await Promise.all(arts.map(a => readJson(col.repo, a)))).filter(Boolean);
           col.reach = reports.length
             ? { state: "done", findings: reports.flatMap(r => r.findings || []), mode: reports[0].mode,
-              repository: reports[0].repository, commit: reports[0].commit, created: arts[0].created_at,
+              repository: reports[0].repository, commit: reports[0].commit, created: arts[0].created_at, blind: blindWhy(lib, col.langs[0]),
               run: `https://github.com/${col.repo}/actions/runs/${arts[0].workflow_run ? arts[0].workflow_run.id : arts[0].run}` }
             : { state: "none", why: noneWhy(col, source, prs) };
         } catch (e) {
@@ -276,7 +291,7 @@ const DAFNY_NOTE = "From the Dafny code's duvet report. It doesn't cover this la
 const fromDafny = (c, col) => !col.key.endsWith("|dafny") || !["pass", "part", "zero", "fail"].includes(c.state) ? c
   : { ...c, sub: "from Dafny", title: `${c.title ? c.title + "\n" : ""}${DAFNY_NOTE}` };
 
-const summary = { load, cells, parseReport, state, isDone, lint, count, duvetCell, reachCell, columnsOf, wholeRun, REACH_BAD };
+const summary = { load, cells, parseReport, state, isDone, lint, count, duvetCell, reachCell, columnsOf, wholeRun, REACH_BAD, reachOf, reachCounts, blindWhy };
 if (typeof module !== "undefined") module.exports = summary;
 else Checks.summaries.duvet = summary;
 })();

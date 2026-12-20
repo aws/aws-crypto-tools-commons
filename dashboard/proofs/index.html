@@ -226,7 +226,7 @@ async function load() {
     } else if (!s.pr) { src.state = "none"; src.note = `${ui.source} has no Rust PR.`; }
     else src.state = "none";
   } catch (err) {
-    src.state = "error"; src.note = "Couldn't read: " + (err.message || err);
+    src.state = "error"; src.note = "Couldn't read it: " + Checks.whyOf(err);
   }
   if (loadKey !== key) return;
   render();
@@ -289,7 +289,7 @@ function gridArea() {
   // The toggle shows as soon as the PR is known, so the page doesn't jump when its files arrive.
   const toggle = ui.source ? Checks.allToggleHtml(ui.all) : "";
   if (scope === undefined) return toggle + `<div class="note"><i class="spin"></i>Reading what the PR changes…</div>`;
-  const errors = toggle + (scopeError ? `<div class="errors">Couldn't read what the PR changes: ${escHtml(scopeError)}</div>` : "");
+  const errors = toggle + (scopeError ? `<div class="errors">${Checks.unreadHtml("Couldn't read what the PR changes", scopeError)}</div>` : "");
   const { libs, langs } = shown();
   if (!libs.length) {
     const none = !Checks.gridOf(scope || null, ui.lib, ui.lang).libs.length;
@@ -323,7 +323,7 @@ function detailBody(lib) {
     // The grid's cell already says "not set up"; what's left to say is where proofs can be seen.
     const links = src.prs.map(p => `<a data-pick="${p.number}" title="${escHtml(p.title)}">#${p.number}</a>`).join(", ");
     if (links) return `<div class="note">Open PRs with proofs: ${links}</div>`;
-    return src.note ? `<div class="note">${escHtml(src.note)}</div>` : "";
+    return src.note ? `<div class="note">${escHtml(src.note)}${src.state === "error" ? " " + Checks.retryHtml() : ""}</div>` : "";
   }
   const d = src.data;
   if (!d.claims || !d.crates) return `<div class="note">This status file is too old to show. Run <code>cargo xtask verification-status</code>.</div>`;
@@ -519,7 +519,7 @@ function fileDetail(f) {
       return `<tr id="L${i + 1}"${k ? ` title="${escHtml(kindName(k))}"` : ""}><td class="ln">${i + 1}</td><td class="src ${k ? "k-" + k : ""}">${escHtml(line) || " "}</td></tr>`;
     }).join("")}</tbody></table>`;
     if (ui.line) scrollToLine(ui.line);
-  }, err => { if (ui.file === f.path) $("srcbody").innerHTML = `<span class="errors">Couldn't read the source: ${escHtml(err.message || err)}</span>`; });
+  }, err => { if (ui.file === f.path) $("srcbody").innerHTML = `<span class="errors">${Checks.unreadHtml("Couldn't read the source", err)}</span>`; });
 }
 function renderPane() {
   const main = document.querySelector("main");

@@ -47,7 +47,7 @@ function create(pane, redraw, { read = (...a) => window.ChangeRead.read(...a) } 
   // The panel's HTML: "" on main, or when the change doesn't have what was picked.
   const html = () => {
     if (!st.source) return "";
-    if (st.error) return `<div class="change-panel"><p class="dim">Couldn't read the change: ${esc(st.error)}</p></div>`;
+    if (st.error) return `<div class="change-panel"><p class="dim">${(node ? require("../checks.js") : window.Checks).unreadHtml("Couldn't read the change", st.error)}</p></div>`;
     if (!st.links) return `<div class="change-panel"><p class="dim"><i class="spin"></i>${esc(st.step || "Reading the change…")}</p></div>`;
     const at = st.shown || st.picked;
     const v = at && T.viewOf(st.links, st.problems, at[0], at[1]);

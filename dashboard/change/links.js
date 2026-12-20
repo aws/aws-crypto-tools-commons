@@ -28,6 +28,7 @@
 "use strict";
 const node = typeof module !== "undefined";
 const C = node ? require("../checks.js") : window.Checks;
+const D = node ? require("../summaries/duvet.js") : window.Checks.summaries.duvet;
 
 // ---------- names ----------
 // The names the team says for each repository, like "rust#211" for aws/aws-crypto-tools-rust#211.
@@ -177,7 +178,8 @@ function testsInSource(text) {
     same.end = Math.max(same.end, x.end);
     // Its name says its methods, since the pattern alone, like "[cmc]", says nothing.
     const first = same.method.split(", ")[0];
-    same.label = `${same.name.replace(/\s*\{\d+\}/g, "").trim()} ${first} and ${same.methods - 1} more`;
+    const words = nameOf(same.name).replace(/^\[[^\]]*\]\s*/, "");
+    same.label = words ? `${words} (${same.methods} methods)` : `${same.name.replace(/\s*\{\d+\}/g, "").trim()} ${first} and ${same.methods - 1} more`;
   }
   return merged;
 }
@@ -231,7 +233,10 @@ function namesRun(pattern, caseName) {
 
 // A name pattern as words: its last arguments, the language servers, go, and an argument inside the name
 // reads "…", so "the saved map of {0} is current" is "the saved map of … is current".
-const nameOf = pattern => String(pattern).replace(/(\s*\{\d+\})+\s*$/, "").replace(/\{\d+\}/g, "…").replace(/\s+/g, " ").trim();
+// A name whose last words lead into an argument, like "must be a key ARN, not {0} {1}", keeps one "…" for it.
+const LEADS = /(^|\s)(not|a|an|the|of|with|without|for|to|and|or|is|than|by|from|in|on|as|at|like)$/i;
+const nameOf = pattern => { const p = String(pattern), head = p.replace(/(\s*\{\d+\})+\s*$/, "").replace(/\s+$/, "");
+  return ((head !== p && LEADS.test(head) ? `${head} …` : head)).replace(/\{\d+\}/g, "…").replace(/\s+/g, " ").trim(); };
 
 // ---------- test results ----------
 // A run whose display name left a pattern's argument unfilled, like "... go-v1->rust-v1 {1}", ends in no
@@ -339,7 +344,7 @@ function build(inputs) {
   // feeds says what reads the data: "problems" (a problem kind, so every count is a floor), "views" (only view
   // 2), or "none" (an older copy that a newer one replaced, which is said in the tooltip of nothing).
   for (const e of inputs.readErrors || []) if (e.feeds !== "none")
-    note({ kind: "read", lib: e.lib || "", lang: (e.langs || []).join(", "), pr: e.pr || "", what: e.what, state: "err", why: e.why, raw: e.raw || e.why, url: e.url || "", feeds: e.feeds || "problems", rate: !!e.rate });
+    note({ kind: "read", lib: e.lib || "", lang: (e.langs || []).join(", "), pr: e.pr || "", what: e.what, state: "err", why: e.why, raw: e.raw || e.why, url: e.url || "", feeds: e.feeds || "problems", rate: !!e.rate, none: !!e.none });
 
   // ---- rules, the code that cites them, and the components (spec files) they are in ----
   const rules = new Map(), components = new Map();
@@ -648,13 +653,24 @@ function build(inputs) {
     if (l === lib && (runs[lib] || {}).state === "done" && runs[lib].langs.includes(lang) && !measured[lib].includes(lang) && !(inputs.coverage[lib].unread || []).includes(lang))
       note({ kind: "lines", lib, lang, state: "none", why: `the ${lang} test server wrote no per-test coverage` });
   }
-  // Duvet test reach: a test annotation whose test never runs the code under its rule's annotation.
+  // Duvet test reach: whether each test annotation's test runs the code under its rule's annotation, in the
+  // words of summaries/duvet.js reachOf, so the grid, view 1 and every tab read a finding the same way.
+  // rule is the change's rule the finding is about, matched as ruleOf matches a twin, or "".
   const reach = [];
+  const ruleOfFinding = (target, q) => {
+    const [spec, sec = ""] = String(target).split("#"), id = ruleId(spec, sec, q);
+    if (rules.has(id)) return id;
+    const l = letters(q), twin = (bySection.get(`${specOf(spec)}#${sec.toLowerCase()}`) || []).find(x => { const o = letters(x.quote); return o && l && (o.includes(l) || l.includes(o)); });
+    return twin ? twin.id : "";
+  };
   for (const cb of codebases) if (cb.reach && cb.reach.state === "done") for (const x of cb.reach.findings || []) {
-    if (x.state !== "never-reaches") continue;
-    const t = x.test_annotation || {};
-    reach.push({ codebase: cb.key, lib: cb.lib, langs: cb.langs, from: cb.from, state: x.state, repo: t.repository || cb.repo, sha: t.commit || cb.ref,
-      path: t.path || "", line: t.line || 0, target: (x.requirement || {}).target || "", quote: (x.requirement || {}).quote || "", regions: x.regions || [] });
+    const verdict = D.reachOf(x);
+    if (verdict === "not-checked") continue;
+    const t = x.test_annotation || {}, req = x.requirement || {}, hit = x.hit || null;
+    reach.push({ codebase: cb.key, lib: cb.lib, langs: cb.langs, from: cb.from, state: x.state, verdict, repo: t.repository || cb.repo, sha: t.commit || cb.ref,
+      path: t.path || "", line: t.line || 0, target: req.target || "", quote: req.quote || "", rule: ruleOfFinding(req.target || "", req.quote || ""),
+      regions: x.regions || (x.implementations || []).map(i => ({ path: i.path, line: i.line, region: i.region })), hit: hit && { path: hit.path, line: hit.line },
+      codeRepo: cb.repo, codeSha: cb.reach.commit || cb.ref, why: verdict === "cant-check" ? cb.reach.blind || D.blindWhy(cb.lib, cb.langs[0]) : "" });
   }
 
   return { source: inputs.source || "", prs, stale: inputs.stale || [], files, codebases, edited,

@@ -85,7 +85,7 @@ function draw() {
   if (ui.source && !Checks.parsePR(ui.source)) return void ($("body").innerHTML = `<div class="note">That is not a pull request: use a URL, owner/repo#N, or #N for commons.</div>`);
   const toggle = ui.source ? Checks.allToggleHtml(ui.all) : "";
   if (scope === undefined) return void ($("body").innerHTML = toggle + `<div class="note"><i class="spin"></i>Reading what the PR changes…</div>`);
-  $("body").innerHTML = toggle + (scopeError ? `<div class="errors">Couldn't read what the PR changes: ${escHtml(scopeError)}</div>` : "") + gridHtml();
+  $("body").innerHTML = toggle + (scopeError ? `<div class="errors">${Checks.unreadHtml("Couldn't read what the PR changes", scopeError)}</div>` : "") + gridHtml();
 }
 
 // One keyring's cell in one language: ✓ with the example to open, or ✗. A keyring the PR adds with no

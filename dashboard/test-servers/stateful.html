@@ -243,7 +243,7 @@ function spaceHtml(runs) {
     + `<label>Server <select id="spaceLang">${langs.map(l => `<option${l === lang ? " selected" : ""}>${escHtml(l)}</option>`).join("")}</select></label></div>`;
   const map = MAPS[ui.component];
   if (!map) return h + `<div class="note"><i class="spin"></i>Reading the map of ${escHtml(ui.component)}'s cells…</div>`;
-  if (map.error) return h + `<div class="errors">Couldn't read the map of ${escHtml(ui.component)}'s cells: ${escHtml(map.error)}</div>`;
+  if (map.error) return h + `<div class="errors">${Checks.unreadHtml(`Couldn't read the map of ${ui.component}'s cells`, map.error)}</div>`;
   const hits = mplRuns.map(S.cellsOfRun);
   const space = S.inputSpace(map, hits, lang);
   const pct = n => space.total ? Math.floor(100 * n / space.total) + "%" : "–";
@@ -288,7 +288,7 @@ function overlapHtml(hits, map, lang) {
 function historyHtml(map, lang) {
   const runs = HISTORY.MPL;
   if (!runs) return `<div class="note"><i class="spin"></i>Reading the recent CI runs for random-run coverage over time…</div>`;
-  if (runs.error) return `<div class="errors">Couldn't read the recent CI runs: ${escHtml(runs.error)}</div>`;
+  if (runs.error) return `<div class="errors">${Checks.unreadHtml("Couldn't read the recent CI runs", runs.error)}</div>`;
   const points = S.coverageOverTime(map, runs, lang);
   if (!points.length) return `<div class="note">No recent CI run has stateful run files.</div>`;
   const W = 640, H = 120;

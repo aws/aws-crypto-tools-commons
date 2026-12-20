@@ -38,7 +38,7 @@ async function prsOf(text) {
   for (const x of prs) x.named = x.repo !== C.COMMONS_REPO;
   const errors = [];
   if (top.repo === C.COMMONS_REPO) {
-    const naming = await namingOf(top.n).catch(e => { errors.push({ what: "the PRs that name this change", why: plainError(e), raw: e.message || String(e), feeds: "problems" }); return []; });
+    const naming = await namingOf(top.n).catch(e => { errors.push({ what: "the PRs that name this change", why: plainError(e), raw: rawOf(e), feeds: "problems" }); return []; });
     for (const q of naming) if (!has(q.repo, q.n)) prs.push(q);
   }
   if (!has(p.repo, p.n)) prs.push(...await C.prsFor(text));
@@ -70,14 +70,8 @@ const CHECKS = `query($owner: String!, $name: String!, $n: Int!, $after: String)
         ... on CheckRun { name conclusion status detailsUrl isRequired(pullRequestNumber: $n) checkSuite { id } }
         ... on StatusContext { context state targetUrl isRequired(pullRequestNumber: $n) } } } } } } } } } }`;
 async function graphql(body) {
-  const res = await fetch("https://api.github.com/graphql", { method: "POST",
-    headers: { Authorization: `Bearer ${token()}`, "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  if (!res.ok) {
-    const head = name => res.headers && res.headers.get ? res.headers.get(name) : null;
-    if ((res.status === 403 || res.status === 429) && head("x-ratelimit-remaining") === "0")
-      throw Object.assign(new Error(`GitHub's rate limit ran out (GitHub ${res.status} for GraphQL)`), { rate: true, resetAt: +(head("x-ratelimit-reset") || 0) * 1000 });
-    throw new Error(`GitHub ${res.status} for GraphQL`);
-  }
+  const res = await C.ghFetch("https://api.github.com/graphql", { method: "POST",
+    headers: { Authorization: `Bearer ${token()}`, "Content-Type": "application/json" }, body: JSON.stringify(body) }, "GraphQL");
   const j = await res.json();
   if (j.errors) throw new Error(j.errors[0].message);
   return j.data;
@@ -159,7 +153,7 @@ async function sourcesOf(product, sha, classes, changed, errors = []) {
       tree = tests.tree.map(x => `${product}/test-server/tests/${x.path}`);
     }
   }
-  catch (e) { errors.push({ what: `the ${product} test sources`, why: plainError(e), raw: e.message || String(e), feeds: "problems" }); return []; }
+  catch (e) { errors.push({ what: `the ${product} test sources`, why: plainError(e), raw: rawOf(e), feeds: "problems" }); return []; }
   const javas = tree.filter(p => p.startsWith(product + "/test-server/tests/") && p.endsWith(".java"));
   const byName = new Map(javas.map(p => [p.split("/").pop().replace(/\.java$/, ""), p]));
   const want = new Set([...classes].map(c => byName.get(c)).filter(Boolean));
@@ -168,7 +162,7 @@ async function sourcesOf(product, sha, classes, changed, errors = []) {
   const take = async path => {
     if (seen.has(path)) return;
     seen.add(path);
-    const text = await ghRaw(C.COMMONS_REPO, path, sha).catch(e => { errors.push({ what: path.split("/").pop(), why: plainError(e), raw: e.message || String(e), feeds: "problems" }); return null; });
+    const text = await ghRaw(C.COMMONS_REPO, path, sha).catch(e => { errors.push({ what: path.split("/").pop(), why: plainError(e), raw: rawOf(e), feeds: "problems" }); return null; });
     if (text === null) return;
     out.push({ repo: C.COMMONS_REPO, sha, path, text });
     const impl = text.match(/\bimplements\s+([\w\s,<>]+?)\s*\{/);
@@ -198,15 +192,10 @@ async function coverageOf(product, run) {
   return out;
 }
 
-// A read's error in plain words: "GitHub answered 500", "GitHub's rate limit ran out", or the error's own words
-// when they aren't GitHub's. The raw text goes to the line's tooltip.
-function plainError(e) {
-  const m = String((e && e.message) || e || "");
-  const code = m.match(/\bGitHub (\d{3})\b/);
-  if (/rate limit/i.test(m) || (code && code[1] === "403" && /rate/i.test(m))) return "GitHub's rate limit ran out";
-  if (code) return `GitHub answered ${code[1]}`;
-  return m.length > 120 ? m.slice(0, 119) + "…" : m;
-}
+// A read's error in plain words (Checks.whyOf), like "GitHub had an error (500); try again". The raw text
+// (rawOf) goes to the line's tooltip.
+const plainError = e => C.whyOf(e);
+const rawOf = e => (e && (e.raw || e.message)) || String(e);
 // A bug-config.json's bug ids: a list of ids, or of {id} objects.
 const bugIds = j => !j ? [] : (Array.isArray(j) ? j : j.bugs || []).map(x => typeof x === "string" ? x : x && x.id).filter(Boolean);
 // The languages a repository builds for a library, like ["rust"] for rust's MPL.
@@ -224,8 +213,8 @@ function stateOf(st, wait) {
 // Compare, for the Problems panel's mutants: inputs.mutation is [{comp, data}].
 // The last read of each change that no rate limit cut short, {inputs, at}, for the page's life.
 const kept = new Map();
-// A clock time like "03:30", in the reader's time zone.
-const clock = ms => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+// A time like "4:11 PM", in the reader's time zone.
+const clock = ms => new Date(ms).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 // Reads a change. When GitHub's rate limit runs out, the view keeps what it read last, with its time: the
 // answer is that read, with a read error that says so, so every count still says it isn't the whole story.
 async function read(text, progress = () => {}, opts = {}) {
@@ -247,7 +236,7 @@ async function readOnce(text, progress = () => {}, { components = [], Compare = 
   if (!raw.length) return null;
   // Each read that fails is a "couldn't read" line, never a smaller change.
   // feeds says whether a problem kind reads the data ("problems") or only view 2 does ("views").
-  const failed = (what, extra = {}) => e => { errors.push({ what, why: plainError(e), raw: (e && e.message) || String(e), feeds: "problems", ...extra }); return null; };
+  const failed = (what, extra = {}) => e => { errors.push({ what, why: plainError(e), raw: rawOf(e), feeds: "problems", ...extra }); return null; };
   const stale = (await C.staleOverridesFor(source).catch(failed("which PRs the Override line names are merged"))) || [];
   progress("Reading each PR's files and checks…");
   const wait = (await C.ciWaitFor(source).catch(failed("whether CI is still running"))) || new Map();
@@ -331,7 +320,10 @@ async function readOnce(text, progress = () => {}, { components = [], Compare = 
         // A language's own CI runs the test server too, and only there does its server write per-test coverage,
         // so each language PR's run adds its rows.
         const runs = [tests.run, ...(await Promise.all(raw.filter(p => p.repo !== tests.run.repo && C.IMPLEMENTATIONS.some(i => i.repo === p.repo && i.lib === lib))
-          .map(p => resolveRun(product, `${p.repo}#${p.n}`).catch(failed(`the ${lib} test server run of ${L.prName(p)}`, { lib, pr: `${p.repo}#${p.n}` }))))).filter(Boolean)];
+          .map(p => resolveRun(product, `${p.repo}#${p.n}`).catch(e => /^no finished run with/.test(String(e && e.message))
+            // A PR whose own CI hasn't finished a test server run has no per-test coverage to read yet: not a failed read.
+            ? (errors.push({ what: `${L.prName(p)}'s own test server run`, why: "none has finished yet, so its per-test coverage isn't read", raw: rawOf(e), feeds: "views", none: true, lib, pr: `${p.repo}#${p.n}` }), null)
+            : failed(`the ${lib} test server run of ${L.prName(p)}`, { lib, pr: `${p.repo}#${p.n}` })(e))))).filter(Boolean)];
         // Per-test coverage feeds only view 2, so a read that fails doesn't stop the first line's count.
         const covered = await Promise.all(runs.map(async r => {
           const who = r.repo === C.COMMONS_REPO ? "the commons test server run" : L.prName(raw.find(p => p.repo === r.repo) || { repo: r.repo, n: "" });
@@ -351,7 +343,7 @@ async function readOnce(text, progress = () => {}, { components = [], Compare = 
         for (const r of inputs.coverage[lib].rows) for (const path of Object.keys(r.files))
           if (files.some(f => f.repo === r.repo && f.path === path)) wanted.set(`${r.repo}|${r.sha}|${path}`, { repo: r.repo, sha: r.sha, path });
         for (const w of wanted.values()) {
-          const text = await ghRaw(w.repo, w.path, w.sha).catch(e => { errors.push({ what: w.path.split("/").pop(), why: plainError(e), raw: e.message || String(e), feeds: "views", lib }); return null; });
+          const text = await ghRaw(w.repo, w.path, w.sha).catch(e => { errors.push({ what: w.path.split("/").pop(), why: plainError(e), raw: rawOf(e), feeds: "views", lib }); return null; });
           if (text !== null) (inputs.libSources ??= []).push({ ...w, text });
         }
       }

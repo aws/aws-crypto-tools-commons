@@ -54,12 +54,17 @@ test("the languages built from one Dafny repository read that repository's one r
 
 test("reach on main: the share of checked test annotations that run their code", () => {
   const c = D.cells(data("ESDK", { rust: { ...done([]), reach: reach(["ok", "ok", "ok", "never-reaches", "no-region", "not-run", "no-coverage"]) } }), "rust").reach;
-  assert.deepStrictEqual([c.state, c.text, c.title], ["part", "60%", "3 of 5 test annotations run their code"]);
+  // A no-region finding is neither reached nor not reached: it is counted apart, as "can't check".
+  assert.deepStrictEqual([c.state, c.text, c.sub, c.title], ["part", "75%", "1 can't check",
+    "3 of 4 checked test annotations run their code\n1 test annotation can't be checked: the coverage counts no line of their code"]);
 });
 
 test("reach on a PR: how many changed test annotations don't run their code", () => {
   const pr = r => D.cells(data("ESDK", { rust: { ...done([]), reach: reach(r) } }, "#89"), "rust").reach;
-  assert.deepStrictEqual([pr(["ok", "never-reaches", "no-region"]).state, pr(["ok", "never-reaches", "no-region"]).text], ["fail", "2 not reached"]);
+  assert.deepStrictEqual([pr(["ok", "never-reaches", "no-region"]).state, pr(["ok", "never-reaches", "no-region"]).text, pr(["ok", "never-reaches", "no-region"]).sub], ["fail", "1 not reached", "1 can't check"]);
+  // Only findings whose code the coverage can't see: grey, never "not reached".
+  const cant = pr([...Array(8).fill("ok"), ...Array(13).fill("no-region")]);
+  assert.deepStrictEqual([cant.state, cant.text, cant.sub], ["cant", "13 can't check", "8 reached"]);
   assert.deepStrictEqual([pr(["ok", "not-run"]).state, pr(["ok", "not-run"]).text], ["pass", "all reached"]);
   assert.deepStrictEqual([pr(["not-run"]).state, pr([]).text], ["zero", "no changes"]);
 });
