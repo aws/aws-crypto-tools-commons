@@ -36,25 +36,26 @@ function promptOf(task, facts, steps, skills) {
   return lines.join("\n").replace(TOKEN, "[token removed]");
 }
 
-// The PRs a prompt names, each with its branch and the folder of its clone when Kiro has one open. folders maps
-// a repository to that folder.
+// The folder of a repository's clone at a PR's head sha, else of any clone of it. folders maps "repo@sha" and
+// "repo" to a folder: two PRs of one repository, like rust#179 and rust#180, each have their own clone.
+const dirOf = (folders, repo, sha) => (sha && folders[`${repo}@${sha}`]) || folders[repo] || "";
+// The PRs a prompt names, each with its branch and the folder of its clone when Kiro has one open.
 const prFacts = (links, repos, folders) => links.prs.filter(p => !repos || repos.includes(p.repo)).map(p =>
-  `${p.repo}#${p.n} (branch ${p.head})${folders[p.repo] ? `, folder ${folders[p.repo]}` : ""}`);
+  `${p.repo}#${p.n} (branch ${p.head})${dirOf(folders, p.repo, p.sha) ? `, folder ${dirOf(folders, p.repo, p.sha)}` : ""}`);
 // Every file that items point at, as "path:line", with the folder of its clone in front when Kiro has one open, so the
 // chat opens each file at once. An item points at code with open.code ({repo, path, line}), or with a code thing's id
 // ("repo|path:line"). Children count too.
 function placesOf(items, folders) {
-  const out = new Map();
-  const add = (repo, path, line) => {
+  const out = new Set();
+  const add = (repo, path, line, sha) => {
     if (!repo || !path) return;
-    const where = folders[repo] ? `${String(folders[repo]).replace(/\/$/, "")}/${path}${line ? `:${line}` : ""}`
-      : `${path}${line ? ` line ${line}` : ""} in ${repo} (not cloned here)`;
-    if (!out.has(where)) out.set(where, where);
+    const dir = dirOf(folders, repo, sha);
+    out.add(dir ? `${String(dir).replace(/\/$/, "")}/${path}${line ? `:${line}` : ""}` : `${path}${line ? ` line ${line}` : ""} in ${repo} (not cloned here)`);
   };
   const walk = i => {
     if (!i) return;
     const o = i.open || {};
-    if (o.code) add(o.code.repo, o.code.path, o.code.line);
+    if (o.code) add(o.code.repo, o.code.path, o.code.line, o.code.sha);
     else if (o.kind === "code" && typeof o.id === "string") {
       const bar = o.id.indexOf("|"), colon = o.id.lastIndexOf(":");
       if (bar > 0 && colon > bar) add(o.id.slice(0, bar), o.id.slice(bar + 1, colon), o.id.slice(colon + 1));
@@ -144,7 +145,7 @@ function steeringOf(links, problems, folders = {}, tools = []) {
   out.push("---", "inclusion: always", "---", `# The change ${links.source}`, "",
     "Crypto Tools' dashboard wrote this file from the change's CI. Answer from it; don't search for these facts with find, grep, sed, gh or curl.", "",
     m.verdict.text);
-  part("PRs", list.rows.map(r => `${r.name} (${r.url}), branch ${(L.get(links, "pr", r.id) || {}).head || "?"}${folders[r.id.split("#")[0]] ? `, folder ${folders[r.id.split("#")[0]]}` : ""}: `
+  part("PRs", list.rows.map(r => `${r.name} (${r.url}), branch ${(L.get(links, "pr", r.id) || {}).head || "?"}${(d => d ? `, folder ${d}` : "")(dirOf(folders, r.id.split("#")[0], (L.get(links, "pr", r.id) || {}).sha))}: `
     + [r.state.text, `checks ${r.checks.text}${r.checks.why ? ` (${r.checks.why})` : ""}`, `review ${r.review.text}`, r.waits ? `merges after ${r.waits.name}` : "", r.conflicts.kind === "here" ? "merge conflicts" : ""].filter(Boolean).join(" · ")));
   for (const g of m.groups) part(g.name, g.lines.map(x => `${x.text}${x.tip ? ` (${x.tip})` : ""}`));
   const tests = links.tests.filter(t => t.added);

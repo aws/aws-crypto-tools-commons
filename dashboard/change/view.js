@@ -32,8 +32,13 @@ function itemHtml(i) {
     + (i.open && i.open.kind ? askButton(`${i.open.kind}|${i.open.id}`) : "")
     // Code, like a test's source, and a grid, like a test's inputs by language, show under the item.
     + (i.code ? `<pre class="src"><code>${esc(String(i.code).replace(/^\n+|\s+$/g, ""))}</code></pre>` : "")
-    + (i.grid ? `<table class="grid-in"><tr><th>Input</th>${i.grid.cols.map(c => `<th>${esc(c)}</th>`).join("")}${i.grid.rows.some(r => r.pairs) ? "<th>Pairs</th>" : ""}</tr>`
-      + i.grid.rows.map(r => `<tr><td>${esc(r.name)}</td>${r.cells.map(c => `<td class="${esc(c.state)}"${c.tip ? ` title="${esc(c.tip)}"` : ""}>${c.open ? `<a${openAttrs(c.open)}>${esc(c.text)}</a>` : esc(c.text)}</td>`).join("")}${i.grid.rows.some(x => x.pairs) ? `<td>${esc(r.pairs)}</td>` : ""}</tr>`).join("")
+    // A grid's cells are {text, state, tip, open}, as Kiro's tab draws them (html.js). A row with all is one cell
+    // across its languages, and its note is a line under its name.
+    + (i.grid ? `<table class="grid-in"><tr><th>${esc(i.grid.head || "Input")}</th>${i.grid.cols.map(c => `<th>${esc(c)}</th>`).join("")}${i.grid.rows.some(r => r.pairs) ? "<th>Pairs</th>" : ""}</tr>`
+      + i.grid.rows.map(r => `<tr><td>${r.open ? `<a${openAttrs(r.open)}>${esc(r.name)}</a>` : esc(r.name)}${r.note ? ` <small>${words(r.note)}</small>` : ""}</td>`
+        + (r.all ? `<td class="${esc(r.all.state)}" colspan="${i.grid.cols.length}">${esc(r.all.text)}</td>`
+          : r.cells.map(c => `<td class="${esc(c.state)}"${c.tip ? ` title="${esc(c.tip)}"` : ""}>${c.open ? `<a${openAttrs(c.open)}>${esc(c.text)}</a>` : esc(c.text)}</td>`).join(""))
+        + `${i.grid.rows.some(x => x.pairs) ? `<td>${esc(r.pairs)}</td>` : ""}</tr>`).join("")
       + `</table>` : "");
   if (!i.children || !i.children.length) return `<li class="it ${esc(i.state)}">${own}</li>`;
   return `<li class="it ${esc(i.state)} tree"><details${i.folder && !i.expand ? "" : " open"}><summary>${own}</summary><ul class="its">${i.children.map(itemHtml).join("")}</ul></details></li>`;
@@ -51,7 +56,7 @@ function changeHtml(m, { grid = "", merge = false, source = "" } = {}) {
   const v = m.verdict;
   let h = `<section class="change-view"><div class="verdict ${v.ready ? "ready" : "not"}">${v.ready ? "✓" : "✗"} ${esc(v.text)}`
     + (v.note ? ` <small>${esc(v.note)}</small>` : "") + `${askButton(`change|${source}`)}</div>`;
-  if ((m.top || []).length) h += `<ul class="its ctop">${m.top.map(itemHtml).join("")}</ul>`;
+  if ((m.top || []).length) h += `<p class="ctop">${m.top.map(i => `<a${openAttrs(i.open)}>${words(i.text)}</a>`).join(" · ")}</p>`;
   for (const g of m.groups) h += `<div class="pgroup ${g.counts ? "" : "dim"}"><h3>${esc(g.name)} <small>${g.lines.length}</small></h3><ul class="pbs">${g.lines.map(lineHtml).join("")}</ul></div>`;
   if (m.old.length) h += `<div class="pgroup old"><h3>Gaps from before this change</h3><ul class="pbs">${m.old.map(lineHtml).join("")}</ul></div>`;
   for (const f of m.folds) h += `<details class="cfold" data-fold="${esc(f.id)}"><summary>${esc(f.label)}${f.badge ? ` <small class="bad">${esc(f.badge)}</small>` : ""}</summary>${foldHtml(f)}`
@@ -61,13 +66,21 @@ function changeHtml(m, { grid = "", merge = false, source = "" } = {}) {
   return h + `</section>`;
 }
 
+// The change's first line alone, with a link to the change's own tab: All checks in Kiro, where the change has one.
+const verdictHtml = (m, source) => `<div class="verdict ${m.verdict.ready ? "ready" : "not"}">${m.verdict.ready ? "✓" : "✗"} ${esc(m.verdict.text)}`
+  + ` <a data-thing="change|${esc(source)}">Open the change</a></div>`;
+
 // ---------- view 2: one thing ----------
 // v is things.js viewOf's model. back says whether to draw a Back link.
 function thingHtml(v, { back = false } = {}) {
   if (!v) return `<div class="thing"><p class="dim">This isn't part of the change.</p></div>`;
   let h = `<div class="thing">${back ? `<a class="back" data-back="">← Back</a>` : ""}${v.name ? `<div class="tkind">${esc(v.name)}</div>` : ""}<h2>${words(v.title)}</h2>`
     + (v.quote ? `<blockquote class="spec">${words(v.quote)}</blockquote>` : "") + askButton(v.ask);
-  if (v.problems.length) h += `<div class="pgroup"><h3>Problems <small>${v.problems.length}</small></h3><ul class="pbs">${v.problems.map(lineHtml).join("")}</ul></div>`;
+  // A line the change's first line doesn't count is under its group's name, as in Kiro's tab (html.js).
+  for (const name of [...new Set(v.problems.map(x => x.group || ""))].sort((x, y) => (x ? 1 : 0) - (y ? 1 : 0))) {
+    const mine = v.problems.filter(x => (x.group || "") === name);
+    h += `<div class="pgroup${name ? " dim" : ""}"><h3>${esc(name || "Problems")} <small>${mine.length}</small></h3><ul class="pbs">${mine.map(lineHtml).join("")}</ul></div>`;
+  }
   for (const s of v.sections) h += `<div class="tsec"><h3>${esc(s.name)}${s.badge ? ` <small class="bad">${esc(s.badge)}</small>` : ""}</h3>${foldHtml(s)}</div>`;
   return h + `</div>`;
 }
@@ -115,7 +128,7 @@ function toast(text) {
   setTimeout(() => el.remove(), 3000);
 }
 
-const api = { changeHtml, thingHtml, itemHtml, foldHtml, attach };
+const api = { changeHtml, verdictHtml, thingHtml, itemHtml, foldHtml, attach };
 if (node) module.exports = api;
 else window.ChangeView = api;
 })();

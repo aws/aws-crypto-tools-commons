@@ -142,7 +142,7 @@ const KINDS = [
   { id: "merge-noci", group: "merge", severity: "bad", steps: "Find why CI didn't run on the PR's head, and start it.", text: f => `${f.pr}: ${f.why}` },
   { id: "merge-override", group: "merge", severity: "bad", steps: "Write the Test-Server-Override line without the merged or closed PRs. Show the new description; don't edit the PR.",
     text: f => `${f.pr}'s Test-Server-Override line names ${plural(f.n, f.merged ? "merged PR" : "merged or closed PR")}: ${andList(f.names)}`,
-    own: f => `its Test-Server-Override line names ${plural(f.n, f.merged ? "merged PR" : "merged or closed PR")}` },
+    own: f => `Test-Server-Override line names ${plural(f.n, f.merged ? "merged PR" : "merged or closed PR")}` },
   { id: "fails", group: "by language", severity: "bad", ask: "test-server-tests", steps: "Read the failure, find whether the test or the code is wrong, and fix the one that is.",
     text: f => `${f.test} fails in ${f.lang}`, short: f => `fails in ${f.lang}` },
   { id: "bug", group: "by language", severity: "warn", ask: "test-server-plugin", steps: "Fix the bug in the language's code, then take it out of the server's bug-config.json.",

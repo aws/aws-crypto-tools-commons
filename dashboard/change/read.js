@@ -118,8 +118,10 @@ async function landsOnRequired(repo, branch) {
     if (got.length < 100) break;
   }
   const protection = ((await ghJson(`repos/${repo}/branches/${b}`)).protection || {}).required_status_checks || {};
-  return new Set([...rules.filter(r => r.type === "required_status_checks")
+  const checks = new Set([...rules.filter(r => r.type === "required_status_checks")
     .flatMap(r => ((r.parameters || {}).required_status_checks || []).map(c => c.context)), ...(protection.contexts || [])]);
+  // review says the branch's rules ask an approving review before a PR merges.
+  return { checks, review: rules.some(r => r.type === "pull_request" && ((r.parameters || {}).required_approving_review_count || 0) > 0) };
 }
 // A check's conclusion that means it failed. A cancelled run didn't fail, it was stopped, but GitHub still
 // blocks a merge on a required check that was cancelled (BLOCKING).
@@ -296,9 +298,9 @@ async function readOnce(text, progress = () => {}, { components: given = [], com
     // require count for it now. GitHub's isRequired reads only the PR's current base, a feature branch.
     const later = branch && p.pr.base.ref !== branch && !req.error
       ? await landsOnRequired(p.repo, branch).catch(failed(`which checks ${branch} of ${p.repo} requires`, { pr: `${p.repo}#${p.n}` })) : null;
-    const checks = (req.checks || []).map(c => !c.required && later && later.has(c.name) ? { ...c, required: true, on: branch } : c);
+    const checks = (req.checks || []).map(c => !c.required && later && later.checks.has(c.name) ? { ...c, required: true, on: branch } : c);
     return { repo: p.repo, n: p.n, title: p.pr.title, url: p.pr.html_url, state: p.pr.merged_at ? "merged" : p.pr.state,
-      named: !!p.named, draft: !!p.pr.draft, mergeableState: p.pr.mergeable_state || "", review: req.review || "", base: p.pr.base.ref, head: p.pr.head.ref, sha: p.pr.head.sha,
+      named: !!p.named, draft: !!p.pr.draft, mergeableState: p.pr.mergeable_state || "", review: req.review || "", ...(later ? { reviewLater: later.review } : {}), base: p.pr.base.ref, head: p.pr.head.ref, sha: p.pr.head.sha,
       defaultBranch: branch, waitsOn, files: files.map(f => ({ path: f.filename, status: f.status, patch: f.patch, additions: f.additions, deletions: f.deletions })),
       ci: req.error ? { error: req.error, failed: [], required: [], running: 0, total: 0 } : {
         failed: checks.filter(c => FAILED.has(c.conclusion)).map(c => ({ name: c.name, url: c.url, required: c.required, ...(c.on ? { on: c.on } : {}) })),

@@ -35,6 +35,8 @@ async function open(cells, query = "", replies = {}, extra = "") {
   const storage = () => { const m = new Map([["github-dashboard-token", "t"]]); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: k => m.delete(k) }; };
   const win = { parent: null, postMessage: () => {} };
   win.parent = { postMessage: msg => posted.push(msg) };
+  // In Kiro the dashboard's top page has ?ct-kiro=1; here the page is that top page.
+  if (/ct-kiro=1/.test(query)) win.location = { search: "?ct-kiro=1" };
   // checks.js puts its names on window, which is a plain object here.
   const code = read("../test-servers/loader.js") + "\n" + read("../checks.js") + "\nconst Checks = window.Checks;\n" + SUMMARY_STUB(cells)
     + "\n" + read("../code/tree.js") + "\n" + read("../code/pane.js")
@@ -234,7 +236,7 @@ test("a cell whose numbers may be another PR's run says whose, and while the cha
   // While the change is read, the cell doesn't say 100% alone.
   const reading = await open({}, "?lib=&lang=&run=%235", replies, stub);
   await settle();
-  assert.match(reading.els.body.innerHTML, /100%<small>checking which PR&#39;s run this is…<\/small>/);
+  assert.doesNotMatch(reading.els.body.innerHTML, /which PR&#39;s run this is/);
   // A row says what its percent is a share of, for Kiro's side bar.
   assert.match(reading.els.body.innerHTML, /data-row="mutants" data-share="caught"/);
   // Once it is read, the cell names the PR whose run built rust, and Kiro reads it from data-run.
@@ -247,6 +249,19 @@ test("a cell whose numbers may be another PR's run says whose, and while the cha
   assert.match(read.els.body.innerHTML, /data-run="rust#7"/);
   assert.match(read.els.body.innerHTML, /100%<small class="run">rust#7's run<\/small>/);
   assert.doesNotMatch(read.els.body.innerHTML, /which PR's run this is/);
+});
+
+test("in Kiro, All checks is the change's first line, a link to the change's tab, and the grid, not a copy of the change", async () => {
+  const stub = `ChangeRead.read = async () => ({}); ChangeLinks.build = () => ({ source: "#5", runs: {} }); ChangeProblems.problemsOf = () => [];
+    ChangeThings.changeOf = () => ({ verdict: { ready: false, text: "Not ready: 2 things to fix" }, top: [], groups: [{ id: "merge", name: "To fix", lines: [{ text: "a conflict" }] }], old: [], folds: [] });`;
+  const kiro = await open({}, "?lib=&lang=&run=%235&ct-kiro=1", {}, stub);
+  await settle();
+  assert.match(kiro.els.body.innerHTML, /^<div class="verdict not">✗ Not ready: 2 things to fix <a data-thing="change\|#5">Open the change<\/a><\/div>/);
+  assert.doesNotMatch(kiro.els.body.innerHTML, /a conflict/);
+  // On the web the page is the change, with its lines.
+  const web = await open({}, "?lib=&lang=&run=%235", {}, stub);
+  await settle();
+  assert.match(web.els.body.innerHTML, /a conflict/);
 });
 
 test("a cell that couldn't be read says why on the page, with a Try again button", async () => {

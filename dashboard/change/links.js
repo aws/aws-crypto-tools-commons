@@ -305,10 +305,11 @@ function namesRun(pattern, caseName) {
 
 // A name pattern as words: its last arguments, the language servers, go, and an argument inside the name
 // reads "…", so "the saved map of {0} is current" is "the saved map of … is current".
-// A name whose last words lead into an argument, like "must be a key ARN, not {0} {1}", keeps one "…" for it.
-const LEADS = /(^|\s)(not|a|an|the|of|with|without|for|to|and|or|is|than|by|from|in|on|as|at|like)$/i;
+// A last word that leads into those arguments goes too, with its comma: "must be a key ARN, not {0} {1}" is "must
+// be a key ARN". The words are lower case, so "Appendix A" keeps its A.
+const LEADS = /,?\s+(not|a|an|the|of|with|without|for|to|and|or|is|than|by|from|in|on|as|at|like)$/;
 const nameOf = pattern => { const p = String(pattern), head = p.replace(/(\s*\{\d+\})+\s*$/, "").replace(/\s+$/, "");
-  return ((head !== p && LEADS.test(head) ? `${head} …` : head)).replace(/\{\d+\}/g, "…").replace(/\s+/g, " ").trim(); };
+  return (head !== p ? head.replace(LEADS, "") : head).replace(/\{\d+\}/g, "…").replace(/\s+/g, " ").trim(); };
 
 // ---------- test results ----------
 // A run whose display name left a pattern's argument unfilled, like "... go-v1->rust-v1 {1}", ends in no

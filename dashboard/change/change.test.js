@@ -119,6 +119,9 @@ test("a run's name fits its test's pattern without the last argument, and a cont
   assert.ok(L.namesRun("encryptsAndDecrypts", "[multi, raw-aes] encryptsAndDecrypts"));
   assert.ok(L.namesRun("noCacheRejectsAHit", "noCacheRejectsAHit()"));
   assert.ok(!L.namesRun("[multi] a keyring must be defined {0}", "[multi] another test"));
+  // A last word that leads into the arguments goes with them; a capital A is a name, not "a".
+  assert.deepStrictEqual(["[k] the KeyId must be a key ARN, not {0} {1}", "[c] cache identifiers follow Appendix A {0} {1}", "[m] a keyring must be defined {0}", "[s] the map of {0} is current"].map(L.nameOf),
+    ["[k] the KeyId must be a key ARN", "[c] cache identifiers follow Appendix A", "[m] a keyring must be defined", "[s] the map of … is current"]);
 });
 
 test("each rule joins its code in each report and the tests that cite it, and a test's runs add up in each language", () => {
@@ -153,7 +156,7 @@ test("the MPL's and the ESDK's rust reports are two codebases, whatever their la
 
 test("a library's tab names every PR of the change that edits its code", () => {
   const two = build({ prs: [pr(RUST, 212, { findings: [], files: [{ path: "mpl/src/keyring/other.rs", status: "modified", patch: "@@ -1,1 +1,2 @@\n line\n+new" }] })] });
-  assert.strictEqual(T.viewOf(two, P.problemsOf(two), "library", "MPL|rust").title, "MPL in rust, in rust#211 and rust#212");
+  assert.strictEqual(T.viewOf(two, P.problemsOf(two), "library", "MPL|rust").title, "MPL rust · rust#211 and rust#212");
 });
 
 test("one rule worded a little differently in two reports is one rule, and a report without it doesn't have it", () => {
@@ -211,7 +214,7 @@ test("a test that passed in rust with no line in its per-test coverage says why:
   // The link opens the first line of code under the annotation, past its //# lines and comments.
   const f = links.files.find(x => x.repo === at.repo && x.path === at.path), keep = f.text;
   f.text = { [at.line]: "//= spec", [at.line + 1]: "//# It MUST.", [at.line + 2]: "", [at.line + 3]: "// a note", [at.line + 4]: "x();" };
-  assert.deepStrictEqual(row().children.map(c => [c.text, c.open.id]), [[`Its rule's code: ${at.path.split("/").pop()} line ${at.line + 4}`, L.lineId(at.repo, at.path, at.line + 4)]]);
+  assert.deepStrictEqual(row().children.map(c => [c.text, c.open.id]), [[`Rule's code: ${at.path.split("/").pop()} line ${at.line + 4}`, L.lineId(at.repo, at.path, at.line + 4)]]);
   f.text = keep;
   // A second rule at the same annotation is one link; an implication's annotation, which has no code, is none.
   const q4 = ruleOf(links, Q4), keepRules = t.rules, keepCode = q4.code, alone = row().children.map(c => c.open.id);
@@ -675,7 +678,7 @@ test("the new tests of a rule that a language's test server doesn't support say 
   // The test's results there read as a fact, not a warning.
   const t = testNamed(d, "failsWhenGeneratorFails");
   assert.deepStrictEqual(T.resultItems(t, d).filter(i => /^go/.test(i.text)).map(i => [i.state, i.text]), [["info", "go and java: MPL#9 marks it unsupported"]]);
-  assert.match(T.ruleRow(ruleOf(d, Q2), d.codebases[1], d).text, /the change marks its test unsupported here/);
+  assert.match(T.ruleRow(ruleOf(d, Q2), d.codebases[1], d).text, /MPL#9 marks its test unsupported$/);
   // A library where the component isn't found, as when its PR only turns the tests off, still has the decision.
   for (const c of d.components) c.codebases = [];
   assert.ok(texts(d, P.problemsOf(d)).some(t => /^decided: MPL#9 marks the `multi` feature unsupported/.test(t)), texts(d, P.problemsOf(d)).join("\n"));
@@ -1425,6 +1428,10 @@ test("Ask Kiro's prompt gives each file its full path and the test's code, so th
     { "aws/x": "/w/x/" }), ["/w/x/a/b.rs:7"]);
   assert.deepStrictEqual(A.placesOf([{ open: { kind: "code", id: "aws/x|a/b.rs:7" } }], { "aws/x": "/w/x" }), ["/w/x/a/b.rs:7"]);
   assert.deepStrictEqual(A.placesOf([{ text: "p", children: [{ open: { code: { repo: "aws/x", path: "a/c.rs", line: 2 } } }] }], { "aws/x": "/w/x" }), ["/w/x/a/c.rs:2"]);
+  // Two PRs of one repository each have their own clone: a file at a PR's head is in that PR's clone.
+  const two = { "aws/x": "/w/x-179", "aws/x@s179": "/w/x-179", "aws/x@s180": "/w/x-180" };
+  assert.deepStrictEqual(A.placesOf([{ open: { code: { repo: "aws/x", sha: "s179", path: "a.rs", line: 1 } } }, { open: { code: { repo: "aws/x", sha: "s180", path: "a.rs", line: 2 } } }], two),
+    ["/w/x-179/a.rs:1", "/w/x-180/a.rs:2"]);
   // The test's own body is in the prompt, cut at 80 lines.
   const t = L.get(links, "test", line.thing.id);
   assert.ok(t.body && a.prompt.includes(`Code: ${T.viewOf(links, ps, "test", t.id).sections.find(s => s.id === "source").shown[0].text}:`), a.prompt);
@@ -1450,6 +1457,13 @@ test("Ask Kiro's File fact is the problem's own repository's file, when two PRs 
   // A problem with a PR is in that PR's repository.
   const q = { ...p, pr: "aws/other#1", thing: { kind: "code", id: `aws/other|${p.file}:1` } };
   assert.ok(A.askFor({ line: { problems: [q], text: q.text, thing: q.thing } }, links, ps, { [repo]: "/w/mine", "aws/other": "/w/other" }).prompt.includes(`/w/other/${p.file}`));
+  // With a thing whose view names no file, the File fact alone puts the file in its clone: by its PR, by its test,
+  // or by the one changed file of that path.
+  const bare = (x, l = links) => A.askFor({ line: { problems: [x], text: x.text, thing: { kind: "nothing", id: "x" } } }, l, ps, { [repo]: "/w/mine", "aws/other": "/w/other" }).prompt;
+  assert.ok(bare({ ...p, pr: "aws/other#1" }).includes(`/w/other/${p.file}`));
+  assert.ok(bare({ ...p, pr: "" }).includes(`/w/mine/${p.file}`));
+  const one = { ...links, files: [{ path: "only.rs", repo: "aws/other" }] };
+  assert.ok(bare({ ...p, pr: "", thing: { kind: "code", id: "c" }, file: "only.rs" }, one).includes("/w/other/only.rs"));
 });
 
 test("an old-gaps line's prompt says the gaps are old and asks for no fix", () => {
@@ -1746,10 +1760,10 @@ test("two rules that read the same as far as a line shows start with their secti
   // The report holds the spec's headings, so each section reads as its heading does: "OnDecrypt", not "Ondecrypt".
   i.codebases[0].specs[SPEC].headings = { onencrypt: "OnEncrypt", ondecrypt: "OnDecrypt" };
   const links = L.build(i), ps = P.problemsOf(links);
-  // The change's rules tab lists them by section, so each starts with its section there too.
+  // The change's rules tab lists them under their sections' headings, so a row doesn't say its section again.
   const rules = T.viewOf(links, ps, "rules", "change").sections.find(s => s.id === "rules");
-  const texts2 = [...rules.shown, ...(rules.more ? rules.more.items : [])].flatMap(x => x.children || [x]).map(x => x.text).filter(t => /cache entry/.test(t)).sort();
-  assert.deepStrictEqual(texts2.map(t => t.split(":")[0]), ["OnDecrypt", "OnEncrypt"]);
+  const under = [...rules.shown, ...(rules.more ? rules.more.items : [])].flatMap(g => (g.children || []).filter(x => /cache entry/.test(x.text)).map(x => [g.text, x.text.slice(0, 4), /#on(en|de)crypt/.test(x.sub)])).sort();
+  assert.deepStrictEqual(under, [["OnDecrypt", "“If ", false], ["OnEncrypt", "“If ", false]]);
   // A report with no headings gives the anchor in words: "Get encryption materials", not get-encryption-materials.
   assert.strictEqual(T.sectionName({ section: "get-encryption-materials" }), "Get encryption materials");
 });
@@ -2003,6 +2017,17 @@ test("read.js: a stacked PR's check that its default branch requires counts as r
     const i = await R.read("#9");
     const p = i.prs.find(x => x.n === 2);
     assert.deepStrictEqual(p.ci.failed.map(c => [c.name, c.required, c.on]), [["Lint", true, "main"], ["Docs", true, "main"]]);
+    // main's rules ask no review, so the stacked PR needs none when it lands there.
+    assert.strictEqual(p.reviewLater, false);
+  } finally { restore(); }
+});
+
+test("read.js: a branch asks a review when its rules have a pull_request rule that needs an approval", async () => {
+  const restore = standIn({ [`repos/${RUST}/rules/branches/main?per_page=100&page=1`]: [{ type: "pull_request", parameters: { required_approving_review_count: 1 } }],
+    [`repos/${RUST}/rules/branches/dev?per_page=100&page=1`]: [{ type: "pull_request", parameters: { required_approving_review_count: 0 } }],
+    [`repos/${RUST}/branches/main`]: { name: "main" }, [`repos/${RUST}/branches/dev`]: { name: "dev" } });
+  try {
+    assert.deepStrictEqual([(await R.landsOnRequired(RUST, "main")).review, (await R.landsOnRequired(RUST, "dev")).review], [true, false]);
   } finally { restore(); }
 });
 
@@ -2011,8 +2036,8 @@ test("read.js: a branch's required checks are read from every page of its rules,
   const restore = standIn({ [`repos/${RUST}/rules/branches/main?per_page=100&page=1`]: Array.from({ length: 100 }, (_, i) => rule(i)),
     [`repos/${RUST}/rules/branches/main?per_page=100&page=2`]: [rule(100)], [`repos/${RUST}/branches/main`]: { name: "main" } });
   try {
-    const required = await R.landsOnRequired(RUST, "main");
-    assert.deepStrictEqual([required.size, required.has("c100")], [101, true]);
+    const { checks } = await R.landsOnRequired(RUST, "main");
+    assert.deepStrictEqual([checks.size, checks.has("c100")], [101, true]);
   } finally { restore(); }
 });
 
@@ -2299,8 +2324,8 @@ test("a block that starts with an assertion checks the side above it, and the si
 test("the change links its tests and rules at the top, and a page's side pane list opens as a tab: a feature's tests, a spec's rules", () => {
   const links = build({}), ps = P.problemsOf(links), m = T.changeOf(links, ps);
   const added = links.tests.filter(t => t.added), cited = links.rules.filter(r => r.touched);
-  assert.deepStrictEqual(m.top.map(i => [i.text, i.open]), [[`Every test it adds or edits: ${added.length}`, { kind: "tests", id: "change" }],
-    [`Every rule they cite: ${cited.length}`, { kind: "rules", id: "change" }]]);
+  assert.deepStrictEqual(m.top.map(i => [i.text, i.open]), [[`${added.length} new test${added.length === 1 ? "" : "s"}`, { kind: "tests", id: "change" }],
+    [`${cited.length} rule${cited.length === 1 ? "" : "s"}`, { kind: "rules", id: "change" }]]);
   // Each row of the tests tab is one test, which opens its own tab, the ones that need a look first.
   const v = T.viewOf(links, ps, "tests", "change"), rows = [...v.sections[0].shown, ...(v.sections[0].more ? v.sections[0].more.items : [])];
   assert.deepStrictEqual(rows.map(r => r.open.id).sort(), added.map(t => t.id).sort());
@@ -2627,6 +2652,53 @@ test("old gaps list a tested rule whose only gap is that no annotation cites its
   assert.doesNotMatch(row.sub, /no test cites it/);
 });
 
+test("old gaps say a report with no text for the spec misses an annotation of a rule whose section's annotations are all another rule's", () => {
+  const i = inputs(), t = Array(60).fill("");
+  t[29] = `    //= spec/${SPEC}#onencrypt`; t[30] = `    //# ${Q4}`; t[31] = "    call();";
+  i.codebases[0].specs = { "framework/other.md": { title: "Other", reqs: [req("x", "It MUST.", [["C", "src/other.rs", 1, ""]])] } };
+  i.codebases[0].textless = { [SPEC]: 25 };
+  i.codebases[0].sections = { [SPEC]: { onencrypt: [["C", "src/keyring/multi_keyring.rs", 30]] } };
+  i.libSources = [{ repo: RUST, sha: "s211", path: RS, text: t.join("\n") }];
+  const links = L.build(i);
+  for (const r of links.rules) r.touched = false;
+  const q2 = ruleOf(links, Q2);
+  // The rule tab and the old gap say the same thing.
+  assert.strictEqual(T.ruleRow(q2, links.codebases[0], links).text, "rust: no annotation cites it");
+  const old = T.viewOf(links, P.problemsOf(links), "component", SPEC).sections.find(s => s.id === "old");
+  const row = [...old.shown, ...(old.more ? old.more.items : [])].find(x => x.open.id === q2.id);
+  assert.ok(row, "Q2 is an old gap");
+  assert.match(row.sub, /no rust annotation$/);
+  // Q4, which the annotation quotes, misses none.
+  const q4 = [...old.shown, ...(old.more ? old.more.items : [])].find(x => x.open.id === ruleOf(links, Q4).id);
+  assert.ok(!q4 || !/no rust annotation/.test(q4.sub));
+});
+
+test("a rule no test cites says so, not that no test runs it; one whose tests didn't run says that", () => {
+  const { links } = all();
+  const r = links.rules.find(x => x.tests.length && x.inReport.includes(links.codebases[0].key));
+  const row = tests => T.ruleRow({ ...r, tests }, links.codebases[0], links).text;
+  assert.match(row([]), /· no test cites it$/);
+  const t = L.get(links, "test", r.tests[0]), saved = t.results;
+  t.results = {};
+  try { assert.match(row([t.id]), /· 1 test cites it; none ran$/); } finally { t.results = saved; }
+});
+
+test("the web page draws a test file's grid as Kiro does: its head, a row that opens its test, its note, a cell's state and tip, and one cell for a row that passes everywhere", () => {
+  const h = V.itemHtml({ text: "Sec", state: "info", grid: { head: "Test", cols: ["go", "rust"], rows: [
+    { name: "fails on empty", open: { kind: "test", id: "t1" }, note: "Known bug: it skips", cells: [{ text: "fails", state: "bad", tip: "boom" }, { text: "passes", state: "ok" }] },
+    { name: "passes", cells: [{ text: "passes", state: "ok" }, { text: "passes", state: "ok" }], all: { text: "passes in all 2", state: "ok" } }] } });
+  assert.match(h, /<th>Test<\/th>/);
+  assert.match(h, /<td><a data-thing="test\|t1">fails on empty<\/a> <small>Known bug: it skips<\/small><\/td><td class="bad" title="boom">fails<\/td><td class="ok">passes<\/td>/);
+  assert.match(h, /<td class="ok" colspan="2">passes in all 2<\/td>/);
+});
+
+test("the web page puts a thing's uncounted lines under their group's name, as Kiro's tab does", () => {
+  const h = V.thingHtml({ kind: "test", name: "Test", title: "t", quote: "", ask: "test|t", sections: [],
+    problems: [{ text: "a fix", severity: "bad", ask: "a" }, { text: "a gap", severity: "none", ask: "b", group: "Not measured" }] });
+  assert.match(h, /<h3>Problems <small>1<\/small><\/h3><ul class="pbs"><li class="pb bad">.*a fix/);
+  assert.match(h, /<div class="pgroup dim"><h3>Not measured <small>1<\/small><\/h3><ul class="pbs"><li class="pb none">.*a gap/);
+});
+
 test("the web page draws a thing as Kiro's tab does: no status sentence, and an old gap's grey mark", () => {
   const { links, ps } = all();
   const h = V.thingHtml(T.viewOf(links, ps, "component", SPEC));
@@ -2678,7 +2750,7 @@ test("a list's test row counts the languages a PR of the change marks unsupporte
   t.results[keep] = { ...t.results[keep], runs: 2, pass: 2, fail: 0, bug: 0, unsupported: 0, contract: 0, partner: 0, skip: 0, bugs: {}, bugRuns: {} };
   for (const l of off) t.results[l] = { ...t.results[l], runs: 2, pass: 0, fail: 0, bug: 0, unsupported: 2, contract: 0, partner: 0, skip: 0, bugs: {}, bugRuns: {} };
   assert.ok(off.length > 2);
-  assert.strictEqual(T.summaryOf(t, links), `${P.andList(off)}: the change marks it unsupported; rust: passes 2 runs`);
+  assert.strictEqual(T.summaryOf(t, links), `${P.andList(off)}: rust#211 marks it unsupported; rust: passes 2 runs`);
 });
 
 test("a test's rule that duvet test reach didn't check says why", () => {
@@ -2932,7 +3004,7 @@ test("prListOf: a row per PR with its state, checks, review and conflicts as pil
     pr(2, { review: "APPROVED", waitsOn: { repo: RUST, n: 1, conflicted: { repo: RUST, n: 1 } }, ci: { failed: [{ name: "build", required: true }, { name: "lint" }], running: 0, total: 3 } }),
     pr(3, { state: "merged", ci: { failed: [{ name: "lint" }], running: 0, total: 3 } }),
     pr(4, { ci: { failed: [], running: 2, total: 3 }, review: "CHANGES_REQUESTED" }),
-  ], files: [{ pr: `${RUST}#1`, path: "a.rs" }], above: [{ repo: RUST, n: 5, on: { repo: RUST, n: 1 } }] };
+  ], files: [{ pr: `${RUST}#1`, path: "a.rs" }], tests: [], rules: [], above: [{ repo: RUST, n: 5, on: { repo: RUST, n: 1 } }] };
   const m = T.prListOf(links, []);
   const pills = r => [r.state.text, r.checks.text, r.review.text, r.conflicts.text].join(" | ");
   // A conflict is the PR's own: rust#2's base's conflict is said beside its base, not in its Conflicts pill.
@@ -2940,16 +3012,24 @@ test("prListOf: a row per PR with its state, checks, review and conflicts as pil
     "Merged | 1 not required failed | Merged | None", "Open | Running | Changes asked | None"]);
   assert.deepStrictEqual([m.rows[1].checks.why, m.rows[1].waits, m.rows[0].checks.why, m.rows[0].files, m.rows[2].failedNames], ["build", { id: `${RUST}#1`, name: "rust#1", conflicts: "rust#1" }, undefined, 1, ["lint"]]);
   // The summary counts only things to fix: drafts, reviews and running CI are each row's own.
-  assert.strictEqual(m.summary, "4 PRs · 1 has merge conflicts · 1 has a failed required check");
+  // It counts the things to fix as the first line does.
+  assert.strictEqual(m.summary, "4 PRs · Nothing to fix");
+  const conflicted = { problems: [{ kind: "merge-conflicts", group: "merge", thing: { kind: "pr", id: `${RUST}#1` }, fields: { pr: "rust#1", base: "main" }, id: "x" }] };
+  assert.match(T.prListOf(links, conflicted.problems).summary, /^4 PRs · 1 thing to fix$/);
+  // The fix line of merge conflicts keeps only its buttons: the Conflicts cell says it.
+  assert.ok(T.prListOf(links, conflicted.problems).rows[0].fixes.every(x => x.said));
   // A read that failed says why in plain words, as the problem line does; a check a branch below requires names it; a PR on
   // another PR's branch needs a review, in grey, with no second word for its base.
   const more = T.prListOf({ prs: [pr(6, { ci: { error: "HTTP 403: {\"message\":\"API rate limit exceeded for user\"}" } }),
     pr(7, { waitsOn: { repo: RUST, n: 6 }, ci: { failed: [{ name: "all-required", required: true, on: "main" }], running: 0, total: 3 } }), pr(8, { state: "closed" })], files: [] }, []);
   assert.deepStrictEqual(more.rows.map(r => [r.checks.text, r.checks.why || "", r.review.text]), [["Couldn't read", C.whyOf("HTTP 403: {\"message\":\"API rate limit exceeded for user\"}"), "Not required"],
     ["Fails 1 check main requires", "all-required", "Needs a review"], ["Passing", "", "Not required"]]);
-  assert.strictEqual(more.rows[1].review.tone, "na");
+  assert.strictEqual(more.rows[1].review.tone, "wait");
+  // A stacked PR whose default branch's rules ask no review, like rust main, needs none.
+  const later = T.prListOf({ prs: [pr(9, { waitsOn: { repo: RUST, n: 6 }, reviewLater: false }), pr(10, { waitsOn: { repo: RUST, n: 6 }, reviewLater: true })], files: [] }, []);
+  assert.deepStrictEqual(later.rows.map(r => r.review.text), ["Not required", "Needs a review"]);
   assert.notStrictEqual(more.rows[0].checks.why, "HTTP 403: {\"message\":\"API rate limit exceeded for user\"}");
-  assert.deepStrictEqual(m.above, ["rust#5 builds on rust#1, so it isn't in this change"]);
+  assert.deepStrictEqual(m.above, ["rust#5 builds on rust#1; the Test-Server-Override line doesn't name it"]);
 });
 
 test("a fold's count is of the rows that hold a thing to fix: a folder red for its file is that one thing", () => {
@@ -2980,6 +3060,9 @@ test("a PR's files are grouped by what the change's data says they are: tests, l
   assert.deepStrictEqual(g.map(x => [x.text, x.expand, x.children.map(c => c.text)]), [["Tests", true, ["ATest.java", "test_a.rs"]], ["Library code", true, ["a.rs"]],
     ["Spec and model", true, ["x.smithy", "a.md"]], ["Test helpers", false, ["Mock.java"]], ["Other files", false, ["ci.yml", "handlers.rs"]]]);
   assert.strictEqual(g[0].children[0].sub, "2 new tests · adds 1 line · t");
+  // A new file of new tests doesn't say new twice.
+  links.files[0].status = "added";
+  assert.strictEqual(T.filesOfPr(links, links.prs[0], []).groups[0].children[0].sub, "2 new tests · t");
 });
 
 test("in a group of files, one with a thing to fix comes first and opens the group, even a group that starts closed", () => {
@@ -2993,24 +3076,51 @@ test("a test file's page is a grid of its tests by language, failures first, and
   const id = `${COMMONS}|${TEST_FILE}`, mine = links.tests.filter(t => t.repo === COMMONS && t.path === TEST_FILE);
   const v = T.viewOf(links, ps, "testfile", id);
   assert.ok(v, "the fixture's test file has a page");
-  const grids = v.sections.find(s => s.id === "grid").shown;
+  const grids = v.sections.find(s => s.id === "grid").shown.filter(g => g.grid);
   const rows = grids.flatMap(g => g.grid.rows);
   // Every test of the file is one row, which opens its tab and names it for the cursor mark.
   assert.deepStrictEqual(rows.map(r => r.row).sort(), mine.map(t => t.id).sort());
   assert.ok(rows.every(r => r.open.kind === "test" && r.open.id === r.row));
-  // One column per language, one pill per cell.
-  assert.ok(grids.every(g => g.grid.rows.every(r => r.cells.length === g.grid.cols.length && r.cells.every(c => c.tone))));
+  // One column per language, one cell per language, each with its state; the inputs grid has the same shape.
+  assert.ok(grids.every(g => g.grid.rows.every(r => r.cells.length === g.grid.cols.length && r.cells.every(c => c.text && c.state))));
   // A failing test's row comes before every row that only passes: the last row moves to the top.
   assert.ok(rows.length > 1, "the fixture's file has two tests");
   const t = mine.find(x => x.id === rows[rows.length - 1].row), l = Object.keys(t.results).find(x => x !== "commons");
   t.results[l] = { ...t.results[l], fail: 1, pass: 0 };
   const again = T.viewOf(links, P.problemsOf(links), "testfile", id).sections.find(s => s.id === "grid").shown;
   assert.strictEqual(again[0].grid.rows[0].row, t.id);
-  assert.strictEqual(again[0].grid.rows[0].cells[again[0].grid.cols.indexOf(l)].tone, "bad");
+  assert.strictEqual(again[0].grid.rows[0].cells[again[0].grid.cols.indexOf(l)].state, "bad");
   // The rules of its component that no test here cites.
   const cited = new Set(mine.flatMap(x => x.rules)), uncited = (v.sections.find(s => s.id === "uncited") || { shown: [] }).shown;
   assert.ok(uncited.every(i => !cited.has(i.open.id)));
   assert.strictEqual(T.viewOf(links, ps, "testfile", `${COMMONS}|no/such/File.java`), null);
+  // The page has no File section: its counts are in the Tests heading.
+  assert.ok(!v.sections.some(s => s.id === "file"));
+  assert.match(v.sections.find(s => s.id === "grid").name, /^Tests · \d+ tests?/);
+});
+
+test("a test file's grid drops a language no test of it runs, says so once, makes a row that passes everywhere one cell, and names a row's known bug", () => {
+  const { links } = all();
+  const b = { id: "b1", description: "The keyring skips a child.", tests: [], langs: {}, added: [] };
+  links.bugs.push(b);
+  const id = `${COMMONS}|${TEST_FILE}`, mine = links.tests.filter(t => t.repo === COMMONS && t.path === TEST_FILE);
+  const grid = () => T.viewOf(links, P.problemsOf(links), "testfile", id).sections.find(s => s.id === "grid").shown;
+  const langs = [...new Set(mine.flatMap(t => Object.keys(t.results)))].filter(l => l !== "commons").sort();
+  assert.ok(langs.length > 1, "the fixture's file runs in two languages");
+  const [gone, kept] = langs;
+  for (const t of mine) t.results[gone] = { runs: 2, unsupported: 2, pass: 0, fail: 0, bugs: [], state: "unsupported", ran: false };
+  for (const t of mine) for (const l of langs.slice(1)) t.results[l] = { ...t.results[l], runs: 2, pass: 2, fail: 0, unsupported: 0, bug: 0, bugs: [], state: "pass", ran: true };
+  let g = grid();
+  assert.deepStrictEqual([g[0].grid, g[0].text], [undefined, `Not supported in ${gone}`]);
+  assert.ok(g.filter(x => x.grid).every(x => !x.grid.cols.includes(gone) && x.grid.cols.includes(kept)));
+  const many = langs.length > 2;
+  assert.ok(g.filter(x => x.grid).flatMap(x => x.grid.rows).every(r => many ? r.all && r.all.state === "ok" : !r.all));
+  // A known bug's row names the bug under its name.
+  mine[0].results[kept] = { ...mine[0].results[kept], pass: 0, bug: 2, bugs: [b.id], bugRuns: { [b.id]: 2 }, state: "skip", ran: false };
+  g = grid();
+  const row = g.filter(x => x.grid).flatMap(x => x.grid.rows).find(r => r.row === mine[0].id);
+  assert.strictEqual(row.note, `Known bug: ${P.cut(String(b.description || b.id).replace(/\.$/, ""), 110)}`);
+  assert.ok(!row.all);
 });
 
 test("the steering file holds the change's first line, its PRs, each line to fix, its new tests by full path with each language's result, and fits in a chat", () => {
@@ -3045,6 +3155,10 @@ test("the change's Libraries are one line per library, its languages grouped by 
   assert.ok(fold, "the fixture has libraries");
   const items = [...fold.shown, ...(fold.more ? fold.more.items : [])];
   assert.deepStrictEqual(items.map(i => i.text), [...new Set(items.map(i => i.text))]);
+  // No row under it repeats it; it opens the tab of the language whose code the change edits, when one is.
+  assert.ok(items.every(i => !i.children));
+  assert.strictEqual(fold.label, "Libraries");
+  for (const i of items) { const ed = links.libraries.find(l => l.lib === i.text && l.edited); if (ed) assert.strictEqual(i.open.id, ed.id); }
   // Every language of a library is named once in its line.
   for (const i of items) {
     const langs = links.libraries.filter(l => l.lib === i.text).map(l => l.lang).filter(l => i.sub.includes(l));

@@ -198,8 +198,10 @@ function drawPage() {
   const sums = scope ? summaries() : [];
   const checks = toggle + (scopeError ? `<div class="errors">${Checks.unreadHtml("Couldn't read what the PR changes", scopeError)}</div>` : "")
     + (scope && !ui.all ? changedHtml(sums) : gridHtml());
-  // With a PR, the change comes first and the grid folds under it.
-  $("body").innerHTML = !change ? checks : change.links ? ChangeView.changeHtml(ChangeThings.changeOf(change.links, change.problems), { grid: checks, source: change.links.source })
+  // With a PR, the change comes first and the grid folds under it. In Kiro the change has its own tab, so the page
+  // is the first line, a link to that tab, and the grid.
+  const model = change && change.links ? ChangeThings.changeOf(change.links, change.problems) : null;
+  $("body").innerHTML = !change ? checks : model ? (IN_KIRO ? ChangeView.verdictHtml(model, change.links.source) + checks : ChangeView.changeHtml(model, { grid: checks, source: change.links.source }))
     : `<div class="note">${change.error ? Checks.unreadHtml("Couldn't read the change", change.error) : `<i class="spin"></i>${escHtml(change.step)}`}</div>` + checks;
   for (const d of $("body").querySelectorAll ? $("body").querySelectorAll("details[data-fold]") : []) if (folds.has(d.dataset.fold)) d.open = true;
   $("side").innerHTML = thing && change && change.links
@@ -207,6 +209,12 @@ function drawPage() {
     : change ? `<p class="dim side-hint">Click a problem, a rule, a test or a file to see everything about it here.</p>`
     : Side.html({ source: ui.source, lang: ui.lang, impls: grid().impls, datas, mains, parent, components: sums, onRead: later });
 }
+// Whether the page is in Kiro: the dashboard's top page, past its frames, says so with ?ct-kiro=1.
+const IN_KIRO = (() => {
+  let w = window;
+  try { while (w.parent !== w && w.parent.location.href) w = w.parent; } catch { /* the frame above is Kiro's */ }
+  try { return new URLSearchParams(w.location.search).get("ct-kiro") === "1"; } catch { return false; }
+})();
 // A fold of the change view that the reader opens stays open when the page draws again.
 $("body").addEventListener("toggle", e => {
   const d = e.target;
@@ -283,9 +291,8 @@ function changedHtml(sums) {
         if (i < 0) return { cell: { state: "empty" } };
         const reason = r.params && r.params.reason ? ` data-reason="${escHtml(r.params.reason)}"` : "";
         const run = r.run && change && change.links ? Checks.runFrom(change.links, s.impls[i].lib, l) : "";
-        // Until the change is read, a cell whose numbers may be another PR's run says so.
-        const finding = r.run && change && !change.links && !change.error && r.cells[i].text;
-        const cell = run ? { ...r.cells[i], run } : finding ? { ...r.cells[i], sub: [r.cells[i].sub, "checking which PR's run this is…"].filter(Boolean).join(" · ") } : r.cells[i];
+        // Until the change is read, a cell doesn't say whose run it is from: a note that goes away is noise.
+        const cell = run ? { ...r.cells[i], run } : r.cells[i];
         return { cell, attrs: `data-open="${r.page}" data-impl-lib="${escHtml(s.impls[i].lib)}"${run ? ` data-run="${escHtml(run)}"` : ""}${reason}` };
       }) })) })),
     ...others.map(b => ({ lib: b.lib, rows: b.rows.map(r => rowOf(b.lib, cols, r.row, cols.map(l => at(langs, l) < 0 ? { state: "empty" } : r.cells[at(langs, l)]))) })),
