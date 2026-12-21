@@ -203,6 +203,9 @@ test("a known bug's words name each test whole, never cut mid-phrase", () => {
   const name = "the GenerateDataKey reply KeyId must be a key ARN, not an alias ARN or a key ID alone";
   const t = { cls: "AwsKmsKeyringTest", name, methods: 1 };
   assert.strictEqual(P.skipsWords([{ test: t, k: 2, n: 5 }]), `2 of 5 runs of AwsKmsKeyringTest: ${name}`);
+  // Two tests of one class name the class once.
+  const u = { cls: "AwsKmsKeyringTest", name: "the Encrypt reply KeyId must be a key ARN", methods: 1 };
+  assert.strictEqual(P.skipsWords([{ test: u, k: 2, n: 5 }, { test: t, k: 2, n: 5 }]), `2 of 5 runs of AwsKmsKeyringTest: the Encrypt reply KeyId must be a key ARN and 2 of 5 runs of ${name}`);
 });
 
 test("a pair test that passes every run counts the runs of every pair, not one language's", () => {
@@ -723,6 +726,9 @@ test("a rule's row for each language says what cites it and how its tests do the
   assert.deepStrictEqual([...rows.shown, ...(rows.more ? rows.more.items : [])].map(i => [i.state, i.text]), [
     ["bad", "Dafny: no annotation cites it (an old gap) · its tests skip for a known bug in go; a test fails in java"],
     ["warn", "rust: annotation at multi_keyring.rs line 30 · 1 test of it runs; a known bug skips some of its runs"]]);
+  // The rule as an item elsewhere, like a line's rule, has a ⚠ with the row that gives it beside it.
+  const item = T.viewOf(links, P.problemsOf(links), "code", L.lineId(RUST, "mpl/src/keyring/multi_keyring.rs", 31)).sections.find(s => s.id === "rules").shown[0];
+  assert.deepStrictEqual([item.state, item.sub], ["warn", "multi-keyring.md#onencrypt · rust: annotation at multi_keyring.rs line 30 · 1 test of it runs; a known bug skips some of its runs"]);
   // Duvet test reach decides whether the test runs the rule's code: a tick only when it does.
   const rustRow = verdict => { links.reach = [{ codebase: links.codebases.find(c => c.langs.includes("rust")).key, rule: ruleOf(links, Q2).id, verdict, langs: ["rust"], lib: "MPL", path: "x", line: 1, why: "w" }];
     return T.viewOf(links, P.problemsOf(links), "rule", ruleOf(links, Q2).id).sections.find(s => s.id === "langs").shown.concat([]).find(i => /^rust/.test(i.text)) ||
@@ -1830,4 +1836,15 @@ test("items that all say the same words say them once, first, and names drop a c
   assert.deepStrictEqual(out.map(x => [x.text, x.sub || ""]), [["Every one: cites no rule · passes", ""], ["a", ""], ["b", "1 bug"]]);
   // Nothing shared: no first line, and two classes keep their names.
   assert.deepStrictEqual(T.hoisted([i("A: a", "x"), i("B: b", "y")], [{ cls: "A" }, { cls: "B" }]).map(x => x.text), ["A: a", "B: b"]);
+});
+
+test("a cause a Not measured line already gives isn't said again on the next line", () => {
+  const x = { state: "no-region", test_annotation: { repository: COMMONS, commit: "s101", path: TEST_FILE, line: 8 }, requirement: { target: `spec/${SPEC}#inputs`, quote: Q1 },
+    implementations: [{ path: RS, line: 20, region: [21, 30], lines: [] }] };
+  const i = inputs({ reach: { state: "done", mode: "changed", blind: C.blindWhy("MPL", "rust"), findings: [x] } });
+  i.prs[1].checked = { lines: ["mpl"] };
+  i.prs[1].measured = { lines: 0, branches: 0, mutants: 0 };
+  const links = L.build(i), lines = texts(links, P.problemsOf(links));
+  assert.ok(lines.includes("unmeasured: rust#211's own CI: its coverage doesn't count the 1 line of code it changes, for the same cause, so no test is known to run it"), lines.join("\n"));
+  assert.strictEqual(lines.filter(l => l.includes(C.blindWhy("MPL", "rust"))).length, 1, lines.join("\n"));
 });

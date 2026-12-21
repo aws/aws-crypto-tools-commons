@@ -502,7 +502,9 @@ const ruleItem = (r, problems, links = null) => {
   // A tick only when every language's row of the rule's own tab is one.
   const rows = links && r.touched && !mine.length ? codebasesOf(links, r.component).map(cb => ruleRow(r, cb, links)).filter(Boolean) : [];
   const rowState = !rows.length ? "info" : rows.some(x => LOOK.has(x.state) || x.state === "bad") ? "warn" : rows.every(x => x.state === "ok") ? "ok" : "info";
-  return { text: sameStart(r, links) ? `${r.section}: ${quote(r)}` : quote(r), sub: [`${r.spec.split("/").pop()}#${r.section}`, ...mine.map(P.shortOf)].join(" · "),
+  // A ⚠ from a language's row says which row, so the mark has its reason beside it.
+  const why = rowState === "warn" && !mine.length ? (rows.find(x => LOOK.has(x.state) || x.state === "bad") || {}).text : "";
+  return { text: sameStart(r, links) ? `${r.section}: ${quote(r)}` : quote(r), sub: [`${r.spec.split("/").pop()}#${r.section}`, ...mine.map(P.shortOf), why].filter(Boolean).join(" · "),
     state: mine.some(p => P.KIND[p.kind].severity === "bad") ? "bad" : mine.length ? "warn" : r.touched && links ? rowState : r.touched ? "ok" : "info", open: { kind: "rule", id: r.id } };
 };
 const prUrl = (links, id) => (L.get(links, "pr", id) || {}).url || `https://github.com/${id.replace("#", "/pull/")}`;

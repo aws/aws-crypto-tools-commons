@@ -471,12 +471,14 @@ function problemsOf(links) {
     if (!p.findings || !Object.keys(read).length) continue;
     const mine = links.findings.filter(f => f.pr === p.id);
     const n = measuredOf(links, p);
+    // A Not measured line above it that gives the same cause says it; this one points at it.
+    const saidBlind = why => out.some(x => x.kind === "reach-cant" && x.fields.why === why) ? ", for the same cause" : `, because ${why}`;
     const parts = [(read.lines || []).length && n.lines && !mine.some(f => f.kind === "line-not-run") && "every line it changes runs",
       (read.branches || []).length && n.branches && !mine.some(f => f.kind === "branch-not-taken") && "every branch is taken",
       (read.mutation || []).length && n.mutants && !mine.some(f => /^mutant/.test(f.kind)) && "no mutant survives"].filter(Boolean);
     if (parts.length) add({ kind: "checked", thing: { kind: "pr", id: p.id }, pr: p.id, url: `${p.url}/checks`, fields: { pr: p.name, parts } });
     if (n.changed && n.lines === 0 && (read.lines || []).length) add({ kind: "unmeasured", thing: { kind: "pr", id: p.id }, pr: p.id, where: "blind", url: `${p.url}/checks`, lib: n.lib,
-      fields: { words: `${p.name}'s own CI: its coverage ${n.changed === 1 ? "doesn't count the 1 line" : `counts none of the ${n.changed} lines`} of code it changes${n.blind ? `, because ${n.blind}` : ""}, so no test is known to run ${n.changed === 1 ? "it" : "them"}` } });
+      fields: { words: `${p.name}'s own CI: its coverage ${n.changed === 1 ? "doesn't count the 1 line" : `counts none of the ${n.changed} lines`} of code it changes${n.blind ? saidBlind(n.blind) : ""}, so no test is known to run ${n.changed === 1 ? "it" : "them"}` } });
   }
 
   // What wasn't measured.
@@ -534,8 +536,11 @@ function bugSkips(links, b, lang, added = false) {
 // Two tests or fewer are named; more are counted.
 const shortName = t => t.methods > 1 ? t.cls : testName(t);
 function skipsWords(skips, noun = "test") {
-  // Two tests of one class are named by their methods, so the words never say one class twice.
-  const shortTest = t => skips.filter(x => x.test.cls === t.cls).length > 1 ? testName(t) : shortName(t);
+  // Two tests of one class name it once, with the first: "… of AwsKmsKeyringTest: a … and 2 of 5 runs of b".
+  const first = new Map();
+  for (const x of skips) if (!first.has(x.test.cls)) first.set(x.test.cls, x);
+  const shortTest = t => skips.filter(x => x.test.cls === t.cls).length > 1
+    ? (first.get(t.cls).test === t ? testName(t) : String(t.name).replace(/^\[[^\]]*\]\s*/, "")) : shortName(t);
   const runsOf = x => x.k === x.n ? (x.n === 1 ? `the one run of ${shortTest(x.test)}` : `all ${x.n} runs of ${shortTest(x.test)}`) : `${x.k} of ${x.n} runs of ${shortTest(x.test)}`;
   if (skips.length <= 2) return andList(skips.map(runsOf));
   const whole = skips.filter(x => x.k === x.n), part = skips.filter(x => x.k !== x.n);
