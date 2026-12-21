@@ -14,7 +14,7 @@ use smithy.protocols#rpcv2Cbor
 ///
 /// Scope is the MPL surface every configured Language_Server implements: the
 /// Raw AES keyring, the AWS KMS Hierarchical keyring with its key store and
-/// materials cache, a static test keyring, and the Default CMM, over ESDK
+/// materials cache, a static test keyring, the Default CMM and the Caching CMM, over ESDK
 /// algorithm suites only.
 /// Keyrings, CMMs, and suite formats a server does not implement are not
 /// modeled.
@@ -39,6 +39,8 @@ service MPLTestServer {
         CreateCryptographicMaterialsCache
         CreateAwsKmsHierarchicalKeyring
         CreateDefaultCmm
+        CreateCachingCmm
+        GetCacheEntry
         InitializeEncryptionMaterials
         InitializeDecryptionMaterials
         OnEncrypt
@@ -104,6 +106,22 @@ operation CreateAwsKmsHierarchicalKeyring {
 operation CreateDefaultCmm {
     input: CreateDefaultCmmRequest
     output: CreateDefaultCmmResponse
+    errors: [GenericServerError, MPLClientError]
+}
+
+/// Construct and register a Caching CMM over a previously-registered CMM or
+/// keyring and materials cache, returning its handle.
+operation CreateCachingCmm {
+    input: CreateCachingCmmRequest
+    output: CreateCachingCmmResponse
+    errors: [GenericServerError, MPLClientError]
+}
+
+/// Look up an entry in a previously-registered materials cache by its cache
+/// entry identifier, so a test can check the identifier a Caching CMM used.
+operation GetCacheEntry {
+    input: GetCacheEntryRequest
+    output: GetCacheEntryResponse
     errors: [GenericServerError, MPLClientError]
 }
 
@@ -407,6 +425,58 @@ structure CreateDefaultCmmResponse {
 }
 
 // ===========================================================================
+// CreateCachingCmm and GetCacheEntry shapes
+// ===========================================================================
+
+/// Every member is passed to the MPL unchanged, so the MPL's own validation
+/// answers a missing or invalid one with MPLClientError.
+@input
+structure CreateCachingCmmRequest {
+    /// Handle of a previously-registered CMM to call on a cache miss.
+    underlyingCmmId: ResourceId
+
+    /// Handle of a previously-registered keyring; the Caching CMM calls a
+    /// Default CMM over it on a cache miss.
+    keyringId: ResourceId
+
+    /// Handle of a previously-registered materials cache.
+    cacheId: ResourceId
+
+    /// How long, in seconds, a cached entry may be used.
+    cacheLimitTtlSeconds: Long
+
+    partitionId: String
+
+    limitBytes: Long
+
+    limitMessages: Long
+}
+
+@output
+structure CreateCachingCmmResponse {
+    /// Handle referencing the registered CMM for subsequent operations.
+    @required
+    cmmId: ResourceId
+}
+
+@input
+structure GetCacheEntryRequest {
+    /// Handle of a previously-registered materials cache.
+    @required
+    cacheId: ResourceId
+
+    @required
+    identifier: Blob
+}
+
+@output
+structure GetCacheEntryResponse {
+    /// Whether the cache holds an entry for the identifier.
+    @required
+    found: Boolean
+}
+
+// ===========================================================================
 // Materials
 // ===========================================================================
 
@@ -558,6 +628,9 @@ structure GetEncryptionMaterialsRequest {
 
     /// Optional maximum plaintext length the returned materials are valid for.
     maxPlaintextLength: Long
+
+    /// Optional encryption context keys the message will not store.
+    requiredEncryptionContextKeys: EncryptionContextKeys
 }
 
 @output
