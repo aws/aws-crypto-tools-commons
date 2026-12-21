@@ -196,7 +196,7 @@ function reachCell(col, pr) {
   const ran = `${C.fmt(ok)} run their code`;
   if (bad) return { state: "fail", text: `${C.fmt(bad)} miss their code`, sub, title };
   if (cant) return { state: "cant", text: `${C.fmt(cant)} can't check`, sub: [ok && ran, noCode].filter(Boolean).join(" · "), title };
-  if (ok) return { state: "pass", text: "all run their code", sub: noCode, title };
+  if (ok) return { state: "pass", text: ran, sub: noCode, title };
   return { state: "zero", text: "no changes", title };
 }
 

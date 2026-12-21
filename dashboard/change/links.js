@@ -447,6 +447,7 @@ function build(inputs) {
       for (const r of sp.reqs) {
         const rule = ruleOf(spec, r, sp.title);
         rule.inReport.add(cb.key);
+        if (r.ann.length) rule.asIs = true;
         for (const [kind, src, line, why] of r.ann) {
           const generated = generatedTest(src);
           const path = repoPath(cb.dir, src);
@@ -580,7 +581,7 @@ function build(inputs) {
       const exact = here.find(r => q && (letters(r.quote).includes(q) || q.includes(letters(r.quote))));
       const near = !exact && q ? here.map(r => [r, overlap(r.quote, a.quote)]).filter(([, n]) => n >= REWORDED).sort((x, y) => y[1] - x[1])[0] : null;
       const rule = exact || (near && near[0]);
-      if (rule) { if (!t.rules.includes(rule.id)) t.rules.push(rule.id); if (!rule.tests.includes(t.id)) rule.tests.push(t.id); if (!exact) { (t.reworded ??= []).push(rule.id); reword(rule, a.quote); } }
+      if (rule) { if (!t.rules.includes(rule.id)) t.rules.push(rule.id); if (!rule.tests.includes(t.id)) rule.tests.push(t.id); if (exact) rule.asIs = true; else { (t.reworded ??= []).push(rule.id); reword(rule, a.quote); } }
       else {
         (t.unknownRules ??= []).push(a.target); (t.unknownQuotes ??= []).push(a.quote || "");
         // A report read the spec, so the words are known to be no rule of it.
@@ -752,16 +753,16 @@ function build(inputs) {
   }
   // Duvet test reach: whether each test annotation's test runs the code under its rule's annotation, in the
   // words of summaries/duvet.js reachOf, so the grid, view 1 and every tab read a finding the same way.
-  // rule is the change's rule the finding is about, matched as ruleOf matches a twin, or "".
+  // rule is the change's rule the finding is about, matched as ruleOf matches a twin, or by nearly the same words, or "".
   const reach = [];
-  // A finding that quotes a newer version of the spec than the reports hold is about the rule of its section in
-  // nearly the same words, as a test's annotation is.
+  // A finding whose quote is in nearly the same words as a rule of its section is about that rule, as a test's
+  // annotation is.
   const ruleOfFinding = (target, q) => {
     const [spec, sec = ""] = String(target).split("#"), id = ruleId(spec, sec, q);
-    if (rules.has(id)) return id;
+    if (rules.has(id)) { rules.get(id).asIs = true; return id; }
     const here = bySection.get(`${specOf(spec)}#${sec.toLowerCase()}`) || [];
     const l = letters(q), twin = here.find(x => { const o = letters(x.quote); return o && l && (o.includes(l) || l.includes(o)); });
-    if (twin) return twin.id;
+    if (twin) { twin.asIs = true; return twin.id; }
     const near = l ? here.map(r => [r, overlap(r.quote, q)]).filter(([, n]) => n >= REWORDED).sort((x, y) => y[1] - x[1])[0] : null;
     if (near) reword(near[0], q);
     return near ? near[0].id : "";
@@ -775,6 +776,12 @@ function build(inputs) {
       regions: x.regions || (x.implementations || []).map(i => ({ path: i.path, line: i.line, region: i.region })), hit: hit && { path: hit.path, line: hit.line },
       codeRepo: cb.repo, codeSha: cb.reach.commit || cb.ref, why: verdict === "cant-check" ? C.blindWhy(cb.lib, cb.langs[0]) : "" });
   }
+
+  // A rule that the change's tests, findings and annotations quote only in other words, like "SHA-384" where a
+  // report says "SHA-512", is the change's words. The report's words are rule.reportQuote, by the reports
+  // rule.reportBy names.
+  for (const r of rules.values()) if ((r.reworded || []).length && !r.asIs)
+    Object.assign(r, { reportQuote: r.quote, reportBy: [...r.inReport], quote: r.reworded[0], reworded: r.reworded.slice(1) });
 
   return { source: inputs.source || "", prs, stale: inputs.stale || [], files, codebases, edited,
     rules: [...rules.values()].map(r => ({ ...r, codebases: [...r.codebases], inReport: [...r.inReport] })),
