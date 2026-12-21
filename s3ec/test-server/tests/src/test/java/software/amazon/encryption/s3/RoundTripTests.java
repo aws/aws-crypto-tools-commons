@@ -5,6 +5,7 @@
 package software.amazon.encryption.s3;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static software.amazon.encryption.s3.TestUtils.*;
 
 import aws.cryptography.testserver.tests.FeatureGate;
 import aws.cryptography.testserver.tests.LanguageServerRegistry;
@@ -37,31 +38,31 @@ public class RoundTripTests {
     void crossLanguageTestKms(TargetPair pair) {
         FeatureGate.require(Set.of("aws-kms"), pair);
 
-        S3ECTestServerClient encClient = S3ECTestServerClients.forEndpoint(pair.encryptEndpoint());
-        S3ECTestServerClient decClient = S3ECTestServerClients.forEndpoint(pair.decryptEndpoint());
-        final String objectKey = TestResources.appendTestSuffix("cross-lang-test-key-" + pair.encryptTarget());
+        S3ECTestServerClient encClient = testServerClientFor(pair.encryptEndpoint());
+        S3ECTestServerClient decClient = testServerClientFor(pair.decryptEndpoint());
+        final String objectKey = appendTestSuffix("cross-lang-test-key-" + pair.encryptTarget());
         final String input = "simple-test-input";
 
         S3ECConfig config = S3ECConfig.builder()
-            .keyMaterial(KeyMaterial.builder().kmsKeyId(TestResources.KMS_KEY_ARN).build())
+            .keyMaterial(KeyMaterial.builder().kmsKeyId(KMS_KEY_ARN).build())
             .commitmentPolicy(CommitmentPolicy.FORBID_ENCRYPT_ALLOW_DECRYPT)
             .encryptionAlgorithm(EncryptionAlgorithm.ALG_AES_256_GCM_IV12_TAG16_NO_KDF)
             .build();
 
-        String encClientId = S3ECTestServerClients.withRetry(() -> encClient.createClient(
+        String encClientId = withRetry(() -> encClient.createClient(
             CreateClientInput.builder().config(config).build())).getClientId();
-        S3ECTestServerClients.withRetry(() -> encClient.putObject(PutObjectInput.builder()
+        withRetry(() -> encClient.putObject(PutObjectInput.builder()
             .clientID(encClientId)
-            .bucket(TestResources.BUCKET)
+            .bucket(BUCKET)
             .key(objectKey)
             .body(ByteBuffer.wrap(input.getBytes(StandardCharsets.UTF_8)))
             .build()));
 
-        String decClientId = S3ECTestServerClients.withRetry(() -> decClient.createClient(
+        String decClientId = withRetry(() -> decClient.createClient(
             CreateClientInput.builder().config(config).build())).getClientId();
-        GetObjectOutput output = S3ECTestServerClients.withRetry(() -> decClient.getObject(GetObjectInput.builder()
+        GetObjectOutput output = withRetry(() -> decClient.getObject(GetObjectInput.builder()
             .clientID(decClientId)
-            .bucket(TestResources.BUCKET)
+            .bucket(BUCKET)
             .key(objectKey)
             .build()));
 

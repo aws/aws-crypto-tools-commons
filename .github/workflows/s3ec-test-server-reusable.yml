@@ -15,7 +15,7 @@
 # must grant `id-token: write`. The role defaults to S3EC-Python-Github-test-role,
 # which trusts commons and the S3EC Python and Java repositories; any other
 # caller passes a role that trusts it in `aws-role-arn`. The Tests use the
-# role's test KMS key and bucket by default (TestResources.java).
+# role's test KMS key and bucket by default (TestUtils.java).
 #
 # PULL REQUEST DESCRIPTION: the `resolve` job reads the calling pull request's
 # description for Test-Server-Override lines, so the calling workflow must
