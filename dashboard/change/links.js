@@ -49,11 +49,13 @@ const wordsOf = s => new Set(String(s).toLowerCase().match(/[a-z0-9-]+/g) || [])
 const overlap = (a, b) => { const x = wordsOf(a), y = wordsOf(b); const both = [...x].filter(w => y.has(w)).length; return both / Math.max(x.size, y.size, 1); };
 // Two quotes this alike, in one section, are one rule in two versions of the spec.
 const REWORDED = 0.85;
-// The lines of code in library files that were read, by "repo|path": not blank, a comment, an attribute like #[async_trait],
-// or only brackets.
+// The lines of code in library files that were read, by "repo|path", by checks.js codeLines: the same rule the
+// changed lines use, so a const or use line is no code in either.
 // Each is [line, indent], so a view can tell where the code under an annotation ends: where the indent drops below its first line's.
-const codeLinesOf = sources => Object.fromEntries((sources || []).map(f => [`${f.repo}|${f.path}`,
-  String(f.text).split("\n").map((l, k) => /^\s*($|\/\/|\/\*|\*|#\[|@)/.test(l) || /^\s*[{}()[\];,]+\s*$/.test(l) ? null : [k + 1, l.match(/^\s*/)[0].length]).filter(Boolean)]));
+const codeLinesOf = sources => Object.fromEntries((sources || []).map(f => {
+  const lines = String(f.text).split("\n"), code = C.codeLines(f.text, f.path);
+  return [`${f.repo}|${f.path}`, [...code].map(k => [k, lines[k - 1].match(/^\s*/)[0].length])];
+}));
 const libraryId = (lib, lang) => `${lib}|${lang}`;
 const repoPath = (dir, file) => {
   const out = [];
@@ -302,6 +304,9 @@ function resultOf(counts, why, lang) {
   const bugRuns = Object.values(bugs).reduce((a, b) => a + b, 0);
   if (!p && !f && !gated && !other && !partner) return null;
   const bug = Math.min(bugRuns, other), con = Math.min(contract, other - bug);
+  // The log's reason tally can count more skips than the runs that skipped, like 10 for 9, so each bug's count is
+  // capped by the skips too.
+  for (const id of Object.keys(bugs)) bugs[id] = Math.min(bugs[id], other);
   return { pass: p, fail: f, unsupported: gated, bug, contract: con, partner, skip: Math.max(other - bug - con, 0), bugs, contracts,
     why: Object.keys(why || {}).filter(w => !w.startsWith(KNOWN_BUG) && !CONTRACT.test(w) && (why[w] || {})[lang]) };
 }

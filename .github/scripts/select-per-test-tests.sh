@@ -2,8 +2,8 @@
 # Picks the shared Tests that the per-test coverage pass records.
 #
 # A push or a nightly run records every Test. A pull request records only the
-# Tests whose duvet test annotations it changes, or whose cited code it
-# changes; with none, the pass is skipped. The duvet test reach check of a
+# Tests whose duvet test annotations it, or the commons PR it tests with,
+# changes, or whose cited code it changes; with none, the pass is skipped. The duvet test reach check of a
 # pull request reads only those Tests, so nothing it needs is left out.
 #
 # Writes PER_TEST_RUN (true or false) and PER_TEST_TESTS (a comma-separated
@@ -37,6 +37,13 @@ elif [ ! -e "$LANGUAGE_DIR/.git" ]; then
 else
   changed=$LANGUAGE_DIR
   args+=(--repo-root "$LANGUAGE_DIR" --source . --changed-since "library=$BASE_SHA")
+  # The commons checkout is the commons PR that the Test-Server-Override line names, or main. The Tests that
+  # PR adds or edits are recorded too, so each new Test's tab can say what code it runs.
+  git fetch -q --no-tags --unshallow origin || true
+  if git fetch -q --no-tags origin main && commons_base=$(git merge-base HEAD FETCH_HEAD) \
+      && [ "$commons_base" != "$(git rev-parse HEAD)" ]; then
+    args+=(--changed-since "commons=$commons_base")
+  fi
 fi
 # The checkout is shallow; the diff needs the history back to the base.
 git -C "$changed" fetch -q --no-tags --unshallow origin || git -C "$changed" fetch -q --no-tags origin "$BASE_SHA"

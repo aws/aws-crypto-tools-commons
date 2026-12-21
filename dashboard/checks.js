@@ -698,35 +698,51 @@ function addedLines(patch) {
 // A hunk can start inside a block it doesn't show: it is inside one when a */ closes before any /* opens.
 // A /* or */ inside a string, like "src/**/*.rs", opens or closes nothing.
 // In a .rs file, a declaration is no code either: use, mod, const and static items, attributes, struct and enum
-// bodies, impl heads and lines of only closing brackets. Rust's coverage counts none of them.
-const RUST_ITEM = /^(pub(\([^)]*\))?\s+)?(use|mod|extern\s+crate|const|static)\b/;
+// bodies, impl heads and lines of only brackets. Rust's coverage counts none of them.
+// const and static are items, but a const fn is code. mod is an item only as "mod x;": "mod x {" opens code.
+const RUST_ITEM = /^(pub(\([^)]*\))?\s+)?(use\b|mod\s+\w+\s*;|extern\s+crate\b|(const|static)\s+(?!(unsafe\s+|async\s+|extern\s+"[^"]*"\s+)*fn\b))/;
 const RUST_BODY = /^(pub(\([^)]*\))?\s+)?(struct|enum)\b/;
-const RUST_DECL = /^(#!?\[.*\]|(unsafe\s+)?impl\b.*\{|[}\])]+[;,]?)$/;
+const RUST_DECL = /^(#!?\[.*\]|(unsafe\s+)?impl\b.*\{|(pub(\([^)]*\))?\s+)?mod\s+\w+\s*\{)$/;
+// A line of only brackets and punctuation, like "&[" or "});", in any language. No coverage tool counts one.
+const ONLY_BRACKETS = /^[&{}()[\];,]+$/;
+// Which of these consecutive lines are code, as true or false. inBlock says the first line is inside a /* */ block.
+// The one rule of "is it code": addedCode reads it for a patch, and codeLines for a whole file.
+function codeFlags(lines, rust, inBlock = false) {
+  const texts = lines.map(t => t.replace(/"(?:[^"\\]|\\.)*"/g, '""'));
+  // In rust, the closer that ends a multi-line item: ";" for use, const and static, "}" for a struct or enum body.
+  // depth counts the open braces of a struct or enum body.
+  let item = "", depth = 0;
+  const braces = s => (s.match(/\{/g) || []).length - (s.match(/\}/g) || []).length;
+  return texts.map(t => {
+    const s = t.trim();
+    let comment;
+    if (inBlock) { comment = true; if (t.includes("*/")) inBlock = /\/\*/.test(t.slice(t.lastIndexOf("*/") + 2)); }
+    else if (/^\s*\/\*/.test(t)) { comment = true; inBlock = !t.slice(t.indexOf("/*") + 2).includes("*/"); }
+    else { comment = /^\s*($|\/\/|#(\s|$)|@\w)/.test(t); if (t.includes("/*") && !t.slice(t.lastIndexOf("/*")).includes("*/")) inBlock = true; }
+    // A line of only brackets can close a rust item, like "};" after "use std::{", so the item is read first.
+    if (rust && !comment) {
+      if (item === ";") { comment = true; if (s.endsWith(";")) item = ""; }
+      else if (item === "}") { comment = true; depth += braces(s); if (depth <= 0) item = ""; }
+      else if (RUST_ITEM.test(s)) { comment = true; if (!s.endsWith(";")) item = ";"; }
+      else if (RUST_BODY.test(s)) { comment = true; depth = braces(s); if (depth > 0) item = "}"; }
+      else if (RUST_DECL.test(s)) comment = true;
+    }
+    return !comment && !ONLY_BRACKETS.test(s);
+  });
+}
+// The line numbers of a whole file's code, by codeFlags.
+function codeLines(text, path = "") {
+  const out = new Set();
+  codeFlags(String(text).split("\n"), /\.rs$/.test(path)).forEach((code, k) => { if (code) out.add(k + 1); });
+  return out;
+}
 function addedCode(patch, path = "") {
   const out = new Set(), rust = /\.rs$/.test(path);
   let n = 0, hunk = [];
   const flush = () => {
     const texts = hunk.map(x => x.text.replace(/"(?:[^"\\]|\\.)*"/g, '""')), close = texts.findIndex(t => t.includes("*/")), open = texts.findIndex(t => t.includes("/*"));
-    let inBlock = close >= 0 && (open < 0 || close < open || (close === open && texts[close].indexOf("*/") < texts[close].indexOf("/*")));
-    // In rust, the closer that ends a multi-line item: ";" for use, const and static, "}" for a struct or enum body.
-    // depth counts the open braces of a struct or enum body.
-    let item = "", depth = 0;
-    const braces = s => (s.match(/\{/g) || []).length - (s.match(/\}/g) || []).length;
-    hunk.forEach((x, i) => {
-      const t = texts[i], s = t.trim();
-      let comment;
-      if (inBlock) { comment = true; if (t.includes("*/")) inBlock = /\/\*/.test(t.slice(t.lastIndexOf("*/") + 2)); }
-      else if (/^\s*\/\*/.test(t)) { comment = true; inBlock = !t.slice(t.indexOf("/*") + 2).includes("*/"); }
-      else { comment = /^\s*($|\/\/|#(\s|$))/.test(t); if (t.includes("/*") && !t.slice(t.lastIndexOf("/*")).includes("*/")) inBlock = true; }
-      if (rust && !comment) {
-        if (item === ";") { comment = true; if (s.endsWith(";")) item = ""; }
-        else if (item === "}") { comment = true; depth += braces(s); if (depth <= 0) item = ""; }
-        else if (RUST_ITEM.test(s)) { comment = true; if (!s.endsWith(";")) item = ";"; }
-        else if (RUST_BODY.test(s)) { comment = true; depth = braces(s); if (depth > 0) item = "}"; }
-        else if (RUST_DECL.test(s)) comment = true;
-      }
-      if (x.added && !comment) out.add(x.n);
-    });
+    const inBlock = close >= 0 && (open < 0 || close < open || (close === open && texts[close].indexOf("*/") < texts[close].indexOf("/*")));
+    codeFlags(hunk.map(x => x.text), rust, inBlock).forEach((code, i) => { if (hunk[i].added && code) out.add(hunk[i].n); });
     hunk = [];
   };
   for (const line of String(patch).split("\n")) {
@@ -955,7 +971,7 @@ const summaries = new Proxy({}, {
 
 const Checks = { REPO_RUST, REPO_ESDK, REPO_MPL, REPO_DBESDK, SPEC_REPORT, LIBRARIES, LIBRARY, IMPLEMENTATIONS, implementationsOf,
   implementationOf, ownsFile, readLibrary, writeLibrary, libraryBox, readAll, writeAll, allToggleHtml, pickAll, LANGUAGES, readLanguage, writeLanguage, languageBox, gridOf,
-  addedLines, addedCode, blindWhy, prFiles: prFileList, prChanges, isLibraryCode, scopeFor, prScope, parentOf, labelOf, matters, versusMain, openCheck, dragWidth, STATE_NAMES, shortName, cellHtml, legendHtml, pctText, shareCell, fmt, plural, countsText,
+  addedLines, addedCode, codeLines, blindWhy, prFiles: prFileList, prChanges, isLibraryCode, scopeFor, prScope, parentOf, labelOf, matters, versusMain, openCheck, dragWidth, STATE_NAMES, shortName, cellHtml, legendHtml, pctText, shareCell, fmt, plural, countsText,
   ROWS, ROW, SUMMARIES, EXAMPLE_LIBRARIES, applies, rowsOf, cellOf, prCellOf, everyLine, prRowsOf, gridHtml, gridClicks, detailHeadHtml, commitHtml, runHtml,
   workflowUrl, unreadOf, unreadCell, unreadNoteHtml, readWhy, rateOf, readError, networkError, ghFetch, whyOf, retryHtml, unreadHtml,
   COMMONS_REPO, parsePR, sourceHtml, fromHtml, overridesOf, prsFor, staleOverridesFor, ciOf, ciLine, ciFor, CI_WORKFLOW, ciDone, ciWaitFor, whileCi,

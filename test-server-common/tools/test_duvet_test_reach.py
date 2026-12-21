@@ -407,6 +407,38 @@ async fn red() {
                           "local": "(binary_id(=lib::sample) & test(=red))"},
                          json.loads(out.read_text()))
 
+    def test_select_tests_names_a_changed_shared_test_whose_rule_no_code_annotates(self):
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@t"]
+        commons = self.root / "commons"
+        subprocess.run(git + ["init", "-q", str(commons)], check=True)
+        subprocess.run(git + ["-C", str(commons), "add", "."], check=True)
+        subprocess.run(git + ["-C", str(commons), "commit", "-qm", "base"], check=True)
+        base = subprocess.run(["git", "-C", str(commons), "rev-parse", "HEAD"],
+                              check=True, capture_output=True, text=True).stdout.strip()
+        # The commons PR edits the cap test's quote, and adds a lid test, whose rule no library code annotates.
+        shared = commons / "tests" / "x" / "SampleTests.java"
+        shared.write_text(shared.read_text().replace("//# The cap MUST be tight.", "//# The cap MUST be tight. ").replace(
+            "    void pen(", """    void lid(LanguageServerTarget languageServer) {
+        //= spec/doc.md#other
+        //= type=test
+        //# The lid MUST fit.
+        Ops.cap(languageServer);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("languageServers")
+    void pen(""", 1))
+        subprocess.run(git + ["-C", str(commons), "commit", "-qam", "change"], check=True)
+        out = self.root / "selected.json"
+        code = reach.main([
+            "--language", "rust", "--library", "lib", "--repository", "aws/lib",
+            "--repo-root", str(self.root / "lib"), "--source", "src", "--crate", "lib",
+            "--commons-root", str(commons), "--shared-tests", "tests",
+            "--prefix", "specification/=spec/", "--changed-since", f"commons={base}",
+            "--select-tests", str(out)])
+        self.assertEqual(0, code)
+        self.assertEqual(["*.SampleTests.cap", "*.SampleTests.lid"], json.loads(out.read_text())["shared"])
+
     def test_changed_mode_reports_only_errors_on_changed_lines(self):
         git = ["git", "-c", "user.name=t", "-c", "user.email=t@t"]
         lib = self.root / "lib"

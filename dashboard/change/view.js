@@ -14,8 +14,8 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 // `code` in a line's words shows as code.
 const words = s => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>");
 const askButton = id => `<button class="ask" data-ask="${esc(id)}" title="Ask Kiro">✦ Ask Kiro</button>`;
-// A fact (info) or an old gap has no mark: its grey text says it is nothing to fix.
-const MARK = { bad: "✗", warn: "⚠", ci: "…", ok: "✓", info: "", none: "–", old: "" };
+// A fact (info) has no mark. An old gap is grey, as in Kiro's tabs (tab.js MARK).
+const MARK = { bad: "✗", warn: "⚠", ci: "…", ok: "✓", info: "", none: "–", old: "–" };
 
 // What a click on a line or an item opens, as attributes.
 function openAttrs(open) {
@@ -68,7 +68,6 @@ function thingHtml(v, { back = false } = {}) {
   let h = `<div class="thing">${back ? `<a class="back" data-back="">← Back</a>` : ""}${v.name ? `<div class="tkind">${esc(v.name)}</div>` : ""}<h2>${words(v.title)}</h2>`
     + (v.quote ? `<blockquote class="spec">${words(v.quote)}</blockquote>` : "") + askButton(v.ask);
   if (v.problems.length) h += `<div class="pgroup"><h3>Problems <small>${v.problems.length}</small></h3><ul class="pbs">${v.problems.map(lineHtml).join("")}</ul></div>`;
-  else if (v.status.words) h += `<p class="status ${esc(v.status.state)}">${v.status.state === "fine" ? "✓ " : "– "}${esc(v.status.words)}</p>`;
   for (const s of v.sections) h += `<div class="tsec"><h3>${esc(s.name)}${s.badge ? ` <small class="bad">${s.badge} to look at</small>` : ""}</h3>${foldHtml(s)}</div>`;
   return h + `</div>`;
 }

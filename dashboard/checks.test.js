@@ -387,6 +387,13 @@ test("addedCode: in a .rs file, use, const, attributes, struct bodies, impl head
   // An enum body with a variant's own braces ends at its last closing brace, not its first.
   const en = ["@@ -1,0 +1,5 @@", "+enum E {", "+    A { x: u8 },", "+    B,", "+}", "+let c = 3;"].join("\n");
   assert.deepStrictEqual([...C.addedCode(en, "a.rs")], [5]);
-  // In any other file the same lines count as code.
-  assert.strictEqual(C.addedCode(patch, "A.java").size, 16);
+  // In any other file the same lines count as code, except lines of only brackets.
+  assert.strictEqual(C.addedCode(patch, "A.java").size, 12);
+});
+
+test("addedCode and codeLines: a const fn's body and an inline mod's body are code; a const line and \"&[\" aren't", () => {
+  const lines = ["const X: u8 = 1;", "pub const fn id(&self) -> u16 {", "    match self { _ => 1 }", "}", "mod h {", "    pub fn f() { g() }", "}",
+    "use a::b;", "fn z() {", "    x(&[", "        1,", "    ]);", "}"];
+  assert.deepStrictEqual([...C.codeLines(lines.join("\n"), "a.rs")], [2, 3, 6, 9, 10, 11]);
+  assert.deepStrictEqual([...C.addedCode(["@@ -1,0 +1,13 @@", ...lines.map(l => "+" + l)].join("\n"), "a.rs")], [2, 3, 6, 9, 10, 11]);
 });

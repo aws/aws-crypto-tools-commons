@@ -65,6 +65,11 @@ function textlessOf(html, folders) {
 }
 // The code annotations of those specs, by section: {spec: {section: [[kind, file, line]]}}, kind C, I or E as
 // parseReport's. With no text, an annotation can't be matched to a rule, but its section is known.
+// What a language's duvet test reach reports say, joined: {findings, mode, skipped, skippedNamed}.
+// Newer reports name the test annotations they skip, and in changed mode count only the changed ones;
+// skippedNamed holds only when every report does.
+const reachOfReports = reports => ({ findings: reports.flatMap(r => r.findings || []), mode: reports[0].mode, skipped: skippedOf(reports),
+  skippedNamed: reports.every(r => Array.isArray(r.skipped_annotations)) });
 function textlessSectionsOf(html, folders) {
   const m = html.match(/<script type="application\/json" id=result>([\s\S]*?)<\/script>/);
   if (!m) return {};
@@ -187,9 +192,12 @@ function reachCell(col, pr) {
     none ? `${C.plural(none, "test annotation")}${whole ? " of every test, not only this change's," : ""} cite a rule that no ${col.label || "code"} annotation cites, so there is no code to check` : ""].filter(Boolean).join("\n");
   const sub = [cant && `${C.fmt(cant)} can't check`, noCode].filter(Boolean).join(" · ");
   if (!pr) return ok + bad ? { ...C.shareCell(ok, ok + bad, title), sub } : cant ? { state: "cant", text: `${C.fmt(cant)} can't check`, sub: noCode, title } : C.shareCell(0, 0, title);
-  if (bad) return { state: "fail", text: `${C.fmt(bad)} not reached`, sub, title };
-  if (cant) return { state: "cant", text: `${C.fmt(cant)} can't check`, sub: [ok && `${C.fmt(ok)} reached`, noCode].filter(Boolean).join(" · "), title };
-  if (ok) return { state: "pass", text: "all reached", sub: noCode, title };
+  const ran = `${C.fmt(ok)} run their code`;
+  if (bad) return { state: "fail", text: `${C.fmt(bad)} miss their code`, sub, title };
+  if (cant) return { state: "cant", text: `${C.fmt(cant)} can't check`, sub: [ok && ran, noCode].filter(Boolean).join(" · "), title };
+  // An older report skips test annotations without naming them, so on a PR it can't say all of the change's ran.
+  if (ok && pr && whole && none) return { state: "cant", text: ran, sub: "its report doesn't name the ones it skipped", title };
+  if (ok) return { state: "pass", text: "all run their code", sub: noCode, title };
   return { state: "zero", text: "no changes", title };
 }
 
@@ -289,9 +297,7 @@ function load(lib, source = "", onUpdate = () => {}) {
           const arts = (await Promise.all(col.reachNames.map(n => C.artifactFor(col.repo, n, source)))).filter(Boolean);
           const reports = (await Promise.all(arts.map(a => readJson(col.repo, a)))).filter(Boolean);
           col.reach = reports.length
-            ? { state: "done", findings: reports.flatMap(r => r.findings || []), mode: reports[0].mode, skipped: skippedOf(reports),
-              // Newer reports name the test annotations they skip, and in changed mode count only the changed ones.
-              skippedNamed: reports.every(r => Array.isArray(r.skipped_annotations)),
+            ? { state: "done", ...reachOfReports(reports),
               repository: reports[0].repository, commit: reports[0].commit, created: arts[0].created_at, blind: blindWhy(lib, col.langs[0]),
               run: `https://github.com/${col.repo}/actions/runs/${arts[0].workflow_run ? arts[0].workflow_run.id : arts[0].run}` }
             : { state: "none", why: noneWhy(col, source, prs) };
@@ -331,7 +337,7 @@ const DAFNY_NOTE = "From the Dafny code's duvet report. It doesn't cover this la
 const fromDafny = (c, col) => !col.key.endsWith("|dafny") || !["pass", "part", "zero", "fail"].includes(c.state) ? c
   : { ...c, sub: "from Dafny", title: `${c.title ? c.title + "\n" : ""}${DAFNY_NOTE}` };
 
-const summary = { load, skippedOf, cells, parseReport, textlessOf, textlessSectionsOf, state, isDone, lint, count, duvetCell, reachCell, columnsOf, wholeRun, REACH_BAD, reachOf, reachCounts, blindWhy };
+const summary = { load, skippedOf, reachOfReports, cells, parseReport, textlessOf, textlessSectionsOf, state, isDone, lint, count, duvetCell, reachCell, columnsOf, wholeRun, REACH_BAD, reachOf, reachCounts, blindWhy };
 if (typeof module !== "undefined") module.exports = summary;
 else Checks.summaries.duvet = summary;
 })();

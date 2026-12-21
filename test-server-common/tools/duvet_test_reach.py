@@ -446,6 +446,8 @@ def java_tests(root, tests_dir, prefixes, errors, repository="aws/aws-crypto-too
                 continue
             block = Annotation(rel, raw.line, rewrite(raw.target, prefixes))
             block.meta, block.quote = dict(raw.meta), raw.quote
+            # The block's last line, so an edit of its quote is a change of the annotation.
+            block.end = raw.line + len(raw.meta) + len(raw.quote)
             method = shared_tests.enclosing(methods, raw.line)
             if method is None:
                 errors.append((side, rel, raw.line, raw.line + len(raw.meta) + len(raw.quote), "test annotation is not inside a method"))
@@ -668,6 +670,11 @@ def main(argv=None):
         if not impls:
             # With --changed-since, only the changed test annotations count, as the findings do.
             if changed is not None and not touched(test.annotation, changed.get(test_side, {})):
+                continue
+            # A test the change adds or edits is recorded even with no code to check, so the lines it runs are
+            # known.
+            if args.select_tests:
+                selected[test.source].update(name for name, _ in test.tests)
                 continue
             reason = "implication or exception only" if impls_all else "no implementation annotation"
             skipped[reason] += 1

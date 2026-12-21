@@ -61,24 +61,27 @@ test("reach on main: the share of checked test annotations that run their code",
 
 test("reach on a PR: how many changed test annotations don't run their code", () => {
   const pr = r => D.cells(data("ESDK", { rust: { ...done([]), reach: reach(r) } }, "#89"), "rust").reach;
-  assert.deepStrictEqual([pr(["ok", "never-reaches", "no-region"]).state, pr(["ok", "never-reaches", "no-region"]).text, pr(["ok", "never-reaches", "no-region"]).sub], ["fail", "1 not reached", "1 can't check"]);
+  assert.deepStrictEqual([pr(["ok", "never-reaches", "no-region"]).state, pr(["ok", "never-reaches", "no-region"]).text, pr(["ok", "never-reaches", "no-region"]).sub], ["fail", "1 miss their code", "1 can't check"]);
   // Only findings whose code the coverage can't see: grey, never "not reached".
   const cant = pr([...Array(8).fill("ok"), ...Array(13).fill("no-region")]);
-  assert.deepStrictEqual([cant.state, cant.text, cant.sub], ["cant", "13 can't check", "8 reached"]);
-  assert.deepStrictEqual([pr(["ok", "not-run"]).state, pr(["ok", "not-run"]).text], ["pass", "all reached"]);
+  assert.deepStrictEqual([cant.state, cant.text, cant.sub], ["cant", "13 can't check", "8 run their code"]);
+  assert.deepStrictEqual([pr(["ok", "not-run"]).state, pr(["ok", "not-run"]).text], ["pass", "all run their code"]);
   assert.deepStrictEqual([pr(["not-run"]).state, pr([]).text], ["zero", "no changes"]);
-  // Test annotations whose rule no code annotates are said under "all reached", not hidden by it.
+  // Test annotations whose rule no code annotates are said under "all run their code", not hidden by it.
   // A report that names its skips counts only the changed test annotations.
   const skips = (named, mode = "changed") => D.cells(data("ESDK", { rust: { ...done([]), reach: { ...reach(["ok"]), mode, skippedNamed: named,
     skipped: { "no implementation annotation": 6, "implication or exception only": 3 } } } }, "#89"), "rust").reach;
   const none = skips(true);
-  assert.deepStrictEqual([none.state, none.text, none.sub], ["pass", "all reached", "6 cite a rule no code annotates"]);
+  assert.deepStrictEqual([none.state, none.text, none.sub], ["pass", "all run their code", "6 cite a rule no code annotates"]);
   assert.match(none.title, /^6 test annotations cite a rule that no rust annotation cites/m);
-  // An older report counts every test's: on a PR, the count is only in the tooltip.
+  // An older report counts every test's: on a PR, the count is only in the tooltip, and the cell can't say all ran.
   const old = skips(false);
-  assert.deepStrictEqual([old.text, old.sub], ["all reached", ""]);
+  assert.deepStrictEqual([old.state, old.text, old.sub], ["cant", "1 run their code", "its report doesn't name the ones it skipped"]);
   assert.match(old.title, /6 test annotations of every test, not only this change's, cite a rule that no rust annotation cites/);
   assert.deepStrictEqual(D.skippedOf([{ skipped: { a: 1 } }, { skipped: { a: 2, b: 1 } }, {}]), { a: 3, b: 1 });
+  // Two reports name their skips only when both do.
+  assert.strictEqual(D.reachOfReports([{ skipped_annotations: [] }, {}]).skippedNamed, false);
+  assert.strictEqual(D.reachOfReports([{ skipped_annotations: [] }, { skipped_annotations: [] }]).skippedNamed, true);
 });
 
 test("no report: bare stripes; loading, errors and a PR with nothing in the repository", () => {
