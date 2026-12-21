@@ -1,0 +1,264 @@
+# S3EC TestServer CI (aws-crypto-tools-commons), callable by the language
+# repositories. s3ec-test-server.yml runs it for commons.
+#
+# A run builds and launches every configured S3EC Language_Server, runs the
+# Tests over the server pairs, and fails on any failed Test. The Java and Go
+# servers live in their library repositories (amazon-s3-encryption-client-java
+# and amazon-s3-encryption-client-go, test-server/server/), and the Python
+# server in amazon-s3-encryption-client-python (test-server/python-v4-server/);
+# each builds on its own library. There are only Java, Python, and Go servers
+# so far, and all of them build within the test job, so there is no prebuild
+# job.
+#
+# AWS CREDENTIALS: the Tests encrypt with KMS and store objects in S3, so the
+# test job assumes an AWS role through GitHub OIDC and the calling workflow
+# must grant `id-token: write`. The role defaults to S3EC-Python-Github-test-role,
+# which trusts commons and the S3EC Python and Java repositories; any other
+# caller passes a role that trusts it in `aws-role-arn`. The Tests use the
+# role's test KMS key and bucket by default (TestUtils.java).
+#
+# PULL REQUEST DESCRIPTION: the `resolve` job reads the calling pull request's
+# description for Test-Server-Override lines, so the calling workflow must
+# grant `pull-requests: read`.
+#
+# FOCUS: with `focus` set, every server still launches but only the pairs
+# with a focus language on either leg run.
+#
+# CALLING REPOSITORY: its checkout replaces the configured branch for the
+# languages it hosts (all of them, or `checkout-languages`), so the run tests
+# the calling commit.
+
+name: S3EC TestServer
+
+on:
+  workflow_call:
+    inputs:
+      focus:
+        description: >-
+          Comma-separated languages under test (e.g. "java"). Every server
+          still launches; only the pairs with a focus language on either leg
+          run. Empty runs the full matrix.
+        type: string
+        default: ""
+      language-repository:
+        description: >-
+          owner/name of a language repository to test from source instead of
+          its configured branch. Defaults to the calling repository when that
+          is not aws-crypto-tools-commons.
+        type: string
+        default: ""
+      language-ref:
+        description: The language-repository ref to test. Defaults to the calling commit.
+        type: string
+        default: ""
+      checkout-languages:
+        description: >-
+          Comma-separated languages built from the language-repository checkout.
+          The repository's other languages clone from their configured branch.
+          Defaults to focus; empty with no focus takes every language the
+          repository hosts from the checkout.
+        type: string
+        default: ""
+      commons-ref:
+        description: The aws-crypto-tools-commons ref to run when called from another repository.
+        type: string
+        default: main
+      runner:
+        description: >-
+          Runner label for every job. Defaults to this repo's CodeBuild runner.
+          Callers from another repo must pass their own
+          codebuild-<project>-<run_id>-<run_attempt> label, because a CodeBuild
+          project only picks up jobs from the repo it is connected to.
+        type: string
+        default: codebuild-CryptoToolsCI-linux-aws-crypto-tools-commons-${{ github.run_id }}-${{ github.run_attempt }}
+      aws-role-arn:
+        description: >-
+          The AWS role the test job assumes. Defaults to S3EC-Python-Github-test-role,
+          which trusts only some repositories (see AWS CREDENTIALS).
+        type: string
+        default: ""
+      report-artifact:
+        description: Name of the uploaded test report artifact.
+        type: string
+        default: s3ec-test-server-reports
+
+# Callers must grant these, plus the job-level ones below.
+permissions:
+  contents: read
+
+env:
+  CHECKOUT_LANGUAGES: ${{ inputs.checkout-languages || inputs.focus }}
+  # No daemon, so each server/Tests JVM the orchestrator forks inherits the
+  # live step environment, including the AWS credentials.
+  GRADLE_OPTS: -Dorg.gradle.daemon=false
+  PYTHON_VERSION: "3.11"
+
+jobs:
+  # Resolves the refs the test job checks out, including any Test-Server-Override
+  # lines in the pull request description (.github/scripts/resolve-test-server-refs.sh).
+  resolve:
+    name: resolve refs
+    runs-on: ${{ inputs.runner }}
+    permissions:
+      contents: read
+      # The resolve script reads the pull request description.
+      pull-requests: read
+    outputs:
+      commons_ref: ${{ steps.refs.outputs.commons_ref }}
+      language_repository: ${{ steps.refs.outputs.language_repository }}
+      language_ref: ${{ steps.refs.outputs.language_ref }}
+      language_branches: ${{ steps.refs.outputs.language_branches }}
+    steps:
+      - name: Check out the resolve script
+        uses: actions/checkout@v4
+        with:
+          repository: aws/aws-crypto-tools-commons
+          ref: ${{ github.repository == 'aws/aws-crypto-tools-commons' && github.sha || inputs.commons-ref }}
+          sparse-checkout: .github/scripts
+      - name: Resolve refs
+        id: refs
+        env:
+          REPOSITORY: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          EVENT_BODY: ${{ github.event.pull_request.body }}
+          INPUT_COMMONS_REF: ${{ inputs.commons-ref }}
+          INPUT_LANGUAGE_REPOSITORY: ${{ inputs.language-repository }}
+          INPUT_LANGUAGE_REF: ${{ inputs.language-ref }}
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/resolve-test-server-refs.sh resolve
+
+  s3ec-test-server:
+    name: ${{ inputs.focus && format('test {0} against every server', inputs.focus) || 'test every server pair' }}
+    needs: resolve
+    runs-on: ${{ inputs.runner }}
+    permissions:
+      contents: read
+      # GitHub OIDC, for the AWS credentials step.
+      id-token: write
+    env:
+      LANGUAGE_REPOSITORY: ${{ needs.resolve.outputs.language_repository }}
+      S3EC_TEST_SERVER_ROLE_ARN: ${{ inputs.aws-role-arn || 'arn:aws:iam::370957321024:role/S3EC-Python-Github-test-role' }}
+    steps:
+      - name: Keep the server ports out of the ephemeral port range
+        # The kernel gives each outgoing connection a source port from
+        # ip_local_port_range. When that range covers a server's port, a
+        # connection can hold the port just as the server binds it, and the
+        # server fails to start. Reserved ports are never given out that way.
+        run: |
+          if [ -r /proc/sys/net/ipv4/ip_local_port_range ]; then
+            echo "ephemeral port range: $(cat /proc/sys/net/ipv4/ip_local_port_range)"
+            if [ "$(id -u)" = 0 ]; then sysctl_cmd=(sysctl); else sysctl_cmd=(sudo -n sysctl); fi
+            "${sysctl_cmd[@]}" -w net.ipv4.ip_local_reserved_ports=8081-8100 \
+              || echo "::warning::could not reserve ports 8081-8100; a server can lose its port as it starts"
+          fi
+
+      - name: Check out aws-crypto-tools-commons
+        uses: actions/checkout@v4
+        with:
+          repository: aws/aws-crypto-tools-commons
+          ref: ${{ needs.resolve.outputs.commons_ref }}
+
+      - name: Point Test-Server-Override repositories at their pull request branches
+        env:
+          LANGUAGE_BRANCHES: ${{ needs.resolve.outputs.language_branches }}
+        run: .github/scripts/resolve-test-server-refs.sh apply
+
+      - name: Check out the language repository under test
+        if: env.LANGUAGE_REPOSITORY != ''
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.LANGUAGE_REPOSITORY }}
+          ref: ${{ needs.resolve.outputs.language_ref }}
+          path: language-repo
+
+      - name: Ignore build outputs in the language checkout
+        if: env.LANGUAGE_REPOSITORY != ''
+        run: |
+          printf '%s\n' '.*-build-stamp' 'target/' 'bin/' 'build/' '.gradle/' \
+            '*.egg-info/' '__pycache__/' 's3ec-test-server' >> language-repo/.git/info/exclude
+
+      - name: Build the calling repository's languages from its checkout
+        # The orchestrator uses the checkout in place of a clone of that
+        # repository, for every language it hosts or only CHECKOUT_LANGUAGES.
+        if: env.LANGUAGE_REPOSITORY != ''
+        run: |
+          own=$(basename "$LANGUAGE_REPOSITORY")
+          echo "OVERLAY=workingTreeOverlay.$own=$GITHUB_WORKSPACE/language-repo${CHECKOUT_LANGUAGES:+ workingTreeLanguages=$CHECKOUT_LANGUAGES}" >> "$GITHUB_ENV"
+
+      - name: Set up JDK 21 (Temurin) for the commons harness, the Java library, and the Java server
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Python (the python server venv)
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Set up Go (the go server)
+        uses: actions/setup-go@v5
+        with:
+          go-version: "stable"
+          cache: false
+
+      - name: Clone GitHub SSH URLs over HTTPS
+        # A Test-Server-Override or a later server-config.json entry may use an
+        # SSH URL, and the runner has no SSH key.
+        run: git config --global url."https://github.com/".insteadOf "git@github.com:"
+
+      - name: Install Smithy CLI
+        # Needed by `make validate`; pinned official release.
+        run: |
+          set -euo pipefail
+          SMITHY_VERSION="1.58.0"
+          url="https://github.com/smithy-lang/smithy/releases/download/${SMITHY_VERSION}/smithy-cli-linux-x86_64.zip"
+          tmp="$(mktemp -d)"
+          curl -sSL "$url" -o "$tmp/smithy-cli.zip"
+          unzip -q "$tmp/smithy-cli.zip" -d "$tmp"
+          sudo "$tmp/smithy-cli-linux-x86_64/install"
+          smithy --version
+
+      - name: Validate model (smithy validate)
+        working-directory: s3ec/test-server
+        run: make validate
+
+      - name: Assume the AWS role for the KMS key and S3 bucket
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.S3EC_TEST_SERVER_ROLE_ARN }}
+          role-session-name: S3ECTestServer
+          aws-region: us-west-2
+
+      - name: Run the test suite (make orchestrate)
+        # Builds and launches every configured server, runs the Tests over the
+        # server pairs (only the focus pairs when focus is set), and exits
+        # non-zero on any failed Test. The empty S3EC_*_REPO variables keep the
+        # Makefile from using sibling checkouts, so only OVERLAY applies.
+        working-directory: s3ec/test-server
+        env:
+          TESTSERVER_READY_TIMEOUT_SECONDS: "900"
+          FOCUS: ${{ inputs.focus }}
+        run: make orchestrate S3EC_PYTHON_REPO= S3EC_JAVA_REPO= ORCHESTRATE_ARGS="${OVERLAY:-} ${FOCUS:+focus=$FOCUS}"
+
+      - name: Publish test results to the run summary
+        if: always()
+        run: |
+          python3 test-server-common/tools/ci_summary.py \
+            s3ec/test-server/tests/build/test-results >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload test reports + Resolution_Record
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.report-artifact }}
+          path: |
+            s3ec/test-server/build/resolution-record.json
+            test-server-common/orchestrator/build/resolution-record.json
+            s3ec/test-server/build/launch/*/*.log
+            s3ec/test-server/tests/build/reports/tests
+            s3ec/test-server/tests/build/test-results
+          if-no-files-found: ignore
