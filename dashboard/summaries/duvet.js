@@ -63,13 +63,13 @@ function textlessOf(html, folders) {
   }
   return out;
 }
-// The code annotations of those specs, by section: {spec: {section: [[kind, file, line]]}}, kind C, I or E as
-// parseReport's. With no text, an annotation can't be matched to a rule, but its section is known.
 // What a language's duvet test reach reports say, joined: {findings, mode, skipped, skippedNamed}.
 // Newer reports name the test annotations they skip, and in changed mode count only the changed ones;
 // skippedNamed holds only when every report does.
 const reachOfReports = reports => ({ findings: reports.flatMap(r => r.findings || []), mode: reports[0].mode, skipped: skippedOf(reports),
   skippedNamed: reports.every(r => Array.isArray(r.skipped_annotations)) });
+// The code annotations of those specs, by section: {spec: {section: [[kind, file, line]]}}, kind C, I or E as
+// parseReport's. With no text, an annotation can't be matched to a rule, but its section is known.
 function textlessSectionsOf(html, folders) {
   const m = html.match(/<script type="application\/json" id=result>([\s\S]*?)<\/script>/);
   if (!m) return {};

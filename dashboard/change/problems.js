@@ -116,7 +116,8 @@ const KINDS = [
     text: f => f.n === 1 ? `${f.pr}: the ${f.on ? "" : "required "}check ${cut(f.name, 80)}${f.on ? `, which ${f.on} requires,` : ""} ${f.cancelled ? "was cancelled" : "failed"}`
       : `${f.pr}: ${f.n} required checks ${f.cancelled === f.n ? "were cancelled" : f.cancelled ? `failed or were cancelled` : "failed"}, like ${cut(f.name, 60)}` },
   { id: "merge-overlap", group: "merge", severity: "bad", steps: "Merge one of the PRs, then merge its branch into the other PR and fix what conflicts.",
-    text: f => `${f.prs} both edit ${andList(f.files)}: merge one, then update the other` },
+    text: f => `${f.prs} both edit ${andList(f.files)}: merge one, then update the other`,
+    own: f => `edits ${andList(f.files)}, as another PR of the change does` },
   { id: "merge-changes", group: "merge", severity: "bad", steps: "Read what the reviewer asked for, and make the changes.",
     text: f => `${f.pr}: a reviewer asked for changes` },
   { id: "merge-review", group: "state", severity: "info", steps: "Ask a reviewer for an approving review.", state: () => "needs a review",
@@ -277,7 +278,8 @@ function problemsOf(links) {
       if (stacked(open[i], open[j])) continue;
       const mineA = new Set(links.files.filter(f => f.pr === open[i].id).map(f => f.path));
       const both = links.files.filter(f => f.pr === open[j].id && mineA.has(f.path)).map(f => f.path);
-      if (both.length) add({ thing: change, kind: "merge-overlap", pr: open[i].id, where: open[j].id, url: open[i].url,
+      // The line is about both PRs, so both PR rows show it (things.js lineModel reads prs).
+      if (both.length) add({ thing: change, kind: "merge-overlap", pr: open[i].id, prs: [open[i].id, open[j].id], where: open[j].id, url: open[i].url,
         fields: { prs: `${open[i].name} and ${open[j].name}`, files: both.length > 3 ? [...both.slice(0, 3).map(fileName), `${both.length - 3} more files`] : both.map(fileName) },
         facts: [["Files both edit", both]] });
     }
@@ -497,8 +499,8 @@ function problemsOf(links) {
     if (!p.findings || !Object.keys(read).length) continue;
     const mine = links.findings.filter(f => f.pr === p.id);
     const n = measuredOf(links, p);
-    // A Not measured line above it that gives the same cause says it; this one points at it.
-    const saidBlind = why => out.some(x => x.kind === "reach-cant" && x.fields.why === why) ? ", for the same cause" : `, because ${why}`;
+    // The line gives its cause itself: a PR's tab and Ask Kiro show it without the line above it in view 1.
+    const saidBlind = why => `, because ${why}`;
     const parts = [(read.lines || []).length && n.lines && !mine.some(f => f.kind === "line-not-run") && "every line it changes runs",
       (read.branches || []).length && n.branches && !mine.some(f => f.kind === "branch-not-taken") && "every branch is taken",
       (read.mutation || []).length && n.mutants && !mine.some(f => /^mutant/.test(f.kind)) && "no mutant survives"].filter(Boolean);
@@ -565,7 +567,6 @@ function bugSkips(links, b, lang, added = false) {
 const shortName = t => t.methods > 1 ? t.cls : testName(t);
 // What a known bug skips, short, for a line of view 1: one test is named; more are counted, like "4 runs of 2 new
 // tests". The bug's tab names each.
-// The runs a bug skips, counted, for view 1: the bug's tab names each test.
 function skipsCount(skips) {
   if (skips.length === 1) { const { k, n } = skips[0]; return `${k === n ? (n === 1 ? "the one run" : `all ${n} runs`) : `${k} of ${n} runs`} of 1 test`; }
   const k = skips.reduce((n, x) => n + x.k, 0), all = skips.every(x => x.k === x.n);

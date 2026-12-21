@@ -86,11 +86,22 @@ function filesOf(prs) {
     const removed = String(f.patch || "").split("\n").filter(l => l.startsWith("-") && !l.startsWith("---")).map(l => l.slice(1));
     out.push({ id: fileId(p.repo, f.path), repo: p.repo, path: f.path, pr: prId(p), sha: p.sha, status: f.status, kind: fileKind(p.repo, f.path, impl),
       lines: typeof f.patch === "string" ? [...C.addedLines(f.patch)] : null, code: typeof f.patch === "string" ? [...C.addedCode(f.patch, f.path)] : null, added: typeof f.patch === "string" ? addedText(f.patch) : [],
-      removed, lib: impl ? impl.lib : null, lang: impl ? impl.lang : null });
+      text: typeof f.patch === "string" ? newSideOf(f.patch) : {}, removed, lib: impl ? impl.lib : null, lang: impl ? impl.lang : null });
   }
   return out;
 }
 const addedText = patch => String(patch).split("\n").filter(l => l.startsWith("+") && !l.startsWith("+++")).map(l => l.slice(1));
+// The lines of the PR's version of a file that its patch shows, added or unchanged: {line number: text}.
+function newSideOf(patch) {
+  const out = {};
+  let n = 0;
+  for (const l of String(patch).split("\n")) {
+    const h = l.match(/^@@ -\d+(?:,\d+)? \+(\d+)/);
+    if (h) { n = +h[1]; continue; }
+    if (n && (l.startsWith("+") || l.startsWith(" "))) out[n++] = l.slice(1);
+  }
+  return out;
+}
 // The library code that the change edits: Set of "lib|lang". Every language built from one Dafny repository
 // shares its code, so a change to that code edits all of them.
 function editedOf(files) {
@@ -464,7 +475,7 @@ function build(inputs) {
       const by = prName(prs.find(q => q.id === built[langs[0]].pr));
       const had = unmeasured.find(u => u.kind === "unbuilt" && u.pr === p.id);
       if (had) { had.lang = [...new Set([...had.lang.split(", "), ...langs])].join(", "); had.why = `${had.lang} results are from ${by}`; }
-      else note({ kind: "unbuilt", pr: p.id, lang: langs.join(", "), state: "none", why: `${langs.join(", ")} results are from ${by}` });
+      else note({ kind: "unbuilt", pr: p.id, lang: langs.join(", "), from: by, state: "none", why: `${langs.join(", ")} results are from ${by}` });
     }
     if (run.state !== "done") { note({ kind: "tests", lib, state: run.state, why: run.why, url: run.url }); continue; }
     const mine = sourceTests.filter(t => t.path && t.path.startsWith(product + "/"));
