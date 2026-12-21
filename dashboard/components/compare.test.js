@@ -170,6 +170,9 @@ test("a component's tests on a server are new when the parent ran none of them, 
   assert.deepStrictEqual(Object.entries(Compare.testsChange(kms, go, now, run(0, 1211))).filter(([k]) => k !== "title" && k !== "facts"),
     [["state", "warn"], ["text", "114 new runs pass"], ["sub", "1 known bug skips some runs"]]);
   assert.match(Compare.testsChange(kms, go, now, run(0, 1211)).title, /A pair test runs once for each pair of languages\.$/);
+  // Its count is data, marked as all new runs, and its second line counts known bugs.
+  const f = Compare.testsChange(kms, go, now, run(0, 1211)).facts;
+  assert.deepStrictEqual([f.value, f.subKind], [{ n: 114, unit: "new runs pass", pct: false, added: true }, { sub: "1 known bug skips some runs", kind: "known bugs skip some runs" }]);
   // One new run passes, in the singular.
   assert.strictEqual(Compare.testsChange(kms, go, run(1, 1211), run(0, 1211)).text, "1 new run passes");
   const same = Compare.testsChange(kms, go, now, now);

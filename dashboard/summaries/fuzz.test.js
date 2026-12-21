@@ -59,7 +59,8 @@ test("a cell with cases a known bug skipped is amber and counts the distinct bug
   const data = done("MPL", [kase("pass", "rust-v1"), bugged("b1", "rust-v1"), bugged("b1", "rust-v1"), bugged("b2", "rust-v1"), kase("skip", "rust-v1"),
     kase("pass", "java-v1"), kase("fail", "java-v1"), bugged("b3", "java-v1")]);
   assert.deepStrictEqual(bare(fuzz.cells(data, "rust").fuzz), { state: "warn", text: "1 passed", sub: "2 known bugs", title: tip("rust in MPL", 1, 0, 3, 1, ["b1", "b2"]) });
-  assert.deepStrictEqual(fuzz.cells(data, "rust").fuzz.facts, { passed: 1, failed: 0, bugSkips: 3, bugs: ["b1", "b2"], unsupported: 0, other: 1 });
+  assert.deepStrictEqual(fuzz.cells(data, "rust").fuzz.facts, { passed: 1, failed: 0, bugSkips: 3, bugs: ["b1", "b2"], unsupported: 0, other: 1,
+    value: { n: 1, unit: "passed", pct: false }, subKind: { sub: "2 known bugs", kind: "known bugs" } });
   assert.deepStrictEqual(bare(fuzz.cells(data, "java").fuzz), { state: "fail", text: "1 failed", sub: "1 known bug", title: tip("java in MPL", 1, 1, 1, 0, ["b3"]) });
 });
 

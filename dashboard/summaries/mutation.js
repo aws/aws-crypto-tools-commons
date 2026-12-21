@@ -172,11 +172,11 @@ function cells(data, lang) {
   const title = `${C.fmt(killed)} caught, ${C.fmt(survived)} survive, ${C.fmt(uncovered)} not covered`;
   const facts = { caught: killed, notCaught: survived, notCovered: uncovered, reasons: [] };
   if (r.scope === "changed") {
-    if (survived + uncovered) return { mutants: { state: "fail", text: `${C.fmt(survived + uncovered)} survive`, title, facts } };
+    if (survived + uncovered) return { mutants: C.valued({ state: "fail", text: `${C.fmt(survived + uncovered)} survive`, title, facts }, survived + uncovered, "survive") };
     if (killed) return { mutants: { state: "pass", text: "all caught", title, facts } };
     return { mutants: { state: "zero", text: "no changes", title, facts } };
   }
-  return { mutants: { ...C.shareCell(killed, killed + survived + uncovered, title), facts } };
+  return { mutants: (c => ({ ...c, facts: { ...c.facts, ...facts } }))(C.shareCell(killed, killed + survived + uncovered, title)) };
 }
 
 // Whether the data has a run of the whole library for lang: false when the run mutated only a PR's

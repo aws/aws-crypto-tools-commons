@@ -452,6 +452,7 @@ function build(inputs) {
       for (const r of sp.reqs) {
         const rule = ruleOf(spec, r, sp.title);
         rule.inReport.add(cb.key);
+        rule.heading ??= (sp.headings || {})[r.sec];
         if (r.ann.length) rule.asIs = true;
         for (const [kind, src, line, why] of r.ann) {
           const generated = generatedTest(src);

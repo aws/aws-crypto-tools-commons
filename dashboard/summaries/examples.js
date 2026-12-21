@@ -175,8 +175,8 @@ function cells(data, lang) {
   const missing = data.keyrings.filter(k => !col.found[k.feature].length);
   if (!data.source) {
     const n = data.keyrings.length - missing.length, of = data.keyrings.length;
-    return { examples: { state: n === of ? "pass" : n ? "part" : "zero", f: of ? n / of : 0, text: `${C.fmt(n)} of ${C.fmt(of)}`,
-      title: `${C.fmt(n)} of ${C.fmt(of)} keyrings have an example in ${lang}` + (missing.length ? `\nNo example: ${missing.map(k => k.name).join(", ")}` : "") } };
+    return { examples: C.valued({ state: n === of ? "pass" : n ? "part" : "zero", f: of ? n / of : 0, text: `${C.fmt(n)} of ${C.fmt(of)}`,
+      title: `${C.fmt(n)} of ${C.fmt(of)} keyrings have an example in ${lang}` + (missing.length ? `\nNo example: ${missing.map(k => k.name).join(", ")}` : "") }, n, `of ${C.fmt(of)}`) };
   }
   if (!col.added.length) return { examples: { state: "zero", text: "–", title: "This PR adds no keyring" } };
   const none = col.added.filter(f => !col.found[f].length);

@@ -370,10 +370,18 @@ function legendHtml(states) {
 }
 // A share as every page writes it: whole percent, rounded down, so 99.8% of lines is 99% and not 100%.
 const pctText = (n, of) => of ? `${Math.floor((100 * n) / of)}%` : "–";
+// A cell whose first line is a number, with the number as data: facts.value {n, unit, pct}, like {n: 1331, unit:
+// "passed"} for "1,331 passed" or {n: 83, pct: true} for "83%". added is true when every run it counts is new to
+// the PR, like "114 new runs pass". Kiro's side bar reads it, not the cell's words.
+const valued = (cell, n, unit = "", pct = false, added = false) => ({ ...cell, facts: { ...cell.facts, value: { n, unit, pct, ...(added ? { added } : {}) } } });
+// A cell whose second line is a count, with what it counts as data: facts.subKind {sub, kind}, like {sub: "2 known
+// bugs", kind: "known bugs"}, so the side bar can say how many languages have some without reading the words. sub
+// is the line it is for: a cell whose second line is replaced later keeps no kind of the old one.
+const subKind = (cell, kind) => cell.sub && kind ? { ...cell, facts: { ...cell.facts, subKind: { sub: cell.sub, kind } } } : cell;
 // A count of passing things as a cell: 100% passes, more is brighter, 0 is dark.
 function shareCell(n, of, title = "") {
-  if (!of) return { state: "zero", text: "0 to check", title };
-  return { state: n === of ? "pass" : n ? "part" : "zero", f: n / of, text: pctText(n, of), title: title || `${fmt(n)} of ${fmt(of)}` };
+  if (!of) return valued({ state: "zero", text: "0 to check", title }, 0, "to check");
+  return valued({ state: n === of ? "pass" : n ? "part" : "zero", f: n / of, text: pctText(n, of), title: title || `${fmt(n)} of ${fmt(of)}` }, Math.floor((100 * n) / of), "", true);
 }
 
 // ---------- the checks ----------
@@ -886,7 +894,9 @@ function versusMain(cell, main, row, parent = "main", all = false) {
   // reader like Kiro's side bar needn't read it back out of the words. null when the sub says the change of
   // something else, like "+2 known bugs".
   const since = delta ? (unit(of) === unit(words(cell.text)) ? delta : null) : counts || null;
-  return { ...cell, sub, title: title(`this PR: ${cell.text}${cell.sub ? `, ${cell.sub}` : ""}\n${label}: ${was}`), facts: { ...cell.facts, versus: { label, was, n: since } } };
+  const out = { ...cell, sub, title: title(`this PR: ${cell.text}${cell.sub ? `, ${cell.sub}` : ""}\n${label}: ${was}`), facts: { ...cell.facts, versus: { label, was, n: since } } };
+  // A change in the second line's count, like "+2 known bugs", counts known bugs.
+  return delta ? subKind(out, `${unit(of)}s`) : out;
 }
 // The names the team says for each repository, like "rust#211" for aws/aws-crypto-tools-rust#211.
 const REPO_NAMES = { "aws-crypto-tools-commons": "commons", "aws-crypto-tools-rust": "rust", "aws-cryptographic-material-providers-library": "MPL",
@@ -985,7 +995,7 @@ const summaries = new Proxy({}, {
 
 const Checks = { REPO_RUST, REPO_ESDK, REPO_MPL, REPO_DBESDK, SPEC_REPORT, LIBRARIES, LIBRARY, IMPLEMENTATIONS, implementationsOf,
   implementationOf, ownsFile, readLibrary, writeLibrary, libraryBox, readAll, writeAll, allToggleHtml, pickAll, LANGUAGES, readLanguage, writeLanguage, languageBox, gridOf,
-  addedLines, addedCode, codeLines, blindWhy, runFrom, prFiles: prFileList, prChanges, isLibraryCode, scopeFor, prScope, parentOf, labelOf, matters, versusMain, openCheck, dragWidth, STATE_NAMES, shortName, cellHtml, legendHtml, pctText, shareCell, fmt, plural, countsText,
+  addedLines, addedCode, codeLines, blindWhy, runFrom, prFiles: prFileList, prChanges, isLibraryCode, scopeFor, prScope, parentOf, labelOf, matters, versusMain, openCheck, dragWidth, STATE_NAMES, shortName, cellHtml, legendHtml, pctText, shareCell, valued, subKind, fmt, plural, countsText,
   ROWS, ROW, SUMMARIES, EXAMPLE_LIBRARIES, applies, rowsOf, cellOf, prCellOf, everyLine, prRowsOf, gridHtml, gridClicks, detailHeadHtml, commitHtml, runHtml,
   workflowUrl, unreadOf, unreadCell, unreadNoteHtml, readWhy, rateOf, readError, networkError, ghFetch, whyOf, retryHtml, unreadHtml,
   COMMONS_REPO, parsePR, sourceHtml, fromHtml, overridesOf, prsFor, staleOverridesFor, ciOf, ciLine, ciFor, CI_WORKFLOW, ciDone, ciWaitFor, whileCi,

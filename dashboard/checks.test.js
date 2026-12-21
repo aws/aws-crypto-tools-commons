@@ -90,6 +90,8 @@ test("a PR's result is faded when main has the same, and says what main had when
   assert.strictEqual(C.versusMain(pass, { ...pass }, C.ROW.tests).sub, "same as main");
   assert.ok(C.versusMain(pass, { ...pass }, C.ROW.tests).same);
   assert.strictEqual(C.versusMain({ ...pass, sub: "2 known bugs" }, pass, C.ROW.tests).sub, "+2 known bugs");
+  // The change in a second line's count says what it counts, as data.
+  assert.deepStrictEqual(C.versusMain({ ...pass, sub: "2 known bugs" }, pass, C.ROW.tests).facts.subKind, { sub: "+2 known bugs", kind: "known bugs" });
   assert.strictEqual(C.versusMain(pass, { ...pass, sub: "1 known bug" }, C.ROW.tests).sub, "−1 known bug");
   assert.strictEqual(C.versusMain({ ...pass, sub: "3 known bugs" }, { ...pass, sub: "1 known bug" }, C.ROW.tests).sub, "+2 known bugs");
   assert.strictEqual(C.versusMain({ state: "fail", text: "1 failed" }, { state: "pass", text: "9 passed" }, C.ROW.tests).sub,

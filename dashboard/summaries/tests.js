@@ -114,9 +114,9 @@ function casesCell(x, lang, lib, what = `${lang} in ${lib}`) {
   // The same counts as data, which Kiro's side bar reads (checks.js cellHtml writes them on the cell).
   const facts = { passed: p, failed: f, bugSkips: x.bugRuns, bugs: x.bugs, unsupported: gated, other };
   if (!p && !f) return { state: "zero", text: "none ran", title, facts };
-  if (f) return { state: "fail", text: `${C.fmt(f)} failed`, ...sub, title, facts };
-  if (x.bugs.length) return { state: "warn", text: `${C.fmt(p)} passed`, ...sub, title, facts };
-  return { state: "pass", text: `${C.fmt(p)} passed`, ...sub, title, facts };
+  if (f) return C.subKind(C.valued({ state: "fail", text: `${C.fmt(f)} failed`, ...sub, title, facts }, f, "failed"), "known bugs");
+  if (x.bugs.length) return C.subKind(C.valued({ state: "warn", text: `${C.fmt(p)} passed`, ...sub, title, facts }, p, "passed"), "known bugs");
+  return C.valued({ state: "pass", text: `${C.fmt(p)} passed`, ...sub, title, facts }, p, "passed");
 }
 
 // ---------- what each server was built from ----------

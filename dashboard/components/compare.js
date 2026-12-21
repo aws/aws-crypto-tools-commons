@@ -131,7 +131,7 @@ function mutationCell(impl, mutation) {
   const cell = C.shareCell(caught, caught + notCaught,
     `${C.fmt(caught)} caught, ${C.fmt(notCaught)} not caught` + (byReason ? `\nNot caught, by reason:\n${byReason}` : "")
     + (mutation.changed ? "\nOnly the lines this PR changes were mutated." : ""));
-  return { ...cell, sub: `${C.fmt(notCaught)} not caught`, facts: { caught, notCaught, notCovered: 0, reasons: [...reasons].sort((a, b) => b[1] - a[1]) } };
+  return C.subKind({ ...cell, sub: `${C.fmt(notCaught)} not caught`, facts: { ...cell.facts, caught, notCaught, notCovered: 0, reasons: [...reasons].sort((a, b) => b[1] - a[1]) } }, "not caught");
 }
 
 // The not caught mutants of every implementation, by the reason that no test catches them: {impls, rows}.
@@ -314,6 +314,8 @@ const signed = (n, words) => `${n > 0 ? "+" : "−"}${C.fmt(Math.abs(n))} ${word
 // How many more or fewer runs pass than on the parent, like "14 more than main".
 const moreThan = (n, label) => `${C.fmt(Math.abs(n))} ${n > 0 ? "more" : "fewer"} than ${label}`;
 const bugWords = n => Math.abs(n) === 1 ? "known bug" : "known bugs";
+// What moreThan counts, without the number: "more than main".
+const moreKind = (n, label) => `${n > 0 ? "more" : "fewer"} than ${label}`;
 
 // The component's tests on one server, against the parent's. When the parent ran none of them, the whole
 // count is new, like "114 new runs pass". Otherwise the second line says what changed, or "same as main".
@@ -325,10 +327,10 @@ function testsChange(comp, impl, tests, parentTests, label = "main") {
   const [p] = now.t, [wp, wf] = was.t, bugs = now.bugs.length - was.bugs.length;
   const title = `${cell.title}\n${label}: ${C.countsText([[wp, "passed"], [wf, "failed"]]) || "none ran"}`;
   // The count is of runs, since a pair test runs once per pair of languages; its known bugs skip some of them.
-  if (!wp && !wf) return { ...cell, text: `${C.fmt(p)} new ${p === 1 ? "run passes" : "runs pass"}`, sub: now.bugs.length ? `${C.fmt(now.bugs.length)} ${bugWords(now.bugs.length)} ${now.bugs.length === 1 ? "skips" : "skip"} some runs` : "",
-    title: `${title}\n${C.fmt(p)} new: runs of the component's tests that pass here and that ${label} doesn't have. A pair test runs once for each pair of languages.` };
+  if (!wp && !wf) return C.subKind(C.valued({ ...cell, text: `${C.fmt(p)} new ${p === 1 ? "run passes" : "runs pass"}`, sub: now.bugs.length ? `${C.fmt(now.bugs.length)} ${bugWords(now.bugs.length)} ${now.bugs.length === 1 ? "skips" : "skip"} some runs` : "",
+    title: `${title}\n${C.fmt(p)} new: runs of the component's tests that pass here and that ${label} doesn't have. A pair test runs once for each pair of languages.` }, p, p === 1 ? "new run passes" : "new runs pass", false, true), "known bugs skip some runs");
   if (p === wp && !bugs) return { ...cell, same: true, sub: `same as ${label}`, title };
-  return { ...cell, sub: p !== wp ? moreThan(p - wp, label) : signed(bugs, bugWords(bugs)), title };
+  return C.subKind({ ...cell, sub: p !== wp ? moreThan(p - wp, label) : signed(bugs, bugWords(bugs)), title }, p !== wp ? moreKind(p - wp, label) : "known bugs");
 }
 
 // A server's other tests: its totals without the component's own tests. null when either isn't read.
@@ -344,9 +346,10 @@ function otherCell(comp, impl, tests, parentTests, label = "main") {
   const title = `${impl.lang}: the tests that aren't the ${comp.name}'s\nthis PR: ${C.countsText([[now.p, "passed"], [now.f, "failed"]])}`
     + `\n${label}: ${C.countsText([[was.p, "passed"], [was.f, "failed"]])}`;
   const sub = now.p !== was.p ? moreThan(now.p - was.p, label) : now.bugs !== was.bugs ? signed(now.bugs - was.bugs, bugWords(now.bugs - was.bugs)) : `same as ${label}`;
-  if (now.f) return { state: "fail", text: `${C.fmt(now.f)} failed`, sub, title, n: now.p };
+  const kind = now.p !== was.p ? moreKind(now.p - was.p, label) : now.bugs !== was.bugs ? "known bugs" : "";
+  if (now.f) return C.subKind(C.valued({ state: "fail", text: `${C.fmt(now.f)} failed`, sub, title, n: now.p }, now.f, "failed"), kind);
   const same = now.p === was.p && now.f === was.f && now.bugs === was.bugs;
-  return { state: now.bugs ? "warn" : "pass", text: `${C.fmt(now.p)} passed`, sub, same, title, n: now.p };
+  return C.subKind(C.valued({ state: now.bugs ? "warn" : "pass", text: `${C.fmt(now.p)} passed`, sub, same, title, n: now.p }, now.p, "passed"), kind);
 }
 
 // The not caught mutants that no reason in the component's reasons file explains.
@@ -358,8 +361,8 @@ function noReasonCell(mutation) {
     const known = new Set(((p.results.reasons || {}).list || []).map(x => x.title));
     for (const m of p.results.mutants || []) if (NOT_CAUGHT.has(m.status)) { all++; if (!known.has(m.reason)) n++; }
   }
-  if (n) return { state: "fail", text: C.fmt(n), title: `${C.fmt(n)} of the ${C.fmt(all)} mutants that no test catches have no reason yet`, n, facts: { noReason: n, notCaught: all } };
-  return { state: "pass", text: "0", title: all ? `Each of the ${C.fmt(all)} mutants that no test catches has a reason` : "Every mutant is caught", n };
+  if (n) return C.valued({ state: "fail", text: C.fmt(n), title: `${C.fmt(n)} of the ${C.fmt(all)} mutants that no test catches have no reason yet`, n, facts: { noReason: n, notCaught: all } }, n);
+  return C.valued({ state: "pass", text: "0", title: all ? `Each of the ${C.fmt(all)} mutants that no test catches has a reason` : "Every mutant is caught", n }, 0);
 }
 
 // The rows of a PR's component block, in order. page is the check page that a cell opens, and params

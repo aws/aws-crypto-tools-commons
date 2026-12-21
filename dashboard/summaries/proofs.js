@@ -137,8 +137,8 @@ function cells(data, lang) {
   const sub = `${C.fmt(crate.fns_checked)} of ${C.fmt(crate.fns_shipped)} fns`;
   if (count && !count.runs) return { proofs: { state: "err", text: "couldn't read", title: count.unavailable || "", error: count.unavailable || "" } };
   const errors = count ? runErrors(count) : 0;
-  if (errors) return { proofs: { state: "fail", text: C.plural(errors, "error"), sub,
-    title: `${C.plural(errors, "Verus error")} in ${impl.proofs}` } };
+  if (errors) return { proofs: C.valued({ state: "fail", text: C.plural(errors, "error"), sub,
+    title: `${C.plural(errors, "Verus error")} in ${impl.proofs}` }, errors, errors === 1 ? "error" : "errors") };
   return { proofs: { ...C.shareCell(crate.lines_checked, crate.lines_shipped, cellTitle(status, crate)), sub } };
 }
 

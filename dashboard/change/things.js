@@ -231,7 +231,6 @@ function hoisted(items, tests, says = []) {
   // An item that carries its parts, as a test's does, is never split; another's sub is.
   const parts = i => (i.parts || String(i.sub || "").split(" · ").filter(Boolean)).filter((w, k) => !says.includes((i.keys || [])[k]));
   const shared = parts(rows[0]).filter(w => rows.every(r => parts(r).includes(w)));
-  const common = shared;
   const classes = new Set(tests.map(t => t.cls)), prefix = classes.size === 1 ? `${[...classes][0]}: ` : "";
   // A result most of them say, like "passes in every language" under 33 of 39 tests, is said once too, and each
   // item with another result keeps it. Only a row's last part, its result, is said once this way. Every row has a
@@ -242,7 +241,7 @@ function hoisted(items, tests, says = []) {
   const usual = n >= 3 && n * 2 > rows.length ? most : "";
   const out = items.map(i => i.head ? i : { ...i, text: prefix && i.text.startsWith(prefix) ? i.text.slice(prefix.length) : i.text,
     parts: undefined, keys: undefined, sub: parts(i).filter(w => !shared.includes(w) && w !== usual).join(" · ") });
-  const heads = [common.length && { text: `Same for every test below: ${common.join(" · ")}`, state: "info", head: true },
+  const heads = [shared.length && { text: `Same for every test below: ${shared.join(" · ")}`, state: "info", head: true },
     usual && { text: `${usual}, unless a row says otherwise`, state: "info", head: true }].filter(Boolean);
   return [...heads, ...out];
 }
@@ -253,8 +252,9 @@ function changeWords(f) {
   return [adds && `adds ${plural(adds, "line")}`, drops && `removes ${adds ? drops : plural(drops, "line")}`].filter(Boolean).join(", ") || "changes no line";
 }
 
-// A spec section's anchor in words, like "Get encryption materials" for get-encryption-materials.
-const sectionName = s => String(s).replace(/-/g, " ").replace(/^./, c => c.toUpperCase());
+// A rule's section as the spec's heading says it, like "OnEncrypt". A report too old to hold headings gives
+// only the anchor, so its words stand in: "get-encryption-materials" is "Get encryption materials".
+const sectionName = r => r.heading || String(r.section).replace(/-/g, " ").replace(/^./, c => c.toUpperCase());
 
 // ---------- a test, for a reader who hasn't read its Java ----------
 const isNote = l => /^\s*\/\/[=#]/.test(l);
@@ -390,7 +390,7 @@ function reachItems(t, links) {
   const langs = [...new Set([...Object.keys(t.lines || {}), ...(links.reach || []).filter(x => x.path === t.path && t.line <= x.line && x.line <= (t.end || t.line)).flatMap(x => x.langs)])];
   // Two cited rules whose cut quotes read the same start with their sections.
   const cut = r => P.cut(P.quoteOf(r.quote), 60), cited = t.rules.map(id => L.get(links, "rule", id)).filter(Boolean);
-  const name = r => cited.some(o => o !== r && cut(o) === cut(r)) ? `${sectionName(r.section)}: “${cut(r)}”` : `“${cut(r)}”`;
+  const name = r => cited.some(o => o !== r && cut(o) === cut(r)) ? `${sectionName(r)}: “${cut(r)}”` : `“${cut(r)}”`;
   // The languages whose duvet test reach checked one of this test's annotations, which can say which it didn't check.
   const checked = new Set((links.reach || []).filter(x => x.path === t.path && t.line <= x.line && x.line <= (t.end || t.line)).flatMap(x => x.langs));
   // Why reach has no finding for a rule in a language: no code of it to check, or the change edits neither the
@@ -756,7 +756,7 @@ const ruleItem = (r, problems, links = null, keep = null) => {
   const reason = [...mine.map(P.shortOf), why].filter(Boolean).join(" · ");
   // The one reason every row that isn't fine gives, as a field, so a fold of rule items can say it once.
   const whys = [...new Set(notFine.map(x => x.why || ""))], because = !mine.length && rowState === "none" && whys.length === 1 ? whys[0] : "";
-  return { text: sameStart(r, links) ? `${sectionName(r.section)}: ${quote(r)}` : quote(r), sub: [`${r.spec.split("/").pop()}#${r.section}`, reason].filter(Boolean).join(" · "), reason, why: because,
+  return { text: sameStart(r, links) ? `${sectionName(r)}: ${quote(r)}` : quote(r), sub: [`${r.spec.split("/").pop()}#${r.section}`, reason].filter(Boolean).join(" · "), reason, why: because,
     state: mine.some(p => P.KIND[p.kind].severity === "bad") ? "bad" : mine.length ? "warn" : links ? (!r.touched && rowState === "warn" ? "info" : rowState) : r.touched ? "ok" : "info", open: { kind: "rule", id: r.id } };
 };
 const prUrl = (links, id) => (L.get(links, "pr", id) || {}).url || `https://github.com/${id.replace("#", "/pull/")}`;
@@ -1113,7 +1113,8 @@ const KINDS = [
         && /^(line-not-run|mutant)/.test(f.kind)).map(findingItem) },
     ] },
   { id: "bug", name: "Known bug", list: "bugs",
-    title: b => `${b.id}${b.description ? `: ${b.description}` : ""}`, short: b => b.description || b.id,
+    // Its title says what it does; its id, which bug-config.json names it by, comes after.
+    title: b => b.description ? `${b.description} (${b.id})` : b.id, short: b => b.description || b.id,
     // Its Languages rows say what view 1's lines about it say, one language each, so it lists no problems again.
     within: () => false,
     relations: [

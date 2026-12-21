@@ -295,9 +295,9 @@ function casesCell(cases, lang, where) {
   const sub = bugs.length ? { sub: Checks.plural(bugs.length, "known bug") } : {};
   const facts = { passed: p, failed: f, bugSkips: bugRuns, bugs, unsupported, other: k - bugRuns - unsupported };
   if (!p && !f) return { state:"zero", text:"none ran", title, facts };
-  if (f) return { state:"fail", text:`${Checks.fmt(f)} failed`, ...sub, title, facts };
-  if (bugs.length) return { state:"warn", text:`${Checks.fmt(p)} passed`, ...sub, title, facts };
-  return { state:"pass", text:`${Checks.fmt(p)} passed`, ...sub, title, facts };
+  if (f) return Checks.subKind(Checks.valued({ state:"fail", text:`${Checks.fmt(f)} failed`, ...sub, title, facts }, f, "failed"), "known bugs");
+  if (bugs.length) return Checks.subKind(Checks.valued({ state:"warn", text:`${Checks.fmt(p)} passed`, ...sub, title, facts }, p, "passed"), "known bugs");
+  return Checks.valued({ state:"pass", text:`${Checks.fmt(p)} passed`, ...sub, title, facts }, p, "passed");
 }
 
 // The fuzz cases one server took part in, as a grid cell.

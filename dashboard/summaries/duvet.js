@@ -38,7 +38,9 @@ function parseReport(html, folders) {
   for (const [path, sp] of Object.entries(j.specifications)) {
     const k = path.replace(SPEC_PREFIX, "");
     if (!folders.includes(k.split("/")[0])) continue;
-    specs[k] = { title: sp.title, reqs: sp.requirements.map(r => {
+    // headings holds each section's heading by its anchor, like "OnEncrypt" for onencrypt.
+    const headings = Object.fromEntries((sp.sections || []).filter(s => s.id && s.title).map(s => [s.id, s.title]));
+    specs[k] = { title: sp.title, headings, reqs: sp.requirements.map(r => {
       const a = A[r], st = j.statuses[r] || {};
       const ann = (st.related || []).map(i => A[i]).filter(x => (x.type || "CITATION") !== "SPEC").map(x => {
         const t = TYPE[x.type || "CITATION"] || "C";
@@ -192,12 +194,15 @@ function reachCell(col, pr) {
     cant ? `${C.plural(cant, "test annotation")} can't be checked: ${col.reach.blind}` : "",
     none ? `${C.plural(none, "test annotation")}${whole ? " of every test, not only this change's," : ""} cite a rule that no ${col.label || "code"} annotation cites, so there is no code to check` : ""].filter(Boolean).join("\n");
   const sub = [cant && `${C.fmt(cant)} can't check`, noCode].filter(Boolean).join(" · ");
-  if (!pr) return ok + bad ? { ...C.shareCell(ok, ok + bad, title), sub } : cant ? { state: "cant", text: `${C.fmt(cant)} can't check`, sub: noCode, title } : C.shareCell(0, 0, title);
   // Short, to fit the cell: the row is Duvet test reach, so "reached" says they run their code. The title says it in full.
   const ran = `${C.fmt(ok)} reached`;
-  if (bad) return { state: "fail", text: `${C.fmt(bad)} miss their code`, sub, title };
-  if (cant) return { state: "cant", text: `${C.fmt(cant)} can't check`, sub: [ok && ran, noCode].filter(Boolean).join(" · "), title };
-  if (ok) return { state: "pass", text: ran, sub: noCode, title };
+  // A second line that is one count says what it counts.
+  const kinds = { [`${C.fmt(cant)} can't check`]: "can't check", [noCode]: "cite a rule no code annotates", [ran]: "reached" };
+  const kinded = cell => kinds[cell.sub] ? C.subKind(cell, kinds[cell.sub]) : cell;
+  if (!pr) return kinded(ok + bad ? { ...C.shareCell(ok, ok + bad, title), sub } : cant ? C.valued({ state: "cant", text: `${C.fmt(cant)} can't check`, sub: noCode, title }, cant, "can't check") : C.shareCell(0, 0, title));
+  if (bad) return kinded(C.valued({ state: "fail", text: `${C.fmt(bad)} miss their code`, sub, title }, bad, "miss their code"));
+  if (cant) return kinded(C.valued({ state: "cant", text: `${C.fmt(cant)} can't check`, sub: [ok && ran, noCode].filter(Boolean).join(" · "), title }, cant, "can't check"));
+  if (ok) return kinded(C.valued({ state: "pass", text: ran, sub: noCode, title }, ok, "reached"));
   return { state: "zero", text: "no changes", title };
 }
 

@@ -1296,6 +1296,10 @@ test("a known bug's view names a PR of the change that may fix it, and lists no 
   const b = L.get(links, "bug", "go-bug");
   b.mayFix = [{ pr: `${RUST}#211`, files: [RS] }];
   const v = T.viewOf(links, ps, "bug", "go-bug");
+  // Its title leads with what it does, not its id, and a bug with no words is its id.
+  assert.strictEqual(v.title, b.description ? `${b.description} (go-bug)` : "go-bug");
+  assert.ok(b.description, "the fixture's bug has words");
+  assert.strictEqual(T.KIND.bug.title({ id: "x-bug", description: "" }), "x-bug");
   assert.deepStrictEqual(v.problems, []);
   assert.deepStrictEqual(tests_(v).prs, [["ok", "rust#211 edits the same code, multi_keyring.rs, and doesn't declare it", "t211"]]);
   // Its Languages rows count the runs it skips; Tests it skips names each test, so the rows don't name them again.
@@ -1640,13 +1644,15 @@ test("two rules that read the same as far as a line shows start with their secti
   const same = "If a cache entry is found and the entry's TTL has not expired, the hierarchical keyring MUST use those materials for this very operation and no other.";
   i.codebases[0].specs[SPEC].reqs.push(req("onencrypt", same + " On encrypt.", [["C", "src/keyring/multi_keyring.rs", 11, ""]]),
     req("ondecrypt", same + " On decrypt.", [["C", "src/keyring/multi_keyring.rs", 11, ""]]));
+  // The report holds the spec's headings, so each section reads as its heading does: "OnDecrypt", not "Ondecrypt".
+  i.codebases[0].specs[SPEC].headings = { onencrypt: "OnEncrypt", ondecrypt: "OnDecrypt" };
   const links = L.build(i), ps = P.problemsOf(links);
   // The change's rules tab lists them by section, so each starts with its section there too.
   const rules = T.viewOf(links, ps, "rules", "change").sections.find(s => s.id === "rules");
   const texts2 = [...rules.shown, ...(rules.more ? rules.more.items : [])].flatMap(x => x.children || [x]).map(x => x.text).filter(t => /cache entry/.test(t)).sort();
-  // The section is in words, not its anchor: "Get encryption materials", not get-encryption-materials.
-  assert.deepStrictEqual(texts2.map(t => t.split(":")[0]), ["Ondecrypt", "Onencrypt"]);
-  assert.strictEqual(T.sectionName("get-encryption-materials"), "Get encryption materials");
+  assert.deepStrictEqual(texts2.map(t => t.split(":")[0]), ["OnDecrypt", "OnEncrypt"]);
+  // A report with no headings gives the anchor in words: "Get encryption materials", not get-encryption-materials.
+  assert.strictEqual(T.sectionName({ section: "get-encryption-materials" }), "Get encryption materials");
 });
 
 test("a component's view shows its old gaps, unfolded, since an old-gaps line opens it", () => {
