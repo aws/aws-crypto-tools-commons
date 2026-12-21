@@ -83,7 +83,7 @@ function filesOf(prs) {
     const impl = C.IMPLEMENTATIONS.find(i => i.repo === p.repo && C.ownsFile(i, f.path) && (!i.dirs || i.dirs.some(d => f.path.startsWith(d))));
     const removed = String(f.patch || "").split("\n").filter(l => l.startsWith("-") && !l.startsWith("---")).map(l => l.slice(1));
     out.push({ id: fileId(p.repo, f.path), repo: p.repo, path: f.path, pr: prId(p), sha: p.sha, status: f.status, kind: fileKind(p.repo, f.path, impl),
-      lines: typeof f.patch === "string" ? [...C.addedLines(f.patch)] : null, code: typeof f.patch === "string" ? [...C.addedCode(f.patch)] : null, added: typeof f.patch === "string" ? addedText(f.patch) : [],
+      lines: typeof f.patch === "string" ? [...C.addedLines(f.patch)] : null, code: typeof f.patch === "string" ? [...C.addedCode(f.patch, f.path)] : null, added: typeof f.patch === "string" ? addedText(f.patch) : [],
       removed, lib: impl ? impl.lib : null, lang: impl ? impl.lang : null });
   }
   return out;
@@ -399,6 +399,18 @@ function build(inputs) {
     }
   }
 
+  // A report with no text for a spec still says which sections its code annotations cite. Each rule of that spec
+  // gets them as sectionCode[codebase]: [] when no code annotation of that report cites its section.
+  for (const cb of codebases) {
+    if (cb.state !== "done") continue;
+    for (const [spec, secs] of Object.entries(cb.sections || {})) for (const r of rules.values()) {
+      if (r.spec !== specOf(spec)) continue;
+      r.sectionCode ??= {};
+      r.sectionCode[cb.key] = (secs[String(r.section).toLowerCase()] || []).map(([kind, src, line]) =>
+        ({ codebase: cb.key, repo: cb.repo, sha: cb.ref, path: repoPath(cb.dir, src), line, kind }));
+    }
+  }
+
   // ---- test server tests: their source in commons, and their results ----
   const tests = new Map();
   // Each run's class and name -> the test it is a run of.
@@ -604,6 +616,8 @@ function build(inputs) {
     (b.langs[l] ??= []).includes(t.id) || b.langs[l].push(t.id);
     b.tests.includes(t.id) || b.tests.push(t.id);
   }
+  // Every list of a bug's languages reads them in one order.
+  for (const b of bugs.values()) b.langs = Object.fromEntries(Object.entries(b.langs).sort(([a], [c]) => a.localeCompare(c)));
 
   // ---- which rules the change is about ----
   // A rule is the change's (touched) when a test the change adds or edits cites it, when code the change adds or

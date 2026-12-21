@@ -376,6 +376,12 @@ async fn red() {
         _, report, states = self.run_check("--changed-since", f"library={base}")
         self.assertEqual("changed", report["mode"])
         self.assertEqual({("local", "The box MUST be red."): reach.NEVER}, states)
+        # The test annotation with only an implication isn't changed, so it isn't counted as skipped either.
+        self.assertEqual(({}, []), (report["skipped"], report["skipped_annotations"]))
+
+    def test_a_skipped_annotation_is_named(self):
+        _, report, _ = self.run_check()
+        self.assertEqual([("implication or exception only", "spec")], [(a["reason"], a["target"].split("/")[0]) for a in report["skipped_annotations"]])
 
     def test_select_tests_names_only_the_tests_of_changed_annotations(self):
         git = ["git", "-c", "user.name=t", "-c", "user.email=t@t"]

@@ -54,17 +54,19 @@ const STATE_WORDS = { pass: "passes", mixed: "passes some runs", fail: "fails", 
 const ranHere = r => !!r && r.ran && !r.onlyFollows;
 // A test's runs in one language, in words: "passes", "passes 6 runs", or the counts when they differ, like
 // "162 of 375 runs pass, 213 skip for a known bug". Every view says a result this way.
-function runWords(r) {
+// bug, when given, is what the one known bug that skips runs here is, and the words name it.
+function runWords(r, bug = "") {
   if (!r) return "not run";
   const n = r.runs || 0;
   if (r.pass === n) return n > 1 ? `passes ${n} runs` : "passes";
   // The bug's id is long; the test's tab names each bug, with what it is.
-  const bugs = Object.entries(r.bugRuns || r.bugs || {}).filter(([, k]) => k).map(([, k]) => `${k} skip for a known bug`);
+  const known = bug ? `the known bug: ${bug}` : "a known bug";
+  const bugs = Object.entries(r.bugRuns || r.bugs || {}).filter(([, k]) => k).map(([, k]) => `${k} skip for ${known}`);
   const parts = [r.fail && `${r.fail} fail`, ...bugs, r.unsupported && `${r.unsupported} not supported`,
     r.contract && `${r.contract} skip for a contract exception`, r.partner && `${r.partner} skip because the other side skipped`, r.skip && `${r.skip} skipped${(r.why || []).length ? `: ${cut(r.why[0], 70)}` : ""}`].filter(Boolean);
   if (!r.pass && parts.length === 1) {
     if (r.fail) return r.fail === n && n > 1 ? `all ${n} runs fail` : `fails${n > 1 ? ` in ${plural(r.fail, "run")}` : ""}`;
-    if (bugs.length) return `skips for a known bug${n > 1 ? `, all ${n} runs` : ""}`;
+    if (bugs.length) return `skips for ${known}${n > 1 ? `, all ${n} runs` : ""}`;
     if (r.unsupported) return "not supported";
     if (r.contract) return `doesn't apply here: ${cut((r.contracts || [])[0] || "the component's test config turns this shared test off", 80)}`;
     return `skipped${(r.why || []).length ? `: ${cut(r.why[0], 70)}` : ""}`;
@@ -234,7 +236,7 @@ function problemsOf(links) {
     if (p.mergeableState === "dirty") add({ ...at, kind: "merge-conflicts", url: p.url, fields: { pr, base: p.base } });
     if (p.waitsOn) add({ ...at, kind: "merge-waits", url: `https://github.com/${p.waitsOn.repo}/pull/${p.waitsOn.n}`,
       fields: { pr, on: L.prName(p.waitsOn) }, facts: [["Waits on", `${p.waitsOn.repo}#${p.waitsOn.n} ${p.waitsOn.title || ""}`.trim()]] });
-    // A PR below that is in the change says its own conflicts.
+    // When the PR it merges after is in the change, that PR's own merge conflicts line says it.
     if (p.waitsOn && p.waitsOn.conflicts && !links.prs.some(x => x.repo === p.waitsOn.repo && Number(x.n) === Number(p.waitsOn.n)))
       add({ ...at, kind: "merge-base-conflicts", url: `https://github.com/${p.waitsOn.repo}/pull/${p.waitsOn.n}`, fields: { pr, on: L.prName(p.waitsOn) } });
     if (p.wait && p.wait.never) add({ ...at, kind: "merge-noci", url: `${p.url}/checks`, fields: { pr, why: p.wait.never } });
@@ -285,7 +287,7 @@ function problemsOf(links) {
     const added = b.added.find(a => a.lang === lang);
     if (!skips.length && !added) continue;
     add({ kind: "bug", thing: { kind: "bug", id: b.id }, where: lang, langs: [lang], lib: b.lib, pr: added && !skips.length ? added.pr : null,
-      fields: { bug: b.id, name: bugName(b), langs: lang, what: skipsWords(skips, "new test"), adds: !skips.length, pr: added ? L.short(added.pr) : "" },
+      fields: { bug: b.id, name: bugName(b), langs: lang, what: skipsCount(skips), adds: !skips.length, pr: added ? L.short(added.pr) : "" },
       facts: [["Bug", b.description], ["Runs it skips", capped(skips.map(x => `${testName(x.test)}: ${x.k} of ${x.n}`))]] });
   }
 
@@ -328,6 +330,10 @@ function problemsOf(links) {
     const nowhere = tests.length && tests.every(t => testsDone(t.lib)) && !allLangs.some(ranIn) && !tests.some(t => Object.values(t.results).some(x => x.ran));
     if (nowhere) add({ kind: "rule-no-run", thing: rule, fields: base });
     for (const cb of links.codebases) {
+      // A report with no text for the rule's spec: no code annotation of it cites the rule's section, for a rule
+      // that the change's tests cite.
+      if (cb.state === "done" && !r.inReport.includes(cb.key) && r.touched && ((r.sectionCode || {})[cb.key] || [null]).length === 0 && hasComponent(links, cb, r.component))
+        add({ thing: rule, codebase: cb.key, langs: cb.langs, lib: cb.lib, where: cb.key, kind: "rule-no-cite", fields: { ...base, where: L.codebaseName(cb) } });
       if (cb.state !== "done" || r.exceptions[cb.key] || !r.inReport.includes(cb.key) || !hasComponent(links, cb, r.component)) continue;
       const where = L.codebaseName(cb), f = { ...base, where };
       const at = { thing: rule, codebase: cb.key, langs: cb.langs, lib: cb.lib, where: cb.key };
@@ -361,7 +367,7 @@ function problemsOf(links) {
     // its rules, which is not the same as having none.
     const textless = c => Object.entries(cb.textless || {}).find(([spec]) => L.specOf(spec) === c.id);
     for (const c of ours.filter(c => !c.readers.includes(cb.key) && textless(c))) add({ kind: "unmeasured", thing: { kind: "component", id: c.id }, where: `textless|${cb.key}|${c.id}`,
-      codebase: cb.key, langs: cb.langs, lib: cb.lib, fields: { words: `${L.codebaseName(cb)}'s duvet report has no text for ${c.id.split("/").pop()}, so the ${plural(textless(c)[1], "annotation")} of ${c.title} it reads, in code and tests, can't be matched to rules` } });
+      codebase: cb.key, langs: cb.langs, lib: cb.lib, fields: { words: `${L.codebaseName(cb)}'s duvet report has no text for ${c.id.split("/").pop()}, so the ${plural(textless(c)[1], "annotation")} of ${c.title} it reads, in code and tests, match its sections, not its rules` } });
     const unread = ours.filter(c => !c.readers.includes(cb.key) && !textless(c));
     if (!unread.length) continue;
     const annotated = new Set(links.rules.flatMap(r => [...(r.code[cb.key] || []), ...(r.local[cb.key] || []), ...(r.exceptions[cb.key] || [])].map(a => a.path)));
@@ -523,7 +529,9 @@ function editsComponent(links, cb, component) {
   if (!cb || !cb.langs.some(l => links.edited.has(L.libraryId(cb.lib, l)))) return false;
   const c = L.get(links, "component", component);
   const changed = new Set(links.files.filter(f => f.repo === cb.repo && f.kind === "library").map(f => f.path));
-  return !!c && c.rules.some(id => ((L.get(links, "rule", id) || { code: {} }).code[cb.key] || []).some(a => changed.has(a.path)));
+  // For a report with no text for the spec, its annotations by section stand in for them.
+  return !!c && c.rules.some(id => { const r = L.get(links, "rule", id) || { code: {} };
+    return [...(r.code[cb.key] || []), ...((r.sectionCode || {})[cb.key] || [])].some(a => changed.has(a.path)); });
 }
 // The runs of tests that known bug b skips in lang: [{test, k, n}], k of the test's n runs there. Only the
 // tests the change adds or edits, with added.
@@ -535,6 +543,13 @@ function bugSkips(links, b, lang, added = false) {
 // A test is named whole: a name cut mid-phrase drops what the test checks.
 // Two tests or fewer are named; more are counted.
 const shortName = t => t.methods > 1 ? t.cls : testName(t);
+// What a known bug skips, short, for a line of view 1: one test is named; more are counted, like "4 runs of 2 new
+// tests". The bug's tab names each.
+function skipsCount(skips) {
+  if (skips.length === 1) return skipsWords(skips, "new test");
+  const k = skips.reduce((n, x) => n + x.k, 0), all = skips.every(x => x.k === x.n);
+  return `${all ? "all " : ""}${plural(k, "run")} of ${skips.length} new tests`;
+}
 function skipsWords(skips, noun = "test") {
   // Two tests of one class name it once, with the first: "… of AwsKmsKeyringTest: a … and 2 of 5 runs of b".
   const first = new Map();
@@ -703,7 +718,7 @@ function verdictOf(problems, links) {
   return { ready: true, running: running.length > 0, text: running.length ? "Nothing to fix so far" : "Nothing to fix", sub, state };
 }
 
-const api = { ranHere, hasComponent, editsComponent, bugSkips, skipsWords, declaredFor, runWords, unmeasuredWords, byContract, citesNoRule, KINDS: K.problems, KIND, GROUPS, problemsOf, groupOf, groupsOf, stateOf, linesOf, oldGapsOf, verdictOf, shortOf, mergeAdjacent, testName, resultWords, quoteOf, cut, plural, andList, STATE_WORDS };
+const api = { ranHere, hasComponent, editsComponent, bugSkips, skipsWords, skipsCount, declaredFor, runWords, unmeasuredWords, byContract, citesNoRule, KINDS: K.problems, KIND, GROUPS, problemsOf, groupOf, groupsOf, stateOf, linesOf, oldGapsOf, verdictOf, shortOf, mergeAdjacent, testName, resultWords, quoteOf, cut, plural, andList, STATE_WORDS };
 if (node) module.exports = api;
 else window.ChangeProblems = api;
 })();

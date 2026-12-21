@@ -375,3 +375,18 @@ test("addedCode: a line that starts with * is code outside a block comment, and 
   // A hunk that starts inside a block it doesn't show: a */ closes before any /* opens.
   assert.deepStrictEqual([...C.addedCode(["@@ -5,1 +5,3 @@", "+ * the rest of a doc", "+ */", "+fn a() {}"].join("\n"))], [7]);
 });
+
+test("addedCode: a /* inside a string opens no block", () => {
+  assert.deepStrictEqual([...C.addedCode(["@@ -1,0 +1,3 @@", '+let g = "src/**/*.rs";', '+let u = "http://x/*";', "+let a = 1;"].join("\n"))], [1, 2, 3]);
+});
+
+test("addedCode: in a .rs file, use, const, attributes, struct bodies, impl heads and closers aren't code", () => {
+  const patch = ["@@ -1,0 +1,16 @@", "+use std::{", "+    a,", "+};", "+const N: usize = 2;", "+pub(crate) const M: u8 =", "+    3;",
+    "+pub struct S {", "+    x: Option<u8>,", "+}", "+#[derive(Clone)]", "+impl Cmm for S {", "+    fn f(&self) -> u8 {", "+        self.x.unwrap_or(1)", "+    }", "+}", "+let b = 2;"].join("\n");
+  assert.deepStrictEqual([...C.addedCode(patch, "src/a.rs")], [12, 13, 16]);
+  // An enum body with a variant's own braces ends at its last closing brace, not its first.
+  const en = ["@@ -1,0 +1,5 @@", "+enum E {", "+    A { x: u8 },", "+    B,", "+}", "+let c = 3;"].join("\n");
+  assert.deepStrictEqual([...C.addedCode(en, "a.rs")], [5]);
+  // In any other file the same lines count as code.
+  assert.strictEqual(C.addedCode(patch, "A.java").size, 16);
+});

@@ -102,12 +102,19 @@ async function requiredOf(repo, n) {
   for (const c of checks) latest.set(`${c.suite}\u0000${c.name}`, c);
   return { review, checks: [...latest.values()], running };
 }
-// The names of the checks that a branch's active rules require, as a Set. A ruleset that only evaluates
+// The names of the checks that a branch requires, as a Set: those its active rules require, page by page, and
+// those its classic branch protection requires, which the rules list leaves out. A ruleset that only evaluates
 // requires nothing, and GitHub's branch rules list leaves it out.
 async function landsOnRequired(repo, branch) {
-  const rules = await ghJson(`repos/${repo}/rules/branches/${encodeURIComponent(branch)}`);
-  return new Set(rules.filter(r => r.type === "required_status_checks")
-    .flatMap(r => ((r.parameters || {}).required_status_checks || []).map(c => c.context)));
+  const b = encodeURIComponent(branch), rules = [];
+  for (let page = 1; ; page++) {
+    const got = await ghJson(`repos/${repo}/rules/branches/${b}?per_page=100&page=${page}`);
+    rules.push(...got);
+    if (got.length < 100) break;
+  }
+  const protection = ((await ghJson(`repos/${repo}/branches/${b}`)).protection || {}).required_status_checks || {};
+  return new Set([...rules.filter(r => r.type === "required_status_checks")
+    .flatMap(r => ((r.parameters || {}).required_status_checks || []).map(c => c.context)), ...(protection.contexts || [])]);
 }
 // A check's conclusion that means it failed. A cancelled run didn't fail, it was stopped, but GitHub still
 // blocks a merge on a required check that was cancelled (BLOCKING).
@@ -302,7 +309,7 @@ async function readOnce(text, progress = () => {}, { components: given = [], com
       const c = inPr ? col : onMain.columns.find(x => x.key === col.key) || col;
       // The MPL's and the ESDK's rust reports are both "rust", so a codebase's key names its library.
       inputs.codebases.push({ key: `${lib}|${c.key}`, label: c.label, lib, langs: c.langs, repo: c.repo, dir: c.dir, from: inPr ? "pr" : "main",
-        state: stateOf(c.state, wait.get && wait.get(c.repo)), why: c.why || "", ref: c.ref || "", specs: c.specs || null, textless: c.textless || {},
+        state: stateOf(c.state, wait.get && wait.get(c.repo)), why: c.why || "", ref: c.ref || "", specs: c.specs || null, textless: c.textless || {}, sections: c.sections || {},
         base: c.base ? { specs: c.base.specs } : null, reach: c.reach || null });
     }
     if (tests) {

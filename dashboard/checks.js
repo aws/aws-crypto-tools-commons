@@ -696,20 +696,37 @@ function addedLines(patch) {
 // that are only a comment (//, # and a space, or a line inside a /* */ block), which no coverage tool counts.
 // A line that starts with *, like a long expression's "* self.factor", is code unless it is inside a block.
 // A hunk can start inside a block it doesn't show: it is inside one when a */ closes before any /* opens.
-function addedCode(patch) {
-  const out = new Set();
+// A /* or */ inside a string, like "src/**/*.rs", opens or closes nothing.
+// In a .rs file, a declaration is no code either: use, mod, const and static items, attributes, struct and enum
+// bodies, impl heads and lines of only closing brackets. Rust's coverage counts none of them.
+const RUST_ITEM = /^(pub(\([^)]*\))?\s+)?(use|mod|extern\s+crate|const|static)\b/;
+const RUST_BODY = /^(pub(\([^)]*\))?\s+)?(struct|enum)\b/;
+const RUST_DECL = /^(#!?\[.*\]|(unsafe\s+)?impl\b.*\{|[}\])]+[;,]?)$/;
+function addedCode(patch, path = "") {
+  const out = new Set(), rust = /\.rs$/.test(path);
   let n = 0, hunk = [];
   const flush = () => {
-    const texts = hunk.map(x => x.text), close = texts.findIndex(t => t.includes("*/")), open = texts.findIndex(t => t.includes("/*"));
+    const texts = hunk.map(x => x.text.replace(/"(?:[^"\\]|\\.)*"/g, '""')), close = texts.findIndex(t => t.includes("*/")), open = texts.findIndex(t => t.includes("/*"));
     let inBlock = close >= 0 && (open < 0 || close < open || (close === open && texts[close].indexOf("*/") < texts[close].indexOf("/*")));
-    for (const x of hunk) {
-      const t = x.text;
+    // In rust, the closer that ends a multi-line item: ";" for use, const and static, "}" for a struct or enum body.
+    // depth counts the open braces of a struct or enum body.
+    let item = "", depth = 0;
+    const braces = s => (s.match(/\{/g) || []).length - (s.match(/\}/g) || []).length;
+    hunk.forEach((x, i) => {
+      const t = texts[i], s = t.trim();
       let comment;
       if (inBlock) { comment = true; if (t.includes("*/")) inBlock = /\/\*/.test(t.slice(t.lastIndexOf("*/") + 2)); }
       else if (/^\s*\/\*/.test(t)) { comment = true; inBlock = !t.slice(t.indexOf("/*") + 2).includes("*/"); }
       else { comment = /^\s*($|\/\/|#(\s|$))/.test(t); if (t.includes("/*") && !t.slice(t.lastIndexOf("/*")).includes("*/")) inBlock = true; }
+      if (rust && !comment) {
+        if (item === ";") { comment = true; if (s.endsWith(";")) item = ""; }
+        else if (item === "}") { comment = true; depth += braces(s); if (depth <= 0) item = ""; }
+        else if (RUST_ITEM.test(s)) { comment = true; if (!s.endsWith(";")) item = ";"; }
+        else if (RUST_BODY.test(s)) { comment = true; depth = braces(s); if (depth > 0) item = "}"; }
+        else if (RUST_DECL.test(s)) comment = true;
+      }
       if (x.added && !comment) out.add(x.n);
-    }
+    });
     hunk = [];
   };
   for (const line of String(patch).split("\n")) {
