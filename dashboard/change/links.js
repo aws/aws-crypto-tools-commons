@@ -63,6 +63,36 @@ const repoPath = (dir, file) => {
   return out.join("/");
 };
 
+// The test methods of a language's own test file: [{name, line}], where line is the method's first line.
+// A Rust fn or a Java or C# method is a test when a test attribute sits in the 5 lines above it.
+const LOCAL_TEST = [
+  [/\.dfy$/, /^\s*method\s+\{:test\}\s+(\w+)/],
+  [/\.py$/, /^\s*(?:async\s+)?def\s+(test\w*)/],
+  [/\.go$/, /^func\s+(Test\w+)\s*\(/],
+  [/\.[cm]?[jt]s$/, /^\s*(?:it|test)\(\s*['"`]([^'"`]+)/],
+  [/\.rs$/, /^\s*(?:pub\s+)?(?:async\s+)?fn\s+(\w+)/, /#\[(?:[\w:]+::)?test\b/],
+  // null: a Java or C# method, by METHOD below.
+  [/\.(java|cs)$/, null, /@\w*Test\b|\[(Fact|Theory|Test|TestMethod)\b/],
+];
+function localTestsIn(text, path) {
+  const kind = LOCAL_TEST.find(([file]) => file.test(path));
+  if (!kind) return [];
+  const [, head, mark] = kind, lines = String(text).split("\n"), out = [];
+  lines.forEach((l, i) => {
+    const m = (head || METHOD).exec(l);
+    if (m && (!mark || lines.slice(Math.max(0, i - 5), i).some(x => mark.test(x)))) out.push({ name: m[1], line: i + 1 });
+  });
+  return out.map((t, i) => ({ ...t, end: i + 1 < out.length ? out[i + 1].line - 1 : lines.length }));
+}
+// The test an annotation at a line belongs to: the next test, when only comments, attributes or blank lines
+// sit between them, or else the last test that starts above it. With none, null.
+function localTestAt(text, path, line) {
+  const tests = localTestsIn(text, path), lines = String(text).split("\n");
+  const next = tests.find(t => t.line > line);
+  if (next && lines.slice(line, next.line - 1).every(l => /^\s*($|\/\/|#|@|\[|\*|\/\*)/.test(l))) return next;
+  return [...tests].reverse().find(t => t.line <= line) || null;
+}
+
 // ---------- the files a PR adds or edits ----------
 // What a changed file is, for the views: a spec, a test server test (in commons), a test, library code that a
 // language ships, the test server's own code or config, or something else, like CI.
@@ -536,7 +566,11 @@ function build(inputs) {
       const near = !exact && q ? here.map(r => [r, overlap(r.quote, a.quote)]).filter(([, n]) => n >= REWORDED).sort((x, y) => y[1] - x[1])[0] : null;
       const rule = exact || (near && near[0]);
       if (rule) { if (!t.rules.includes(rule.id)) t.rules.push(rule.id); if (!rule.tests.includes(t.id)) rule.tests.push(t.id); if (!exact) (t.reworded ??= []).push(rule.id); }
-      else { (t.unknownRules ??= []).push(a.target); (t.unknownQuotes ??= []).push(a.quote || ""); }
+      else {
+        (t.unknownRules ??= []).push(a.target); (t.unknownQuotes ??= []).push(a.quote || "");
+        // A report read the spec, so the words are known to be no rule of it.
+        if ([...rules.values()].some(r => r.spec === spec)) t.notRules = (t.notRules || 0) + 1;
+      }
     }
   }
   // The lines each test ran, in each language, from the run's per-test coverage: test.lines[lang] is
@@ -578,16 +612,23 @@ function build(inputs) {
         bug: bug ? 1 : 0, skip: c.st === "skip" && !bug ? 1 : 0, bugs: bug ? { [c.bug]: 1 } : {}, message: c.st === "fail" ? c.msg : "" });
     }
   }
-  // Local tests: a language's own test annotations, one test per annotation.
+  // Local tests: a language's own tests, one per test method its test annotations sit in. When the file
+  // couldn't be read, or no test method holds the annotation, the annotation stands for its test.
+  const localText = new Map((inputs.localSources || []).map(f => [`${f.repo}|${f.sha}|${f.path}`, f.text]));
   for (const r of rules.values()) for (const [key, list] of Object.entries(r.local)) for (const a of list) {
     const cb = codebases.find(c => c.key === key);
-    const id = `local|${a.repo}|${a.path}:${a.line}`;
+    const text = localText.get(`${a.repo}|${a.sha}|${a.path}`);
+    const m = text != null ? localTestAt(text, a.path, a.line) : null;
+    const at = m || { name: `the test annotation at line ${a.line}`, line: a.line, end: a.line };
+    const id = `local|${a.repo}|${a.path}:${at.line}`;
     if (!tests.has(id)) {
       const file = fileAt.get(fileId(a.repo, a.path));
-      tests.set(id, { id, kind: "local", product: null, lib: cb.lib, cls: a.path.split("/").pop(), method: "", methods: 1, name: `${a.path.split("/").pop()} line ${a.line}`,
-        repo: a.repo, sha: a.sha, path: a.path, line: a.line, end: a.line, added: changedAt(file, a.line), isNew: !!file && (file.status === "added" || changedAt(file, a.line)), rules: [], results: {}, langs: cb.langs, runs: 0 });
+      const changed = file && (file.lines === null || file.lines.some(n => at.line <= n && n <= at.end));
+      tests.set(id, { id, kind: "local", product: null, lib: cb.lib, cls: a.path.split("/").pop(), method: m ? m.name : "", methods: 1, name: at.name,
+        repo: a.repo, sha: a.sha, path: a.path, line: at.line, end: at.end, annotations: [], added: !!changed, isNew: !!file && (file.status === "added" || !!changed), rules: [], results: {}, langs: cb.langs, runs: 0 });
     }
     const t = tests.get(id);
+    if (!t.annotations.includes(a.line)) t.annotations.push(a.line);
     if (!t.rules.includes(r.id)) t.rules.push(r.id);
     if (!r.tests.includes(id)) r.tests.push(id);
   }
@@ -745,7 +786,7 @@ const codebaseLangs = cb => cb.label === "dafny" ? `Dafny builds ${cb.langs.join
 const CHECK_FAILED = ["FAILURE", "TIMED_OUT", "STARTUP_FAILURE", "ACTION_REQUIRED", "ERROR"], CHECK_CANCELLED = ["CANCELLED"];
 
 const Links = { build, testsInSource, namesRun, resultOf, ownLanguages, leadOf, worse, stateOfResult, filesOf, fileKind, editedOf, letters, ruleId, fileId, lineId, libraryId,
-  repoPath, specOf, prId, prName, short, get, LISTS, codebaseOf, codebaseName, codebaseLangs, changedAt, nameOf, CHECK_FAILED, CHECK_CANCELLED, COUNTS };
+  repoPath, localTestsIn, localTestAt, specOf, prId, prName, short, get, LISTS, codebaseOf, codebaseName, codebaseLangs, changedAt, nameOf, CHECK_FAILED, CHECK_CANCELLED, COUNTS };
 if (node) module.exports = Links;
 else window.ChangeLinks = Links;
 })();

@@ -146,8 +146,9 @@ function summaryOf(t, links, omit = new Set(), only = "") {
   const all = !omit.size && Object.keys(by).length === 1 && langs.length > 2;
   // Then every language ran the same runs, and passed them all: the count says nothing a list of tests needs.
   if (all && Object.values(t.results).every(r => r.runs && r.pass === r.runs && !r.partner)) return "passes in every language";
-  // Words of three or more languages, beside others, count them: the test's tab names each.
-  return Object.entries(by).map(([w, ls]) => ls.length > 2 && !all && Object.keys(by).length > 1 ? `${w} in ${ls.length} languages`
+  // When the languages differ, a result shared by three or more is counted, like "skips for a known bug in 5
+  // languages"; the test's tab names each. Run counts are each language's own: "in each of 5 languages".
+  return Object.entries(by).map(([w, ls]) => ls.length > 2 && !all && Object.keys(by).length > 1 ? `${w}${/\d/.test(w) ? ", in each of" : " in"} ${ls.length} languages`
     : ls.length === 1 && w.includes(` ${ls[0]} to ${ls[0]}`) ? `${ls[0]}: ${w}` : only && ls.length === 1 && ls[0] === only ? w
     : `${w} in ${all ? "every language" : ls.sort().join(", ")}`).join("; ") || (omit.size ? "marked unsupported, as said above" : "not run yet");
 }
@@ -214,7 +215,7 @@ function hoisted(items, tests) {
   const usual = n >= 3 && n * 2 > rows.length ? most : "";
   const out = items.map(i => i.head ? i : { ...i, text: prefix && i.text.startsWith(prefix) ? i.text.slice(prefix.length) : i.text,
     parts: undefined, sub: parts(i).filter(w => !common.includes(w) && w !== usual).join(" · ") });
-  const heads = [common.length && { text: `Every one: ${common.join(" · ")}`, state: "info", head: true },
+  const heads = [common.length && { text: `All of them: ${common.join(" · ")}`, state: "info", head: true },
     usual && { text: `Unless its line says otherwise, each ${usual}`, state: "info", head: true }].filter(Boolean);
   return [...heads, ...out];
 }
@@ -300,10 +301,8 @@ function killsOf(t, links) {
 function killItems(t, links) {
   const by = new Map();
   for (const { lang, ...m } of killsOf(t, links)) (by.get(lang) || by.set(lang, []).get(lang)).push(m);
-  // A long list is noise: the first few say what kind of change the test catches.
-  const SHOWN = 5;
-  return [...by].sort(([a], [b]) => a.localeCompare(b)).map(([lang, ms]) => ({ text: `${lang}: ${plural(ms.length, "mutant")} caught`, state: "ok",
-    children: ms.length > SHOWN ? [...ms.slice(0, SHOWN), { text: `and ${ms.length - SHOWN} more`, state: "info" }] : ms }));
+  // The count is the fact; the mutants it lists are the Mutation testing page's.
+  return [...by].sort(([a], [b]) => a.localeCompare(b)).map(([lang, ms]) => ({ text: `${lang}: ${plural(ms.length, "mutant")} caught`, state: "ok" }));
 }
 // A cell of the inputs grid: what one input did in one language.
 function cellOf(r, links) {
@@ -361,7 +360,7 @@ function reachItems(t, links) {
       : cb && !sec && !code.length ? `no ${l} annotation cites it, so there is no code to check`
       : code.length && code.every(a => a.implied) ? `its ${l} annotation is an implication, which has no code to check`
       : cb && cb.reach && cb.reach.mode === "changed" ? "this change edits neither its annotation nor its code, and reach checks only those"
-      : "its report doesn't say why"; };
+      : ""; };
   for (const id of t.rules) {
     const r = L.get(links, "rule", id);
     if (!r) continue;
@@ -436,8 +435,8 @@ function sectionRow(r, cb, links) {
   if (!list.length) return { text: `${name}: no annotation cites its section${old ? " (an old gap)" : ""}`, state: old ? "old" : "bad",
     sub: `its duvet report has no text for this spec, and no annotation of it cites #${r.section}`, open: { kind: "library", id: L.libraryId(cb.lib, cb.langs[0]) } };
   const at = list[0], ex = list.every(a => a.kind === "E");
-  return { text: `${name}: ${ex ? "an exception" : "an annotation"} in its section at ${fileName(at.path)} line ${at.line}`, state: "info",
-    sub: "its duvet report has no text for this spec, so it can't say which of the section's rules the annotation is for", open: code(at.repo, at.sha, at.path, at.line) };
+  return { text: `${name}: can't tell if its ${ex ? "exception" : "annotation"} at ${fileName(at.path)} line ${at.line} is for this rule or another of its section`, state: "info",
+    sub: "its duvet report has no text for this spec", open: code(at.repo, at.sha, at.path, at.line) };
 }
 // A component's row for a report with no text for its spec: how many of its sections the report's code
 // annotations cite, and how many of its rules duvet test reach found a test that runs the code of. null when the
@@ -447,7 +446,8 @@ function sectionsRow(c, cb, links) {
   if (!rs.length) return null;
   const secs = [...new Set(rs.map(r => r.section))], cited = secs.filter(s => rs.some(r => r.section === s && r.sectionCode[cb.key].length)).length;
   const reached = rs.filter(r => (links.reach || []).some(x => x.codebase === cb.key && x.rule === r.id && x.verdict === "reached")).length;
-  return { text: `${L.codebaseName(cb)}: annotations cite ${cited} of its ${plural(secs.length, "section")}${reached ? ` · for ${plural(reached, "rule")}, duvet test reach found a test that runs ${reached === 1 ? "its" : "their"} code` : ""}`,
+  const words = `annotations cite ${cited} of its ${plural(secs.length, "section")}${reached ? ` · for ${plural(reached, "rule")}, duvet test reach found a test that runs ${reached === 1 ? "its" : "their"} code` : ""}`;
+  return { text: `${L.codebaseName(cb)}: ${words}`, words,
     sub: "matched by section: its duvet report has no text for this spec", state: "info", open: { kind: "library", id: L.libraryId(cb.lib, cb.langs[0]) } };
 }
 // A rule's row from duvet test reach alone, for a report that has no text for the rule's spec: reach still names the
@@ -552,20 +552,23 @@ function sectionRulesAt(links, repo, path, line) {
   const best = line ? out.filter(x => x.d === Math.min(...out.map(y => y.d))) : out;
   const rules = [...new Map(best.map(x => [x.rule.id, x.rule])).values()];
   const said = line && best.length ? flat(P.quoteOf(quotedAt(links, repo, path, best[0].at))) : "";
-  const hit = said ? rules.filter(r => { const q = flat(P.quoteOf(r.quote)); return q && (said.includes(q) || q.includes(said)); }) : [];
+  // A block of two rules quotes both whole.
+  const hit = said ? rules.filter(r => { const q = flat(P.quoteOf(r.quote)); return q && said.includes(q); }) : [];
   return hit.length ? { rules: hit, quoted: true } : { rules, quoted: false };
 }
 const flat = s => String(s).replace(/\s+/g, " ").trim();
-// The words of the `//#` lines of the annotation at line at, as the change's patch shows them. "" when it doesn't.
+// The words of the `//#` lines of the annotation at line at, as the change's patch shows them. "" when the
+// patch doesn't show the block to its end, since a block cut short can match rules it doesn't quote.
 function quotedAt(links, repo, path, at) {
   const text = (links.files.find(f => f.repo === repo && f.path === path && f.text) || {}).text || {};
   const words = [];
   for (let n = at; n in text && n < at + 40; n++) {
     const q = text[n].match(/^\s*\/\/#\s?(.*)$/);
     if (q) words.push(q[1]);
-    else if (words.length || !/^\s*\/\/=/.test(text[n])) break;
+    else if (words.length) return flat(words.join(" "));
+    else if (!/^\s*\/\/=/.test(text[n])) return "";
   }
-  return flat(words.join(" "));
+  return "";
 }
 // The findings of the change's CI on lines that a rule's annotations are nearest above.
 const findingsUnder = (links, r) => links.findings.filter(f => f.file && /^(line-not-run|mutant)/.test(f.kind) && rulesAt(links, f.repo, f.file, f.line).some(x => x.rule.id === r.id));
@@ -577,10 +580,15 @@ const NOT_FIXES = new Set(["old", "decided", "checked", "state"]);
 // Two rules of one spec that read the same as far as a line shows, like a hierarchical keyring's OnEncrypt and
 // OnDecrypt rules, start with their sections.
 const sameStart = (r, links) => !!links && links.rules.some(x => x.id !== r.id && x.spec === r.spec && x.section !== r.section && quote(x) === quote(r));
-const ruleItem = (r, problems, links = null) => {
-  const mine = problems.filter(p => p.thing.kind === "rule" && p.thing.id === r.id && !NOT_FIXES.has(p.group));
+// The reports of the languages a test ran in, so its rules say how those languages do; null when it ran in none.
+const ranIn = (t, links) => { const here = cb => cb.langs.some(l => t.kind === "local" ? (t.langs || []).includes(l) : P.ranHere(t.results[l]));
+  return links.codebases.some(here) ? here : null; };
+// keep(cb), when given, narrows the rule to some languages' reports, like a rust file's tab to rust's.
+const ruleItem = (r, problems, links = null, keep = null) => {
+  const kept = links && keep ? codebasesOf(links, r.component).filter(keep) : null, langs = kept && kept.flatMap(cb => cb.langs);
+  const mine = problems.filter(p => p.thing.kind === "rule" && p.thing.id === r.id && !NOT_FIXES.has(p.group) && (!langs || !(p.langs || []).length || p.langs.some(l => langs.includes(l))));
   // A tick only when every language's row of the rule's own tab is one.
-  const rows = links && !mine.length ? codebasesOf(links, r.component).map(cb => ruleRow(r, cb, links)).filter(Boolean) : [];
+  const rows = links && !mine.length ? (kept || codebasesOf(links, r.component)).map(cb => ruleRow(r, cb, links)).filter(Boolean) : [];
   // A rule some language's row can't call fine is grey (➖), never unmarked: its reason is beside it.
   const rowState = !rows.length ? "info" : rows.some(x => LOOK.has(x.state) || x.state === "bad") ? "warn" : rows.every(x => x.state === "ok") ? "ok" : "none";
   // A mark that isn't a tick says which language's row it is from, so it has its reason beside it.
@@ -617,6 +625,11 @@ function lineTests(x, links) {
     const ok = rows.filter(r => r.state === "ok").length, look = rows.filter(r => LOOK.has(r.state)).length;
     items.push({ text: `${plural(rows.length, "test")} run this line in ${lang}`, sub: ok === rows.length ? "all pass" : look ? `${ok} pass, ${look} need a look` : `${ok} pass, ${rows.length - ok} skip for a known bug or by design`,
       state: look ? rows.map(r => r.state).find(st => st === "bad") || "warn" : ok === rows.length ? "ok" : "info", children: rows });
+  }
+  // A count is low where some tests that ran have no per-test lines: they may run the line too.
+  for (const lang of [...new Set(on.map(o => o.lang))]) {
+    const ran = links.tests.filter(t => t.lib === lib && P.ranHere(t.results[lang])), none = ran.filter(t => !(t.lines || {})[lang]).length;
+    if (none) items.push({ text: `${lang}: ${none} of the ${ran.length} tests that ran have no per-test lines`, sub: "so they may run this line too", state: "none" });
   }
   // The tests that pass in a language and cite the rule whose annotation is nearest above the line: the rule's
   // view says they run it, so a line their coverage misses is a gap in the coverage, not in the tests.
@@ -725,7 +738,7 @@ function unmeasuredLines(t, links) {
   for (const l of (links.runs[t.lib] || { langs: [] }).langs.filter(l => l !== "(none)" && !(t.lines || {})[l] && P.ranHere(t.results[l]))) {
     const why = notMeasured(links, t.lib, l);
     const words = why ? [why.one, why.many] : changedOnly(links, t.lib, l)
-      ? ["its test server run records", "their test server runs record"].map(w => `${w} lines only for the tests of rules whose annotation this change edits, and this test isn't one`)
+      ? ["its", "their"].map(w => `no per-test lines: on a PR, ${w} reach run records them only for tests of rules whose annotation the change edits`)
       : ["its", "their"].map(w => `${w} per-test coverage holds no line for this test`);
     const k = words[0];
     (by.get(k) || by.set(k, { words, langs: [] }).get(k)).langs.push(l);
@@ -812,7 +825,7 @@ const KINDS = [
     componentsOf: (t, links) => t.rules.map(id => (L.get(links, "rule", id) || {}).component).filter(Boolean),
     relations: [
       // A new test that cites no rule says so once, under its Problems. One whose annotations quote no rule's text says that.
-      { id: "rules", name: "What it checks", panel: 1, open: true, fold: "all", when: t => !P.citesNoRule(t), items: (t, links, ps) => t.rules.length ? t.rules.map(id => { const i = ruleItem(L.get(links, "rule", id), ps, links); return { ...i, sub: i.state === "ok" ? "" : i.reason }; })
+      { id: "rules", name: "What it checks", panel: 1, open: true, fold: "all", when: t => !P.citesNoRule(t), items: (t, links, ps) => t.rules.length ? t.rules.map(id => { const i = ruleItem(L.get(links, "rule", id), ps, links, ranIn(t, links)); return { ...i, sub: i.state === "ok" ? "" : i.reason }; })
         : (t.unknownRules || []).length ? [{ text: t.unknownRules.length === 1 && (t.unknownQuotes || [])[0] ? `It quotes “${P.cut(P.quoteOf(t.unknownQuotes[0]), 110)}”, which no duvet report has as a rule`
           : `Its ${plural(t.unknownRules.length, "test annotation")} quote text that no duvet report has as a rule`, state: t.added ? "warn" : "info" }]
         : [{ text: "It cites no rule", state: "info" }] },
@@ -835,9 +848,10 @@ const KINDS = [
         const files = Object.entries(at.files).filter(([p, ls]) => ls.length && !/(^|\/)test-server(-control)?\//.test(p)).sort(([p], [q]) => (edits(q) ? 1 : 0) - (edits(p) ? 1 : 0));
         // Each file the change edits is one row with its count of lines; the other files are only counted.
         const row = ([p, ls]) => ({ text: `${fileName(p)}: ${plural(ls.length, "line")}`, sub: `${p} · the change edits it`, state: "info", open: code(at.repo, at.sha, p, Math.min(...ls)) });
-        const mine = files.filter(([p]) => edits(p)), rest = files.length - mine.length;
+        const mine = files.filter(([p]) => edits(p));
+        // The files the change edits are its rows; the count says the rest.
         return { text: `${l}: ${plural(files.reduce((n, [, ls]) => n + ls.length, 0), "library line")} in ${plural(files.length, "file")}`, state: "info",
-          sub: rest ? `${rest === files.length ? (rest === 1 ? "the change doesn't edit it" : "the change edits none of them") : `${rest} of them the change doesn't edit`}` : "", children: mine.map(row) };
+          sub: !mine.length ? "none the change edits" : "", children: mine.map(row) };
       })] },
       // Only when the mutation results name the test that caught each mutant.
       { id: "kills", name: "What it catches", open: true, fold: "all", when: (t, links) => killsOf(t, links).length > 0, items: (t, links) => killItems(t, links) },
@@ -855,20 +869,23 @@ const KINDS = [
       { id: "lines", name: "Its lines that tests run or the change changes", open: true, fold: "all", when: x => isCode(x.path) && !x.line, items: (x, links) => fileLines(x, links) },
       { id: "tests", name: "Tests that run it", panel: 2, open: true, when: x => isCode(x.path) && !!x.line, items: (x, links) => lineTests(x, links) },
       { id: "rules", name: "Rules it is for", panel: 1, when: x => isCode(x.path), items: (x, links, ps) => {
-        const rs = rulesAt(links, x.repo, x.path, x.line).map(o => ruleItem(o.rule, ps, links));
+        // Only the reports that read this file's code: a rust file's rules say how rust does.
+        const here = cb => cb.repo === x.repo && (!cb.dir || x.path.startsWith(`${cb.dir}/`));
+        const item = r => ruleItem(r, ps, links, links.codebases.some(here) ? here : null);
+        const rs = rulesAt(links, x.repo, x.path, x.line).map(o => item(o.rule));
         if (rs.length) return rs;
         // A rule its `//#` lines quote is the line's rule. Else each rule of the section, with why said once.
         const bySection = sectionRulesAt(links, x.repo, x.path, x.line);
-        if (bySection.quoted) return bySection.rules.map(r => ruleItem(r, ps, links));
+        if (bySection.quoted) return bySection.rules.map(item);
         if (bySection.rules.length) return [{ text: x.line ? "Every rule of the annotation's section: its duvet report has no text for this spec, so it can't say which one"
           : "The rules of the sections its annotations cite: its duvet report has no text for this spec", state: "info", head: true },
-          ...bySection.rules.map(r => ruleItem(r, ps, links))];
+          ...bySection.rules.map(item)];
         // Duvet test reach names the code under each annotation it checked, so it can name a line's rule where the
         // duvet report can't.
         const inRegion = r => r.path === x.path && (r.region ? r.region[0] <= x.line && x.line <= r.region[r.region.length - 1] : r.line === x.line);
         const reached = (links.reach || []).filter(f => f.codeRepo === x.repo && x.line && ((f.regions || []).some(inRegion) || (f.hit && f.hit.path === x.path && f.hit.line === x.line)));
         const byReach = [...new Map(reached.map(f => [f.rule || `${f.target}|${f.quote}`, f])).values()]
-          .map(f => f.rule && L.get(links, "rule", f.rule) ? ruleItem(L.get(links, "rule", f.rule), ps, links)
+          .map(f => f.rule && L.get(links, "rule", f.rule) ? item(L.get(links, "rule", f.rule))
             : { text: `“${P.cut(P.quoteOf(f.quote), 110)}”`, sub: `${String(f.target).replace(/^spec\//, "").split("/").pop()} · from duvet test reach`, state: "info" });
         if (byReach.length) return byReach;
         // A line above every annotation of the file, or in a file with none, is for no rule anyone can name.
@@ -927,7 +944,7 @@ const KINDS = [
           // The words of view 1: red only where view 1 says the change's new code cites no spec rule.
           // A report with no text for the spec matches its annotations by section, as the component's tab does.
           const tw = textlessWhy(cb, c.id), secs = tw && sectionsRow(c, cb, links);
-          if (secs) return { text: c.title, sub: `${secs.text.slice(L.codebaseName(cb).length + 2)} · ${secs.sub}`, state: "info", open: { kind: "component", id: c.id } };
+          if (secs) return { text: c.title, sub: `${secs.words} · ${secs.sub}`, state: "info", open: { kind: "component", id: c.id } };
           if (!c.readers.includes(cb.key)) return { text: c.title, sub: tw || `no ${L.codebaseName(cb)} annotation cites any of its rules`, state: tw ? "none" : c.mine && unreadIn(ps, cb) ? "bad" : "old", open: { kind: "component", id: c.id } };
           const rs = c.rules.map(id => L.get(links, "rule", id)).filter(r => r.inReport.includes(cb.key));
           const cited = rs.filter(r => r.code[cb.key] || r.exceptions[cb.key]).length;
@@ -1015,8 +1032,7 @@ const KINDS = [
     title: x => x.how === "change" ? `Every test the change adds or edits: ${x.tests.length}` : x.how === "feature" ? `${x.lib} tests of the ${x.feature} feature: ${x.tests.length}` : `Every ${x.lib} test server test: ${x.tests.length}`,
     within: () => false,
     relations: [
-      // A list of no tests has no section: the count above it says 0.
-      { id: "each", name: "Each test, with each language's result", fold: "all", when: x => x.tests.length > 0, items: (x, links) => testList(x.tests, links) },
+      { id: "each", name: "Each test, with each language's result", fold: "all", items: (x, links) => testList(x.tests, links) },
     ] },
   // A list of rules: the rules the change's tests or code cite ("change"), or every rule of a spec ("component|<spec>").
   { id: "rules", name: "Rules",
@@ -1038,7 +1054,8 @@ const KINDS = [
     // The tab names its kind, Not measured, before the title, so the title doesn't.
     title: u => (UNMEASURED_TITLE[u.kind] || (x => `${x.lib} ${x.lang || ""} ${x.kind}`))(u).replace(/\s+/g, " ").trim(),
     relations: [
-      { id: "why", name: "Why", items: u => [{ text: u.why || (u.state === "ci" ? "CI is still running" : "No data yet"), state: u.state === "ci" ? "ci" : "none", open: u.url ? { url: u.url } : u.pr ? { url: `https://github.com/${u.pr.replace("#", "/pull/")}/checks` } : undefined }] },
+      // A PR the run didn't build says why in its line already ("rust results are from rust#179").
+      { id: "why", name: "Why", when: u => u.kind !== "unbuilt", items: u => [{ text: u.why || (u.state === "ci" ? "CI is still running" : "No data yet"), state: u.state === "ci" ? "ci" : "none", open: u.url ? { url: u.url } : u.pr ? { url: `https://github.com/${u.pr.replace("#", "/pull/")}/checks` } : undefined }] },
       // A PR the run didn't build: its own CI's checks are what tested its code.
       { id: "pr", name: "The PR", when: u => u.kind === "unbuilt" && !!u.pr, items: u => [{ text: L.short(u.pr), sub: "its tab shows what its own CI checked", state: "info", open: { kind: "pr", id: u.pr } }] },
     ] },
@@ -1141,6 +1158,8 @@ const lineModel = x => ({ text: x.text, severity: x.severity, kind: x.kind, open
     return [pr, mine.length === 1 ? P.ownOf(mine[0]) : "1 thing to fix"];
   })) });
 
+// Grey rows in a row that give the same reason under them: only the first says it.
+const saidOnce = items => items.map((i, n) => n && i.sub && i.state === "none" && !i.head && items[n - 1].state === "none" && items[n - 1].sub === i.sub ? { ...i, sub: "" } : i);
 // View 2, one thing: {kind, name, title, quote, ask, problems, sections}, or null when the links have no such thing.
 function viewOf(links, problems, kind, id) {
   const k = KIND[kind];
@@ -1151,7 +1170,7 @@ function viewOf(links, problems, kind, id) {
   const lines = P.linesOf(mine, links).map(l => l.problems.length === 1 && l.problems[0].thing.kind === kind && l.problems[0].thing.id === id
     ? { ...l, text: P.shortOf(l.problems[0]) } : l).map(lineModel);
   const sections = k.relations.filter(r => !r.when || r.when(x, links)).map(r => {
-    const items = (r.items(x, links, problems) || []).filter(Boolean);
+    const items = saidOnce((r.items(x, links, problems) || []).filter(Boolean));
     return { id: r.id, name: typeof r.name === "function" ? r.name(x, links) : r.name, open: !!r.open, panel: r.panel || 0, badge: lookCount(items), ...foldOf(items, r.ordered ? "ordered" : r.fold) };
   }).filter(s => s.shown.length || s.more);
   return { kind, name: k.kindName ? k.kindName(x) : k.name, title: k.title(x, links), quote: k.quote ? k.quote(x) : "", ask: `${kind}|${id}`, problems: lines, sections, thing: x };
@@ -1176,7 +1195,7 @@ function changeOf(links, problems) {
   return { verdict: P.verdictOf(problems, links), top, groups, old, folds };
 }
 
-const api = { hoisted, scenarioItems, inputItems, pairWords, reachItems, KINDS: K.things, KIND, within, viewOf, changeOf, foldOf, findThing, ruleByText, testByRun, rulesAt, codeAt, summaryOf, testItem, testList, filesOfPr, ruleRow, resultItems, RULE_REACH };
+const api = { saidOnce, hoisted, scenarioItems, inputItems, pairWords, reachItems, KINDS: K.things, KIND, within, viewOf, changeOf, foldOf, findThing, ruleByText, testByRun, rulesAt, codeAt, summaryOf, testItem, testList, filesOfPr, ruleRow, resultItems, RULE_REACH };
 if (node) module.exports = api;
 else window.ChangeThings = api;
 })();

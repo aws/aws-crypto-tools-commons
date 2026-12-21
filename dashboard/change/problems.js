@@ -36,7 +36,7 @@ const noStop = s => String(s).replace(/\.$/, "");
 // At most 20 items of a list for Ask Kiro, then how many more.
 const capped = (xs, n = 20) => xs.length > n ? [...xs.slice(0, n), `and ${xs.length - n} more`] : xs;
 // A test's name. Its "[cmc]" or "[multi]" prefix names its features, which its class already says.
-const testName = t => !t ? "a test" : t.kind === "local" ? `${t.cls} test at line ${t.line}` : `${t.cls}: ${String(t.name).replace(/^\[[^\]]*\]\s*/, "")}`;
+const testName = t => !t ? "a test" : `${t.cls}: ${String(t.name).replace(/^\[[^\]]*\]\s*/, "")}`;
 // A test that its component's override turns off with a contract exception skips by design in every
 // language, so it neither fails to run nor needs to cite a rule.
 const byContract = t => {
@@ -150,7 +150,9 @@ const KINDS = [
   { id: "no-run", group: "new", severity: "bad", ask: "test-server-plugin", steps: "Make the test run in at least one language: fix the known bug or serve its feature in a test server.",
     text: f => `${f.test} runs in no language: ${f.how}`, short: f => `runs in no language: ${f.how}` },
   { id: "no-rule", group: "new", severity: "warn", ask: "duvet-annotation-patterns", steps: "Add a duvet test annotation that cites the rule each test checks, or say why it checks no rule.",
-    text: f => `${f.test} cites no rule`, short: () => "cites no rule",
+    // quote: the one text its annotation quotes that no duvet report has as a rule.
+    text: f => f.quote ? `${f.test}: it quotes “${f.quote}”, which no duvet report has as a rule, so it checks no rule` : `${f.test} cites no rule`,
+    short: f => f.quote ? `it quotes “${f.quote}”, which no duvet report has as a rule, so it checks no rule` : "cites no rule",
     merge: { by: () => "no-rule", words: list => list.length === 1 ? KIND["no-rule"].text(list[0].fields)
       : `${list.reduce((n, p) => n + p.fields.methods, 0)} new tests cite no rule` } },
   { id: "rule-no-test", group: "new", severity: "bad", ask: "test-server-tests", steps: "Write a test that checks the rule, with its duvet test annotation.",
@@ -192,7 +194,7 @@ const KINDS = [
     text: f => `No test catches \`${cut(f.change, 70)}\` at ${f.file} line ${f.line}` },
   { id: "no-reason", group: "by language", severity: "bad", ask: "test-server-mutation-reasons",
     steps: "Write a test that catches each mutant, or give it a reason in the component's mutation reasons file.",
-    text: f => `${f.title}: ${plural(f.n, `${f.lang} mutant`)} that no test catches ${f.n === 1 ? "has" : "have"} no reason` },
+    text: f => `${f.title}: ${f.all && f.all > f.n ? `${f.n} of the ${f.all} ${f.lang} mutants` : plural(f.n, `${f.lang} mutant`)} that no test catches ${f.n === 1 ? "has" : "have"} no reason` },
   { id: "reach", group: "new", severity: "bad", ask: "test-server-tests", steps: "Make the test run the code under the rule's annotation, or move the annotation to the code the rule is about.",
     text: f => `${f.test} never runs the ${f.where} code of ${f.quote}` },
   // A test annotation whose code the language's coverage counts no line of: nobody knows whether the test runs it.
@@ -311,7 +313,9 @@ function problemsOf(links) {
   }
 
   // Test annotations of the change's tests that quote words no report holds: they match no rule, so they count nowhere.
-  const lost = links.tests.filter(t => t.added && (t.unknownRules || []).length), nLost = lost.reduce((n, t) => n + t.unknownRules.length, 0);
+  // A test whose annotations all quote such words checks no rule: that is a thing to fix, below.
+  const quotesOnly = t => t.isNew && !t.unitTest && !t.rules.length && t.notRules > 0 && t.notRules === t.unknownRules.length;
+  const lost = links.tests.filter(t => t.added && (t.unknownRules || []).length && !quotesOnly(t)), nLost = lost.reduce((n, t) => n + t.unknownRules.length, 0);
   if (lost.length) add({ kind: "unmeasured", thing: change, where: "unknown-rules", lib: lost[0].lib,
     // One test is named; more are listed in the line's facts.
     // One annotation says what it quotes, so the reader sees why it is no rule.
@@ -330,8 +334,9 @@ function problemsOf(links) {
       add({ kind: "no-run", thing: { kind: "test", id: t.id }, lib: t.lib, file: t.path, line: t.line, langs: rs.map(([l]) => l), fields: { test: testName(t), how } });
     }
   }
-  for (const t of links.tests) if (citesNoRule(t))
-    add({ kind: "no-rule", thing: { kind: "test", id: t.id }, lib: t.lib, file: t.path, line: t.line, fields: { test: testName(t), methods: t.methods } });
+  for (const t of links.tests) if (citesNoRule(t) || quotesOnly(t))
+    add({ kind: "no-rule", thing: { kind: "test", id: t.id }, lib: t.lib, file: t.path, line: t.line, fields: { test: testName(t), methods: t.methods,
+      quote: !citesNoRule(t) ? cut(quoteOf(t.unknownQuotes[0] || ""), 90) + (t.unknownRules.length > 1 ? ` and ${plural(t.unknownRules.length - 1, "other text")}` : "") : "" } });
 
   // The rules the change touches: one no test cites, one no test runs, and each language that lacks its code or a
   // test that runs it.
@@ -435,9 +440,9 @@ function problemsOf(links) {
   // They are the change's to explain: its components' reasons file is where a reason goes.
   const cmp = node ? require("../components/compare.js") : window.Compare;
   for (const { comp, data } of cmp ? links.mutation || [] : []) for (const [key, r] of Object.entries((data || {}).mutation || {})) {
-    const n = (cmp.noReasonCell(r) || {}).n || 0, [lib, lang] = key.split("|");
+    const cell = cmp.noReasonCell(r) || {}, n = cell.n || 0, [lib, lang] = key.split("|");
     if (n) add({ kind: "no-reason", thing: { kind: "component", id: comp.spec || comp.id }, where: key, langs: [lang], lib, url: mutationUrl(links, comp),
-      fields: { title: (get("component", comp.spec) || {}).title || comp.name || comp.id, lang, n } });
+      fields: { title: (get("component", comp.spec) || {}).title || comp.name || comp.id, lang, n, all: (cell.facts || {}).notCaught || 0 } });
   }
 
   // A test the change adds, or one of a language whose code it edits, that cites a rule but never runs its code,
@@ -446,7 +451,7 @@ function problemsOf(links) {
   for (const x of links.reach) {
     if (x.verdict === "reached") continue;
     const t = links.tests.find(t => t.path === x.path && t.line <= x.line && x.line <= (t.end || t.line))
-      || links.tests.find(t => t.kind === "local" && t.path === x.path && t.line === x.line);
+      || links.tests.find(t => t.kind === "local" && t.path === x.path && (t.annotations || []).includes(x.line));
     if (!(t && t.added) && !x.langs.some(l => links.edited.has(L.libraryId(x.lib, l)))) continue;
     const key = `${x.codebase}|${x.path}:${x.line}|${x.rule || x.quote}`;
     if (seen.has(key)) continue;
@@ -500,13 +505,12 @@ function problemsOf(links) {
     const mine = links.findings.filter(f => f.pr === p.id);
     const n = measuredOf(links, p);
     // The line gives its cause itself: a PR's tab and Ask Kiro show it without the line above it in view 1.
-    const saidBlind = why => `, because ${why}`;
     const parts = [(read.lines || []).length && n.lines && !mine.some(f => f.kind === "line-not-run") && "every line it changes runs",
       (read.branches || []).length && n.branches && !mine.some(f => f.kind === "branch-not-taken") && "every branch is taken",
       (read.mutation || []).length && n.mutants && !mine.some(f => /^mutant/.test(f.kind)) && "no mutant survives"].filter(Boolean);
     if (parts.length) add({ kind: "checked", thing: { kind: "pr", id: p.id }, pr: p.id, url: `${p.url}/checks`, fields: { pr: p.name, parts } });
     if (n.changed && n.lines === 0 && (read.lines || []).length) add({ kind: "unmeasured", thing: { kind: "pr", id: p.id }, pr: p.id, where: "blind", url: `${p.url}/checks`, lib: n.lib,
-      fields: { words: `${p.name}'s own CI: its coverage ${n.changed === 1 ? "doesn't count the 1 line" : `counts none of the ${n.changed} lines`} of code it changes${n.blind ? saidBlind(n.blind) : ""}, so no test is known to run ${n.changed === 1 ? "it" : "them"}` } });
+      fields: { words: `${p.name}'s own CI: its coverage ${n.changed === 1 ? "doesn't count the 1 line" : `counts none of the ${n.changed} lines`} of code it changes${n.blind ? `, because ${n.blind}` : ""}, so no test is known to run ${n.changed === 1 ? "it" : "them"}` } });
   }
 
   // What wasn't measured.
@@ -568,7 +572,7 @@ const shortName = t => t.methods > 1 ? t.cls : testName(t);
 // What a known bug skips, short, for a line of view 1: one test is named; more are counted, like "4 runs of 2 new
 // tests". The bug's tab names each.
 function skipsCount(skips) {
-  if (skips.length === 1) { const { k, n } = skips[0]; return `${k === n ? (n === 1 ? "the one run" : `all ${n} runs`) : `${k} of ${n} runs`} of 1 test`; }
+  if (skips.length === 1) { const { k, n } = skips[0]; return k === n && n === 1 ? "1 test" : `${k === n ? `all ${n} runs` : `${k} of ${n} runs`} of 1 test`; }
   const k = skips.reduce((n, x) => n + x.k, 0), all = skips.every(x => x.k === x.n);
   return `${all ? "all " : ""}${plural(k, "run")} of ${skips.length} new tests`;
 }
@@ -578,7 +582,8 @@ function skipsWords(skips, noun = "test") {
   for (const x of skips) if (!first.has(x.test.cls)) first.set(x.test.cls, x);
   const shortTest = t => skips.filter(x => x.test.cls === t.cls).length > 1
     ? (first.get(t.cls).test === t ? testName(t) : String(t.name).replace(/^\[[^\]]*\]\s*/, "")) : shortName(t);
-  const runsOf = x => x.k === x.n ? (x.n === 1 ? `the one run of ${shortTest(x.test)}` : `all ${x.n} runs of ${shortTest(x.test)}`) : `${x.k} of ${x.n} runs of ${shortTest(x.test)}`;
+  // A test that runs once is skipped whole, so its name says it.
+  const runsOf = x => x.k === x.n ? (x.n === 1 ? shortTest(x.test) : `all ${x.n} runs of ${shortTest(x.test)}`) : `${x.k} of ${x.n} runs of ${shortTest(x.test)}`;
   if (skips.length <= 2) return andList(skips.map(runsOf));
   const whole = skips.filter(x => x.k === x.n), part = skips.filter(x => x.k !== x.n);
   return andList([whole.length && `all runs of ${plural(whole.length, noun)}`,
@@ -686,8 +691,12 @@ function linesOf(problems, links) {
     x.kind = p.kind;
     x.langs = [...new Set(x.problems.flatMap(q => q.langs))];
   }
+  // A cause is said in full once: a later line with the same cause points at it.
+  const causes = new Set();
+  for (const x of out) x.text = String(x.text).replace(BECAUSE, (all, why) => causes.has(why) ? ", for the same cause as above" : (causes.add(why), all));
   return out;
 }
+const BECAUSE = /, because (.+?)(?=, so |$)/;
 
 // The old gaps of the change's components: rules the change doesn't touch that no test cites or that a
 // language's annotations don't cite, and the rules it touches whose gap is in a language's code that the

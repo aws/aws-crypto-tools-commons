@@ -56,6 +56,15 @@ const DAFNY_REACH = "Dafny's generated code names the line of Dafny of each func
 const RUST_BLIND = "rust's coverage can't see the lines inside an #[async_trait] method, except an if or match guard";
 // Why a language's line coverage can't see the code under some annotations: the implementation's coverageBlind,
 // like RUST_BLIND, or the plain fact. The grid's reach cell, view 1 and a test's tab all say it this way.
+// The PR that a change's commons test server run built lang from, for lib, like "rust#179", when the change has
+// another PR in that repository that the run didn't build, like rust#180. Then that language's results are the
+// other PR's, and a cell says whose. "" otherwise. links is the change's (change/links.js).
+function runFrom(links, lib, lang) {
+  const run = links && (links.runs || {})[lib], b = run && (run.built || {})[lang];
+  if (!b || !b.pr) return "";
+  const repo = b.pr.split("#")[0];
+  return (links.unmeasured || []).some(u => u.kind === "unbuilt" && String(u.pr).split("#")[0] === repo && String(u.lang).split(", ").includes(lang)) ? run.from[lang] : "";
+}
 const blindWhy = (lib, lang) => (implementationOf(lib, lang) || {}).coverageBlind || `${lang}'s coverage counts no line of the code under those annotations`;
 const dafnyLangs = (lib, repo, prefix, langs, more = {}) => langs.map(lang => ({ lib, lang, repo, dafny: true,
   coverage: [`local-coverage-${prefix}-${lang}`], mutation: [], reach: [], reachWhy: DAFNY_REACH, duvet: SPEC_REPORT, ...more }));
@@ -343,7 +352,8 @@ function cellHtml(c, attrs = "") {
   const facts = c.facts ? ` data-facts="${escHtml(JSON.stringify(c.facts))}"` : "";
   // A cell that couldn't be read says why under its words, and has a Try again button.
   const why = c.state === "err" && !c.sub ? whyOf(c.title) : "";
-  const sub = (c.sub || why ? `<small>${escHtml(c.sub || why)}</small>` : "") + (c.state === "err" ? retryHtml(true) : "");
+  // A result from another PR's run says whose (runFrom), on a line of its own.
+  const sub = (c.sub || why ? `<small>${escHtml(c.sub || why)}</small>` : "") + (c.run ? `<small class="run">${escHtml(c.run)}'s run</small>` : "") + (c.state === "err" ? retryHtml(true) : "");
   // A loading cell with no text keeps the height of one line. Its spinner sits on that line: the cell
   // stacks its children, so a spinner on its own would add a line.
   // A cell still reading says so, never a count it may change.
@@ -971,7 +981,7 @@ const summaries = new Proxy({}, {
 
 const Checks = { REPO_RUST, REPO_ESDK, REPO_MPL, REPO_DBESDK, SPEC_REPORT, LIBRARIES, LIBRARY, IMPLEMENTATIONS, implementationsOf,
   implementationOf, ownsFile, readLibrary, writeLibrary, libraryBox, readAll, writeAll, allToggleHtml, pickAll, LANGUAGES, readLanguage, writeLanguage, languageBox, gridOf,
-  addedLines, addedCode, codeLines, blindWhy, prFiles: prFileList, prChanges, isLibraryCode, scopeFor, prScope, parentOf, labelOf, matters, versusMain, openCheck, dragWidth, STATE_NAMES, shortName, cellHtml, legendHtml, pctText, shareCell, fmt, plural, countsText,
+  addedLines, addedCode, codeLines, blindWhy, runFrom, prFiles: prFileList, prChanges, isLibraryCode, scopeFor, prScope, parentOf, labelOf, matters, versusMain, openCheck, dragWidth, STATE_NAMES, shortName, cellHtml, legendHtml, pctText, shareCell, fmt, plural, countsText,
   ROWS, ROW, SUMMARIES, EXAMPLE_LIBRARIES, applies, rowsOf, cellOf, prCellOf, everyLine, prRowsOf, gridHtml, gridClicks, detailHeadHtml, commitHtml, runHtml,
   workflowUrl, unreadOf, unreadCell, unreadNoteHtml, readWhy, rateOf, readError, networkError, ghFetch, whyOf, retryHtml, unreadHtml,
   COMMONS_REPO, parsePR, sourceHtml, fromHtml, overridesOf, prsFor, staleOverridesFor, ciOf, ciLine, ciFor, CI_WORKFLOW, ciDone, ciWaitFor, whileCi,

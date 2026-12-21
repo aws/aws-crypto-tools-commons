@@ -312,6 +312,16 @@ async function readOnce(text, progress = () => {}, { components: given = [], com
         state: stateOf(c.state, wait.get && wait.get(c.repo)), why: c.why || "", ref: c.ref || "", specs: c.specs || null, textless: c.textless || {}, sections: c.sections || {},
         base: c.base ? { specs: c.base.specs } : null, reach: c.reach || null });
     }
+    // Each file that a language's own test annotations sit in, so a view can name the test method each one is in.
+    const local = new Map();
+    for (const cb of inputs.codebases) if (cb.lib === lib && cb.state === "done" && cb.ref)
+      for (const sp of Object.values(cb.specs || {})) for (const r of sp.reqs) for (const [kind, src] of r.ann) {
+        const path = L.repoPath(cb.dir, src);
+        if (kind === "T" && !/(^|\/)build\/test-server-duvet\//.test(src)) local.set(`${cb.repo}|${cb.ref}|${path}`, { repo: cb.repo, sha: cb.ref, path });
+      }
+    const texts = await Promise.all([...local.values()].map(w => ghRaw(w.repo, w.path, w.sha)
+      .then(text => ({ ...w, text }), e => (errors.push({ what: w.path.split("/").pop(), why: plainError(e), raw: rawOf(e), feeds: "views", lib }), null))));
+    (inputs.localSources ??= []).push(...texts.filter(Boolean));
     if (tests) {
       const w = wait.get && wait.get(tests.run ? tests.run.repo : C.COMMONS_REPO);
       const run = { state: stateOf(tests.state, w), why: tests.reason || tests.error || "", url: tests.run ? tests.run.url : "" };

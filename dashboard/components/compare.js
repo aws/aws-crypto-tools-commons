@@ -358,7 +358,7 @@ function noReasonCell(mutation) {
     const known = new Set(((p.results.reasons || {}).list || []).map(x => x.title));
     for (const m of p.results.mutants || []) if (NOT_CAUGHT.has(m.status)) { all++; if (!known.has(m.reason)) n++; }
   }
-  if (n) return { state: "fail", text: C.fmt(n), title: `${C.fmt(n)} of the ${C.fmt(all)} mutants that no test catches have no reason yet`, n };
+  if (n) return { state: "fail", text: C.fmt(n), title: `${C.fmt(n)} of the ${C.fmt(all)} mutants that no test catches have no reason yet`, n, facts: { noReason: n, notCaught: all } };
   return { state: "pass", text: "0", title: all ? `Each of the ${C.fmt(all)} mutants that no test catches has a reason` : "Every mutant is caught", n };
 }
 
@@ -367,10 +367,11 @@ function noReasonCell(mutation) {
 const SUMMARY_ROWS = [
   { id: "tests", label: "Test servers", page: "test-servers", lines: 2 },
   { id: "other", label: "Other tests", page: "test-servers", depth: 1, lines: 2 },
-  { id: "mutants", label: "Mutation testing", page: "mutation" },
+  // run: the row's numbers come from the commons test server run, so a cell says whose run when it isn't the PR's.
+  { id: "mutants", label: "Mutation testing", page: "mutation", run: true },
   { id: "noReason", label: "No reason yet", page: "mutation", depth: 1, params: { reason: "No reason yet" } },
-  { id: "lines", label: "Line coverage", page: "line-coverage" },
-  { id: "branches", label: "Branch coverage", page: "branch-coverage" },
+  { id: "lines", label: "Line coverage", page: "line-coverage", run: true },
+  { id: "branches", label: "Branch coverage", page: "branch-coverage", run: true },
 ];
 // A cell with nothing to show: no check, no code, not read, or a coverage report with no line of the code.
 const NOTHING = new Set(["none", "na", "empty", "unread"]);
