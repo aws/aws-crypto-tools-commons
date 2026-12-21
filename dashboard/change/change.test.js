@@ -916,7 +916,7 @@ test("while the test server run hasn't finished, no rule is said to have no test
   const done = all({ rustFiles });
   assert.ok(done.ps.some(p => p.kind === "rule-no-test" && p.thing.id === ruleOf(done.links, Q4).id), done.ps.map(p => p.text).join("\n"));
   // Its tab's tests section says so once: its heading, then "None".
-  const sec = T.viewOf(done.links, done.ps, "rule", ruleOf(done.links, Q4).id).sections.find(s => s.name === "Tests that cite it");
+  const sec = T.viewOf(done.links, done.ps, "rule", ruleOf(done.links, Q4).id).sections.find(s => s.id === "tests");
   assert.deepStrictEqual(sec.shown.map(i => [i.text, i.state]), [["None", "bad"]]);
   // A rule whose tests don't run in a language the change edits: rust runs none of failsWhenGeneratorFails here.
   const cases = CASES();
@@ -1167,10 +1167,10 @@ test("a test's library lines list the files the change edits, and leave out the 
   assert.strictEqual(added.children[0].text, "multi_keyring.rs: runs 2 lines of this new file");
 });
 
-test("a line's tab says whether each PR changes that line, not how many lines it edits", () => {
+test("a line's tab says the fact: the PR changes this line, else how many lines it adds and removes", () => {
   const links = build(), ps = P.problemsOf(links);
   const said = n => T.viewOf(links, ps, "code", L.lineId(RUST, RS, n)).sections.find(s => s.id === "change").shown.map(i => i.text);
-  assert.deepStrictEqual([said(11), said(10)], [["rust#211 changes this line"], ["rust#211 changes other lines of this file"]]);
+  assert.deepStrictEqual([said(11), said(10)], [["rust#211: changes this line"], ["rust#211: adds 1 line"]]);
   // The row names the PR and file whose diff Kiro opens.
   const row = T.viewOf(links, ps, "code", `${RUST}|${RS}`).sections.find(s => s.id === "change").shown[0];
   assert.deepStrictEqual(row.open.diff, { pr: links.files.find(f => f.path === RS).pr, file: RS });
@@ -1178,9 +1178,9 @@ test("a line's tab says whether each PR changes that line, not how many lines it
   const f = links.files.find(f => f.path === RS);
   Object.assign(f, { adds: 85, drops: 77 });
   const whole = () => T.viewOf(links, ps, "code", `${RUST}|${RS}`).sections.find(s => s.id === "change").shown[0].text;
-  assert.strictEqual(whole(), "rust#211 adds 85 lines, removes 77");
+  assert.strictEqual(whole(), "rust#211: adds 85 lines, removes 77");
   Object.assign(f, { adds: 0, drops: 2 });
-  assert.strictEqual(whole(), "rust#211 removes 2 lines");
+  assert.strictEqual(whole(), "rust#211: removes 2 lines");
   // GitHub's counts are read with the files: additions and deletions.
   const read = build({ rustFiles: [{ path: RS, status: "modified", patch: "@@ -10,2 +10,3 @@\n line\n+new\n line", additions: 7, deletions: 3 }] }).files.find(f => f.path === RS);
   assert.deepStrictEqual([read.adds, read.drops], [7, 3]);
@@ -1420,9 +1420,36 @@ test("Ask Kiro's prompt gives each file its full path and the test's code, so th
   assert.ok(A.askOf(line.id, links, ps).prompt.includes(A.NO_SEARCH));
   // A file in a repository with no clone open says so, instead of a path that isn't there.
   assert.deepStrictEqual(A.placesOf([{ open: { code: { repo: "aws/x", path: "a/b.rs", line: 3 } } }], {}), ["a/b.rs line 3 in aws/x (not cloned here)"]);
-  // A code thing's id and a child's code link are the same place, named once.
+  // A code thing's id and a child's code link are the same place, named once. Each is read on its own too.
   assert.deepStrictEqual(A.placesOf([{ open: { kind: "code", id: "aws/x|a/b.rs:7" }, children: [{ open: { code: { repo: "aws/x", path: "a/b.rs", line: 7 } } }] }],
     { "aws/x": "/w/x/" }), ["/w/x/a/b.rs:7"]);
+  assert.deepStrictEqual(A.placesOf([{ open: { kind: "code", id: "aws/x|a/b.rs:7" } }], { "aws/x": "/w/x" }), ["/w/x/a/b.rs:7"]);
+  assert.deepStrictEqual(A.placesOf([{ text: "p", children: [{ open: { code: { repo: "aws/x", path: "a/c.rs", line: 2 } } }] }], { "aws/x": "/w/x" }), ["/w/x/a/c.rs:2"]);
+  // The test's own body is in the prompt, cut at 80 lines.
+  const t = L.get(links, "test", line.thing.id);
+  assert.ok(t.body && a.prompt.includes(`Code: ${T.viewOf(links, ps, "test", t.id).sections.find(s => s.id === "source").shown[0].text}:`), a.prompt);
+  assert.ok(a.prompt.includes(t.body.split("\n").find(l => l.trim()).trim()));
+  const body = t.body;
+  t.body = Array.from({ length: 200 }, (_, k) => `  line${k};`).join("\n");
+  const cut = A.askFor(line.thing, links, ps, {}).prompt;
+  t.body = body;
+  assert.ok(cut.includes("line70;") && !cut.includes("line150;"), "the code is cut at 80 lines");
+});
+
+test("Ask Kiro's File fact is the problem's own repository's file, when two PRs change files of one path", () => {
+  const { links, ps } = all();
+  // A failing test's problem names the test's file; its repository is the test's.
+  const p = ps.find(x => x.kind === "fails" && x.file);
+  assert.ok(p, "the fixture has a failing test");
+  const repo = L.get(links, "test", p.thing.id).repo;
+  // Another PR's file of the same path, listed first.
+  links.files.unshift({ ...links.files.find(f => f.path === p.file), repo: "aws/other", pr: "aws/other#1" });
+  const a = A.askFor({ line: { problems: [p], text: p.text, thing: p.thing } }, links, ps, { [repo]: "/w/mine", "aws/other": "/w/other" });
+  assert.ok(a.prompt.includes(`/w/mine/${p.file}`), a.prompt);
+  assert.ok(!a.prompt.includes(`/w/other/${p.file}`), a.prompt);
+  // A problem with a PR is in that PR's repository.
+  const q = { ...p, pr: "aws/other#1", thing: { kind: "code", id: `aws/other|${p.file}:1` } };
+  assert.ok(A.askFor({ line: { problems: [q], text: q.text, thing: q.thing } }, links, ps, { [repo]: "/w/mine", "aws/other": "/w/other" }).prompt.includes(`/w/other/${p.file}`));
 });
 
 test("an old-gaps line's prompt says the gaps are old and asks for no fix", () => {
@@ -1820,7 +1847,7 @@ test("the change view says ready or not, then each group, then the old gaps, the
   assert.doesNotMatch(h, /Squash and merge all/, "the web page doesn't merge");
   for (const w of [/\bmap\b/i, /\bnode\b/i, /\bedge\b/i, /\blink\b/i, /\bstar\b/i]) assert.doesNotMatch(h.replace(/<[^>]+>/g, " "), w);
   const t = V.thingHtml(T.viewOf(links, ps, "rule", ruleOf(links, Q2).id));
-  assert.match(t, /In each language/);
+  assert.match(t, /Languages/);
   assert.match(t, /<blockquote class="spec">/);
   assert.match(t, /data-ask="rule\|/);
 });
@@ -2203,9 +2230,6 @@ test("a test's sides are its own comments, and the sides with none are counted o
   assert.deepStrictEqual(T.scenarioItems({ ...t, method: "encryptsAndDecrypts" }, { files: [{ repo: "r", path: "T.java" }] }).map(i => [i.text, i.state]),
     [["It runs KeyringContract's shared test “encrypts and decrypts” as it is: the change doesn't edit it", "info"]]);
   assert.strictEqual(T.scenarioItems(t, { files: [{ repo: "r", path: "K.java" }] }).at(-1).state, "warn");
-  // That row is no comment of the test, so its section isn't named for comments.
-  const name = T.KIND.test.relations.find(r => r.id === "scenarios").name;
-  assert.deepStrictEqual([name(t, { files: [{ repo: "r", path: "T.java" }] }), name({ repo: "r", sha: "s", path: "T.java", bodyLine: 1, body: "  void t(Mpl mpl) {\n    // keyring provided: succeeds\n    mpl.d();\n  }" }, { files: [] })], ["What it does", "What it does, in its comments"]);
   // A comment after a whole "scenario: outcome" is a row of its own, not run on to it.
   const note = ["  void t(Mpl mpl) {", "    // keyring provided: succeeds", "    // The materials are a default CMM's.", "    mpl.d();", "  }"].join("\n");
   assert.deepStrictEqual(T.scenarioItems({ body: note, bodyLine: 1, repo: "r", sha: "s", path: "T.java" }).map(i => i.text), ["keyring provided: succeeds", "The materials are a default CMM's."]);
@@ -2257,9 +2281,6 @@ test("a side's comment with a blank line under it still names that side; an empt
   const empty = ["  @KeyringTest", '  @ContractException(reason = "x.md#a: with a generator, "', '      + "it MUST fail")', "  public void t(Mpl mpl) {", "  }"].join("\n");
   assert.deepStrictEqual(T.scenarioItems({ body: empty, bodyLine: 1, repo: "r", sha: "s", path: "T.java" }).map(i => [i.text, i.state]),
     [["It doesn't apply here: with a generator, it MUST fail", "info"]]);
-  // That row is the exception's reason, no comment of the test, so its section isn't named for comments.
-  const name = T.KIND.test.relations.find(r => r.id === "scenarios").name;
-  assert.strictEqual(name({ body: empty, bodyLine: 1, repo: "r", sha: "s", path: "T.java" }, { files: [] }), "What it does");
 });
 
 test("statements before a test's first commented side set it up, and aren't shown or counted", () => {
@@ -2692,13 +2713,13 @@ test("a test's rule that duvet test reach didn't check says why", () => {
   assert.ok(checks.every(i => i.state !== "ok"), JSON.stringify(checks));
 });
 
-test("a test file's line names the test it is in, and a line outside every test says so and names the next test", () => {
+test("a test file's line names the test it is in, and a line outside every test opens the file's page and names the next test", () => {
   const { links, ps } = all();
   const t = links.tests.filter(x => x.repo === COMMONS && x.path === TEST_FILE).sort((a, b) => a.line - b.line)[0];
   const at = n => T.viewOf(links, ps, "code", L.lineId(COMMONS, TEST_FILE, n)).sections.find(s => s.id === "test").shown;
   assert.deepStrictEqual(at(t.line).map(i => i.open.id), [t.id]);
   const before = at(t.line - 1);
-  assert.deepStrictEqual([before[0].text, before[1].open.id, before[1].sub.endsWith(`the next test, at line ${t.line}`)], ["No test is on this line", t.id, true]);
+  assert.deepStrictEqual([before[0].open, before[1].open.id, before[1].sub.endsWith(`the next test, at line ${t.line}`)], [{ kind: "testfile", id: `${COMMONS}|${TEST_FILE}` }, t.id, true]);
   // The next test keeps its result words, so its mark says why.
   assert.strictEqual(before[1].sub, [T.testItem(t, links).sub, `the next test, at line ${t.line}`].filter(Boolean).join(" · "));
   // A line past a test's end, before the next test, is in neither: it names the next one, the nearest below.
@@ -2706,7 +2727,7 @@ test("a test file's line names the test it is in, and a line outside every test 
   const gap = ts.findIndex((x, k) => k + 1 < ts.length && x.end && x.end + 1 < ts[k + 1].line);
   assert.ok(gap >= 0, "the fixture has a gap between two tests");
   const after = at(ts[gap].end + 1);
-  assert.deepStrictEqual([after[0].text, after[1].open.id], ["No test is on this line", ts[gap + 1].id]);
+  assert.deepStrictEqual([after[0].open.kind, after[1].open.id], ["testfile", ts[gap + 1].id]);
   // Out of line order in the read, the next test is still the nearest below: above the first test, every test is
   // below, so a list read last to first would name the last one.
   assert.ok(ts.length >= 2, "the fixture has two tests in the file");
@@ -2918,15 +2939,16 @@ test("prListOf: a row per PR with its state, checks, review and conflicts as pil
   assert.deepStrictEqual(m.rows.map(pills), ["Draft | Passing | Needs a review | Merge conflicts", "Open | 1 required failed | Approved | None",
     "Merged | 1 not required failed | Merged | None", "Open | Running | Changes asked | None"]);
   assert.deepStrictEqual([m.rows[1].checks.why, m.rows[1].waits, m.rows[0].checks.why, m.rows[0].files, m.rows[2].failedNames], ["build", { id: `${RUST}#1`, name: "rust#1", conflicts: "rust#1" }, undefined, 1, ["lint"]]);
-  assert.strictEqual(m.summary, "4 PRs · 1 has merge conflicts · 1 merges after a PR with merge conflicts · 1 has a failed required check · 1 is running CI · 1 needs a review · 1 is a draft · 1 is merged");
+  // The summary counts only things to fix: drafts, reviews and running CI are each row's own.
+  assert.strictEqual(m.summary, "4 PRs · 1 has merge conflicts · 1 has a failed required check");
   // A read that failed says why in plain words, as the problem line does; a check a branch below requires names it; a PR on
-  // another PR's branch needs no review yet; a closed PR counts.
+  // another PR's branch needs a review, in grey, with no second word for its base.
   const more = T.prListOf({ prs: [pr(6, { ci: { error: "HTTP 403: {\"message\":\"API rate limit exceeded for user\"}" } }),
     pr(7, { waitsOn: { repo: RUST, n: 6 }, ci: { failed: [{ name: "all-required", required: true, on: "main" }], running: 0, total: 3 } }), pr(8, { state: "closed" })], files: [] }, []);
   assert.deepStrictEqual(more.rows.map(r => [r.checks.text, r.checks.why || "", r.review.text]), [["Couldn't read", C.whyOf("HTTP 403: {\"message\":\"API rate limit exceeded for user\"}"), "Not required"],
-    ["Fails 1 check main requires", "all-required", "After rust#6"], ["Passing", "", "Not required"]]);
+    ["Fails 1 check main requires", "all-required", "Needs a review"], ["Passing", "", "Not required"]]);
+  assert.strictEqual(more.rows[1].review.tone, "na");
   assert.notStrictEqual(more.rows[0].checks.why, "HTTP 403: {\"message\":\"API rate limit exceeded for user\"}");
-  assert.match(more.summary, /1 is closed/);
   assert.deepStrictEqual(m.above, ["rust#5 builds on rust#1, so it isn't in this change"]);
 });
 
@@ -2964,4 +2986,68 @@ test("in a group of files, one with a thing to fix comes first and opens the gro
   const files = ["ci.yml", "deploy.yml"].map(path => ({ id: path, repo: "o/r", path, kind: "other", status: "modified" }));
   const g = T.fileGroupsOf({ tests: [] }, files, f => ({ text: f.path, sub: "", state: f.path === "deploy.yml" ? "bad" : "info", file: f }));
   assert.deepStrictEqual([g[0].text, g[0].expand, g[0].state, g[0].children.map(c => c.text)], ["Other files", true, "bad", ["deploy.yml", "ci.yml"]]);
+});
+
+test("a test file's page is a grid of its tests by language, failures first, and names the rules no test in it cites", () => {
+  const { links, ps } = all();
+  const id = `${COMMONS}|${TEST_FILE}`, mine = links.tests.filter(t => t.repo === COMMONS && t.path === TEST_FILE);
+  const v = T.viewOf(links, ps, "testfile", id);
+  assert.ok(v, "the fixture's test file has a page");
+  const grids = v.sections.find(s => s.id === "grid").shown;
+  const rows = grids.flatMap(g => g.grid.rows);
+  // Every test of the file is one row, which opens its tab and names it for the cursor mark.
+  assert.deepStrictEqual(rows.map(r => r.row).sort(), mine.map(t => t.id).sort());
+  assert.ok(rows.every(r => r.open.kind === "test" && r.open.id === r.row));
+  // One column per language, one pill per cell.
+  assert.ok(grids.every(g => g.grid.rows.every(r => r.cells.length === g.grid.cols.length && r.cells.every(c => c.tone))));
+  // A failing test's row comes before every row that only passes: the last row moves to the top.
+  assert.ok(rows.length > 1, "the fixture's file has two tests");
+  const t = mine.find(x => x.id === rows[rows.length - 1].row), l = Object.keys(t.results).find(x => x !== "commons");
+  t.results[l] = { ...t.results[l], fail: 1, pass: 0 };
+  const again = T.viewOf(links, P.problemsOf(links), "testfile", id).sections.find(s => s.id === "grid").shown;
+  assert.strictEqual(again[0].grid.rows[0].row, t.id);
+  assert.strictEqual(again[0].grid.rows[0].cells[again[0].grid.cols.indexOf(l)].tone, "bad");
+  // The rules of its component that no test here cites.
+  const cited = new Set(mine.flatMap(x => x.rules)), uncited = (v.sections.find(s => s.id === "uncited") || { shown: [] }).shown;
+  assert.ok(uncited.every(i => !cited.has(i.open.id)));
+  assert.strictEqual(T.viewOf(links, ps, "testfile", `${COMMONS}|no/such/File.java`), null);
+});
+
+test("the steering file holds the change's first line, its PRs, each line to fix, its new tests by full path with each language's result, and fits in a chat", () => {
+  const { links, ps } = all();
+  const s = A.steeringOf(links, ps, { [COMMONS]: "/w/commons" }, ["pr_checks", "rule_status"]);
+  assert.match(s, /^---\ninclusion: always\n---\n# The change #101\n/);
+  assert.ok(s.includes(P.verdictOf(ps, links).text));
+  for (const p of links.prs) assert.ok(s.includes(p.url), p.url);
+  // Each line the first line counts, in the words the views use.
+  for (const g of T.changeOf(links, ps).groups) for (const x of g.lines) assert.ok(s.includes(x.text), x.text);
+  // A new test by its file's full path in its clone, its lines and a result per language.
+  const t = links.tests.find(x => x.added && x.repo === COMMONS);
+  assert.ok(s.includes(`## Tests in /w/commons/${t.path}`), s);
+  assert.match(s, new RegExp(`${P.testName(t).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}, lines ${t.bodyLine || t.line}-\\d+: \\w+ (passes|fails|known bug|not supported|off|skipped)`));
+  assert.ok(s.includes("read-only chat tools give more: pr_checks, rule_status"));
+  assert.ok(s.split("\n").length <= A.MAX_STEERING + 1);
+  // A token in a fact is never written.
+  links.prs[0].head = "ghp_" + "a".repeat(30);
+  assert.ok(!A.steeringOf(links, ps).includes("ghp_"));
+});
+
+test("the PRs fold's badge counts the things to fix the first line counts, not the PRs they are on", () => {
+  const { links, ps } = all();
+  const m = T.changeOf(links, ps), n = Number((m.verdict.text.match(/(\d+) things? to fix/) || [])[1] || 0);
+  assert.ok(n > 0, m.verdict.text);
+  assert.strictEqual(m.folds.find(f => f.id === "prs").badge, `${n} to fix`);
+});
+
+test("the change's Libraries are one line per library, its languages grouped by where each is built from", () => {
+  const { links, ps } = all();
+  const fold = T.changeOf(links, ps).folds.find(f => f.id === "libraries");
+  assert.ok(fold, "the fixture has libraries");
+  const items = [...fold.shown, ...(fold.more ? fold.more.items : [])];
+  assert.deepStrictEqual(items.map(i => i.text), [...new Set(items.map(i => i.text))]);
+  // Every language of a library is named once in its line.
+  for (const i of items) {
+    const langs = links.libraries.filter(l => l.lib === i.text).map(l => l.lang).filter(l => i.sub.includes(l));
+    assert.ok(langs.length > 0, i.sub);
+  }
 });

@@ -4,6 +4,21 @@
   --bg:#0f1115; --panel:#171a21; --raised:#1d212b; --line:#2a2f3a; --text:#e6e8ee; --dim:#8b93a7; --faint:#5b6273;
   --green:#2ea043; --red:#da3633; --amber:#d29922; --blue:#388bfd; --purple:#a371f7;
 }
+:root[data-theme="light"] {
+  --bg:#ffffff; --panel:#f6f8fa; --raised:#eef1f4; --line:#d0d7de; --text:#1f2328; --dim:#59636e; --faint:#818b98;
+  --green:#1a7f37; --red:#cf222e; --amber:#9a6700; --blue:#0969da; --purple:#8250df;
+}
+/* The light theme's text colors, where the dark theme's would be too pale on white. */
+:root[data-theme="light"] .status.good, :root[data-theme="light"] .card .ok, :root[data-theme="light"] .m-ok, :root[data-theme="light"] .m-proof.p-proven, :root[data-theme="light"] .conformance-page .cf-ok { color:#1a7f37; }
+:root[data-theme="light"] .status.bad, :root[data-theme="light"] .card .fail-group h3, :root[data-theme="light"] .m-bad, :root[data-theme="light"] .conformance-page .cf-h.fail { color:#cf222e; }
+:root[data-theme="light"] .errors, :root[data-theme="light"] .card .fail-group.warn h3, :root[data-theme="light"] .m-br, :root[data-theme="light"] .v-err, :root[data-theme="light"] .conformance-page .cf-h.warn { color:#9a6700; }
+:root[data-theme="light"] .m-duvet, :root[data-theme="light"] .m-loc, :root[data-theme="light"] .conformance-page .cf-h.doc { color:#0969da; }
+:root[data-theme="light"] .m-proof, :root[data-theme="light"] .m-srv { color:#8250df; }
+:root[data-theme="light"] .v-na { background:#f0f2f4; }
+:root[data-theme="light"] .v-empty { box-shadow:inset 0 0 0 1px #d0d7de; }
+:root[data-theme="light"] .list td, :root[data-theme="light"] .conformance-page .cf-group { border-bottom-color:#d8dee4; }
+:root[data-theme="light"] .bar-n { background:#d8dee4; }
+:root[data-theme="light"] .tabs button.on { color:var(--text); }
 * { box-sizing:border-box; }
 /* A page's rules give some elements a display, like .filters' flex; hidden still hides them. */
 [hidden] { display:none !important; }

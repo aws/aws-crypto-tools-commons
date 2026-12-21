@@ -429,3 +429,20 @@ test("runFrom names the PR a run built a language from, only for that language, 
 test("the rust implementation names its CI's test server run", () => {
   for (const lib of ["ESDK", "MPL"]) assert.strictEqual(C.IMPLEMENTATIONS.find(i => i.lib === lib && i.lang === "rust").testServerRun, "ci.yml", lib);
 });
+
+test("a check page takes the dashboard page's theme, and follows it when it changes", () => {
+  const attr = () => { const a = {}; return { getAttribute: k => a[k] ?? null, setAttribute: (k, v) => { a[k] = v; } }; };
+  const top = { document: { documentElement: attr() } }, doc = { documentElement: attr() };
+  top.document.documentElement.setAttribute("data-theme", "light");
+  const watched = [];
+  global.MutationObserver = class { constructor(f) { this.f = f; watched.push(this); } observe() {} };
+  assert.strictEqual(C.followTheme(doc, top), true);
+  assert.strictEqual(doc.documentElement.getAttribute("data-theme"), "light");
+  top.document.documentElement.setAttribute("data-theme", "dark");
+  watched[0].f();
+  assert.strictEqual(doc.documentElement.getAttribute("data-theme"), "dark");
+  delete global.MutationObserver;
+  // A page that isn't a frame, or a frame of another site, keeps its own.
+  assert.strictEqual(C.followTheme(doc, null), false);
+  assert.strictEqual(C.followTheme(doc, { get document() { throw new Error("cross-origin"); } }), false);
+});

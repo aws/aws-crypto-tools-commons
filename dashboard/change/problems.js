@@ -488,7 +488,7 @@ function problemsOf(links) {
     const thing = t ? { kind: "test", id: t.id } : { kind: "code", id: L.lineId(x.repo, x.path, x.line) };
     const name = t ? testName(t) : `${fileName(x.path)} line ${x.line}`;
     if (x.verdict === "cant-check") add({ kind: "reach-cant", thing, where: key, codebase: x.codebase, langs: x.langs, lib: x.lib, file: x.path, line: x.line,
-      fields: { test: name, where, quote: quoted(x), why: x.why, n: 1 }, facts: [["Rule", quoted(x)], ["Its code", (x.regions || []).map(r => `${r.path} lines ${(r.region || [r.line]).join("–")}`)]] });
+      fields: { test: name, where, quote: quoted(x), why: x.why, n: 1 }, facts: [["Rule", quoted(x)], ["Code", (x.regions || []).map(r => `${r.path} lines ${(r.region || [r.line]).join("–")}`)]] });
     else add({ kind: "reach", thing, where: key, codebase: x.codebase, langs: x.langs, lib: x.lib,
       file: x.path, line: x.line, fields: { test: name, where, quote: quoted(x) } });
   }

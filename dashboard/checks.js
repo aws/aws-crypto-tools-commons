@@ -7,6 +7,19 @@
 const escHtml = typeof window !== "undefined" && window.escHtml ? window.escHtml
   : s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
+// A check page takes the theme of the dashboard page it is a frame of (index.html's data-theme), and follows it when
+// it changes.
+function followTheme(doc = typeof document !== "undefined" ? document : null, top = typeof window !== "undefined" && window.parent !== window ? window.parent : null) {
+  let from = null;
+  try { from = top && top.document && top.document.documentElement; } catch { return false; }
+  if (!doc || !from) return false;
+  const copy = () => { const t = from.getAttribute("data-theme"); if (t) doc.documentElement.setAttribute("data-theme", t); };
+  copy();
+  if (typeof MutationObserver !== "undefined") new MutationObserver(copy).observe(from, { attributes: true, attributeFilter: ["data-theme"] });
+  return true;
+}
+followTheme();
+
 const REPO_RUST = "aws/aws-crypto-tools-rust";
 const REPO_ESDK = "aws/aws-encryption-sdk";
 const REPO_MPL = "aws/aws-cryptographic-material-providers-library";
@@ -1002,7 +1015,7 @@ const Checks = { REPO_RUST, REPO_ESDK, REPO_MPL, REPO_DBESDK, SPEC_REPORT, LIBRA
   ROWS, ROW, SUMMARIES, EXAMPLE_LIBRARIES, applies, rowsOf, cellOf, prCellOf, everyLine, prRowsOf, gridHtml, gridClicks, detailHeadHtml, commitHtml, runHtml,
   workflowUrl, unreadOf, unreadCell, unreadNoteHtml, readWhy, rateOf, readError, networkError, ghFetch, whyOf, retryHtml, unreadHtml,
   COMMONS_REPO, parsePR, sourceHtml, fromHtml, overridesOf, prsFor, staleOverridesFor, ciOf, ciLine, ciFor, CI_WORKFLOW, ciDone, ciWaitFor, whileCi,
-  defaultBranch, pages, artifactOnMain, artifactsOnCommit, artifactFor, summaries };
+  defaultBranch, pages, artifactOnMain, artifactsOnCommit, artifactFor, summaries, followTheme };
 if (typeof module !== "undefined") module.exports = Checks;
 else window.Checks = Checks;
 })();

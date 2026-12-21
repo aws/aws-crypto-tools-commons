@@ -72,6 +72,9 @@ const sourceOf = v => {
   const lines = src.split("\n");
   return lines.length > 80 ? [...lines.slice(0, 80), "…"].join("\n") : src;
 };
+// The repository a problem's file is in: its PR's, else its test's, else the one changed file of that path.
+const repoOf = (p, links) => (p.pr && p.pr.split("#")[0]) || (p.thing && p.thing.kind === "test" && (L.get(links, "test", p.thing.id) || {}).repo)
+  || ((fs => fs.length === 1 ? fs[0].repo : "")(links.files.filter(f => f.path === p.file)));
 const stepsOf = kinds => [...new Set(kinds.map(k => P.KIND[k].steps)), "Write each fix in the folder of the PR it belongs to, on that PR's branch."];
 const skillsOf = kinds => [...new Set(kinds.map(k => P.KIND[k].ask).filter(Boolean))];
 
@@ -86,9 +89,9 @@ function askFor(what, links, problems, folders = {}) {
       ["Each part", ps.length > 1 ? capped(ps.map(p => p.text)) : []],
       ["File", ps.length === 1 && ps[0].file ? `${ps[0].file}${ps[0].line ? ` line ${ps[0].line}${ps[0].end && ps[0].end !== ps[0].line ? `-${ps[0].end}` : ""}` : ""}` : ""],
       ["Languages", [...new Set(ps.flatMap(p => p.langs))].join(", ")], ...(ps.length === 1 ? ps[0].facts : []),
-      ["Files", placesOf([...ps.filter(p => p.file).map(p => ({ open: { code: { repo: (links.files.find(f => f.path === p.file) || {}).repo, path: p.file, line: p.line } } })),
+      ["Files", placesOf([...ps.filter(p => p.file).map(p => ({ open: { code: { repo: repoOf(p, links), path: p.file, line: p.line } } })),
         ...itemsOf(v)], folders)],
-      ["Its code", sourceOf(v)],
+      ["Code", sourceOf(v)],
       ["PRs", prFacts(links, repos.length ? repos : null, folders)]];
     return { title: P.cut(what.line.text, 80), prompt: promptOf(`Fix this problem of the change ${links.source}.`, facts, stepsOf(kinds), skillsOf(kinds)) };
   }
@@ -108,8 +111,8 @@ function askFor(what, links, problems, folders = {}) {
   if (!v) return null;
   const all = v.sections.flatMap(s => [...s.shown, ...(s.more ? s.more.items : [])].filter(i => ["bad", "warn"].includes(i.state)).map(i => `${s.name}: ${i.text}${i.sub ? ` (${i.sub})` : ""}`));
   const kinds = [...new Set(v.problems.map(l => l.kind))];
-  const facts = [["About", v.title], ["Quote", v.quote], ["Its problems", capped(v.problems.map(l => l.text))], ["What needs a look", capped(all)],
-    ["Files", placesOf(itemsOf(v), folders)], ["Its code", sourceOf(v)], ["PRs", prFacts(links, null, folders)]];
+  const facts = [["About", v.title], ["Quote", v.quote], ["Problems", capped(v.problems.map(l => l.text))], ["To look at", capped(all)],
+    ["Files", placesOf(itemsOf(v), folders)], ["Code", sourceOf(v)], ["PRs", prFacts(links, null, folders)]];
   const fix = v.problems.length > 0;
   return { title: P.cut(`${v.name}: ${v.title}`, 80),
     prompt: promptOf(fix ? `Fix what the change ${links.source} gets wrong in this ${v.name.toLowerCase()}.` : `Review this ${v.name.toLowerCase()} in the change ${links.source}.`,
@@ -128,7 +131,44 @@ function whatOf(id, links, problems) {
 }
 const askOf = (id, links, problems, folders = {}) => askFor(whatOf(id, links, problems), links, problems, folders);
 
-const api = { askFor, askOf, whatOf, promptOf, placesOf, skillLine, LAST, NO_SEARCH, TOKEN };
+// The change as a Kiro steering file, which every chat in a clone of the change starts with: its PRs, the first
+// line and each line under it, its new tests with each language's result, the rules they cite and each PR's files,
+// each file by its full path in its clone. folders maps a repository to its clone. tools names the chat tools that
+// give more. At most MAX_STEERING lines: a long list ends with how many more, and which tool gives them.
+const MAX_STEERING = 300;
+function steeringOf(links, problems, folders = {}, tools = []) {
+  const at = (repo, path, line) => folders[repo] ? `${String(folders[repo]).replace(/\/$/, "")}/${path}${line ? `:${line}` : ""}` : `${path}${line ? ` line ${line}` : ""} in ${repo} (not cloned here)`;
+  const m = T.changeOf(links, problems), list = T.prListOf(links, problems), out = [];
+  const part = (head, lines, n = 40, more = "") => { if (!lines.length) return; out.push("", `## ${head}`, ...lines.slice(0, n).map(l => `- ${l}`));
+    if (lines.length > n) out.push(`- and ${lines.length - n} more${more ? `: ${more}` : ""}`); };
+  out.push("---", "inclusion: always", "---", `# The change ${links.source}`, "",
+    "Crypto Tools' dashboard wrote this file from the change's CI. Answer from it; don't search for these facts with find, grep, sed, gh or curl.", "",
+    m.verdict.text);
+  part("PRs", list.rows.map(r => `${r.name} (${r.url}), branch ${(L.get(links, "pr", r.id) || {}).head || "?"}${folders[r.id.split("#")[0]] ? `, folder ${folders[r.id.split("#")[0]]}` : ""}: `
+    + [r.state.text, `checks ${r.checks.text}${r.checks.why ? ` (${r.checks.why})` : ""}`, `review ${r.review.text}`, r.waits ? `merges after ${r.waits.name}` : "", r.conflicts.kind === "here" ? "merge conflicts" : ""].filter(Boolean).join(" · ")));
+  for (const g of m.groups) part(g.name, g.lines.map(x => `${x.text}${x.tip ? ` (${x.tip})` : ""}`));
+  const tests = links.tests.filter(t => t.added);
+  const byFile = new Map();
+  for (const t of tests) (byFile.get(`${t.repo}|${t.path}`) || byFile.set(`${t.repo}|${t.path}`, []).get(`${t.repo}|${t.path}`)).push(t);
+  for (const [k, ts] of byFile) {
+    const [repo, path] = [k.slice(0, k.indexOf("|")), k.slice(k.indexOf("|") + 1)];
+    const v = T.viewOf(links, problems, "testfile", k), grid = v ? v.sections.find(s => s.id === "grid") : null;
+    const rows = grid ? grid.shown.flatMap(g => g.grid.rows.map(r => ({ r, cols: g.grid.cols }))) : [];
+    part(`Tests in ${at(repo, path)}`, ts.map(t => { const x = rows.find(y => y.r.row === t.id);
+      const res = x ? x.cols.map((l, i) => `${l} ${x.r.cells[i].text}${x.r.cells[i].why ? ` (${x.r.cells[i].why})` : ""}`).join(", ") : "";
+      return `${P.testName(t)}, lines ${t.bodyLine || t.line}-${t.end || t.line}${res ? `: ${res}` : ""}`; }), 30, "the tests tool lists them");
+  }
+  part("Rules the tests or code cite", links.rules.filter(r => r.touched).map(r => `“${P.cut(P.quoteOf(r.quote), 160)}” (${r.spec}#${r.section})`), 40, "rule_status gives each one");
+  for (const p of links.prs) {
+    const groups = T.filesOfPr(links, p, problems).groups;
+    part(`Files of ${p.name}`, groups.flatMap(g => g.children.map(c => `${g.text}: ${at(p.repo, c.file ? c.file.path : c.text)}${c.state === "bad" ? " (has a thing to fix)" : ""}`)), 25);
+  }
+  if (tools.length) out.push("", "## More detail", `Crypto Tools' read-only chat tools give more: ${tools.join(", ")}. Use them, not shell commands.`);
+  const text = out.length > MAX_STEERING ? [...out.slice(0, MAX_STEERING - 1), "… (cut to fit: the chat tools give the rest)"] : out;
+  return text.join("\n").replace(TOKEN, "[token removed]") + "\n";
+}
+
+const api = { askFor, askOf, whatOf, promptOf, placesOf, skillLine, steeringOf, MAX_STEERING, LAST, NO_SEARCH, TOKEN };
 if (node) module.exports = api;
 else window.ChangeAsk = api;
 })();
