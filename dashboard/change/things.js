@@ -133,7 +133,7 @@ function pairRuns(t, omit = new Set()) {
 // only is the one language every test of the list runs in, which its first line names, so it isn't said again.
 function summaryOf(t, links, omit = new Set(), only = "") {
   if (t.unitTest) return `unit test, ${resultOf(t, "commons", links).words}`;
-  if (P.byContract(t)) return "off for this component, by a contract exception";
+  if (P.byContract(t)) return "skipped in every language: the component's test config turns this shared test off";
   const langs = Object.keys(t.results).filter(l => !omit.has(l)), led = pairRuns(t, omit);
   if (led) return `passes all ${led} runs, one for each pair of languages`;
   const by = {};
@@ -419,12 +419,14 @@ function testedWords(cb, rs, ran, links) {
   const seen = (links.reach || []).filter(x => x.codebase === cb.key), checked = rs.filter(r => seen.some(x => x.rule === r.id));
   if (!checked.length) return { words: `${ran} have a test that runs`, all: ran === rs.length };
   const known = checked.filter(r => seen.some(x => x.rule === r.id && x.verdict === "reached")).length;
-  const of = checked.length === rs.length ? `${known}` : `${known} of the ${checked.length} that duvet test reach checked`;
-  return { words: `${ran} have a test that runs, ${of} known to run their code`, all: ran === rs.length && known === rs.length };
+  const of = checked.length === rs.length ? "all of them" : `${checked.length}`;
+  const found = known === checked.length ? (known === 1 ? "it has" : "each has") : `${known} ${known === 1 ? "has" : "have"}`;
+  return { words: `${ran} have a test that runs · duvet test reach checked ${of}: ${found} a test that runs its code`, all: ran === rs.length && known === rs.length };
 }
 // How a rule's tests do in one language, with the words and state of its row. A tick only when a test is known
 // to run the rule's code, or runs and reach can't say it misses. A test whose code coverage can't see is grey.
-const runWords = n => `${plural(n, "test")} of it ${n === 1 ? "runs" : "run"}`;
+// It counts the tests that cite the rule. The panel on a line counts the tests that run that line, a different number.
+const runWords = n => `${plural(n, "test")} that ${n === 1 ? "cites" : "cite"} it ${n === 1 ? "runs" : "run"}`;
 const WAYS_OF_TESTS = {
   local: { words: () => "a local test cites it", state: "ok" },
   fail: { words: () => "a test fails", state: "bad" },

@@ -725,21 +725,21 @@ test("a rule's row for each language says what cites it and how its tests do the
   const rows = T.viewOf(links, P.problemsOf(links), "rule", ruleOf(links, Q2).id).sections.find(s => s.id === "langs");
   assert.deepStrictEqual([...rows.shown, ...(rows.more ? rows.more.items : [])].map(i => [i.state, i.text]), [
     ["bad", "Dafny: no annotation cites it (an old gap) · its tests skip for a known bug in go; a test fails in java"],
-    ["warn", "rust: annotation at multi_keyring.rs line 30 · 1 test of it runs; a known bug skips some of its runs"]]);
+    ["warn", "rust: annotation at multi_keyring.rs line 30 · 1 test that cites it runs; a known bug skips some of its runs"]]);
   // The rule as an item elsewhere, like a line's rule, has a ⚠ with the row that gives it beside it.
   const item = T.viewOf(links, P.problemsOf(links), "code", L.lineId(RUST, "mpl/src/keyring/multi_keyring.rs", 31)).sections.find(s => s.id === "rules").shown[0];
-  assert.deepStrictEqual([item.state, item.sub], ["warn", "multi-keyring.md#onencrypt · rust: annotation at multi_keyring.rs line 30 · 1 test of it runs; a known bug skips some of its runs"]);
+  assert.deepStrictEqual([item.state, item.sub], ["warn", "multi-keyring.md#onencrypt · rust: annotation at multi_keyring.rs line 30 · 1 test that cites it runs; a known bug skips some of its runs"]);
   // Duvet test reach decides whether the test runs the rule's code: a tick only when it does.
   const rustRow = verdict => { links.reach = [{ codebase: links.codebases.find(c => c.langs.includes("rust")).key, rule: ruleOf(links, Q2).id, verdict, langs: ["rust"], lib: "MPL", path: "x", line: 1, why: "w" }];
     return T.viewOf(links, P.problemsOf(links), "rule", ruleOf(links, Q2).id).sections.find(s => s.id === "langs").shown.concat([]).find(i => /^rust/.test(i.text)) ||
       T.viewOf(links, P.problemsOf(links), "rule", ruleOf(links, Q2).id).sections.find(s => s.id === "langs").more.items.find(i => /^rust/.test(i.text)); };
   assert.deepStrictEqual([rustRow("reached").state, rustRow("reached").text], ["warn", "rust: annotation at multi_keyring.rs line 30 · 1 test annotation of it reaches its code; a known bug skips some of its runs"]);
-  assert.deepStrictEqual([rustRow("cant-check").state, rustRow("cant-check").text], ["warn", "rust: annotation at multi_keyring.rs line 30 · 1 test of it runs; coverage can't see its code; a known bug skips some of its runs"]);
+  assert.deepStrictEqual([rustRow("cant-check").state, rustRow("cant-check").text], ["warn", "rust: annotation at multi_keyring.rs line 30 · 1 test that cites it runs; coverage can't see its code; a known bug skips some of its runs"]);
   // The component says the same: a rule whose test can't be checked is not known to run its code.
   const comp = T.viewOf(links, P.problemsOf(links), "component", ruleOf(links, Q2).component).sections.find(s => s.id === "langs");
   const rust = [...comp.shown, ...(comp.more ? comp.more.items : [])].find(i => /^rust/.test(i.text));
   // Reach checked one of its 4 rules, so it says nothing of the other 3.
-  assert.match(rust.text, /have a test that runs, 0 of the 1 that duvet test reach checked known to run their code$/);
+  assert.match(rust.text, /have a test that runs · duvet test reach checked 1: 0 have a test that runs its code$/);
   assert.strictEqual(rust.state, "info");
 });
 
@@ -1085,6 +1085,9 @@ test("a contract exception excuses a test from citing a rule; a MAY rule needs n
   assert.ok(!P.citesNoRule({ ...t, isNew: false, results: { go: { pass: 1, runs: 1 } } }));
   assert.ok(!P.citesNoRule(t));
   assert.ok(P.citesNoRule({ ...t, results: { go: { pass: 1, runs: 1 } } }));
+  // Its words say what turned it off, in plain words.
+  assert.strictEqual(T.summaryOf({ ...t, results: { go: { contract: 1, runs: 1 }, rust: { contract: 1, runs: 1 } } }, { runs: {} }),
+    "skipped in every language: the component's test config turns this shared test off");
   const i = inputs();
   i.codebases[0].specs[SPEC].reqs.push(req("onencrypt", "The keyring MAY log.", [["C", "src/keyring/multi_keyring.rs", 11, ""]], "MAY"));
   const links = L.build(i);
@@ -1319,7 +1322,7 @@ test("the change view says ready or not, then each group, then the old gaps, the
   const h = V.changeHtml(T.changeOf(links, ps), { grid: "<table class=grid></table>", source: "#101" });
   assert.match(h, new RegExp(`✗ ${P.verdictOf(ps, links).text}`));
   const at = s => h.indexOf(s);
-  assert.ok(at("In the new code") < at("Found in existing code") && at("Found in existing code") < at("Gaps in its components") && at("Gaps in its components") < at("PRs in this change"));
+  assert.ok(at("In the new code") < at("Found in existing code") && at("Found in existing code") < at("Gaps from before this change") && at("Gaps from before this change") < at("PRs in this change"));
   assert.match(h, /data-thing="test\|/);
   assert.match(h, /data-fold="grid"/);
   assert.doesNotMatch(h, /Squash and merge all/, "the web page doesn't merge");

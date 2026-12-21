@@ -66,7 +66,7 @@ function runWords(r) {
     if (r.fail) return r.fail === n && n > 1 ? `all ${n} runs fail` : `fails${n > 1 ? ` in ${plural(r.fail, "run")}` : ""}`;
     if (bugs.length) return `skips for a known bug${n > 1 ? `, all ${n} runs` : ""}`;
     if (r.unsupported) return "not supported";
-    if (r.contract) return `doesn't apply here: ${cut((r.contracts || [])[0] || "it is off for this component, by a contract exception", 80)}`;
+    if (r.contract) return `doesn't apply here: ${cut((r.contracts || [])[0] || "the component's test config turns this shared test off", 80)}`;
     return `skipped${(r.why || []).length ? `: ${cut(r.why[0], 70)}` : ""}`;
   }
   return `${r.pass} of ${plural(n, "run")} pass${parts.length ? `, ${parts.join(", ")}` : ""}`;

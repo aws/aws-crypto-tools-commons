@@ -53,7 +53,7 @@ function changeHtml(m, { grid = "", merge = false, source = "" } = {}) {
     + (v.sub ? ` <small>${esc(v.sub)}</small>` : "") + `${askButton(`change|${source}`)}</div>`;
   if ((m.top || []).length) h += `<ul class="its ctop">${m.top.map(itemHtml).join("")}</ul>`;
   for (const g of m.groups) h += `<div class="pgroup ${g.counts ? "" : "dim"}"><h3>${esc(g.name)} <small>${g.lines.length}${g.counts ? "" : " · not counted"}</small></h3><ul class="pbs">${g.lines.map(lineHtml).join("")}</ul></div>`;
-  if (m.old.length) h += `<div class="pgroup old"><h3>Gaps in its components' old code <small>not counted</small></h3><ul class="pbs">${m.old.map(lineHtml).join("")}</ul></div>`;
+  if (m.old.length) h += `<div class="pgroup old"><h3>Gaps from before this change <small>not counted</small></h3><ul class="pbs">${m.old.map(lineHtml).join("")}</ul></div>`;
   for (const f of m.folds) h += `<details class="cfold" data-fold="${esc(f.id)}"><summary>${esc(f.label)}${f.badge ? ` <small class="bad">${f.badge} to look at</small>` : ""}</summary>${foldHtml(f)}`
     + (f.actions ? `<div class="prbtns">${merge ? `<button class="btn" data-change-act="merge">Squash and merge all</button> ` : ""}<button class="btn" data-ask="change|${esc(source)}">✦ Ask Kiro to review all</button></div>` : "")
     + `</details>`;
