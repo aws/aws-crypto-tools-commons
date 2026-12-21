@@ -1411,6 +1411,20 @@ test("Ask Kiro's prompt names the problem, its PRs and folders, the steps, and t
   assert.doesNotMatch(A.askFor({ line: { ...line, text: "ghp_" + "a".repeat(30) } }, links, ps).prompt, /ghp_a/);
 });
 
+test("Ask Kiro's prompt gives each file its full path and the test's code, so the chat searches for nothing", () => {
+  const { links, ps } = all();
+  const line = P.groupsOf(ps).flatMap(g => P.linesOf(g.problems, links)).find(l => l.kind === "fails");
+  const a = A.askFor(line.thing, links, ps, { [COMMONS]: "/w/commons" });
+  assert.match(a.prompt, /Files:\n(- .*\n)*- \/w\/commons\/[^\n]*\.java:\d+\n/);
+  assert.ok(a.prompt.includes(A.NO_SEARCH));
+  assert.ok(A.askOf(line.id, links, ps).prompt.includes(A.NO_SEARCH));
+  // A file in a repository with no clone open says so, instead of a path that isn't there.
+  assert.deepStrictEqual(A.placesOf([{ open: { code: { repo: "aws/x", path: "a/b.rs", line: 3 } } }], {}), ["a/b.rs line 3 in aws/x (not cloned here)"]);
+  // A code thing's id and a child's code link are the same place, named once.
+  assert.deepStrictEqual(A.placesOf([{ open: { kind: "code", id: "aws/x|a/b.rs:7" }, children: [{ open: { code: { repo: "aws/x", path: "a/b.rs", line: 7 } } }] }],
+    { "aws/x": "/w/x/" }), ["/w/x/a/b.rs:7"]);
+});
+
 test("an old-gaps line's prompt says the gaps are old and asks for no fix", () => {
   const { links, ps } = all();
   const a = A.askOf(P.oldGapsOf(links)[0].id, links, ps);

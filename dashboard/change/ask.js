@@ -12,6 +12,9 @@ const P = node ? require("./problems.js") : window.ChangeProblems;
 const T = node ? require("./things.js") : window.ChangeThings;
 
 const LAST = "Show me the diff before you commit. Don't push or post anything.";
+// The facts come from the change's CI, and every file they name has its path, so the chat needs no search.
+const NO_SEARCH = "Every file above is named with its full path, or with the folder it is in: open it with your file-reading tool. "
+  + "Don't search with find, grep or sed, and don't run gh or curl. The facts above already come from the change's CI.";
 // GitHub tokens, as GitHub writes them. A fact can hold one by accident, like a clone's remote URL with a token
 // in it, and a chat keeps what it is sent.
 const TOKEN = /\b(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b/g;
@@ -29,7 +32,7 @@ function promptOf(task, facts, steps, skills) {
     if (Array.isArray(value)) { if (value.length) lines.push(`${name}:`, ...value.map(v => `- ${v}`)); }
     else if (value !== undefined && value !== null && value !== "") lines.push(`${name}: ${value}`);
   }
-  lines.push("", ...steps.map((s, i) => steps.length === 1 ? s : `${i + 1}. ${s}`), ...(skills.length ? [skillLine(skills)] : []), LAST);
+  lines.push("", NO_SEARCH, ...steps.map((s, i) => steps.length === 1 ? s : `${i + 1}. ${s}`), ...(skills.length ? [skillLine(skills)] : []), LAST);
   return lines.join("\n").replace(TOKEN, "[token removed]");
 }
 
@@ -37,6 +40,38 @@ function promptOf(task, facts, steps, skills) {
 // a repository to that folder.
 const prFacts = (links, repos, folders) => links.prs.filter(p => !repos || repos.includes(p.repo)).map(p =>
   `${p.repo}#${p.n} (branch ${p.head})${folders[p.repo] ? `, folder ${folders[p.repo]}` : ""}`);
+// Every file that items point at, as "path:line", with the folder of its clone in front when Kiro has one open, so the
+// chat opens each file at once. An item points at code with open.code ({repo, path, line}), or with a code thing's id
+// ("repo|path:line"). Children count too.
+function placesOf(items, folders) {
+  const out = new Map();
+  const add = (repo, path, line) => {
+    if (!repo || !path) return;
+    const where = folders[repo] ? `${String(folders[repo]).replace(/\/$/, "")}/${path}${line ? `:${line}` : ""}`
+      : `${path}${line ? ` line ${line}` : ""} in ${repo} (not cloned here)`;
+    if (!out.has(where)) out.set(where, where);
+  };
+  const walk = i => {
+    if (!i) return;
+    const o = i.open || {};
+    if (o.code) add(o.code.repo, o.code.path, o.code.line);
+    else if (o.kind === "code" && typeof o.id === "string") {
+      const bar = o.id.indexOf("|"), colon = o.id.lastIndexOf(":");
+      if (bar > 0 && colon > bar) add(o.id.slice(0, bar), o.id.slice(bar + 1, colon), o.id.slice(colon + 1));
+    }
+    (i.children || []).forEach(walk);
+  };
+  items.forEach(walk);
+  return capped([...out.values()], 30);
+}
+// A view's items, shown and folded.
+const itemsOf = v => v ? v.sections.flatMap(s => [...s.shown, ...(s.more ? s.more.items : [])]) : [];
+// The source a view shows, like a test's body, so the chat has the code without opening anything. At most 80 lines.
+const sourceOf = v => {
+  const src = itemsOf(v).filter(i => typeof i.code === "string" && i.code.trim()).map(i => `${i.text}:\n${i.code.replace(/\s+$/, "")}`).join("\n\n");
+  const lines = src.split("\n");
+  return lines.length > 80 ? [...lines.slice(0, 80), "…"].join("\n") : src;
+};
 const stepsOf = kinds => [...new Set(kinds.map(k => P.KIND[k].steps)), "Write each fix in the folder of the PR it belongs to, on that PR's branch."];
 const skillsOf = kinds => [...new Set(kinds.map(k => P.KIND[k].ask).filter(Boolean))];
 
@@ -51,6 +86,9 @@ function askFor(what, links, problems, folders = {}) {
       ["Each part", ps.length > 1 ? capped(ps.map(p => p.text)) : []],
       ["File", ps.length === 1 && ps[0].file ? `${ps[0].file}${ps[0].line ? ` line ${ps[0].line}${ps[0].end && ps[0].end !== ps[0].line ? `-${ps[0].end}` : ""}` : ""}` : ""],
       ["Languages", [...new Set(ps.flatMap(p => p.langs))].join(", ")], ...(ps.length === 1 ? ps[0].facts : []),
+      ["Files", placesOf([...ps.filter(p => p.file).map(p => ({ open: { code: { repo: (links.files.find(f => f.path === p.file) || {}).repo, path: p.file, line: p.line } } })),
+        ...itemsOf(v)], folders)],
+      ["Its code", sourceOf(v)],
       ["PRs", prFacts(links, repos.length ? repos : null, folders)]];
     return { title: P.cut(what.line.text, 80), prompt: promptOf(`Fix this problem of the change ${links.source}.`, facts, stepsOf(kinds), skillsOf(kinds)) };
   }
@@ -70,7 +108,8 @@ function askFor(what, links, problems, folders = {}) {
   if (!v) return null;
   const all = v.sections.flatMap(s => [...s.shown, ...(s.more ? s.more.items : [])].filter(i => ["bad", "warn"].includes(i.state)).map(i => `${s.name}: ${i.text}${i.sub ? ` (${i.sub})` : ""}`));
   const kinds = [...new Set(v.problems.map(l => l.kind))];
-  const facts = [["About", v.title], ["Quote", v.quote], ["Its problems", capped(v.problems.map(l => l.text))], ["What needs a look", capped(all)], ["PRs", prFacts(links, null, folders)]];
+  const facts = [["About", v.title], ["Quote", v.quote], ["Its problems", capped(v.problems.map(l => l.text))], ["What needs a look", capped(all)],
+    ["Files", placesOf(itemsOf(v), folders)], ["Its code", sourceOf(v)], ["PRs", prFacts(links, null, folders)]];
   const fix = v.problems.length > 0;
   return { title: P.cut(`${v.name}: ${v.title}`, 80),
     prompt: promptOf(fix ? `Fix what the change ${links.source} gets wrong in this ${v.name.toLowerCase()}.` : `Review this ${v.name.toLowerCase()} in the change ${links.source}.`,
@@ -89,7 +128,7 @@ function whatOf(id, links, problems) {
 }
 const askOf = (id, links, problems, folders = {}) => askFor(whatOf(id, links, problems), links, problems, folders);
 
-const api = { askFor, askOf, whatOf, promptOf, skillLine, LAST, TOKEN };
+const api = { askFor, askOf, whatOf, promptOf, placesOf, skillLine, LAST, NO_SEARCH, TOKEN };
 if (node) module.exports = api;
 else window.ChangeAsk = api;
 })();
