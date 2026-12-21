@@ -54,7 +54,7 @@ function changeHtml(m, { grid = "", merge = false, source = "" } = {}) {
   if ((m.top || []).length) h += `<ul class="its ctop">${m.top.map(itemHtml).join("")}</ul>`;
   for (const g of m.groups) h += `<div class="pgroup ${g.counts ? "" : "dim"}"><h3>${esc(g.name)} <small>${g.lines.length}${g.counts ? "" : " · not counted"}</small></h3><ul class="pbs">${g.lines.map(lineHtml).join("")}</ul></div>`;
   if (m.old.length) h += `<div class="pgroup old"><h3>Gaps from before this change <small>not counted</small></h3><ul class="pbs">${m.old.map(lineHtml).join("")}</ul></div>`;
-  for (const f of m.folds) h += `<details class="cfold" data-fold="${esc(f.id)}"><summary>${esc(f.label)}${f.badge ? ` <small class="bad">${f.badge} to look at</small>` : ""}</summary>${foldHtml(f)}`
+  for (const f of m.folds) h += `<details class="cfold" data-fold="${esc(f.id)}"><summary>${esc(f.label)}${f.badge ? ` <small class="bad">${esc(f.badge)}</small>` : ""}</summary>${foldHtml(f)}`
     + (f.actions ? `<div class="prbtns">${merge ? `<button class="btn" data-change-act="merge">Squash and merge all</button> ` : ""}<button class="btn" data-ask="change|${esc(source)}">✦ Ask Kiro to review all</button></div>` : "")
     + `</details>`;
   if (grid) h += `<details class="cfold" data-fold="grid"><summary>Checks, by language</summary>${grid}</details>`;
@@ -68,7 +68,7 @@ function thingHtml(v, { back = false } = {}) {
   let h = `<div class="thing">${back ? `<a class="back" data-back="">← Back</a>` : ""}${v.name ? `<div class="tkind">${esc(v.name)}</div>` : ""}<h2>${words(v.title)}</h2>`
     + (v.quote ? `<blockquote class="spec">${words(v.quote)}</blockquote>` : "") + askButton(v.ask);
   if (v.problems.length) h += `<div class="pgroup"><h3>Problems <small>${v.problems.length}</small></h3><ul class="pbs">${v.problems.map(lineHtml).join("")}</ul></div>`;
-  for (const s of v.sections) h += `<div class="tsec"><h3>${esc(s.name)}${s.badge ? ` <small class="bad">${s.badge} to look at</small>` : ""}</h3>${foldHtml(s)}</div>`;
+  for (const s of v.sections) h += `<div class="tsec"><h3>${esc(s.name)}${s.badge ? ` <small class="bad">${esc(s.badge)}</small>` : ""}</h3>${foldHtml(s)}</div>`;
   return h + `</div>`;
 }
 

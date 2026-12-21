@@ -884,8 +884,11 @@ function versusMain(cell, main, row, parent = "main", all = false) {
   const n = s => counted(s) ? num(s) : s ? NaN : 0;
   const delta = counted(of) && (!cell.sub || !main.sub || unit(cell.sub) === unit(main.sub)) ? n(cell.sub) - n(main.sub) : 0;
   // When the second lines match, the change is in the count of the first, like 1,331 passed against 1,211.
+  // Both cells' facts hold that count as a number when their summary made one (valued); old data has only words.
   const words = s => s.replace(/^[\d,]+\s*/, "");
-  const counts = counted(cell.text) && counted(main.text) && words(cell.text) === words(main.text) ? num(cell.text) - num(main.text) : 0;
+  const cv = (cell.facts || {}).value, mv = (main.facts || {}).value;
+  const counts = cv && mv ? (!cv.pct && !mv.pct && cv.unit === mv.unit ? cv.n - mv.n : 0)
+    : counted(cell.text) && counted(main.text) && words(cell.text) === words(main.text) ? num(cell.text) - num(main.text) : 0;
   const sign = d => d > 0 ? "+" : "−";
   const sub = delta ? `${sign(delta)}${plural(Math.abs(delta), unit(of))}`
     : counts ? `${fmt(Math.abs(counts))} ${counts > 0 ? "more" : "fewer"} than ${label}`

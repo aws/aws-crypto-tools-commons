@@ -132,7 +132,9 @@ const KINDS = [
     merge: { by: () => "conflicts", words: list => list.length === 1 ? KIND["merge-conflicts"].text(list[0].fields) : `${prsWords(list).names} have merge conflicts` } },
   // A PR the change's PR merges after, outside the change, whose conflicts keep both from landing.
   { id: "merge-base-conflicts", group: "merge", severity: "bad", steps: "Merge the base branch of the PR it merges after into that PR's branch, and fix the merge conflicts.",
-    text: f => `${f.on}, which ${f.pr} merges after, has merge conflicts`, own: f => `merges after ${f.on}, which has merge conflicts` },
+    // via is the PR in between, when the conflicts are further down the stack than the PR it merges after.
+    text: f => f.via ? `${f.on} has merge conflicts; ${f.pr} merges after ${f.via}, which merges after ${f.on}` : `${f.on}, which ${f.pr} merges after, has merge conflicts`,
+    own: f => f.via ? `merges after ${f.via}, which merges after ${f.on}, which has merge conflicts` : `merges after ${f.on}, which has merge conflicts` },
   { id: "merge-waits", group: "state", severity: "info", steps: "Merge the PR it waits on first, or change this PR's base branch.", state: f => `merges after ${f.on}`,
     text: f => `${f.pr} merges after ${f.on}` },
   { id: "merge-noci", group: "merge", severity: "bad", steps: "Find why CI didn't run on the PR's head, and start it.", text: f => `${f.pr}: ${f.why}` },
@@ -216,7 +218,7 @@ const KINDS = [
     text: f => `${f.where} still quote the old text ${f.quote}` },
   { id: "review-api", group: "review", severity: "warn", ask: "api-signature-proposals", steps: "Review what callers write with this API, and propose a better signature if there is one.",
     text: f => f.option ? `${f.pr} adds the option \`${f.option}\` to ${f.apis}`
-      : f.whatKind === "api-new" ? `${f.pr} adds the API ${f.named ? f.apis : `\`${f.apis}\``}` : `${f.pr}: ${lowerFirst(noStop(f.what))}`,
+      : f.whatKind === "api-new" ? `${f.pr} adds the API ${f.apis}` : `${f.pr}: ${lowerFirst(noStop(f.what))}`,
     // Findings written before pr_findings named the option say it only in their words, which the line quotes.
     merge: { by: p => `${p.pr}|${p.fields.option || p.fields.whatKind}`, words: list => list.length === 1 ? KIND["review-api"].text(list[0].fields)
       : list[0].fields.option ? KIND["review-api"].text({ ...list[0].fields, apis: `${plural(list.length, "API")}: ${andList(list.map(p => p.fields.apis))}` })
@@ -266,13 +268,16 @@ function problemsOf(links) {
     if (p.mergeableState === "dirty") add({ ...at, kind: "merge-conflicts", url: p.url, fields: { pr, base: p.base } });
     if (p.waitsOn) add({ ...at, kind: "merge-waits", url: `https://github.com/${p.waitsOn.repo}/pull/${p.waitsOn.n}`,
       fields: { pr, on: L.prName(p.waitsOn) }, facts: [["Waits on", `${p.waitsOn.repo}#${p.waitsOn.n} ${p.waitsOn.title || ""}`.trim()]] });
-    // When the PR it merges after is in the change, that PR's own merge conflicts line says it.
-    // conflicted is the first PR below it in the stack with merge conflicts, however far down.
+    // conflicted is the first PR below it in the stack with merge conflicts, however far down. When the PR it
+    // merges after is in the change, that PR's own line says it, so one conflict is one thing to fix.
     const cf = p.waitsOn && p.waitsOn.conflicted;
-    if (cf && !links.prs.some(x => x.repo === cf.repo && Number(x.n) === Number(cf.n)))
+    const inChange = x => links.prs.some(y => y.repo === x.repo && Number(y.n) === Number(x.n));
+    if (cf && !inChange(p.waitsOn) && !inChange(cf)) {
+      const via = Number(cf.n) === Number(p.waitsOn.n) && cf.repo === p.waitsOn.repo ? "" : L.prName(p.waitsOn);
       // fixes names the PR whose branch a fix changes: the one with the conflicts, not this one.
       add({ ...at, kind: "merge-base-conflicts", url: `https://github.com/${cf.repo}/pull/${cf.n}`, fixes: { id: L.prId(cf), repo: cf.repo, n: cf.n, name: L.prName(cf) },
-        fields: { pr, on: L.prName(cf) } });
+        fields: { pr, on: L.prName(cf), via } });
+    }
     if (p.wait && p.wait.never) add({ ...at, kind: "merge-noci", url: `${p.url}/checks`, fields: { pr, why: p.wait.never } });
     const ci = p.ci || {};
     if (ci.error) add({ ...at, kind: "unmeasured", url: `${p.url}/checks`, where: "checks",
@@ -371,18 +376,21 @@ function problemsOf(links) {
       // that the change's tests cite.
       if (cb.state === "done" && !r.inReport.includes(cb.key) && ((r.sectionCode || {})[cb.key] || [null]).length === 0 && hasComponent(links, cb, r.component))
         add({ thing: rule, codebase: cb.key, langs: cb.langs, lib: cb.lib, where: cb.key, kind: "rule-no-cite", fields: { ...base, where: L.codebaseName(cb) } });
-      if (cb.state !== "done" || r.exceptions[cb.key] || !r.inReport.includes(cb.key) || !hasComponent(links, cb, r.component)) continue;
+      if (cb.state !== "done" || r.exceptions[cb.key] || !r.inReport.includes(cb.key)) continue;
       const where = L.codebaseName(cb), f = { ...base, where };
       const at = { thing: rule, codebase: cb.key, langs: cb.langs, lib: cb.lib, where: cb.key };
-      if (!r.code[cb.key]) add({ ...at, kind: "rule-no-cite", fields: f });
+      const has = hasComponent(links, cb, r.component);
+      if (has && !r.code[cb.key]) add({ ...at, kind: "rule-no-cite", fields: f });
       if (!tests.length || nowhere || !testsDone(cb.lib) || cb.langs.some(ranIn)) continue;
       // A test that a known bug skips in these languages is the known bug's problem.
       const results = tests.flatMap(t => cb.langs.map(l => t.results[l]).filter(Boolean));
       if (results.some(x => x.bug)) continue;
       const unsupported = results.length && results.every(x => x.state === "unsupported");
-      // Tests that a PR of the change marks unsupported in these languages are its decision.
+      // Tests that a PR of the change marks unsupported in these languages are its decision. It is one even where
+      // the component isn't found, like a library whose PR only turns the tests off: that is what turns them off.
       const decision = unsupported && declaredFor(links, tests, cb);
       if (decision) { decided.push({ ...decision, rule: r.id, codebase: cb.key, where }); continue; }
+      if (!has) continue;
       add({ ...at, kind: unsupported ? "rule-unsupported" : "rule-not-run-here", fields: f,
         facts: [["Tests that cite it", tests.map(t => `${testName(t)}: ${resultWords(t, cb.langs)}`)]] });
     }
@@ -500,7 +508,7 @@ function problemsOf(links) {
     add({ kind: "review-api", thing: f.file ? { kind: "code", id: L.lineId(f.repo, f.file, f.line || 1) } : change, where: `${f.kind} ${e.api || ""} ${e.option || ""}`, langs: f.lang ? [f.lang] : [],
       lib: f.lib, pr: f.pr, file: f.file || null, line: f.line || 0,
       url: `https://aws.github.io/aws-crypto-tools-commons/index.html?${new URLSearchParams({ pr: L.prId({ repo: f.repo, n: f.pr.split("#")[1] }), api: `${e.lib}|${e.api}` })}#api-types`,
-      fields: { pr: L.short(f.pr), what: f.what || f.title, whatKind: f.kind, option: f.kind === "api-option-new" ? e.option || "" : "", apis: e.name || e.api || "", named: !!e.name } });
+      fields: { pr: L.short(f.pr), what: f.what || f.title, whatKind: f.kind, option: f.kind === "api-option-new" ? e.option || "" : "", apis: e.name || e.api || "" } });
   }
   for (const f of links.findings.filter(f => f.kind === "conformance-documented")) {
     const e = f.evidence || {};
@@ -615,11 +623,14 @@ const libSpecs = lib => ((node ? require("../checks.js") : window.Checks).LIBRAR
 const mutationUrl = (links, comp) => `https://aws.github.io/aws-crypto-tools-commons/index.html?${new URLSearchParams({ pr: links.source, component: comp.spec || comp.id || "", reason: "No reason yet" })}#mutation`;
 
 // The shape a Smithy conformance id names, in words: "ns#Shape" is `Shape`, "kind:ns#*$member" is the `member`
-// member of every shape, and "kind:ns#Shape$member" is `Shape$member`.
+// member of every shape, and "kind:ns#CreateXInput$member*" is the `member` input of `CreateX`. The `*` after a
+// member names its members too, which the words leave out.
 function shapeOf(id) {
-  const [shape, member] = String(id || "?").split("#").pop().split("$");
+  const [shape, raw] = String(id || "?").split("#").pop().split("$"), member = raw && raw.replace(/\*+$/, "");
   if (!member) return `\`${shape}\``;
-  return shape === "*" ? `the \`${member}\` member of every shape` : `\`${shape}$${member}\``;
+  if (shape === "*") return `the \`${member}\` member of every shape`;
+  const op = shape.match(/^(\w+)Input$/);
+  return op ? `the \`${member}\` input of \`${op[1]}\`` : `the \`${member}\` member of \`${shape}\``;
 }
 // What a note of links.js says wasn't measured, in a line.
 function unmeasuredWords(u, links) {
@@ -753,9 +764,13 @@ function verdictOf(problems, links) {
   const groups = groupsOf(problems);
   // Only a ❌ line is a thing to fix. A ⚠ line, like "8 new tests cite no rule", needs a look: it is listed with
   // the others, and the first line counts it apart.
-  const lines = groups.filter(g => g.counts).flatMap(g => linesOf(g.problems, links));
+  const counted = groups.filter(g => g.counts).map(g => ({ g, lines: linesOf(g.problems, links) }));
+  const lines = counted.flatMap(c => c.lines);
   const fix = lines.filter(l => l.severity === "bad").length, look = lines.length - fix;
-  const looks = look ? `; ${plural(look, "thing")} to look at` : "";
+  // The ⚠ rows the look count is of are in one group most often, which it names, so the reader finds them among
+  // the ⚠ rows of the groups that aren't counted: "4 things to look at, found in existing code".
+  const lookIn = counted.filter(c => c.lines.some(l => l.severity !== "bad"));
+  const looks = look ? `; ${plural(look, "thing")} to look at${lookIn.length === 1 ? `, ${lowerFirst(lookIn[0].g.name)}` : ""}` : "";
   // A read that failed makes every count a floor, so the first line says what couldn't be read, and why.
   const unread = problems.filter(p => p.kind === "unmeasured" && p.fields.read && p.fields.feeds !== "views");
   const running = links.prs.filter(p => p.state === "open" && ((p.wait && !p.wait.done && !p.wait.never) || (p.ci && p.ci.running))).map(p => p.name);

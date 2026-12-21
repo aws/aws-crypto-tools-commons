@@ -101,6 +101,9 @@ test("a PR's result is faded when main has the same, and says what main had when
   assert.deepStrictEqual([n({ state: "pass", text: "1,331 passed" }, { state: "pass", text: "1,211 passed" }), n({ state: "pass", text: "1,200 passed" }, { state: "pass", text: "1,211 passed" }),
     n({ state: "pass", text: "5 known bugs", sub: "" }, { state: "pass", text: "5 known bugs", sub: "2 known bugs" }), n({ ...pass, sub: "2 known bugs" }, pass)], [120, -11, -2, null]);
   assert.strictEqual(n({ state: "warn", text: "3 known bugs", sub: "3 known bugs" }, { state: "warn", text: "3 known bugs", sub: "1 known bug" }), 2);
+  // With both cells' numbers in their facts, the change is of those, whatever the words say.
+  assert.strictEqual(n(C.valued({ state: "pass", text: "1,331 runs pass" }, 1331, "passed"), C.valued({ state: "pass", text: "1,211 passed" }, 1211, "passed")), 120);
+  assert.strictEqual(n(C.valued({ state: "pass", text: "1,331 passed" }, 1331, "passed"), C.valued({ state: "pass", text: "1,211 passed" }, 1211, "skipped")), null);
   // Both lines differ, and the second line says the change in known bugs: n isn't the first line's change.
   const both = C.versusMain({ state: "pass", text: "1,331 passed", sub: "2 known bugs" }, { state: "pass", text: "1,211 passed" }, C.ROW.tests);
   assert.deepStrictEqual([both.sub, both.facts.versus.n], ["+2 known bugs", null]);

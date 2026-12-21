@@ -201,7 +201,10 @@ test("a test that passed in rust with no line in its per-test coverage says why:
   assert.deepStrictEqual(rust(), ["none", "rust: its record of the lines each test runs has none for this test", ""]);
   // Duvet test reach in its "changed" mode wrote the coverage, so it holds only the tests it ran.
   links.codebases.find(c => c.langs.includes("rust")).reach = { state: "done", mode: "changed", findings: [] };
-  assert.deepStrictEqual(rust(), ["none", "rust: this run didn't record its lines: on a PR, it records lines only for tests of rules whose annotation the change edits", ""]);
+  assert.deepStrictEqual(rust(), ["none", "rust: this run didn't record its lines: on a PR, only tests of rules the change edits record their lines", ""]);
+  // The rule's tab says the same of its rust row: grey, not a tick, since whether the test reaches its code is unknown.
+  const rr = T.ruleRow(ruleOf(links, Q1), links.codebases.find(c => c.langs.includes("rust")), links);
+  assert.deepStrictEqual([rr.state, rr.text.replace(/^.* · /, "")], ["none", "1 test that cites it runs; this run didn't record its lines"]);
   // It links its rule's code, which is what the test would run.
   const row = () => T.viewOf(links, ps, "test", t.id).sections.flatMap(s => [...s.shown, ...(s.more ? s.more.items : [])]).find(x => /^rust: this run didn't record/.test(x.text));
   const at = ruleOf(links, Q1).code["MPL|rust"][0];
@@ -226,9 +229,9 @@ test("a test that passed in rust with no line in its per-test coverage says why:
   // A test that cites no rule is never one reach records on a PR. Its Problems say it cites none, so this row says
   // only why that leaves it with no lines, whether it cites nothing or quotes words that are no rule.
   const rules = t.rules; t.rules = [];
-  assert.deepStrictEqual(rust(), ["none", "rust: this run didn't record its lines: on a PR, it records lines only for tests that cite a rule", ""]);
+  assert.deepStrictEqual(rust(), ["none", "rust: this run didn't record its lines: on a PR, only tests of rules the change edits record their lines", ""]);
   t.unknownRules = ["spec/x.md#y"];
-  assert.deepStrictEqual(rust(), ["none", "rust: this run didn't record its lines: on a PR, it records lines only for tests that cite a rule", ""]);
+  assert.deepStrictEqual(rust(), ["none", "rust: this run didn't record its lines: on a PR, only tests of rules the change edits record their lines", ""]);
   delete t.unknownRules;
   t.rules = rules;
   // When each rule the test cites is an implication in rust, reach had no code to run it against.
@@ -455,10 +458,23 @@ test("a PR the change merges after, outside the change, with merge conflicts is 
   j.codebases = [];
   j.prs[1].waitsOn = { repo: RUST, n: 180, conflicted: { repo: RUST, n: 178 } };
   const l = L.build(j), ps = P.problemsOf(l);
-  assert.deepStrictEqual(texts(l, ps).filter(t => /conflicts/.test(t)), ["merge: rust#178, which rust#211 merges after, has merge conflicts"]);
+  // The conflicts are two PRs down, so the line names the PR in between, as the state line does.
+  assert.deepStrictEqual(texts(l, ps).filter(t => /conflicts/.test(t)), ["merge: rust#178 has merge conflicts; rust#211 merges after rust#180, which merges after rust#178"]);
   // A PR's own row says it without its own name, and its fix is on rust#178's branch.
-  assert.strictEqual(P.ownOf(ps.find(p => p.kind === "merge-base-conflicts")), "merges after rust#178, which has merge conflicts");
+  assert.strictEqual(P.ownOf(ps.find(p => p.kind === "merge-base-conflicts")), "merges after rust#180, which merges after rust#178, which has merge conflicts");
+  // When the PR it merges after has the conflicts itself, the line names only that one.
+  j.prs[1].waitsOn = { repo: RUST, n: 178, conflicted: { repo: RUST, n: 178 } };
+  const l1 = L.build(j);
+  assert.deepStrictEqual(texts(l1, P.problemsOf(l1)).filter(t => /conflicts/.test(t)), ["merge: rust#178, which rust#211 merges after, has merge conflicts"]);
+  j.prs[1].waitsOn = { repo: RUST, n: 180, conflicted: { repo: RUST, n: 178 } };
   assert.deepStrictEqual(ps.find(p => p.kind === "merge-base-conflicts").fixes, { id: `${RUST}#178`, repo: RUST, n: 178, name: "rust#178" });
+  // A stack of two PRs of the change over a PR outside it with conflicts: only the lower PR's line says it, so
+  // one conflict is one thing to fix.
+  j.prs.push(pr(RUST, 180, { waitsOn: { repo: RUST, n: 178, conflicted: { repo: RUST, n: 178 } } }));
+  const l3 = L.build(j), ps3 = P.problemsOf(l3);
+  assert.deepStrictEqual(texts(l3, ps3).filter(t => /conflicts/.test(t)), ["merge: rust#178, which rust#180 merges after, has merge conflicts"]);
+  assert.match(P.verdictOf(ps3, l3).text, /^Not ready: 1 thing to fix\b/);
+  j.prs.pop();
   j.prs.push(pr(RUST, 178, { mergeableState: "dirty" }));
   const l2 = L.build(j), ps2 = P.problemsOf(l2);
   assert.deepStrictEqual(texts(l2, ps2).filter(t => /conflicts/.test(t)), ["merge: rust#178 has merge conflicts with main"]);
@@ -635,6 +651,9 @@ test("the new tests of a rule that a language's test server doesn't support say 
   const t = testNamed(d, "failsWhenGeneratorFails");
   assert.deepStrictEqual(T.resultItems(t, d).filter(i => /^go/.test(i.text)).map(i => [i.state, i.text]), [["info", "go and java: MPL#9 marks it unsupported"]]);
   assert.match(T.ruleRow(ruleOf(d, Q2), d.codebases[1], d).text, /the change marks its test unsupported here/);
+  // A library where the component isn't found, as when its PR only turns the tests off, still has the decision.
+  for (const c of d.components) c.codebases = [];
+  assert.ok(texts(d, P.problemsOf(d)).some(t => /^decided: MPL#9 marks the `multi` feature unsupported/.test(t)), texts(d, P.problemsOf(d)).join("\n"));
 });
 
 test("a test that fails or skips for a known bug in a language the change doesn't edit is found in existing code", () => {
@@ -688,7 +707,8 @@ test("CI's findings on the change's lines: lines no test runs as one block, a br
     f("api-option-new", 3, { what: "New option `clock` on the A.", evidence: { lib: "mpl", api: "a", name: "A", option: "clock" } }),
     f("api-option-new", 4, { what: "New option `clock` on the B.", evidence: { lib: "mpl", api: "b", name: "B", option: "clock" } }),
     f("api-new", 5, { what: "New API: Required encryption context CMM.", evidence: { lib: "mpl", api: "rec-cmm", name: "Required encryption context CMM" } }),
-    { kind: "conformance-documented", file: "scripts/config.toml", line: 2, what: "The Rust name differs from the model name.", evidence: { id: "ns#CreateX" } }];
+    { kind: "conformance-documented", file: "scripts/config.toml", line: 2, what: "The Rust name differs from the model name.", evidence: { id: "ns#CreateX" } },
+    { kind: "conformance-documented", file: "scripts/config.toml", line: 3, what: "It takes a client.", evidence: { id: "member:ns#CreateYInput$kmsClient*" } }];
   const { links, ps } = all({ findings });
   // One file's findings are one line of view 1; its tab lists each, in its own words.
   const own = r => r.ps.filter(p => p.kind === "untested").map(p => `new: ${P.shortOf(p)}`);
@@ -699,6 +719,7 @@ test("CI's findings on the change's lines: lines no test runs as one block, a br
     "review: rust#211 adds the option `clock` to 2 APIs: A and B",
     "review: rust#211 adds the API Required encryption context CMM",
     "review: `CreateX` differs from the Smithy model: the Rust name differs from the model name",
+    "review: the `kmsClient` input of `CreateY` differs from the Smithy model: it takes a client",
     "new: The tests that mutation testing ran never reach multi_keyring.rs line 30, so its 2 mutants can't be caught",
     "new: The tests that mutation testing ran never reach multi_keyring.rs lines 31–32, so their 2 mutants can't be caught"]) assert.ok(lines.includes(want), `${want}\n---\n${lines.join("\n")}`);
   // Line 14's mutants are said on its branch's line, not on a line of their own.
@@ -849,6 +870,11 @@ test("the first line counts the lines it shows, and says ready only when nothing
   // With only ⚠ lines left, nothing is to fix.
   const looks = ps.filter(p => P.KIND[p.kind].severity !== "bad");
   assert.deepStrictEqual([P.verdictOf(looks, links).ready, P.verdictOf(looks, links).text.replace(/; .*/, "")], [true, "Nothing to fix"]);
+  // When every ⚠ it counts is in one group, the first line names that group, so the reader knows which ⚠ rows.
+  const groups = P.groupsOf(looks).filter(g => g.counts && g.problems.length);
+  assert.ok(groups.length > 1, "the fixture has ⚠ lines in more than one group");
+  const one = groups[0], n = P.linesOf(one.problems, links).length;
+  assert.strictEqual(P.verdictOf(one.problems, links).text, `Nothing to fix; ${P.plural(n, "thing")} to look at, ${one.name.charAt(0).toLowerCase()}${one.name.slice(1)}`);
   const clean = inputs({ cases: CASES().slice(2) });
   clean.codebases = [];
   let l = L.build(clean);
@@ -863,6 +889,9 @@ test("while the test server run hasn't finished, no rule is said to have no test
   const rustFiles = [{ path: "mpl/src/keyring/multi_keyring.rs", status: "modified", patch: "@@ -50,1 +50,1 @@\n-old\n+new" }];
   const done = all({ rustFiles });
   assert.ok(done.ps.some(p => p.kind === "rule-no-test" && p.thing.id === ruleOf(done.links, Q4).id), done.ps.map(p => p.text).join("\n"));
+  // Its tab's tests section says so once: its heading, then "None".
+  const sec = T.viewOf(done.links, done.ps, "rule", ruleOf(done.links, Q4).id).sections.find(s => s.name === "Tests that cite it");
+  assert.deepStrictEqual(sec.shown.map(i => [i.text, i.state]), [["None", "bad"]]);
   // A rule whose tests don't run in a language the change edits: rust runs none of failsWhenGeneratorFails here.
   const cases = CASES();
   cases[1].r[3] = [0, 0, 0, 0, 0];
@@ -2109,7 +2138,9 @@ test("a test's sides are its own comments, and the sides with none are counted o
   // When the change doesn't edit the contract's file, that isn't the change's to fix.
   const t = { body: "  @KeyringTest\n  public void t(Mpl mpl) {\n    KeyringContract.super.t(mpl);\n  }", contract: "KeyringContract", method: "t",
     contractBody: "  default void t(Mpl mpl) {\n    Keyring k = workingKeyring(mpl);\n\n    k.assertEncryptsAndDecrypts();\n  }", contractAt: { repo: "r", sha: "s", path: "K.java", line: 40 }, repo: "r", sha: "s", path: "T.java", bodyLine: 1 };
-  assert.deepStrictEqual(T.scenarioItems(t, { files: [{ repo: "r", path: "T.java" }] }).map(i => [i.text, i.state]), [["It runs its shared test as it is: the change doesn't edit it", "info"]]);
+  // It names the shared test, in words, so the row says which one runs.
+  assert.deepStrictEqual(T.scenarioItems({ ...t, method: "encryptsAndDecrypts" }, { files: [{ repo: "r", path: "T.java" }] }).map(i => [i.text, i.state]),
+    [["It runs KeyringContract's shared test “encrypts and decrypts” as it is: the change doesn't edit it", "info"]]);
   assert.strictEqual(T.scenarioItems(t, { files: [{ repo: "r", path: "K.java" }] }).at(-1).state, "warn");
   // That row is no comment of the test, so its section isn't named for comments.
   const name = T.KIND.test.relations.find(r => r.id === "scenarios").name;
@@ -2164,7 +2195,7 @@ test("a side's comment with a blank line under it still names that side; an empt
   assert.deepStrictEqual(T.scenarioItems({ body, bodyLine: 1, repo: "r", sha: "s", path: "T.java" }).map(i => i.text), ["materials have a data key: succeeds"]);
   const empty = ["  @KeyringTest", '  @ContractException(reason = "x.md#a: with a generator, "', '      + "it MUST fail")', "  public void t(Mpl mpl) {", "  }"].join("\n");
   assert.deepStrictEqual(T.scenarioItems({ body: empty, bodyLine: 1, repo: "r", sha: "s", path: "T.java" }).map(i => [i.text, i.state]),
-    [["It doesn't apply here: x.md#a: with a generator, it MUST fail", "info"]]);
+    [["It doesn't apply here: with a generator, it MUST fail", "info"]]);
   // That row is the exception's reason, no comment of the test, so its section isn't named for comments.
   const name = T.KIND.test.relations.find(r => r.id === "scenarios").name;
   assert.strictEqual(name({ body: empty, bodyLine: 1, repo: "r", sha: "s", path: "T.java" }, { files: [] }), "What it does");
@@ -2801,4 +2832,11 @@ test("a rule only this test cites, marked ⚠ by how its tests do, says no more 
   // Without that problem, its Result says the rest.
   const { t, i } = problem[0], ps2 = ps.filter(p => !(p.thing.kind === "rule" && p.thing.id === i.open.id));
   assert.strictEqual(T.viewOf(links, ps2, "test", t.id).sections.find(s => s.id === "rules").shown.find(x => x.open.id === i.open.id).sub, "");
+});
+
+test("a fold's badge says what is to fix apart from what is to look at, as the first line does", () => {
+  const items = [{ state: "warn" }, { state: "info", children: [{ state: "bad" }, { state: "ci" }] }, { state: "ok" }];
+  assert.strictEqual(T.badgeOf(items), "1 to fix · 2 to look at");
+  assert.strictEqual(T.badgeOf([{ state: "bad" }]), "1 to fix");
+  assert.strictEqual(T.badgeOf([{ state: "ok" }, { state: "none" }]), "");
 });

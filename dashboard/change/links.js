@@ -350,6 +350,8 @@ const KNOWN_BUG = "KNOWN BUG ";
 // The test server writes "CONTRACT EXCEPTION: <reason>". Runs from before it did wrote "<component> contract
 // exception: <reason>", which is read too, for any component.
 const CONTRACT = /^(?:CONTRACT EXCEPTION|[\w -]*\bcontract exception): /i;
+// Drop the spec section a reason starts with, like "multi-keyring.md#onencrypt: ": the rule it names says it.
+const dropSection = s => String(s).replace(/^[\w./-]+\.md#[\w-]+:\s*/, "");
 function resultOf(counts, why, lang) {
   const [p, f, gated, partner, other] = counts;
   const bugs = {}, contracts = [];
@@ -357,8 +359,7 @@ function resultOf(counts, why, lang) {
   for (const [w, by] of Object.entries(why || {})) {
     if (!by[lang]) continue;
     if (w.startsWith(KNOWN_BUG)) bugs[w.slice(KNOWN_BUG.length)] = by[lang];
-    // A reason that starts with the spec section it is from, like "multi-keyring.md#onencrypt: ", reads from its words.
-    else if (CONTRACT.test(w)) { contract += by[lang]; contracts.push(w.replace(CONTRACT, "").replace(/^[\w./-]+\.md#[\w-]+:\s*/, "")); }
+    else if (CONTRACT.test(w)) { contract += by[lang]; contracts.push(dropSection(w.replace(CONTRACT, ""))); }
   }
   const bugRuns = Object.values(bugs).reduce((a, b) => a + b, 0);
   if (!p && !f && !gated && !other && !partner) return null;
@@ -819,7 +820,7 @@ const codebaseLangs = cb => cb.label === "dafny" ? `Dafny builds ${cb.langs.join
 // What GitHub says a check did, by its conclusion: failed, or was cancelled. Both block a required check.
 const CHECK_FAILED = ["FAILURE", "TIMED_OUT", "STARTUP_FAILURE", "ACTION_REQUIRED", "ERROR"], CHECK_CANCELLED = ["CANCELLED"];
 
-const Links = { build, testsInSource, namesRun, resultOf, ownLanguages, leadOf, worse, stateOfResult, filesOf, fileKind, editedOf, letters, ruleId, fileId, lineId, libraryId,
+const Links = { dropSection, build, testsInSource, namesRun, resultOf, ownLanguages, leadOf, worse, stateOfResult, filesOf, fileKind, editedOf, letters, ruleId, fileId, lineId, libraryId,
   repoPath, localTestsIn, localTestAt, specOf, prId, prName, short, get, LISTS, codebaseOf, codebaseName, codebaseLangs, changedAt, nameOf, generatedTest, overlap, REWORDED, CHECK_FAILED, CHECK_CANCELLED, COUNTS };
 if (node) module.exports = Links;
 else window.ChangeLinks = Links;
