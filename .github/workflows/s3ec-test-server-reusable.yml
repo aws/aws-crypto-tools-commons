@@ -2,12 +2,13 @@
 # repositories. s3ec-test-server.yml runs it for commons.
 #
 # A run builds and launches every configured S3EC Language_Server, runs the
-# Tests over the server pairs, and fails on any failed Test. The Java server
-# lives in amazon-s3-encryption-client-java (test-server/server/) and the
-# Python server in amazon-s3-encryption-client-python
-# (test-server/python-v4-server/); each builds on its own library repository.
-# There are only Java and Python servers so far, and both build within the
-# test job, so there is no prebuild job.
+# Tests over the server pairs, and fails on any failed Test. The Java and Go
+# servers live in their library repositories (amazon-s3-encryption-client-java
+# and amazon-s3-encryption-client-go, test-server/server/), and the Python
+# server in amazon-s3-encryption-client-python (test-server/python-v4-server/);
+# each builds on its own library. There are only Java, Python, and Go servers
+# so far, and all of them build within the test job, so there is no prebuild
+# job.
 #
 # AWS CREDENTIALS: the Tests encrypt with KMS and store objects in S3, so the
 # test job assumes an AWS role through GitHub OIDC and the calling workflow
@@ -177,7 +178,7 @@ jobs:
         if: env.LANGUAGE_REPOSITORY != ''
         run: |
           printf '%s\n' '.*-build-stamp' 'target/' 'bin/' 'build/' '.gradle/' \
-            '*.egg-info/' '__pycache__/' >> language-repo/.git/info/exclude
+            '*.egg-info/' '__pycache__/' 's3ec-test-server' >> language-repo/.git/info/exclude
 
       - name: Build the calling repository's languages from its checkout
         # The orchestrator uses the checkout in place of a clone of that
@@ -197,6 +198,12 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Set up Go (the go server)
+        uses: actions/setup-go@v5
+        with:
+          go-version: "stable"
+          cache: false
 
       - name: Clone GitHub SSH URLs over HTTPS
         # A Test-Server-Override or a later server-config.json entry may use an

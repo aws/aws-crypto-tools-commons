@@ -1,7 +1,8 @@
 {
   "_comment": [
     "S3EC TestServer commons server-config.json: product + one Configuration_Entry",
-    "per Language_Server. The Java server lives in amazon-s3-encryption-client-java",
+    "per Language_Server. The Java and Go servers live in their library",
+    "repositories (amazon-s3-encryption-client-java and amazon-s3-encryption-client-go)",
     "under test-server/server/; the other S3EC Language_Servers live in",
     "amazon-s3-encryption-client-python under test-server/<lang>-v<major>-server/.",
     "Each entry's libraryRepository names the repository of the S3EC library",
@@ -46,6 +47,24 @@
         "url": "https://github.com/aws/amazon-s3-encryption-client-python",
         "ref": "main",
         "path": "test-server/python-v4-server"
+      }
+    },
+    {
+      "language": "go",
+      "majorVersion": 4,
+      "port": 8089,
+      "configPath": "test-server",
+      "libraryRepository": {
+        "name": "amazon-s3-encryption-client-go",
+        "url": "https://github.com/aws/amazon-s3-encryption-client-go",
+        "branch": "main",
+        "path": "v4"
+      },
+      "serverLocation": {
+        "repository": "amazon-s3-encryption-client-go",
+        "url": "https://github.com/aws/amazon-s3-encryption-client-go",
+        "ref": "main",
+        "path": "test-server/server"
       }
     }
   ]

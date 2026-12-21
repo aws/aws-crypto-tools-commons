@@ -77,12 +77,21 @@ PYTHON_OVERLAY := $(if $(wildcard $(S3EC_PYTHON_REPO)),workingTreeOverlay.amazon
 # ../../../amazon-s3-encryption-client-java. Set it empty to clone instead.
 S3EC_JAVA_REPO ?= $(abspath $(MAKEFILE_DIR)/../../../amazon-s3-encryption-client-java)
 JAVA_OVERLAY := $(if $(wildcard $(S3EC_JAVA_REPO)),workingTreeOverlay.amazon-s3-encryption-client-java=$(S3EC_JAVA_REPO))
+# ----------------------------------------------------------------------------
+# Local amazon-s3-encryption-client-go checkout — the source of the Go library
+# and the Go Language_Server (test-server/server/).
+# ----------------------------------------------------------------------------
+# Applied as a workingTreeOverlay only when S3EC_GO_REPO exists, like the
+# overlays above. Default: a sibling checkout,
+# ../../../amazon-s3-encryption-client-go. Set it empty to clone instead.
+S3EC_GO_REPO ?= $(abspath $(MAKEFILE_DIR)/../../../amazon-s3-encryption-client-go)
+GO_OVERLAY := $(if $(wildcard $(S3EC_GO_REPO)),workingTreeOverlay.amazon-s3-encryption-client-go=$(S3EC_GO_REPO))
 # Combined orchestrator program args (the orchestrator's default reference
 # implementation, java, is configured). TESTS scopes the JUnit run when set.
 # ORCHESTRATE_ARGS passes extra key=value tokens through, e.g.
 # `make orchestrate ORCHESTRATE_ARGS="languages=python stopAfter=launch"` or
 # `make orchestrate ORCHESTRATE_ARGS="focus=java"`.
-ORCH_ARGS := $(strip $(PYTHON_OVERLAY) $(JAVA_OVERLAY) $(if $(strip $(TESTS)),tests=$(TESTS)) $(ORCHESTRATE_ARGS))
+ORCH_ARGS := $(strip $(PYTHON_OVERLAY) $(JAVA_OVERLAY) $(GO_OVERLAY) $(if $(strip $(TESTS)),tests=$(TESTS)) $(ORCHESTRATE_ARGS))
 
 # Makefile-owned scratch directory for temp files. Kept separate from the
 # per-module Gradle `build/` dirs to avoid confusion, and ignored via the
