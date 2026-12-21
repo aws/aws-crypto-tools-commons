@@ -161,6 +161,8 @@ test("on one server, the tests show problems first, a chip each, and a known bug
   const kase = n => ({ c: "C", m: n, n, f: ["aws-kms-keyring"], why: { ["KNOWN BUG " + bug]: { rust: 1 } }, err: {}, r: [[0, 0, 0, 0, 1]] });
   r.results.cases.push(kase("s1"), kase("s2"));
   const { els, click } = await open({ main: r }, "?lib=MPL&run=&lang=rust");
+  // The known bug's cell names the bug, which Kiro opens as its tab.
+  assert.match(els.skips.innerHTML, /<td data-reason="KNOWN BUG kms-bug" data-bug="kms-bug" data-rs="rust">/);
   click({ "td[data-lib]": { lib: "MPL", lang: "rust", open: "feature", f: "aws-kms-keyring" } }, "TD");
   const pane = els.pane.innerHTML;
   // The title, the feature's one cell, which a click does nothing on, and the tests.

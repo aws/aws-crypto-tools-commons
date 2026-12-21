@@ -94,6 +94,11 @@ test("a PR's result is faded when main has the same, and says what main had when
   assert.strictEqual(C.versusMain({ ...pass, sub: "3 known bugs" }, { ...pass, sub: "1 known bug" }, C.ROW.tests).sub, "+2 known bugs");
   assert.strictEqual(C.versusMain({ state: "fail", text: "1 failed" }, { state: "pass", text: "9 passed" }, C.ROW.tests).sub,
     `main: ${C.STATE_NAMES.pass}`);
+  // Its facts carry the change since main of what the first line counts, as a number; none for another count.
+  const n = (cell, main) => C.versusMain(cell, main, C.ROW.tests).facts.versus.n;
+  assert.deepStrictEqual([n({ state: "pass", text: "1,331 passed" }, { state: "pass", text: "1,211 passed" }), n({ state: "pass", text: "1,200 passed" }, { state: "pass", text: "1,211 passed" }),
+    n({ state: "pass", text: "5 known bugs", sub: "" }, { state: "pass", text: "5 known bugs", sub: "2 known bugs" }), n({ ...pass, sub: "2 known bugs" }, pass)], [120, -11, -2, null]);
+  assert.strictEqual(n({ state: "warn", text: "3 known bugs", sub: "3 known bugs" }, { state: "warn", text: "3 known bugs", sub: "1 known bug" }), 2);
   // Coverage counts only the PR's changed lines, so main's number is not the same thing.
   assert.strictEqual(C.versusMain(pass, { state: "fail", text: "1%" }, C.ROW.lines), pass);
   // Nothing to compare while either is loading.

@@ -155,9 +155,9 @@ const KINDS = [
   { id: "no-run", group: "new", severity: "bad", ask: "test-server-plugin", steps: "Make the test run in at least one language: fix the known bug or serve its feature in a test server.",
     text: f => `${f.test} runs in no language: ${f.how}`, short: f => `runs in no language: ${f.how}` },
   { id: "no-rule", group: "new", severity: "warn", ask: "duvet-annotation-patterns", steps: "Add a duvet test annotation that cites the rule each test checks, or say why it checks no rule.",
-    // quote: the one text its annotation quotes that no duvet report has as a rule.
-    text: f => f.quote ? `${f.test}: it quotes “${f.quote}”, which is no rule of any duvet report` : `${f.test} cites no rule`,
-    short: f => f.quote ? `it quotes “${f.quote}”, which is no rule of any duvet report` : "cites no rule",
+    // quote: the one text its annotation quotes that is no rule of the spec.
+    text: f => f.quote ? `${f.test}: it quotes “${f.quote}”, which is no rule of the spec` : `${f.test} cites no rule`,
+    short: f => f.quote ? `it quotes “${f.quote}”, which is no rule of the spec` : "cites no rule",
     merge: { by: () => "no-rule", words: list => list.length === 1 ? KIND["no-rule"].text(list[0].fields)
       : `${list.reduce((n, p) => n + p.fields.methods, 0)} new tests cite no rule` } },
   { id: "rule-no-test", group: "new", severity: "bad", ask: "test-server-tests", steps: "Write a test that checks the rule, with its duvet test annotation.",
@@ -172,7 +172,8 @@ const KINDS = [
     text: f => `${f.quote}: no ${f.where} test runs it`, short: f => `No ${f.where} test runs it`, old: f => `no ${f.where} test runs`,
     merge: { by: p => `${p.fields.component}|${p.codebase}`, words: list => list.length === 1 ? KIND["rule-not-run-here"].text(list[0].fields)
       : `${list[0].fields.title}: no ${list[0].fields.where} test runs ${list.length} of its rules` } },
-  { id: "rule-no-cite", group: "by code", severity: "bad", ask: "duvet-annotation-patterns", steps: "Find the code that does what the rule says and give it the rule's duvet annotation, or write the code.",
+  // The rule's own tab says it on the language's row, so its Problems don't repeat it.
+  { id: "rule-no-cite", group: "by code", severity: "bad", ownSection: "rule", ask: "duvet-annotation-patterns", steps: "Find the code that does what the rule says and give it the rule's duvet annotation, or write the code.",
     text: f => `${f.quote}: no ${f.where} annotation cites it`, short: f => `No ${f.where} annotation cites it`, old: f => `no ${f.where} annotation cites`,
     merge: { by: p => `${p.fields.component}|${p.codebase}`, words: list => list.length === 1 ? KIND["rule-no-cite"].text(list[0].fields)
       : `${list[0].fields.title}: no ${list[0].fields.where} annotation cites ${list.length} of its rules` } },
@@ -327,8 +328,8 @@ function problemsOf(links) {
   if (lost.length) add({ kind: "unmeasured", thing: change, where: "unknown-rules", lib: lost[0].lib,
     // One test is named; more are listed in the line's facts.
     // One annotation says what it quotes, so the reader sees why it is no rule.
-    fields: { words: nLost === 1 && (lost[0].unknownQuotes || [])[0] ? `${testName(lost[0])}: it quotes “${cut(quoteOf(lost[0].unknownQuotes[0]), 90)}”, which no duvet report has as a rule, so it checks no rule`
-      : `${lost.length === 1 ? `${testName(lost[0])}: ${plural(nLost, "test annotation")}` : `${plural(nLost, "test annotation")} of ${lost.length} of the change's tests`} ${nLost === 1 ? "quotes" : "quote"} text that no duvet report has as a rule, so ${nLost === 1 ? "it checks" : "they check"} no rule` },
+    fields: { words: nLost === 1 && (lost[0].unknownQuotes || [])[0] ? `${testName(lost[0])}: it quotes “${cut(quoteOf(lost[0].unknownQuotes[0]), 90)}”, which is no rule of the spec, so it checks no rule`
+      : `${lost.length === 1 ? `${testName(lost[0])}: ${plural(nLost, "test annotation")}` : `${plural(nLost, "test annotation")} of ${lost.length} of the change's tests`} ${nLost === 1 ? "quotes" : "quote"} text that is no rule of the spec, so ${nLost === 1 ? "it checks" : "they check"} no rule` },
     facts: [["Tests", lost.map(t => `${testName(t)}: ${t.unknownRules.join(", ")}`)]] });
 
   // A test the change adds that runs in no language, and one that cites no rule.

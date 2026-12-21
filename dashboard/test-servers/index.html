@@ -551,7 +551,7 @@ function skipTable(rows, servers, withKind = false) {
   let h = `<div class="wide"><table class="grid small skiptab"><thead><tr><th></th>${withKind ? "<th></th>" : ""}${servers.map(s => `<th>${esc(s)}</th>`).join("")}</tr></thead><tbody>`;
   for (const [r, by] of rows) {
     h += `<tr><th>${reasonName(r)}</th>${withKind ? `<th class="dim">${KIND_WORDS[reasonKind(r)]}</th>` : ""}`;
-    for (const s of servers) h += Checks.cellHtml(by[s] ? skipCell(r, s, by[s]) : noSkipCell(r, s), by[s] ? `data-reason="${esc(r)}" data-rs="${esc(s)}"${r.startsWith("KNOWN BUG ") ? ` data-bug="${esc(r.slice(10))}"` : ""}` : "");
+    for (const s of servers) h += Checks.cellHtml(by[s] ? skipCell(r, s, by[s]) : noSkipCell(r, s), by[s] ? `data-reason="${esc(r)}" data-rs="${esc(s)}"` : "");
     h += "</tr>";
   }
   return h + "</tbody></table></div>";

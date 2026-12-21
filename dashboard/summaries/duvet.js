@@ -193,7 +193,8 @@ function reachCell(col, pr) {
     none ? `${C.plural(none, "test annotation")}${whole ? " of every test, not only this change's," : ""} cite a rule that no ${col.label || "code"} annotation cites, so there is no code to check` : ""].filter(Boolean).join("\n");
   const sub = [cant && `${C.fmt(cant)} can't check`, noCode].filter(Boolean).join(" · ");
   if (!pr) return ok + bad ? { ...C.shareCell(ok, ok + bad, title), sub } : cant ? { state: "cant", text: `${C.fmt(cant)} can't check`, sub: noCode, title } : C.shareCell(0, 0, title);
-  const ran = `${C.fmt(ok)} run their code`;
+  // Short, to fit the cell: the row is Duvet test reach, so "reached" says they run their code. The title says it in full.
+  const ran = `${C.fmt(ok)} reached`;
   if (bad) return { state: "fail", text: `${C.fmt(bad)} miss their code`, sub, title };
   if (cant) return { state: "cant", text: `${C.fmt(cant)} can't check`, sub: [ok && ran, noCode].filter(Boolean).join(" · "), title };
   if (ok) return { state: "pass", text: ran, sub: noCode, title };

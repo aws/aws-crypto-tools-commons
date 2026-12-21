@@ -403,7 +403,7 @@ async function readOnce(text, progress = () => {}, { components: given = [], com
 // Reads a change and joins it up: links.js's links, or null for main.
 const links = async (text, progress) => { const inputs = await read(text, progress); return inputs && L.build(inputs); };
 
-const api = { read, links, plainError, bugIds, prsOf, commonsOf, namingOf, requiredOf, findingsOf, sourcesOf, stateOf, FAILED, CANCELLED, BLOCKING };
+const api = { read, links, plainError, bugIds, prsOf, commonsOf, namingOf, requiredOf, landsOnRequired, findingsOf, sourcesOf, stateOf, FAILED, CANCELLED, BLOCKING };
 if (node) module.exports = api;
 else window.ChangeRead = api;
 })();
