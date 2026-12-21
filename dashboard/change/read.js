@@ -211,7 +211,8 @@ function stateOf(st, wait) {
 
 // Reads the change that the PR box value text is in: links.js's inputs. progress(words) says what is read.
 // components, when given, are the components (components.json entries) whose mutation results to read with
-// Compare, for the Problems panel's mutants: inputs.mutation is [{comp, data}].
+// Compare, for the Problems panel's mutants: inputs.mutation is [{comp, data}]. componentsOf, when given instead,
+// reads them (Compare.componentsForChange); when it fails, the change says it couldn't read them.
 // The last read of each change that no rate limit cut short, {inputs, at}, for the page's life.
 const kept = new Map();
 // A time like "4:11 PM", in the reader's time zone.
@@ -231,13 +232,15 @@ async function read(text, progress = () => {}, opts = {}) {
   const why = `GitHub's rate limit ran out: showing what was read at ${clock(last.at)}${resetAt ? `; it resets at ${clock(resetAt)}` : ""}`;
   return { ...last.inputs, readErrors: [...errorsOf(last.inputs), { what: "the change again", why, raw: String((err && err.message) || why), feeds: "problems", rate: true, at: last.at, resetAt }] };
 }
-async function readOnce(text, progress = () => {}, { components = [], Compare = null } = {}) {
+async function readOnce(text, progress = () => {}, { components: given = [], componentsOf = null, Compare = null } = {}) {
   progress("Finding the PRs of the change…");
   const { source, prs: raw, errors = [] } = await prsOf(text);
   if (!raw.length) return null;
   // Each read that fails is a "couldn't read" line, never a smaller change.
   // feeds says whether a problem kind reads the data ("problems") or only view 2 does ("views").
   const failed = (what, extra = {}) => e => { errors.push({ what, why: plainError(e), raw: rawOf(e), feeds: "problems", ...extra }); return null; };
+  // The change's components, which the mutants with no reason and the components' gaps need.
+  const components = componentsOf ? (await componentsOf().catch(failed("the change's components"))) || [] : given;
   const stale = (await C.staleOverridesFor(source).catch(failed("which PRs the Override line names are merged"))) || [];
   progress("Reading each PR's files and checks…");
   const wait = (await C.ciWaitFor(source).catch(failed("whether CI is still running"))) || new Map();

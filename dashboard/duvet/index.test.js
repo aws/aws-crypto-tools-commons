@@ -6,6 +6,10 @@ const test = require("node:test");
 const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
+const { settled } = require("../testing.js");
+// The page open() opened last, which settle() waits on.
+let last = {};
+const settle = () => settled(last);
 const Checks = require("../checks.js");
 
 const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
@@ -63,6 +67,7 @@ async function open(query, columns = null, files = {}, change = null) {
   const storage = () => { const m = new Map([["github-dashboard-token", "t"]]); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: k => m.delete(k) }; };
   const doc = { getElementById: id => els[id] || (els[id] = node()), body: node(), querySelector: () => node() };
   els.body = doc.body;
+  last = els;
   const stub = columns ? `Checks.summaries.duvet.load = (lib, source, tell) => tell({ lib, source, loading: false, error: null, prs: [], columns: ${JSON.stringify(columns)} });` : "";
   const code = read("../test-servers/loader.js") + "\n" + read("../checks.js") + "\nconst Checks = window.Checks;\n"
     + read("../summaries/duvet.js") + "\n" + read("../summaries/tests.js") + "\n" + read("../summaries/fuzz.js") + "\n" + read("../code/tree.js") + "\n"
@@ -73,7 +78,7 @@ async function open(query, columns = null, files = {}, change = null) {
   new Function("window", "document", "fetch", "location", "localStorage", "sessionStorage", "history", "requestAnimationFrame", code)(
     { parent: { postMessage() {} }, postMessage() {} }, doc, fetch, { search: query, origin: "http://x" },
     storage(), storage(), { replaceState() {} }, f => setTimeout(f, 0));
-  await new Promise(r => setTimeout(r, 50));
+  await settle();
   return els;
 }
 const PR = "?run=" + encodeURIComponent("aws/aws-crypto-tools-rust#7");
@@ -116,7 +121,7 @@ test("on a PR, an open requirement shows the change's view of its rule first, an
     codebases: [{ ...COLUMNS[0], key: "MPL|rust", lib: "MPL", from: "pr" }] };
   const q = "&quote=" + encodeURIComponent("The keyring MUST fail.");
   const els = await open(AT.replace("?run=", PR) + q, COLUMNS, {}, change);
-  await new Promise(r => setTimeout(r, 50));
+  await settle();
   assert.match(els.detail.innerHTML, /<div class="change-panel"><div class="dim change-panel-head">In the change aws\/aws-crypto-tools-rust#7<\/div><div class="thing">/);
   assert.match(els.detail.innerHTML, /MUST rule in framework\/aws-kms\/aws-kms-keyring\.md#ondecrypt/);
   const main = await open(AT + q, COLUMNS, {}, change);
@@ -178,7 +183,7 @@ test("an open requirement shows its code once, with the lines to reach marked, t
   const { els, first, click } = await openFirst(reachFiles());
   // While the files are read, each snippet is one loading line.
   assert.strictEqual(first.match(/snip-wait one/g).length, 3);
-  await new Promise(r => setTimeout(r, 100));
+  await settle();
   const h = els.lists.innerHTML;
   assert.match(h, /<tr class="rreq opened"/);
   // Both tests cite the same implementation annotation, so its code shows once, before the tests.
@@ -201,7 +206,7 @@ test("an open requirement shows its code once, with the lines to reach marked, t
 
 test("a snippet whose file can't be read is its link and the error, in one line", async () => {
   const { els } = await openFirst({});
-  await new Promise(r => setTimeout(r, 100));
+  await settle();
   assert.match(els.lists.innerHTML, /<div class="msg bad"><a data-code="mpl\/src\/k.rs" data-repo="aws\/aws-crypto-tools-rust" data-sha="r1" data-line="3" data-end="3"><code>k.rs:3<\/code><\/a> couldn't be read: not found on GitHub/);
 });
 
@@ -273,7 +278,6 @@ const TWO = [{ ...COLUMNS[0], specs: { [SPEC]: { title: "AWS KMS Keyring", reqs:
   specs: { [SPEC]: { title: "AWS KMS Keyring", reqs: [{ sec: "ondecrypt", lvl: "MUST", q: "The keyring MUST fail.", ann: [] }] } } }];
 const FILE = { "repos/aws/aws-crypto-tools-rust/contents/mpl/src/k.rs?ref=r": RUST.join("\n") };
 const QUOTE = "&quote=" + encodeURIComponent("The keyring MUST fail.");
-const settle = () => new Promise(r => setTimeout(r, 50));
 
 test("an open requirement shows each annotation's code, with a code pane link and a GitHub link", async () => {
   const els = await open(AT + QUOTE, TWO, FILE);

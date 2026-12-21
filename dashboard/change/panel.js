@@ -16,15 +16,12 @@ const V = node ? require("./view.js") : window.ChangeView;
 
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
-// read is read.js's read, given so a test can stand in for GitHub.
-// The change's components come from Compare.componentsForChange, as on All checks and in Kiro, when the page has Compare.
-const readChange = async (source, step) => {
-  const Compare = window.Compare;
-  if (!Compare) return window.ChangeRead.read(source, step);
-  const config = await fetch("../components/components.json", { cache: "no-store" }).then(r => r.json()).catch(() => null);
-  const components = config ? await Compare.componentsForChange(config, source).catch(() => []) : [];
-  return window.ChangeRead.read(source, step, { components, Compare });
-};
+// read is read.js's read, given so a test can stand in for GitHub. The change's components come from
+// Compare.componentsForChange, as on All checks and in Kiro: the page loads ../components/compare.js.
+const readChange = (source, step) => window.ChangeRead.read(source, step, { Compare: window.Compare, componentsOf: async () => {
+  const config = await fetch("../components/components.json", { cache: "no-store" }).then(r => { if (!r.ok) throw new Error(`components.json: ${r.status}`); return r.json(); });
+  return window.Compare.componentsForChange(config, source);
+} });
 function create(pane, redraw, { read = readChange } = {}) {
   const st = { source: "", links: null, problems: [], step: "", error: "", picked: null, shown: null };
   let reading = 0;

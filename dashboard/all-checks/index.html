@@ -150,7 +150,7 @@ function readChange(key) {
   const mine = () => loadKey === key && change && change.key === key;
   ChangeRead.prsOf(ui.source).then(r => { if (mine()) change.prs = r.prs; }, () => {});
   // The change's components' mutation results, so view 1 counts the mutants no reason explains, as the grid does.
-  changeComponentsFor(ui.source).catch(() => []).then(components => ChangeRead.read(ui.source, step => { if (mine()) { change.step = step; later(); } }, { components, Compare })).then(inputs => {
+  ChangeRead.read(ui.source, step => { if (mine()) { change.step = step; later(); } }, { componentsOf: () => changeComponentsFor(ui.source), Compare }).then(inputs => {
     if (!mine()) return;
     const links = ChangeLinks.build(inputs);
     Object.assign(change, { links, problems: ChangeProblems.problemsOf(links), step: "" });

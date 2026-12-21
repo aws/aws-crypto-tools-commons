@@ -6,6 +6,10 @@ const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
 const C = require("../checks.js");
+const { settled } = require("../testing.js");
+// The page open() opened last, which settle() waits on.
+let last = {};
+const settle = () => settled(last);
 
 const na = { state: "na", text: "—" };
 const read = f => fs.readFileSync(path.join(__dirname, f), "utf8");
@@ -26,6 +30,7 @@ async function open(cells, query = "", replies = {}, extra = "") {
   };
   const els = {};
   const el = id => els[id] || (els[id] = { innerHTML: "", value: "", dataset: {}, on: {}, addEventListener(type, f) { (this.on[type] ??= []).push(f); } });
+  last = els;
   const storage = () => { const m = new Map([["github-dashboard-token", "t"]]); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: k => m.delete(k) }; };
   const win = { parent: null, postMessage: () => {} };
   win.parent = { postMessage: msg => posted.push(msg) };
@@ -42,7 +47,7 @@ async function open(cells, query = "", replies = {}, extra = "") {
     + "\nconst { ChangeLinks, ChangeRead, ChangeProblems, ChangeThings, ChangeView } = window;\n" + extra + "\n" + inline;
   new Function("window", "document", "fetch", "location", "localStorage", "sessionStorage", "history", "requestAnimationFrame", code)(
     win, { getElementById: el }, fetch, { search: query, origin: "http://x" }, storage(), storage(), { replaceState() {} }, f => setTimeout(f, 0));
-  await new Promise(r => setTimeout(r, 50));
+  await settle();
   // A click on an element that has the attributes given for the selector it is asked about.
   const click = (matches) => els.body.on.click.forEach(f => f({ target: { closest: s => {
     const hit = Object.entries(matches).find(([k]) => s.includes(k));
@@ -72,11 +77,11 @@ test("a click on a language's column head shows only that language, and a second
   const { els, click } = await open({ rust: { tests: { state: "pass", text: "9 passed" } }, java: { tests: { state: "pass", text: "8 passed" } } }, "?lib=MPL");
   assert.match(els.body.innerHTML, />java<\/th>/);
   click({ "data-pick-lang": { pickLang: "rust", tagName: "TH" } });
-  await new Promise(r => setTimeout(r, 50));
+  await settle();
   assert.doesNotMatch(els.body.innerHTML, />java<\/th>/);
   assert.match(els.body.innerHTML, /<th data-pick-lang="" class="on" title="Show every language">rust<\/th>/);
   click({ "data-pick-lang": { pickLang: "", tagName: "TH" } });
-  await new Promise(r => setTimeout(r, 50));
+  await settle();
   assert.match(els.body.innerHTML, />java<\/th>/);
 });
 
@@ -89,7 +94,7 @@ test("a PR's side column waits for a click, and its grid shows only the code the
     [`repos/aws/aws-crypto-tools-rust/commits/${sha}/check-runs?per_page=100&page=1`]: { check_runs: [
       { id: 1, name: "Build", status: "completed", conclusion: "failure" }, { id: 2, name: "Lint", status: "completed", conclusion: "success" }] },
   });
-  await new Promise(r => setTimeout(r, 50));
+  await settle();
   // The change view above the grid says what fails; the column beside it stays empty until a thing is clicked.
   assert.strictEqual(els.side.innerHTML, '<p class="dim side-hint">Click a problem, a rule, a test or a file to see everything about it here.</p>');
   // The PR changes only mpl/, so only the MPL's rust code shows.
@@ -109,18 +114,18 @@ test("a PR's page has the toggle, and its second button shows the checks the PR 
     [`${R}/actions/runs?head_sha=${sha}&per_page=100&page=1`]: { workflow_runs: [{ id: 1 }] },
     [`${R}/actions/runs/1/artifacts?per_page=100&page=1`]: { artifacts: [{ name: "local-coverage-esdk", created_at: "2026-12-01T00:00:00Z" }] },
   });
-  await new Promise(r => setTimeout(r, 50));
+  await settle();
   const rows = () => [...els.body.innerHTML.matchAll(/<th[^>]*data-open="([^"]+)" data-lib="ESDK"/g)].map(m => m[1]);
   assert.match(els.body.innerHTML, /^(?:<div class="note"><i class="spin"><\/i>Reading the change…<\/div>)?<div class="all-toggle"><button data-toggle="all" data-want="" class="on">/);
   assert.deepStrictEqual(rows(), ["test-servers", "fuzz"]);
   assert.match(els.body.innerHTML, /hidden-rows/);
   click({ "data-toggle": { want: "1" } });
-  await new Promise(r => setTimeout(r, 50));
+  await settle();
   assert.match(els.body.innerHTML, /data-want="1" class="on">All code/);
   assert.ok(rows().length > 2);
   assert.doesNotMatch(els.body.innerHTML, /hidden-rows/);
   click({ "data-toggle": { want: "" } });
-  await new Promise(r => setTimeout(r, 50));
+  await settle();
   assert.deepStrictEqual(rows(), ["test-servers", "fuzz"]);
 });
 
@@ -136,7 +141,7 @@ test("while a PR's CI workflow waits in its queue, empty cells say CI running", 
     [`${R}/actions/runs/1/artifacts?per_page=100&page=1`]: { artifacts: [] },
     [`${R}/actions/runs/2/artifacts?per_page=100&page=1`]: { artifacts: [] },
   });
-  await new Promise(r => setTimeout(r, 100));
+  await settle();
   assert.doesNotMatch(els.side.innerHTML, /Nothing fails/);
   assert.match(els.body.innerHTML, /<span class="cell v-ci"[^>]*>CI running</);
   assert.doesNotMatch(els.body.innerHTML, /not set up/);
@@ -174,7 +179,7 @@ test("a commons PR about a component shows that component's block and one line f
     [`${C}/commits/${sha}/check-runs?per_page=100&page=1`]: { check_runs: [] },
     [`${R}/commits/${sha}/check-runs?per_page=100&page=1`]: { check_runs: [] },
   }, extra);
-  await new Promise(r => setTimeout(r, 100));
+  await settle();
   const body = els.body.innerHTML;
   // The block is named after the component, and a click on its name picks no library.
   assert.match(body, /<th class="group" colspan="3">K keyring<\/th>/);
@@ -190,7 +195,7 @@ test("a commons PR about a component shows that component's block and one line f
   // reach, and the parent's test servers and fuzz to compare with. All code reads the rest.
   assert.deepStrictEqual([...new Set(win.loads)].sort(), ["duvet MPL #5", "fuzz MPL ", "fuzz MPL #5", "tests MPL ", "tests MPL #5"]);
   click({ "data-toggle": { want: "1" } });
-  await new Promise(r => setTimeout(r, 50));
+  await settle();
   assert.ok(win.loads.includes("mutation MPL #5") && win.loads.includes("mutation MPL "));
 });
 
@@ -210,6 +215,6 @@ test("a change that couldn't be read says why above the grid, with a Try again b
       body: "", state: "open", user: { login: "l" }, changed_files: 1, additions: 1, deletions: 0 },
     [`${R}/pulls/7/files?per_page=100&page=1`]: [{ filename: "mpl/src/k.rs" }],
   }, fail);
-  await new Promise(r => setTimeout(r, 50));
+  await settle();
   assert.match(els.body.innerHTML, /^<div class="note">Couldn&#39;t read the change: GitHub&#39;s rate limit ran out; it resets at 4:11 PM <button class="btn retry" data-retry=""[^>]*>Try again<\/button><\/div>/);
 });

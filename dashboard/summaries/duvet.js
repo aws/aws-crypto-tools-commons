@@ -123,7 +123,7 @@ const REACH = { ok: "reached", "never-reaches": "not-reached", "no-region": "can
 const reachOf = f => REACH[(f || {}).state] || "not-checked";
 const REACH_BAD = new Set(["never-reaches"]);
 // Why the coverage of a language counts no line of a rule's code: its implementation's coverageBlind, else plain words.
-const blindWhy = (lib, lang) => (C.implementationOf(lib, lang) || {}).coverageBlind || `${lang}'s coverage counts no line of the code under those annotations`;
+const blindWhy = C.blindWhy;
 // The reach findings by reachOf: {reached, "not-reached", "cant-check", "not-checked"}, each a count.
 function reachCounts(findings) {
   const n = { reached: 0, "not-reached": 0, "cant-check": 0, "not-checked": 0 };

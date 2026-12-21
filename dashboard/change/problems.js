@@ -24,6 +24,8 @@ const C = node ? require("../checks.js") : window.Checks;
 const quoteOf = q => String(q || "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/(^|\s)[-*] (?=\S)/, "$1")
   .replace(/(^|[\s(])([_*]{1,2})(\S[^_*]*?)\2(?=[\s.,;:)]|$)/g, "$1$3").replace(/\s+/g, " ").trim();
 const cut = (s, n = 90) => String(s).length > n ? String(s).slice(0, n - 1).replace(/\s+\S*$/, "").replace(/[\s…]+$/, "") + "…" : String(s);
+// A known bug in a few plain words: its description, or its id when it has none.
+const bugName = b => b.description ? cut(noStop(b.description), 80) : b.id;
 const quoted = r => `“${cut(quoteOf(r.quote), 80)}”`;
 const fileName = p => String(p).split("/").pop();
 const lines = (a, b) => b && b !== a ? `lines ${a}–${b}` : `line ${a}`;
@@ -51,17 +53,18 @@ const STATE_WORDS = { pass: "passes", mixed: "passes some runs", fail: "fails", 
 // test, not only where the language was the other side of a run it couldn't lead.
 const ranHere = r => !!r && r.ran && !r.onlyFollows;
 // A test's runs in one language, in words: "passes", "passes 6 runs", or the counts when they differ, like
-// "162 of 375 runs pass, 213 skip for custom-clock-not-supported". Every view says a result this way.
+// "162 of 375 runs pass, 213 skip for a known bug". Every view says a result this way.
 function runWords(r) {
   if (!r) return "not run";
   const n = r.runs || 0;
   if (r.pass === n) return n > 1 ? `passes ${n} runs` : "passes";
-  const bugs = Object.entries(r.bugRuns || r.bugs || {}).filter(([, k]) => k).map(([id, k]) => `${k} skip for ${id}`);
+  // The bug's id is long; the test's tab names each bug, with what it is.
+  const bugs = Object.entries(r.bugRuns || r.bugs || {}).filter(([, k]) => k).map(([, k]) => `${k} skip for a known bug`);
   const parts = [r.fail && `${r.fail} fail`, ...bugs, r.unsupported && `${r.unsupported} not supported`,
     r.contract && `${r.contract} skip for a contract exception`, r.partner && `${r.partner} skip because the other side skipped`, r.skip && `${r.skip} skipped${(r.why || []).length ? `: ${cut(r.why[0], 70)}` : ""}`].filter(Boolean);
   if (!r.pass && parts.length === 1) {
     if (r.fail) return r.fail === n && n > 1 ? `all ${n} runs fail` : `fails${n > 1 ? ` in ${plural(r.fail, "run")}` : ""}`;
-    if (bugs.length) return `skips for ${Object.keys(r.bugRuns || r.bugs).find(id => (r.bugRuns || r.bugs)[id])}${n > 1 ? `, all ${n} runs` : ""}`;
+    if (bugs.length) return `skips for a known bug${n > 1 ? `, all ${n} runs` : ""}`;
     if (r.unsupported) return "not supported";
     if (r.contract) return `doesn't apply here: ${cut((r.contracts || [])[0] || "it is off for this component, by a contract exception", 80)}`;
     return `skipped${(r.why || []).length ? `: ${cut(r.why[0], 70)}` : ""}`;
@@ -129,8 +132,9 @@ const KINDS = [
     text: f => `${f.test} fails in ${f.lang}`, short: f => `fails in ${f.lang}` },
   { id: "bug", group: "by language", severity: "warn", ask: "test-server-plugin", steps: "Fix the bug in the language's code, then take it out of the server's bug-config.json.",
     // The bug first, then what it skips, then its languages, which are often many.
-    text: f => f.adds ? `Known bug ${f.bug}: ${f.pr} declares it in ${f.langs}, and it skips none of the change's tests`
-      : `Known bug ${f.bug} skips ${f.what}, in ${f.langs}`,
+    // name is the bug's description, which says what is wrong; its id is in its tab.
+    text: f => f.adds ? `Known bug "${f.name}": ${f.pr} declares it in ${f.langs}, and it skips none of the change's tests`
+      : `Known bug "${f.name}" skips ${f.what}, in ${f.langs}`,
     short: f => f.adds ? `${f.pr} declares it in ${f.langs}, and it skips none of the change's tests` : `skips ${f.what}, in ${f.langs}`,
     merge: { by: p => `${p.thing.id}|${p.fields.adds ? "adds" : p.fields.what}|${p.fields.pr || ""}`,
       words: list => KIND.bug.text({ ...list[0].fields, langs: andList(list.map(p => p.fields.langs)) }), thing: list => list[0].thing } },
@@ -161,9 +165,10 @@ const KINDS = [
     text: f => `${f.pr}: no ${f.where} annotation cites a rule of ${f.titles.length === 1 ? f.titles[0] : plural(f.titles.length, "component")}; the files it edits with none: ${andList(f.files.length > 3 ? [...f.files.slice(0, 3), `${f.files.length - 3} more`] : f.files)}` },
   { id: "component-unread-old", group: "old", severity: "info", steps: "Nothing to fix in this change.", whole: true, text: f => `${f.title}: no ${f.where} annotation cites any of its rules`, old: f => `no ${f.where} annotation cites any of its rules` },
   { id: "untested", group: "new", severity: "bad", ask: "test-server-tests", steps: "Write a test that runs these lines and checks what they do.",
-    text: f => { const also = f.also ? `, and its ${plural(f.also, "mutant")} can't be caught` : "";
-      return f.condition ? `No test makes \`${f.condition}\` ${f.outcome} (${f.file} line ${f.line})${also}` : f.what ? `${noStop(f.what)} (${f.file} line ${f.line})${also}`
-        : f.mutants ? `The tests that mutation testing ran never reach ${f.file} ${f.lines}, so ${/–/.test(f.lines) ? "their" : "its"} ${plural(f.mutants, "mutant")} can't be caught` : `No test runs ${f.file} ${f.lines}`; } },
+    // inPr names the PR when the change has more than one PR in its repository, like rust#179 and rust#180.
+    text: f => { const also = f.also ? `, and its ${plural(f.also, "mutant")} can't be caught` : "", pr = f.inPr ? `, in ${f.inPr}` : "";
+      return f.condition ? `No test makes \`${f.condition}\` ${f.outcome} (${f.file} line ${f.line}${pr})${also}` : f.what ? `${noStop(f.what)} (${f.file} line ${f.line}${pr})${also}`
+        : f.mutants ? `The tests that mutation testing ran never reach ${f.file} ${f.lines}${pr}, so ${f.many ? "their" : "its"} ${plural(f.mutants, "mutant")} can't be caught` : `No test runs ${f.file} ${f.lines}${pr}`; } },
   { id: "mutant", group: "new", severity: "bad", ask: "test-server-mutation-reasons", steps: "Write a test that fails on this mutant, or give the mutant a reason in the component's mutation reasons file.",
     text: f => `No test catches \`${cut(f.change, 70)}\` at ${f.file} line ${f.line}` },
   { id: "no-reason", group: "by language", severity: "bad", ask: "test-server-mutation-reasons",
@@ -274,7 +279,7 @@ function problemsOf(links) {
     const added = b.added.find(a => a.lang === lang);
     if (!skips.length && !added) continue;
     add({ kind: "bug", thing: { kind: "bug", id: b.id }, where: lang, langs: [lang], lib: b.lib, pr: added && !skips.length ? added.pr : null,
-      fields: { bug: b.id, langs: lang, what: skipsWords(skips, "new test"), adds: !skips.length, pr: added ? L.short(added.pr) : "" },
+      fields: { bug: b.id, name: bugName(b), langs: lang, what: skipsWords(skips, "new test"), adds: !skips.length, pr: added ? L.short(added.pr) : "" },
       facts: [["Bug", b.description], ["Runs it skips", capped(skips.map(x => `${testName(x.test)}: ${x.k} of ${x.n}`))]] });
   }
 
@@ -348,7 +353,7 @@ function problemsOf(links) {
     // its rules, which is not the same as having none.
     const textless = c => Object.entries(cb.textless || {}).find(([spec]) => L.specOf(spec) === c.id);
     for (const c of ours.filter(c => !c.readers.includes(cb.key) && textless(c))) add({ kind: "unmeasured", thing: { kind: "component", id: c.id }, where: `textless|${cb.key}|${c.id}`,
-      codebase: cb.key, langs: cb.langs, lib: cb.lib, fields: { words: `${L.codebaseName(cb)}'s duvet report has no text for ${c.id.split("/").pop()}, so its ${plural(textless(c)[1], "annotation")} of ${c.title} can't be matched to rules` } });
+      codebase: cb.key, langs: cb.langs, lib: cb.lib, fields: { words: `${L.codebaseName(cb)}'s duvet report has no text for ${c.id.split("/").pop()}, so the ${plural(textless(c)[1], "annotation")} of ${c.title} it reads, in code and tests, can't be matched to rules` } });
     const unread = ours.filter(c => !c.readers.includes(cb.key) && !textless(c));
     if (!unread.length) continue;
     const annotated = new Set(links.rules.flatMap(r => [...(r.code[cb.key] || []), ...(r.local[cb.key] || []), ...(r.exceptions[cb.key] || [])].map(a => a.path)));
@@ -363,10 +368,12 @@ function problemsOf(links) {
       fields: { where, component: c.id, title: c.title } });
   }
 
-  // What each language PR's CI found on the lines it adds or edits.
+  // What each language PR's CI found on the lines it adds or edits. A line names its PR when another PR of the
+  // change is in the same repository, since the line's file alone doesn't say which.
+  const inPr = f => links.prs.filter(p => p.repo === f.repo).length > 1 ? (L.get(links, "pr", f.pr) || {}).name || "" : "";
   for (const f of mergeAdjacent(links.findings.filter(f => f.kind === "line-not-run")))
     add({ kind: "untested", thing: { kind: "code", id: L.lineId(f.repo, f.file, f.line) }, where: `${f.line}-${f.end_line}`, langs: f.lang ? [f.lang] : [], lib: f.lib,
-      pr: f.pr, file: f.file, line: f.line, end: f.end_line, fields: { file: fileName(f.file), lines: lines(f.line, f.end_line) } });
+      pr: f.pr, file: f.file, line: f.line, end: f.end_line, fields: { file: fileName(f.file), lines: lines(f.line, f.end_line), inPr: inPr(f) } });
   // A line's mutants that no test reaches go on its branch's line, when it has one: one line per line of code.
   const unreached = links.findings.filter(f => f.kind === "mutant-not-covered");
   const mutantsOn = f => unreached.filter(m => m.pr === f.pr && m.file === f.file && m.line === f.line);
@@ -375,12 +382,12 @@ function problemsOf(links) {
     const e = f.evidence || {}, ms = mutantsOn(f);
     add({ kind: "untested", thing: { kind: "code", id: L.lineId(f.repo, f.file, f.line) }, where: `branch ${f.line} ${e.condition || f.what}`, langs: f.lang ? [f.lang] : [], lib: f.lib,
       pr: f.pr, file: f.file, line: f.line, end: f.end_line || f.line, fields: { file: fileName(f.file), line: f.line, condition: e.condition || "", outcome: e.outcome || "", what: f.what,
-        also: ms.reduce((n, m) => n + mutantCount(m), 0) } });
+        also: ms.reduce((n, m) => n + mutantCount(m), 0), inPr: inPr(f) } });
   }
   const branched = new Set(links.findings.filter(f => f.kind === "branch-not-taken").map(f => `${f.pr}|${f.file}|${f.line}`));
   for (const f of unreached.filter(f => !branched.has(`${f.pr}|${f.file}|${f.line}`)))
     add({ kind: "untested", thing: { kind: "code", id: L.lineId(f.repo, f.file, f.line) }, where: `mutants ${f.line}`, langs: f.lang ? [f.lang] : [], lib: f.lib,
-      pr: f.pr, file: f.file, line: f.line, end: f.end_line || f.line, fields: { file: fileName(f.file), lines: lines(f.line, f.end_line), mutants: mutantCount(f) } });
+      pr: f.pr, file: f.file, line: f.line, end: f.end_line || f.line, fields: { file: fileName(f.file), lines: lines(f.line, f.end_line), many: !!f.end_line && f.end_line > f.line, mutants: mutantCount(f), inPr: inPr(f) } });
   for (const f of links.findings.filter(f => f.kind === "mutant-survived")) {
     const y = (f.evidence || {}).mutant || {};
     add({ kind: "mutant", thing: { kind: "code", id: L.lineId(f.repo, f.file, f.line) }, where: `${f.line} ${y.description || f.what}`, langs: f.lang ? [f.lang] : [], lib: f.lib,
@@ -461,7 +468,7 @@ function problemsOf(links) {
       (read.mutation || []).length && n.mutants && !mine.some(f => /^mutant/.test(f.kind)) && "no mutant survives"].filter(Boolean);
     if (parts.length) add({ kind: "checked", thing: { kind: "pr", id: p.id }, pr: p.id, url: `${p.url}/checks`, fields: { pr: p.name, parts } });
     if (n.changed && n.lines === 0 && (read.lines || []).length) add({ kind: "unmeasured", thing: { kind: "pr", id: p.id }, pr: p.id, where: "blind", url: `${p.url}/checks`, lib: n.lib,
-      fields: { words: `${p.name}'s own CI: its coverage counts none of the ${plural(n.changed, "line")} it changes${n.blind ? `, because ${n.blind}` : ""}, so no test is known to run them` } });
+      fields: { words: `${p.name}'s own CI: its coverage counts none of the ${plural(n.changed, "line")} of code it changes${n.blind ? `, because ${n.blind}` : ""}, so no test is known to run them` } });
   }
 
   // What wasn't measured.
@@ -478,17 +485,17 @@ function problemsOf(links) {
 }
 // What a PR's own CI measured of the library lines it changes: {lines, branches, mutants, changed, lib, blind}.
 // pr-findings counts lines, branches and mutants itself. An older pr-findings counts only lines: the changed
-// lines the commons run's coverage counts. changed is how many library lines it changes, and blind why its
-// coverage can't see code, if it says.
+// lines the commons run's coverage counts. changed is how many lines of library code it changes, not counting
+// comments and blank lines, and blind why its coverage can't see code, if it says.
 function measuredOf(links, p) {
-  const files = links.files.filter(f => f.pr === p.id && f.kind === "library" && (f.lines || []).length);
-  const changed = files.reduce((n, f) => n + f.lines.length, 0);
+  const files = links.files.filter(f => f.pr === p.id && f.kind === "library" && (f.code || []).length);
+  const changed = files.reduce((n, f) => n + f.code.length, 0);
   const lib = (files[0] || {}).lib || null;
   const blind = files.map(f => (C.implementationOf(f.lib, f.lang) || {}).coverageBlind).find(Boolean) || "";
   if (p.measured) return { ...p.measured, changed, lib, blind };
   // The commons run's coverage says nothing of a PR that run didn't build: what its own CI counted is unknown.
   if (links.unmeasured.some(u => u.kind === "unbuilt" && u.pr === p.id)) return { lines: null, branches: 0, mutants: 0, changed, lib, blind };
-  const counted = files.reduce((n, f) => { const c = ((links.counted || {})[f.lang] || {})[`${f.repo}|${f.path}`]; return n + (c ? f.lines.filter(l => c.includes(l)).length : 0); }, 0);
+  const counted = files.reduce((n, f) => { const c = ((links.counted || {})[f.lang] || {})[`${f.repo}|${f.path}`]; return n + (c ? f.code.filter(l => c.includes(l)).length : 0); }, 0);
   return { lines: counted, branches: 0, mutants: 0, changed, lib, blind };
 }
 // Whether a language's code has a component: its annotations cite one of the component's rules, the change edits

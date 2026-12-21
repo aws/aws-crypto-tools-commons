@@ -50,9 +50,13 @@ const LIBRARY = Object.fromEntries(LIBRARIES.map(l => [l.name, l]));
 // "not shown yet" (unreadCell).
 // Duvet test reach needs the line of Dafny that each generated line came from. Dafny writes that only for each function.
 const DAFNY_REACH = "Dafny's generated code names the line of Dafny of each function, not of each line, so a test's lines can't be matched to the Dafny lines its annotations cite.";
-// Why rust's test reach can't check some test annotations: its line coverage counts no line inside an #[async_trait]
-// method, so a rule whose code is there has no line a test could be seen to run.
-const RUST_BLIND = "rust's coverage counts no line inside an #[async_trait] method";
+// Why rust's test reach can't check some test annotations: since async-trait 0.1.89, rust's line coverage drops the
+// lines of an #[async_trait] method's body and keeps only those with a branch, like an if or a match guard. A rule
+// whose code has no such line has no line a test could be seen to run.
+const RUST_BLIND = "rust's coverage counts only the lines with a branch inside an #[async_trait] method";
+// Why a language's line coverage can't see the code under some annotations: the implementation's coverageBlind,
+// like RUST_BLIND, or the plain fact. The grid's reach cell, view 1 and a test's tab all say it this way.
+const blindWhy = (lib, lang) => (implementationOf(lib, lang) || {}).coverageBlind || `${lang}'s coverage counts no line of the code under those annotations`;
 const dafnyLangs = (lib, repo, prefix, langs, more = {}) => langs.map(lang => ({ lib, lang, repo, dafny: true,
   coverage: [`local-coverage-${prefix}-${lang}`], mutation: [], reach: [], reachWhy: DAFNY_REACH, duvet: SPEC_REPORT, ...more }));
 const IMPLEMENTATIONS = [
@@ -688,6 +692,19 @@ function addedLines(patch) {
   }
   return out;
 }
+// The lines of code that one file's patch adds or changes: addedLines without the blank lines and the lines
+// that are only a comment (//, /*, a block comment's * or */, or # and a space), which no coverage tool counts.
+function addedCode(patch) {
+  const out = new Set();
+  let n = 0;
+  for (const line of String(patch).split("\n")) {
+    const hunk = line.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
+    if (hunk) n = +hunk[1];
+    else if (line.startsWith("+")) { if (!/^\s*($|\/\/|\/\*|\*(\/|\s|$)|#(\s|$))/.test(line.slice(1))) out.add(n); n++; }
+    else if (line.startsWith(" ")) n++;
+  }
+  return out;
+}
 // The lines one of prsFor's PRs adds or changes: Map(path -> Set of line numbers), or null for a file
 // whose patch GitHub left out.
 const prChanges = p => memo(`changes:${p.repo}#${p.n}`, async () =>
@@ -899,7 +916,7 @@ const summaries = new Proxy({}, {
 
 const Checks = { REPO_RUST, REPO_ESDK, REPO_MPL, REPO_DBESDK, SPEC_REPORT, LIBRARIES, LIBRARY, IMPLEMENTATIONS, implementationsOf,
   implementationOf, ownsFile, readLibrary, writeLibrary, libraryBox, readAll, writeAll, allToggleHtml, pickAll, LANGUAGES, readLanguage, writeLanguage, languageBox, gridOf,
-  addedLines, prFiles: prFileList, prChanges, isLibraryCode, scopeFor, prScope, parentOf, labelOf, matters, versusMain, openCheck, dragWidth, STATE_NAMES, cellHtml, legendHtml, pctText, shareCell, fmt, plural, countsText,
+  addedLines, addedCode, blindWhy, prFiles: prFileList, prChanges, isLibraryCode, scopeFor, prScope, parentOf, labelOf, matters, versusMain, openCheck, dragWidth, STATE_NAMES, cellHtml, legendHtml, pctText, shareCell, fmt, plural, countsText,
   ROWS, ROW, SUMMARIES, EXAMPLE_LIBRARIES, applies, rowsOf, cellOf, prCellOf, everyLine, prRowsOf, gridHtml, gridClicks, detailHeadHtml, commitHtml, runHtml,
   workflowUrl, unreadOf, unreadCell, unreadNoteHtml, readWhy, rateOf, readError, networkError, ghFetch, whyOf, retryHtml, unreadHtml,
   COMMONS_REPO, parsePR, sourceHtml, fromHtml, overridesOf, prsFor, staleOverridesFor, ciOf, ciLine, ciFor, CI_WORKFLOW, ciDone, ciWaitFor, whileCi,

@@ -83,7 +83,7 @@ function inputs(over = {}) {
     ],
     runs: { MPL: over.run || run(over.cases || CASES()) },
     sources: [{ repo: COMMONS, sha: "s101", path: TEST_FILE, text: SOURCE }, { repo: COMMONS, sha: "s101", path: "mpl/test-server/tests/src/test/java/a/KeyringContract.java", text: CONTRACT }],
-    fuzz: {}, coverage: over.coverage || {},
+    fuzz: {}, coverage: over.coverage || {}, readErrors: over.readErrors || [],
   };
 }
 const build = over => L.build(inputs(over));
@@ -131,7 +131,7 @@ test("each rule joins its code in each report and the tests that cite it, and a 
   const f = testNamed(links, "failsWhenGeneratorFails");
   // 3 runs pass in rust and 1 skips for a known bug: neither word alone is true, so the counts are kept.
   assert.deepStrictEqual([f.results.rust.state, f.results.rust.pass, f.results.rust.runs, f.results.rust.bugRuns], ["mixed", 3, 4, { "go-bug": 1 }]);
-  assert.strictEqual(P.runWords(f.results.rust), "3 of 4 runs pass, 1 skip for go-bug");
+  assert.strictEqual(P.runWords(f.results.rust), "3 of 4 runs pass, 1 skip for a known bug");
   assert.strictEqual(P.runWords(testNamed(links, "mustBeDefined").results.rust), "passes");
   assert.deepStrictEqual([f.results.go.state, f.results.go.ran, f.results.java.state, f.results.java.message], ["bug", false, "fail", "expected a failure"]);
   assert.strictEqual(testNamed(links, "encryptsAndDecrypts").cls, "MultiKeyringTest");
@@ -196,7 +196,7 @@ test("a test that passed in rust with no line in its per-test coverage says why:
   assert.deepStrictEqual(rust(), ["none", "rust: its per-test coverage holds no line for this test", ""]);
   // Duvet test reach in its "changed" mode wrote the coverage, so it holds only the tests it ran.
   links.codebases.find(c => c.langs.includes("rust")).reach = { state: "done", mode: "changed", findings: [] };
-  assert.deepStrictEqual(rust(), ["none", "rust: its per-test coverage records only the tests that cite a changed annotation, and this test cites none", ""]);
+  assert.deepStrictEqual(rust(), ["none", "rust: its per-test coverage holds only the tests that duvet test reach ran for this change, and it didn't run this one", ""]);
 });
 
 test("a known bug's words name each test whole, never cut mid-phrase", () => {
@@ -210,7 +210,9 @@ test("a pair test that passes every run counts the runs of every pair, not one l
   const cases = ["go-v1->go-v1", "go-v1->rust-v1", "rust-v1->go-v1", "rust-v1->rust-v1"].map(p => ({ c: "MultiKeyringTest", n: `[multi] a keyring must be defined ${p} {1}`, r: ok, why: {}, err: {} }));
   const links = build({ cases }), t = testNamed(links, "mustBeDefined");
   assert.deepStrictEqual([t.results.go.runs, t.results.rust.runs], [3, 3]);
-  assert.strictEqual(T.summaryOf(t, links), "passes all 4 runs: every pair of go and rust");
+  assert.strictEqual(T.summaryOf(t, links), "passes all 4 runs, one for each pair of languages");
+  // Its tab counts the same 4, not each language's 3.
+  assert.deepStrictEqual(T.resultItems(t, links).map(i => [i.state, i.text])[0], ["ok", "go and rust: passes all 4 runs, one for each pair of languages"]);
 });
 
 test("a pair run whose name left an argument unfilled counts its known-bug skips for the language the bug is declared for", () => {
@@ -225,7 +227,7 @@ test("a pair run whose name left an argument unfilled counts its known-bug skips
   assert.deepStrictEqual([t.results.go.lead, t.results.go.onlyFollows, t.results.rust.onlyFollows], [[0, 1], true, false]);
   // So go didn't run it as its own: a rule's "runs it" counts rust only.
   assert.deepStrictEqual([P.ranHere(t.results.go), P.ranHere(t.results.rust)], [false, true]);
-  assert.strictEqual(P.runWords(t.results.go), "1 of 2 runs pass, 1 skip for go-bug");
+  assert.strictEqual(P.runWords(t.results.go), "1 of 2 runs pass, 1 skip for a known bug");
   assert.deepStrictEqual(build({ cases }).bugs.find(b => b.id === "go-bug").langs.go, [t.id]);
 });
 
@@ -340,13 +342,14 @@ test("what CI checked and found fine is one grey line per PR, never counted", ()
 });
 
 test("a check whose results hold none of the lines a PR changes checked nothing: no tick, and a Not measured line says why", () => {
-  const i = inputs();
+  // A comment line is no code: it isn't counted as a line the coverage can't see.
+  const i = inputs({ rustFiles: [{ path: "mpl/src/keyring/multi_keyring.rs", status: "modified", patch: "@@ -10,2 +10,4 @@\n line\n+new\n+    //# a MUST rule\n line" }] });
   i.prs[1].checked = { lines: ["mpl"], branches: ["mpl"], mutation: ["mpl"] };
   i.prs[1].findings = [];
   i.prs[1].measured = { lines: 0, branches: 0, mutants: 0 };
   let links = L.build(i), lines = texts(links, P.problemsOf(links));
   assert.ok(!lines.some(l => l.startsWith("checked:")), lines.join("\n"));
-  assert.ok(lines.includes("unmeasured: rust#211's own CI: its coverage counts none of the 1 line it changes, because rust's coverage counts no line inside an #[async_trait] method, so no test is known to run them"), lines.join("\n"));
+  assert.ok(lines.includes("unmeasured: rust#211's own CI: its coverage counts none of the 1 line of code it changes, because rust's coverage counts only the lines with a branch inside an #[async_trait] method, so no test is known to run them"), lines.join("\n"));
   // An older pr-findings without counts: the commons run's coverage says which changed lines are counted.
   delete i.prs[1].measured;
   i.coverage = { MPL: { rows: [], counted: [{ lang: "rust", repo: RUST, files: { "mpl/src/keyring/multi_keyring.rs": [1, 2] } }] } };
@@ -490,9 +493,9 @@ test("a test that fails or skips for a known bug in a language the change doesn'
   const { links, ps } = all();
   const lines = texts(links, ps);
   assert.ok(lines.includes("existing: MultiKeyringTest: failsWhenGeneratorFails fails in java"), lines.join("\n"));
-  assert.ok(lines.includes("existing: Known bug go-bug skips the one run of MultiKeyringTest: failsWhenGeneratorFails, in go"), lines.join("\n"));
+  assert.ok(lines.includes("existing: Known bug \"Go does it wrong\" skips the one run of MultiKeyringTest: failsWhenGeneratorFails, in go"), lines.join("\n"));
   // A test that skips for a bug in some runs only, in rust, which the change edits: in the new code, with its counts.
-  assert.ok(lines.includes("new: Known bug go-bug skips 1 of 4 runs of MultiKeyringTest: failsWhenGeneratorFails, in rust"), lines.join("\n"));
+  assert.ok(lines.includes("new: Known bug \"Go does it wrong\" skips 1 of 4 runs of MultiKeyringTest: failsWhenGeneratorFails, in rust"), lines.join("\n"));
   const rustFails = inputs();
   rustFails.runs.MPL.cases[0].r[3] = [0, 1, 0, 0, 0];
   const l2 = L.build(rustFails);
@@ -545,6 +548,12 @@ test("CI's findings on the change's lines: lines no test runs as one block, a br
     "new: The tests that mutation testing ran never reach multi_keyring.rs lines 31–32, so their 2 mutants can't be caught"]) assert.ok(lines.includes(want), `${want}\n---\n${lines.join("\n")}`);
   // Line 14's mutants are said on its branch's line, not on a line of their own.
   assert.ok(!lines.some(l => /never reach multi_keyring.rs line 14/.test(l)), lines.join("\n"));
+  // With a second PR in the same repository, a line says which PR it is in.
+  const two = all({ findings: [f("line-not-run", 20), f("branch-not-taken", 14, { evidence: { condition: "x > 1", outcome: "true" } }), f("mutant-not-covered", 30, { evidence: { mutants: [{}] } })],
+    prs: [pr(RUST, 212, { findings: [], files: [] })] });
+  const twoLines = texts(two.links, two.ps);
+  for (const want of ["new: No test runs multi_keyring.rs line 20, in rust#211", "new: No test makes `x > 1` true (multi_keyring.rs line 14, in rust#211)",
+    "new: The tests that mutation testing ran never reach multi_keyring.rs line 30, in rust#211, so its 1 mutant can't be caught"]) assert.ok(twoLines.includes(want), `${want}\n---\n${twoLines.join("\n")}`);
 });
 
 test("a test that never reaches its rule's code is a problem; one the check found no code for is not", () => {
@@ -557,17 +566,17 @@ test("a test that never reaches its rule's code is a problem; one the check foun
 test("a test annotation whose code the coverage can't see is one Not measured line, never not reached, and the test's view says it once", () => {
   const x = (state, line) => ({ state, test_annotation: { repository: COMMONS, commit: "s101", path: TEST_FILE, line }, requirement: { target: `spec/${SPEC}#inputs`, quote: Q1 },
     implementations: [{ path: RS, line: 20, region: [21, 30], lines: [] }] });
-  const links = build({ reach: { state: "done", mode: "changed", blind: "rust's coverage counts no line inside an #[async_trait] method", findings: [x("no-region", 8), x("no-region", 9), x("ok", 10)] } });
+  const links = build({ reach: { state: "done", mode: "changed", blind: "rust's coverage counts only the lines with a branch inside an #[async_trait] method", findings: [x("no-region", 8), x("no-region", 9), x("ok", 10)] } });
   const ps = P.problemsOf(links);
   assert.deepStrictEqual(links.reach.map(r => r.verdict), ["cant-check", "cant-check", "reached"]);
   assert.ok(links.reach.every(r => r.rule), "each finding names the change's rule");
   const m = T.changeOf(links, ps), g = m.groups.find(g => g.id === "unmeasured");
-  assert.deepStrictEqual(g.lines.map(l => l.text), ["rust: 2 test annotations can't be checked, because rust's coverage counts no line inside an #[async_trait] method"]);
+  assert.deepStrictEqual(g.lines.map(l => l.text), ["rust: 2 test annotations can't be checked, because rust's coverage counts only the lines with a branch inside an #[async_trait] method"]);
   assert.ok(!ps.some(p => p.kind === "reach"), "no-region is never not reached");
   // The test's view: one can't-check item per language with the cause, and no problem line saying it again.
   const t = L.get(links, "test", ps.find(p => p.kind === "reach-cant").thing.id), v = T.viewOf(links, ps, "test", t.id);
   const lines = v.sections.find(s => s.id === "lines").shown.map(i => i.text + " | " + (i.sub || ""));
-  assert.ok(lines.some(l => /^rust: can't check whether it reaches its code for .* \| because rust's coverage counts no line inside an #\[async_trait\] method$/.test(l)), lines.join("\n"));
+  assert.ok(lines.some(l => /^rust: can't check whether it reaches its code for .* \| because rust's coverage counts only the lines with a branch inside an #\[async_trait\] method$/.test(l)), lines.join("\n"));
   assert.ok(!v.problems.some(p => p.kind === "reach-cant"));
   // A line whose rule the duvet report can't name, like a report with no text for its spec, takes the rule that
   // duvet test reach found its code under.
@@ -677,7 +686,7 @@ test("every kind opens with its relations, and the items that need a look come f
   const res = T.viewOf(links, ps, "test", t.id).sections.find(s => s.id === "results");
   const results = [...res.shown, ...(res.more ? res.more.items : [])];
   // A known bug's skips are a fact here: view 1 lists the bug once, under Found in existing code.
-  assert.deepStrictEqual(results.map(i => [i.state, i.text]), [["bad", "java: fails"], ["info", "go: skips for go-bug"], ["info", "rust: 3 of 4 runs pass, 1 skip for go-bug"]]);
+  assert.deepStrictEqual(results.map(i => [i.state, i.text]), [["bad", "java: fails"], ["info", "go: skips for a known bug"], ["info", "rust: 3 of 4 runs pass, 1 skip for a known bug"]]);
   // A code line opens the rule whose annotation is above it.
   assert.deepStrictEqual(T.viewOf(links, ps, "code", ids.code).sections.find(s => s.id === "rules").shown.map(i => i.open.id), [r.id]);
 });
@@ -712,6 +721,8 @@ test("a fold's mark is ✓ only when every item under it is fine, and – when o
   assert.strictEqual(T.foldOf([ok, ok, none, info, ok, ok, ok, ok]).more, null);
   const long = T.foldOf([ok, ok, ok, ok, ok, ok, ok, ok, ok, ok]);
   assert.deepStrictEqual([long.shown.length, long.more.label], [3, "7 more, every one fine"]);
+  // A fold would hold one item: it shows instead.
+  assert.deepStrictEqual(T.foldOf([bad, ok]), { shown: [bad, ok], more: null });
   // No label says "All" or "other".
   for (const xs of [[bad, ok, info], [ok, info, none, ok, info, ok, info, ok, none, info]]) assert.doesNotMatch((T.foldOf(xs).more || { label: "" }).label, /\bAll\b|other/);
   // A head item stays first and doesn't count as something to look at.
@@ -776,6 +787,14 @@ const covRow = (name, lines, lang = "rust") => ({ cls: "MultiKeyringTest", name,
 const tests_ = v => Object.fromEntries(v.sections.map(s => [s.id, [...s.shown, ...(s.more ? s.more.items : [])].map(i => [i.state, i.text, i.sub || ""])]));
 const RS = "mpl/src/keyring/multi_keyring.rs";
 
+test("a test's library lines list the files the change edits, and only count the others", () => {
+  const row = { ...covRow("[multi, raw-aes] failsWhenGeneratorFails", [11]), files: { [RS]: [11, 12], "mpl/src/a.rs": [1], "mpl/src/b.rs": [2, 3] } };
+  const links = build({ coverage: { MPL: { rows: [row] } } }), ps = P.problemsOf(links);
+  const v = T.viewOf(links, ps, "test", testNamed(links, "failsWhenGeneratorFails").id);
+  const rust = v.sections.find(s => s.id === "lines").shown.find(i => /^rust: \d+ library lines/.test(i.text));
+  assert.deepStrictEqual([rust.text, rust.sub, rust.children.map(c => c.text)], ["rust: 5 library lines in 3 files", "2 of them the change doesn't edit", ["multi_keyring.rs: 2 lines"]]);
+});
+
 test("a line the language's line coverage doesn't count says so, not that per-test coverage recorded nothing there", () => {
   // rust's line coverage counts lines 11 and 32 of the file, and not line 33, like the body of an #[async_trait] method.
   const cov = { MPL: { rows: [covRow("[multi, raw-aes] failsWhenGeneratorFails", [11])], counted: [{ lang: "rust", repo: RUST, files: { [RS]: [11, 32] } }] } };
@@ -798,6 +817,11 @@ test("a file's changed lines that its coverage can't see say so, and the tests t
   const lines = tests_(T.viewOf(links, ps, "code", `${RUST}|${RS}`)).lines;
   assert.ok(lines.some(x => x[1] === "Lines 33–34" && x[0] === "none" && x[2] === "changed · rust's coverage can't see them, so no test is known to run them"), JSON.stringify(lines));
   assert.ok(!lines.some(x => /3[34]/.test(x[1]) && /runs? (it|them)/.test(x[2]) && !/known/.test(x[2])), JSON.stringify(lines));
+  // A changed comment or blank line is no code: it is one of the lines no coverage records, not one it can't see.
+  i.prs[1].files[0].patch = "@@ -32,1 +32,4 @@\n line\n+a\n+    //# a rule\n+";
+  const l2 = L.build(i), lines2 = tests_(T.viewOf(l2, P.problemsOf(l2), "code", `${RUST}|${RS}`)).lines;
+  assert.ok(lines2.some(x => x[1] === "Line 33" && /can't see it/.test(x[2])), JSON.stringify(lines2));
+  assert.ok(!lines2.some(x => /34|35/.test(x[1])), JSON.stringify(lines2));
 });
 
 test("a line's tests: one from per-test coverage, grey where coverage couldn't be read or records nothing, red only where CI says so", () => {
@@ -823,11 +847,13 @@ test("a line's tests: one from per-test coverage, grey where coverage couldn't b
   const row = T.viewOf(links, ps, "code", L.lineId(RUST, RS, 11)).sections.find(s => s.id === "tests").shown[0];
   assert.deepStrictEqual([row.text, (row.children || []).length], ["3 tests run it in rust", 3]);
   // Coverage that couldn't be read isn't "no test runs it".
-  links = build({ coverage: { MPL: { rows: [], unread: ["rust"] } }, findings: [{ kind: "line-not-run", file: RS, line: 90, end_line: 91 }] }); ps = P.problemsOf(links);
-  assert.deepStrictEqual(at(91), [["none", "rust: not measured", "its per-test coverage couldn't be read from GitHub"]]);
+  links = build({ coverage: { MPL: { rows: [], unread: ["rust"] } }, findings: [{ kind: "line-not-run", file: RS, line: 90, end_line: 91 }],
+    readErrors: [{ what: "rust#211's rust per-test coverage", why: "GitHub had an error (502); try again", lib: "MPL", langs: ["rust"], feeds: "views" }] }); ps = P.problemsOf(links);
+  // It says why, from the read's own error.
+  assert.deepStrictEqual(at(91), [["none", "rust: not measured", "its per-test coverage couldn't be read: GitHub had an error (502); try again"]]);
   // The test's own view says the same, not "this test ran no measured line".
   const lines = tests_(T.viewOf(links, ps, "test", testNamed(links, "failsWhenGeneratorFails").id)).lines;
-  assert.deepStrictEqual(lines.find(x => x[1].startsWith("rust")), ["none", "rust: its per-test coverage couldn't be read from GitHub", ""]);
+  assert.deepStrictEqual(lines.find(x => x[1].startsWith("rust")), ["none", "rust: its per-test coverage couldn't be read: GitHub had an error (502); try again", ""]);
 });
 
 test("a file of the change opens its view: the lines tests run, in runs, and the changed lines none records", () => {
@@ -871,15 +897,19 @@ test("a PR that marks several tests unsupported is said once, above them, and ea
   assert.ok(!tests.some(x => /MPL#7/.test(x.sub)), JSON.stringify(items));
 });
 
-test("a known bug's skips are grey on a test's row; a unit test or an edited old test never says it cites no rule with ⚠", () => {
+test("a known bug's skips are ⚠ on a test's row, before the tests that pass; a unit test or an edited old test never says it cites no rule with ⚠", () => {
   const { links, ps } = all();
   const f = T.testItem(testNamed(links, "failsWhenGeneratorFails"), links);
-  // It fails in java, so it is red; a test whose only trouble is the known bug isn't ⚠.
+  // It fails in java, so it is red.
   assert.strictEqual(f.state, "bad");
   const i = inputs({ cases: CASES().map(c => c.n.includes("failsWhenGeneratorFails") ? { ...c, r: [[0, 0, 0, 0, 0], [0, 0, 0, 0, 1], [1, 0, 0, 0, 0], [3, 0, 0, 0, 1]], err: {} } : c) });
   const l2 = L.build(i);
-  // Grey, not ✓: a known bug skips it in a language, which isn't fine, though it is listed once elsewhere.
-  assert.strictEqual(T.testItem(testNamed(l2, "failsWhenGeneratorFails"), l2).state, "info");
+  // ⚠, not ✓: a known bug skips it in a language, which needs a look, so a list puts it before the tests that pass.
+  assert.strictEqual(T.testItem(testNamed(l2, "failsWhenGeneratorFails"), l2).state, "warn");
+  const listed = T.testList([testNamed(l2, "mustBeDefined"), testNamed(l2, "failsWhenGeneratorFails")], l2);
+  assert.deepStrictEqual(listed.map(x => x.state)[0], "warn");
+  // Every test is of one class, so the list leaves the class out.
+  assert.ok(listed.every(x => !x.text.startsWith("MultiKeyringTest: ")), JSON.stringify(listed));
   // A unit test that cites no rule: grey "It cites no rule".
   const unit = { ...testNamed(links, "mustBeDefined"), unitTest: true, rules: [], isNew: true };
   assert.ok(!P.citesNoRule(unit));
@@ -1064,9 +1094,9 @@ test("a report with annotations of a spec but no text for it says they can't be 
   i.codebases[0].textless = { [SPEC]: 25 };
   const links = L.build(i), ps = P.problemsOf(links), lines = texts(links, ps);
   assert.ok(!ps.some(p => p.kind === "component-unread" || p.kind === "component-unread-old"), lines.join("\n"));
-  assert.ok(lines.includes(`unmeasured: rust's duvet report has no text for ${SPEC.split("/").pop()}, so its 25 annotations of Multi-Keyring can't be matched to rules`), lines.join("\n"));
+  assert.ok(lines.includes(`unmeasured: rust's duvet report has no text for ${SPEC.split("/").pop()}, so the 25 annotations of Multi-Keyring it reads, in code and tests, can't be matched to rules`), lines.join("\n"));
   const comp = T.viewOf(links, ps, "component", SPEC).sections.find(s => s.id === "langs");
-  assert.ok([...comp.shown, ...(comp.more ? comp.more.items : [])].some(x => x.text === "rust: not measured" && /25 annotations can't be matched/.test(x.sub)));
+  assert.ok([...comp.shown, ...(comp.more ? comp.more.items : [])].some(x => x.text === "rust: not measured" && /the 25 annotations it reads, in code and tests, can.t be matched/.test(x.sub)));
   // A line of that code says why its rule can't be found, not nothing.
   const line = T.viewOf(links, ps, "code", L.lineId(RUST, "mpl/src/keyring/multi_keyring.rs", 11)).sections.find(s => s.id === "rules");
   assert.deepStrictEqual(line.shown.map(x => [x.text, x.sub]), [["rust: not measured", `its duvet report has no text for ${SPEC.split("/").pop()}, so the rule of a line can't be found`]]);
@@ -1179,6 +1209,29 @@ test("panel.js: the same pick as the page draws again keeps what was clicked, an
   p.pickRule(SPEC, "onencrypt", Q2);
   assert.match(p.html(), /onencrypt/);
   delete global.window;
+});
+
+test("panel.js: with no read given, the change is read with Compare.componentsForChange's components, as on All checks", async () => {
+  const Panel = require("./panel.js");
+  const { root } = clicks();
+  const seen = [];
+  const comps = [{ id: "multi-keyring" }];
+  global.window = { open() {},
+    Compare: { componentsForChange: async (config, source) => { seen.push([config.components.length, source]); return comps; } },
+    ChangeRead: { read: async (source, step, opts) => { seen.push(await opts.componentsOf(), opts.Compare === global.window.Compare); return inputs(); } } };
+  global.fetch = async () => ({ ok: true, json: async () => ({ components: [1, 2] }) });
+  try {
+    await Panel.create(root, () => {}).read("#101");
+    assert.deepStrictEqual(seen, [[2, "#101"], comps, true]);
+  } finally { delete global.window; delete global.fetch; }
+});
+
+test("panel.js's pages load compare.js and the mutation summary before it, so the panel reads the change's components", () => {
+  const fs = require("fs"), path = require("path");
+  for (const page of ["duvet", "test-servers"]) {
+    const html = fs.readFileSync(path.join(__dirname, "..", page, "index.html"), "utf8"), at = s => html.indexOf(`<script src="${s}"></script>`);
+    for (const s of ["../summaries/mutation.js", "../components/compare.js"]) assert.ok(at(s) >= 0 && at(s) < at("../change/panel.js"), `${page}: ${s}`);
+  }
 });
 
 // ---------- view.js ----------
@@ -1303,6 +1356,21 @@ test("read.js: a language PR joins its commons PR's change only while that is op
   } finally { restore(); }
 });
 
+test("read.js: a failed read of the change's components says so, so the first line can't say Nothing to fix", async () => {
+  const commons = { repo: COMMONS, n: 9, pr: ghPr(COMMONS, 9) };
+  const restore = standIn({ [`repos/${COMMONS}/pulls/9`]: commons.pr, prsFor: { "#9": [commons] }, search: [], files: {},
+    graphql: () => ({ data: { repository: { pullRequest: { reviewDecision: null, commits: { nodes: [] } } } } }) });
+  try {
+    const i = await R.read("#9", () => {}, { componentsOf: async () => { throw new Error("GitHub 500"); } });
+    assert.deepStrictEqual(i.readErrors.filter(e => e.what === "the change's components").map(e => [e.why, e.feeds]), [["GitHub had an error (500); try again", "problems"]]);
+    assert.match(P.verdictOf(P.problemsOf(L.build(i)), L.build(i)).text, /couldn't be read/);
+    let asked = 0;
+    const ok = await R.read("#9", () => {}, { componentsOf: async () => { asked++; return []; } });
+    assert.strictEqual(asked, 1);
+    assert.ok(!ok.readErrors.some(e => e.what === "the change's components"));
+  } finally { restore(); }
+});
+
 test("read.js: a language with no PR in the change reads main's report and says so", async () => {
   const commons = { repo: COMMONS, n: 9, pr: ghPr(COMMONS, 9) };
   const col = (key, repo, state) => ({ key, label: key, langs: [key], repo, dir: "", state, why: "", ref: "x", specs: {} });
@@ -1395,7 +1463,7 @@ test("view.js: a grey group says it isn't counted, and a line's tooltip names it
   const html = V.changeHtml(m, { source: "#101" });
   assert.match(html, /<h3>Checked and fine <small>1 · not counted<\/small><\/h3>/);
   assert.doesNotMatch(html, /<h3>In the new code <small>\d+ · not counted/);
-  const bug = m.groups.flatMap(g => g.lines).find(l => /go-bug/.test(l.text));
+  const bug = m.groups.flatMap(g => g.lines).find(l => l.kind === "bug");
   assert.ok(bug && bug.tip, JSON.stringify(m.groups));
   assert.ok(html.includes(` title="${bug.tip}">`), bug.tip);
 });
@@ -1475,7 +1543,7 @@ test("a library view puts the change's components first, folds other components'
   const j = inputs({ coverage: { MPL: { rows: [], unread: ["rust"] } } });
   const l2 = L.build(j);
   const lines = T.viewOf(l2, P.problemsOf(l2), "code", `${RUST}|mpl/src/keyring/multi_keyring.rs`).sections.find(s => s.id === "lines").shown;
-  assert.deepStrictEqual(lines.map(x => [x.text, x.sub]), [["1 changed line: not measured", "rust: its per-test coverage couldn't be read from GitHub"]]);
+  assert.deepStrictEqual(lines.map(x => [x.text, x.sub]), [["1 changed line: not measured", "rust: its per-test coverage couldn't be read"]]);
 });
 
 test("a test's sides are its own comments, and the sides with none are counted once", () => {
@@ -1511,7 +1579,7 @@ test("a test's inputs are a grid by language, and the inputs that pass everywher
   const t = { inputs: [{ name: "[x] a", results: { go: ok, rust: ok } }, { name: "[x] b", results: { go: ok, rust: ok } }, { name: "[x] c", results: { go: bug, rust: { fail: 1, message: "boom" } } }] };
   const [rest, fine] = T.inputItems(t, {});
   // A known bug's name is in its row's name, once, not in each cell.
-  assert.deepStrictEqual(rest.grid.rows.map(r => [r.name, r.cells.map(c => c.text)]), [["c (known bug b-1)", ["known bug", "✗"]]]);
+  assert.deepStrictEqual(rest.grid.rows.map(r => [r.name, r.cells.map(c => c.text)]), [["c (a known bug)", ["known bug", "✗"]]]);
   assert.deepStrictEqual(rest.grid.rows[0].cells[0].open, { kind: "bug", id: "b-1" });
   assert.strictEqual(rest.state, "bad");
   assert.strictEqual(fine.text, "2 inputs pass in every language");
@@ -1599,6 +1667,10 @@ test("a test's reach rows: one per cited rule, the ones reach didn't check say s
   assert.ok(rows.some(([s, w]) => s === "ok" && /^rust: reaches its code for /.test(w)), JSON.stringify(rows));
   assert.ok(rows.some(([s, w]) => s === "none" && /^rust: duvet test reach didn't check its code for /.test(w)), JSON.stringify(rows));
   assert.strictEqual(rows.length, t.rules.length, JSON.stringify(rows));
+  // With the test's own lines in rust, a rule that no rust annotation cites still has its row.
+  const bare = links.rules.find(r => r.component === SPEC && !Object.values(r.code).flat().length);
+  const t2 = { ...t, rules: [bare.id], lines: { rust: { repo: RUST, sha: "s211", files: {} } } };
+  assert.deepStrictEqual(T.reachItems(t2, { ...links, reach: [] }).map(i => [i.state, /^rust: duvet test reach didn't check its code for /.test(i.text)]), [["none", true]]);
 });
 
 test("a rule's item is a tick only when every language's row of its tab is", () => {
@@ -1630,7 +1702,7 @@ test("a line's tests are each marked by their result in that language, and the c
   // With rust's coverage from reach in its "changed" mode, the file's lines say that other tests may run them.
   links.codebases.find(c => c.langs.includes("rust")).reach = { state: "done", mode: "changed", findings: [] };
   const lines = T.viewOf(links, P.problemsOf(links), "code", `${RUST}|${RS}`).sections.find(s => s.id === "lines").shown;
-  assert.ok(lines.some(i => i.text === "rust: per-test coverage records only the tests that cite a changed annotation"), JSON.stringify(lines));
+  assert.ok(lines.some(i => i.text === "rust: per-test coverage holds only the tests that duvet test reach ran for this change"), JSON.stringify(lines));
 });
 
 test("a new test whose annotations quote no rule cites no rule, in every list", () => {
@@ -1639,6 +1711,12 @@ test("a new test whose annotations quote no rule cites no rule, in every list", 
   const links = L.build(i), t = testNamed(links, "failsWhenGeneratorFails");
   assert.deepStrictEqual([t.rules.length, t.unknownRules.length], [0, 1]);
   assert.match(T.testItem(t, links).sub, /^cites no rule/);
+  // Its tab says what its annotations quote, with ⚠; a test that cites nothing at all says so once, under Problems.
+  const checks = v => (v.sections.find(s => s.id === "rules") || { shown: [] }).shown.map(x => [x.state, x.text]);
+  assert.deepStrictEqual(checks(T.viewOf(links, P.problemsOf(links), "test", t.id)), [["warn", "Its 1 test annotation quotes text that is no MUST, SHOULD or MAY rule in any duvet report"]]);
+  const none = { ...t, unknownRules: [], isNew: true };
+  assert.ok(P.citesNoRule(none));
+  assert.ok(!T.KIND.test.relations.find(r => r.id === "rules").when(none));
 });
 
 test("a fold whose items skip for a known bug says so, and not that they are fine", () => {

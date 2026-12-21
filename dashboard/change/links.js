@@ -77,8 +77,9 @@ function fileKind(repo, path, impl) {
   if (/test-server/.test(path)) return "test server";
   return "other";
 }
-// The changed files of every PR: [{id, repo, path, pr, status, kind, lines, removed, lib, lang}]. lines are the
-// line numbers the PR adds or edits in its version of the file, and removed the lines it takes out, as text.
+// The changed files of every PR: [{id, repo, path, pr, status, kind, lines, code, removed, lib, lang}]. lines are the
+// line numbers the PR adds or edits in its version of the file, code those of them that aren't blank or only a
+// comment, and removed the lines it takes out, as text.
 // lib and lang name the library code it belongs to, when it does.
 function filesOf(prs) {
   const out = [];
@@ -86,7 +87,7 @@ function filesOf(prs) {
     const impl = C.IMPLEMENTATIONS.find(i => i.repo === p.repo && C.ownsFile(i, f.path) && (!i.dirs || i.dirs.some(d => f.path.startsWith(d))));
     const removed = String(f.patch || "").split("\n").filter(l => l.startsWith("-") && !l.startsWith("---")).map(l => l.slice(1));
     out.push({ id: fileId(p.repo, f.path), repo: p.repo, path: f.path, pr: prId(p), sha: p.sha, status: f.status, kind: fileKind(p.repo, f.path, impl),
-      lines: typeof f.patch === "string" ? [...C.addedLines(f.patch)] : null, added: typeof f.patch === "string" ? addedText(f.patch) : [],
+      lines: typeof f.patch === "string" ? [...C.addedLines(f.patch)] : null, code: typeof f.patch === "string" ? [...C.addedCode(f.patch)] : null, added: typeof f.patch === "string" ? addedText(f.patch) : [],
       removed, lib: impl ? impl.lib : null, lang: impl ? impl.lang : null });
   }
   return out;
@@ -684,7 +685,7 @@ function build(inputs) {
     reach.push({ codebase: cb.key, lib: cb.lib, langs: cb.langs, from: cb.from, state: x.state, verdict, repo: t.repository || cb.repo, sha: t.commit || cb.ref,
       path: t.path || "", line: t.line || 0, target: req.target || "", quote: req.quote || "", rule: ruleOfFinding(req.target || "", req.quote || ""),
       regions: x.regions || (x.implementations || []).map(i => ({ path: i.path, line: i.line, region: i.region })), hit: hit && { path: hit.path, line: hit.line },
-      codeRepo: cb.repo, codeSha: cb.reach.commit || cb.ref, why: verdict === "cant-check" ? cb.reach.blind || D.blindWhy(cb.lib, cb.langs[0]) : "" });
+      codeRepo: cb.repo, codeSha: cb.reach.commit || cb.ref, why: verdict === "cant-check" ? C.blindWhy(cb.lib, cb.langs[0]) : "" });
   }
 
   return { source: inputs.source || "", prs, stale: inputs.stale || [], files, codebases, edited,
