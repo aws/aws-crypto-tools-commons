@@ -193,7 +193,12 @@ public final class TestServerOrchestratorMain {
             "rust-dafny", new RustLaunchPlan(
                 orchestratorBuildDir.resolve("launch/rust-dafny"), product),
             "go", new GoLaunchPlan(
-                orchestratorBuildDir.resolve("launch/go"), product)));
+                orchestratorBuildDir.resolve("launch/go"), product),
+            // The native Java servers in aws-crypto-tools-java start with the same
+            // `./gradlew runServer` as "java". They need their own name because the
+            // DB-ESDK and MPL configs already use "java" for the Dafny-based server.
+            "java-native", new JavaLaunchPlan(
+                orchestratorBuildDir.resolve("launch/java-native"), modelDir)));
 
         // The reference implementation for single-sided Tests: the
         // referenceImplementation=<lang> argument, defaulting to java. The
