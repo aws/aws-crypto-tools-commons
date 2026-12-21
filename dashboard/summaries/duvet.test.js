@@ -121,3 +121,8 @@ test("parseReport keeps only the entry's spec folders, under one spec name, with
     ann: [["C", "src/encrypt.rs", 12, ""], ["T", "tests/t.rs", 3, ""], ["E", "src/e.rs", 9, "not needed"]] });
   assert.throws(() => D.parseReport("<html></html>", ["client-apis"]), /no result JSON/);
 });
+
+test("reach reports joined keep what they skipped, and whether they named it", () => {
+  const j = D.reachOfReports([{ mode: "changed", findings: [], skipped: { "no implementation annotation": 2 } }, { mode: "changed", findings: [], skipped: { "no implementation annotation": 1 } }]);
+  assert.deepStrictEqual([j.skipped, j.skippedNamed], [{ "no implementation annotation": 3 }, false]);
+});

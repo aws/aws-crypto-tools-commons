@@ -56,6 +56,10 @@ const codeLinesOf = sources => Object.fromEntries((sources || []).map(f => {
   const lines = String(f.text).split("\n"), code = C.codeLines(f.text, f.path);
   return [`${f.repo}|${f.path}`, [...code].map(k => [k, lines[k - 1].match(/^\s*/)[0].length])];
 }));
+// Each library file's whole text as lines, by "repo|path", so a view can read code the change's patch doesn't show.
+const sourcesOf = sources => Object.fromEntries((sources || []).map(f => [`${f.repo}|${f.path}`, String(f.text).split("\n")]));
+// A test file the test server's duvet build writes, from the commons test it copies, not a language's own test.
+const generatedTest = src => /(^|\/)build\/test-server-duvet\//.test(src);
 const libraryId = (lib, lang) => `${lib}|${lang}`;
 const repoPath = (dir, file) => {
   const out = [];
@@ -64,7 +68,8 @@ const repoPath = (dir, file) => {
 };
 
 // The test methods of a language's own test file: [{name, line}], where line is the method's first line.
-// A Rust fn or a Java or C# method is a test when a test attribute sits in the 5 lines above it.
+// A Rust fn or a Java or C# method is a test when a test attribute sits above it, with only attributes, comments
+// and blank lines between: a line of code, like the end of the test above, stops the look up.
 const LOCAL_TEST = [
   [/\.dfy$/, /^\s*method\s+\{:test\}\s+(\w+)/],
   [/\.py$/, /^\s*(?:async\s+)?def\s+(test\w*)/],
@@ -74,13 +79,21 @@ const LOCAL_TEST = [
   // null: a Java or C# method, by METHOD below.
   [/\.(java|cs)$/, null, /@\w*Test\b|\[(Fact|Theory|Test|TestMethod)\b/],
 ];
+const CODE_END = /[{};]\s*$/, NOT_CODE = /^\s*(\/\/|\/\*|\*|#\[|@|\[)/;
+const marked = (lines, i, mark) => {
+  for (let n = i - 1; n >= Math.max(0, i - 10); n--) {
+    if (mark.test(lines[n])) return true;
+    if (CODE_END.test(lines[n]) && !NOT_CODE.test(lines[n])) return false;
+  }
+  return false;
+};
 function localTestsIn(text, path) {
   const kind = LOCAL_TEST.find(([file]) => file.test(path));
   if (!kind) return [];
   const [, head, mark] = kind, lines = String(text).split("\n"), out = [];
   lines.forEach((l, i) => {
     const m = (head || METHOD).exec(l);
-    if (m && (!mark || lines.slice(Math.max(0, i - 5), i).some(x => mark.test(x)))) out.push({ name: m[1], line: i + 1 });
+    if (m && (!mark || marked(lines, i, mark))) out.push({ name: m[1], line: i + 1 });
   });
   return out.map((t, i) => ({ ...t, end: i + 1 < out.length ? out[i + 1].line - 1 : lines.length }));
 }
@@ -433,7 +446,7 @@ function build(inputs) {
         const rule = ruleOf(spec, r, sp.title);
         rule.inReport.add(cb.key);
         for (const [kind, src, line, why] of r.ann) {
-          const generated = /(^|\/)build\/test-server-duvet\//.test(src);
+          const generated = generatedTest(src);
           const path = repoPath(cb.dir, src);
           const at = { codebase: cb.key, repo: cb.repo, sha: cb.ref, path, line };
           if (kind === "C" || kind === "I") (rule.code[cb.key] ??= []).push({ ...at, implied: kind === "I" });
@@ -505,7 +518,7 @@ function build(inputs) {
       const by = prName(prs.find(q => q.id === built[langs[0]].pr));
       const had = unmeasured.find(u => u.kind === "unbuilt" && u.pr === p.id);
       if (had) { had.lang = [...new Set([...had.lang.split(", "), ...langs])].join(", "); had.why = `${had.lang} results are from ${by}`; }
-      else note({ kind: "unbuilt", pr: p.id, lang: langs.join(", "), from: by, state: "none", why: `${langs.join(", ")} results are from ${by}` });
+      else note({ kind: "unbuilt", pr: p.id, lang: langs.join(", "), langs, state: "none", why: `${langs.join(", ")} results are from ${by}` });
     }
     if (run.state !== "done") { note({ kind: "tests", lib, state: run.state, why: run.why, url: run.url }); continue; }
     const mine = sourceTests.filter(t => t.path && t.path.startsWith(product + "/"));
@@ -758,7 +771,7 @@ function build(inputs) {
   return { source: inputs.source || "", prs, stale: inputs.stale || [], files, codebases, edited,
     rules: [...rules.values()].map(r => ({ ...r, codebases: [...r.codebases], inReport: [...r.inReport] })),
     components: [...components.values()].map(c => ({ ...c, codebases: [...c.codebases], readers: [...c.readers] })),
-    measured, unreadLines, counted, codeLines: codeLinesOf(inputs.libSources), testsOnLine: Object.fromEntries(linesAt), tests: [...tests.values()], bugs: [...bugs.values()], libraries: [...libraries.values()],
+    measured, unreadLines, counted, codeLines: codeLinesOf(inputs.libSources), sources: sourcesOf(inputs.libSources), testsOnLine: Object.fromEntries(linesAt), tests: [...tests.values()], bugs: [...bugs.values()], libraries: [...libraries.values()],
     findings, reach, unmeasured, runs, declared, mutation: inputs.mutation || [] };
 }
 
@@ -786,7 +799,7 @@ const codebaseLangs = cb => cb.label === "dafny" ? `Dafny builds ${cb.langs.join
 const CHECK_FAILED = ["FAILURE", "TIMED_OUT", "STARTUP_FAILURE", "ACTION_REQUIRED", "ERROR"], CHECK_CANCELLED = ["CANCELLED"];
 
 const Links = { build, testsInSource, namesRun, resultOf, ownLanguages, leadOf, worse, stateOfResult, filesOf, fileKind, editedOf, letters, ruleId, fileId, lineId, libraryId,
-  repoPath, localTestsIn, localTestAt, specOf, prId, prName, short, get, LISTS, codebaseOf, codebaseName, codebaseLangs, changedAt, nameOf, CHECK_FAILED, CHECK_CANCELLED, COUNTS };
+  repoPath, localTestsIn, localTestAt, specOf, prId, prName, short, get, LISTS, codebaseOf, codebaseName, codebaseLangs, changedAt, nameOf, generatedTest, overlap, REWORDED, CHECK_FAILED, CHECK_CANCELLED, COUNTS };
 if (node) module.exports = Links;
 else window.ChangeLinks = Links;
 })();

@@ -397,3 +397,22 @@ test("addedCode and codeLines: a const fn's body and an inline mod's body are co
   assert.deepStrictEqual([...C.codeLines(lines.join("\n"), "a.rs")], [2, 3, 6, 9, 10, 11]);
   assert.deepStrictEqual([...C.addedCode(["@@ -1,0 +1,13 @@", ...lines.map(l => "+" + l)].join("\n"), "a.rs")], [2, 3, 6, 9, 10, 11]);
 });
+
+test("codeLines: an annotation like @Test, a one-line block comment and a comment that opens at a line's end", () => {
+  const java = ["@Test", "void a() {", "  /* one line */", "  x();", "  y(); /* opens", "  still a comment */", "  z();", "}"];
+  assert.deepStrictEqual([...C.codeLines(java.join("\n"), "A.java")], [2, 4, 5, 7]);
+});
+
+test("runFrom names the PR a run built a language from, only for that language, repository and an unbuilt note", () => {
+  const R = "aws/aws-crypto-tools-rust", J = "aws/aws-crypto-tools-java";
+  const links = (u, built = { rust: { pr: `${R}#179` } }) => ({ runs: { MPL: { built, from: { rust: "rust#179", java: "java#1" } } }, unmeasured: [u] });
+  const note = { kind: "unbuilt", pr: `${R}#180`, lang: "rust", langs: ["rust"] };
+  assert.strictEqual(C.runFrom(links(note), "MPL", "rust"), "rust#179");
+  assert.strictEqual(C.runFrom(links(note, { rust: { pr: `${R}#179` }, java: { pr: `${R}#179` } }), "MPL", "java"), "");
+  assert.strictEqual(C.runFrom(links({ ...note, pr: `${J}#2` }), "MPL", "rust"), "");
+  assert.strictEqual(C.runFrom(links({ ...note, kind: "read" }), "MPL", "rust"), "");
+});
+
+test("the rust implementation names its CI's test server run", () => {
+  for (const lib of ["ESDK", "MPL"]) assert.strictEqual(C.IMPLEMENTATIONS.find(i => i.lib === lib && i.lang === "rust").testServerRun, "ci.yml", lib);
+});

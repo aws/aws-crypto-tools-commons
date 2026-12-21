@@ -283,7 +283,10 @@ function changedHtml(sums) {
         if (i < 0) return { cell: { state: "empty" } };
         const reason = r.params && r.params.reason ? ` data-reason="${escHtml(r.params.reason)}"` : "";
         const run = r.run && change && change.links ? Checks.runFrom(change.links, s.impls[i].lib, l) : "";
-        return { cell: run ? { ...r.cells[i], run } : r.cells[i], attrs: `data-open="${r.page}" data-impl-lib="${escHtml(s.impls[i].lib)}"${run ? ` data-run="${escHtml(run)}"` : ""}${reason}` };
+        // Until the change is read, a cell whose numbers may be another PR's run says so.
+        const finding = r.run && change && !change.links && !change.error && r.cells[i].text;
+        const cell = run ? { ...r.cells[i], run } : finding ? { ...r.cells[i], sub: [r.cells[i].sub, "finding whose run this is…"].filter(Boolean).join(" · ") } : r.cells[i];
+        return { cell, attrs: `data-open="${r.page}" data-impl-lib="${escHtml(s.impls[i].lib)}"${run ? ` data-run="${escHtml(run)}"` : ""}${reason}` };
       }) })) })),
     ...others.map(b => ({ lib: b.lib, rows: b.rows.map(r => rowOf(b.lib, cols, r.row, cols.map(l => at(langs, l) < 0 ? { state: "empty" } : r.cells[at(langs, l)]))) })),
   ];

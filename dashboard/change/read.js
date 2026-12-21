@@ -317,7 +317,7 @@ async function readOnce(text, progress = () => {}, { components: given = [], com
     for (const cb of inputs.codebases) if (cb.lib === lib && cb.state === "done" && cb.ref)
       for (const sp of Object.values(cb.specs || {})) for (const r of sp.reqs) for (const [kind, src] of r.ann) {
         const path = L.repoPath(cb.dir, src);
-        if (kind === "T" && !/(^|\/)build\/test-server-duvet\//.test(src)) local.set(`${cb.repo}|${cb.ref}|${path}`, { repo: cb.repo, sha: cb.ref, path });
+        if (kind === "T" && !L.generatedTest(src)) local.set(`${cb.repo}|${cb.ref}|${path}`, { repo: cb.repo, sha: cb.ref, path });
       }
     const texts = await Promise.all([...local.values()].map(w => ghRaw(w.repo, w.path, w.sha)
       .then(text => ({ ...w, text }), e => (errors.push({ what: w.path.split("/").pop(), why: plainError(e), raw: rawOf(e), feeds: "views", lib }), null))));

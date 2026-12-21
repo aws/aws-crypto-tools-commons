@@ -54,17 +54,17 @@ const DAFNY_REACH = "Dafny's generated code names the line of Dafny of each func
 // lines of an #[async_trait] method's body and keeps only those with a branch, like an if or a match guard. A rule
 // whose code has no such line has no line a test could be seen to run.
 const RUST_BLIND = "rust's coverage can't see the lines inside an #[async_trait] method, except an if or match guard";
-// Why a language's line coverage can't see the code under some annotations: the implementation's coverageBlind,
-// like RUST_BLIND, or the plain fact. The grid's reach cell, view 1 and a test's tab all say it this way.
 // The PR that a change's commons test server run built lang from, for lib, like "rust#179", when the change has
-// another PR in that repository that the run didn't build, like rust#180. Then that language's results are the
-// other PR's, and a cell says whose. "" otherwise. links is the change's (change/links.js).
+// another PR in that repository that the run didn't build, like rust#180. Then the cell's results are from
+// rust#179, not rust#180, and it says whose. "" otherwise. links is the change's (change/links.js).
 function runFrom(links, lib, lang) {
   const run = links && (links.runs || {})[lib], b = run && (run.built || {})[lang];
   if (!b || !b.pr) return "";
   const repo = b.pr.split("#")[0];
-  return (links.unmeasured || []).some(u => u.kind === "unbuilt" && String(u.pr).split("#")[0] === repo && String(u.lang).split(", ").includes(lang)) ? run.from[lang] : "";
+  return (links.unmeasured || []).some(u => u.kind === "unbuilt" && String(u.pr).split("#")[0] === repo && (u.langs || []).includes(lang)) ? run.from[lang] : "";
 }
+// Why a language's line coverage can't see the code under some annotations: the implementation's coverageBlind,
+// like RUST_BLIND, or the plain fact. The grid's reach cell, view 1 and a test's tab all say it this way.
 const blindWhy = (lib, lang) => (implementationOf(lib, lang) || {}).coverageBlind || `${lang}'s coverage counts no line of the code under those annotations`;
 const dafnyLangs = (lib, repo, prefix, langs, more = {}) => langs.map(lang => ({ lib, lang, repo, dafny: true,
   coverage: [`local-coverage-${prefix}-${lang}`], mutation: [], reach: [], reachWhy: DAFNY_REACH, duvet: SPEC_REPORT, ...more }));

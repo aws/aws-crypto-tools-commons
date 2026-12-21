@@ -47,7 +47,7 @@ function askFor(what, links, problems, folders = {}) {
     const ps = what.line.problems, kinds = [...new Set(ps.map(p => p.kind))];
     const repos = [...new Set(ps.flatMap(p => [p.pr && p.pr.split("#")[0], ...(p.file ? links.files.filter(f => f.path === p.file).map(f => f.repo) : [])]).filter(Boolean))];
     const v = T.viewOf(links, problems, what.line.thing.kind, what.line.thing.id);
-    const facts = [["Problem", what.line.text], ["About", v ? v.title : ""], ["Quote", v ? v.quote : ""],
+    const facts = [["Problem", what.line.full || what.line.text], ["About", v ? v.title : ""], ["Quote", v ? v.quote : ""],
       ["Each part", ps.length > 1 ? capped(ps.map(p => p.text)) : []],
       ["File", ps.length === 1 && ps[0].file ? `${ps[0].file}${ps[0].line ? ` line ${ps[0].line}${ps[0].end && ps[0].end !== ps[0].line ? `-${ps[0].end}` : ""}` : ""}` : ""],
       ["Languages", [...new Set(ps.flatMap(p => p.langs))].join(", ")], ...(ps.length === 1 ? ps[0].facts : []),

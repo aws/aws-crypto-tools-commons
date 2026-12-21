@@ -218,6 +218,32 @@ test("a commons PR about a component shows that component's block and one line f
   assert.ok(win.loads.includes("mutation MPL #5") && win.loads.includes("mutation MPL "));
 });
 
+test("a cell whose numbers may be another PR's run says whose, and while the change is read says it is finding out", async () => {
+  const sha = "c".repeat(40), C = "repos/aws/aws-crypto-tools-commons";
+  const pr = { html_url: "https://github.com/x/pull/5", title: "pr 5", head: { sha, ref: "b5" }, base: { ref: "main" }, body: "", state: "open", user: { login: "l" } };
+  const replies = { [`${C}/pulls/5`]: pr, [`${C}/pulls/5/files?per_page=100&page=1`]: [{ filename: "mpl/test-server/config/feature-set.json" }],
+    "repos/aws/aws-crypto-tools-commons": { default_branch: "main" }, [`${C}/commits/${sha}/check-runs?per_page=100&page=1`]: { check_runs: [] } };
+  const stub = `
+    Compare.componentsOf = async () => [{ id: "k", name: "K keyring" }];
+    Compare.load = async () => ({});
+    Compare.summaryOf = () => ({ comp: { id: "k", name: "K keyring" }, impls: [{ lib: "MPL", lang: "rust" }],
+      rows: [{ id: "mutants", label: "Mutation testing", page: "mutation", run: true, cells: [{ state: "pass", text: "100%" }] }], added: [], noReason: [], others: {} });`;
+  // While the change is read, the cell doesn't say 100% alone.
+  const reading = await open({}, "?lib=&lang=&run=%235", replies, stub);
+  await settle();
+  assert.match(reading.els.body.innerHTML, /100%<small>finding whose run this is…<\/small>/);
+  // Once it is read, the cell names the PR whose run built rust, and Kiro reads it from data-run.
+  const links = { runs: { MPL: { built: { rust: { pr: "aws/aws-crypto-tools-rust#7" } }, from: { rust: "rust#7" } } },
+    unmeasured: [{ kind: "unbuilt", pr: "aws/aws-crypto-tools-rust#8", lang: "rust", langs: ["rust"] }] };
+  const read = await open({}, "?lib=&lang=&run=%235", replies, stub + `
+    ChangeRead.read = async () => ({}); ChangeLinks.build = () => (${JSON.stringify(links)}); ChangeProblems.problemsOf = () => [];
+    ChangeThings.changeOf = () => ({}); ChangeView.changeHtml = (m, o) => o.grid;`);
+  await settle();
+  assert.match(read.els.body.innerHTML, /data-run="rust#7"/);
+  assert.match(read.els.body.innerHTML, /100%<small class="run">rust#7's run<\/small>/);
+  assert.doesNotMatch(read.els.body.innerHTML, /finding whose run/);
+});
+
 test("a cell that couldn't be read says why on the page, with a Try again button", async () => {
   const { els } = await open({ rust: { tests: { state: "err", text: "couldn't read", title: "GitHub 401 for repos/x" } } }, "?lib=MPL");
   assert.match(els.body.innerHTML, /<span class="cell v-err"[^>]*>couldn&#39;t read<small>GitHub sign-in expired: sign in again<\/small><button class="btn retry" data-retry=""/);

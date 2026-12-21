@@ -256,3 +256,7 @@ test("specsOf reads the spec files that added duvet annotations cite, under each
   assert.deepStrictEqual(Compare.specsOf([{ filename: "a.java", patch }]),
     ["client-apis/encrypt.md", "framework/aws-kms/aws-kms-keyring.md", "framework/multi-keyring.md"]);
 });
+
+test("the grid rows whose numbers come from the commons test server run say so, so a cell can say whose run", () => {
+  assert.deepStrictEqual(Compare.SUMMARY_ROWS.filter(r => r.run).map(r => r.id), ["mutants", "lines", "branches"]);
+});

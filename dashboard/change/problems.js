@@ -46,6 +46,8 @@ const byContract = t => {
 // A test server test the change adds or edits that cites no rule, itself or through a model class it uses.
 // A unit test of commons's own code calls no language's server, so it has no spec rule to cite.
 // Only a test the change adds counts; an old test it edits isn't the change's to annotate.
+// A test whose annotations all quote words that are no rule: it checks no rule.
+const quotesOnly = t => t.isNew && !t.unitTest && !t.rules.length && t.notRules > 0 && t.notRules === (t.unknownRules || []).length;
 const citesNoRule = t => t.isNew && !t.unitTest && !t.rules.length && !(t.unknownRules || []).length && t.kind !== "fuzz" && t.kind !== "local" && !byContract(t);
 const STATE_WORDS = { pass: "passes", mixed: "passes some runs", fail: "fails", bug: "skipped for a known bug", unsupported: "not supported", contract: "doesn't apply here",
   skip: "skipped", "not run": "not run" };
@@ -143,16 +145,16 @@ const KINDS = [
     text: f => f.adds ? `Known bug "${f.name}": ${f.pr} declares it in ${f.langs}, and it skips none of the change's tests`
       : `Known bug "${f.name}" skips ${f.what}, in ${f.langs}`,
     short: f => f.adds ? `${f.pr} declares it in ${f.langs}, and it skips none of the change's tests` : `skips ${f.what}, in ${f.langs}`,
-    // More than two languages are counted; the line's tip names them.
+    // Its count is each language's. More than two languages are counted; the line's tip names them.
     merge: { by: p => `${p.thing.id}|${p.fields.adds ? "adds" : p.fields.what}|${p.fields.pr || ""}`,
-      words: list => KIND.bug.text({ ...list[0].fields, name: cut(list[0].fields.name, 60), langs: list.length > 2 ? `${list.length} languages` : andList(list.map(p => p.fields.langs)) }),
+      words: list => KIND.bug.text({ ...list[0].fields, name: cut(list[0].fields.name, 60), langs: list.length > 2 ? `each of ${list.length} languages` : list.length === 2 ? `each of ${andList(list.map(p => p.fields.langs))}` : list[0].fields.langs }),
       thing: list => list[0].thing } },
   { id: "no-run", group: "new", severity: "bad", ask: "test-server-plugin", steps: "Make the test run in at least one language: fix the known bug or serve its feature in a test server.",
     text: f => `${f.test} runs in no language: ${f.how}`, short: f => `runs in no language: ${f.how}` },
   { id: "no-rule", group: "new", severity: "warn", ask: "duvet-annotation-patterns", steps: "Add a duvet test annotation that cites the rule each test checks, or say why it checks no rule.",
     // quote: the one text its annotation quotes that no duvet report has as a rule.
-    text: f => f.quote ? `${f.test}: it quotes “${f.quote}”, which no duvet report has as a rule, so it checks no rule` : `${f.test} cites no rule`,
-    short: f => f.quote ? `it quotes “${f.quote}”, which no duvet report has as a rule, so it checks no rule` : "cites no rule",
+    text: f => f.quote ? `${f.test}: it quotes “${f.quote}”, which is no rule of any duvet report` : `${f.test} cites no rule`,
+    short: f => f.quote ? `it quotes “${f.quote}”, which is no rule of any duvet report` : "cites no rule",
     merge: { by: () => "no-rule", words: list => list.length === 1 ? KIND["no-rule"].text(list[0].fields)
       : `${list.reduce((n, p) => n + p.fields.methods, 0)} new tests cite no rule` } },
   { id: "rule-no-test", group: "new", severity: "bad", ask: "test-server-tests", steps: "Write a test that checks the rule, with its duvet test annotation.",
@@ -258,7 +260,9 @@ function problemsOf(links) {
       fields: { pr, on: L.prName(p.waitsOn) }, facts: [["Waits on", `${p.waitsOn.repo}#${p.waitsOn.n} ${p.waitsOn.title || ""}`.trim()]] });
     // When the PR it merges after is in the change, that PR's own merge conflicts line says it.
     if (p.waitsOn && p.waitsOn.conflicts && !links.prs.some(x => x.repo === p.waitsOn.repo && Number(x.n) === Number(p.waitsOn.n)))
-      add({ ...at, kind: "merge-base-conflicts", url: `https://github.com/${p.waitsOn.repo}/pull/${p.waitsOn.n}`, fields: { pr, on: L.prName(p.waitsOn) } });
+      // fixes names the PR whose branch a fix changes: the one it merges after, not this one.
+      add({ ...at, kind: "merge-base-conflicts", url: `https://github.com/${p.waitsOn.repo}/pull/${p.waitsOn.n}`, fixes: { id: L.prId(p.waitsOn), repo: p.waitsOn.repo, n: p.waitsOn.n, name: L.prName(p.waitsOn) },
+        fields: { pr, on: L.prName(p.waitsOn) } });
     if (p.wait && p.wait.never) add({ ...at, kind: "merge-noci", url: `${p.url}/checks`, fields: { pr, why: p.wait.never } });
     const ci = p.ci || {};
     if (ci.error) add({ ...at, kind: "unmeasured", url: `${p.url}/checks`, where: "checks",
@@ -313,8 +317,7 @@ function problemsOf(links) {
   }
 
   // Test annotations of the change's tests that quote words no report holds: they match no rule, so they count nowhere.
-  // A test whose annotations all quote such words checks no rule: that is a thing to fix, below.
-  const quotesOnly = t => t.isNew && !t.unitTest && !t.rules.length && t.notRules > 0 && t.notRules === t.unknownRules.length;
+  // A test whose annotations all quote such words checks no rule: that is a thing to fix, below (quotesOnly).
   const lost = links.tests.filter(t => t.added && (t.unknownRules || []).length && !quotesOnly(t)), nLost = lost.reduce((n, t) => n + t.unknownRules.length, 0);
   if (lost.length) add({ kind: "unmeasured", thing: change, where: "unknown-rules", lib: lost[0].lib,
     // One test is named; more are listed in the line's facts.
@@ -463,6 +466,16 @@ function problemsOf(links) {
       fields: { test: name, where, quote: quoted(x), why: x.why, n: 1 }, facts: [["Rule", quoted(x)], ["Its code", (x.regions || []).map(r => `${r.path} lines ${(r.region || [r.line]).join("–")}`)]] });
     else add({ kind: "reach", thing, where: key, codebase: x.codebase, langs: x.langs, lib: x.lib,
       file: x.path, line: x.line, fields: { test: name, where, quote: quoted(x) } });
+  }
+  // A PR's reach run skips test annotations whose rule no code annotation of its language cites. A report that
+  // doesn't name them can't say whether the change's own test annotations were all checked. It is said when every
+  // one it checked runs its code, as the grid's reach cell does; else that cell's own line says what is wrong.
+  for (const cb of links.codebases) {
+    const r = cb.reach || {}, n = (r.skipped || {})["no implementation annotation"] || 0, mine = (links.reach || []).filter(x => x.codebase === cb.key);
+    if (r.mode !== "changed" || r.skippedNamed !== false || !n || !mine.length || mine.some(x => x.verdict !== "reached") || !cb.langs.some(l => links.edited.has(L.libraryId(cb.lib, l)))) continue;
+    const name = L.codebaseName(cb);
+    add({ kind: "unmeasured", thing: { kind: "library", id: L.libraryId(cb.lib, cb.langs[0]) }, where: `reach-unnamed|${cb.key}`, lib: cb.lib, langs: cb.langs,
+      fields: { words: `${name}: duvet test reach skipped ${plural(n, "test annotation")} whose rule no ${name} code annotation cites, without naming them, so it isn't known whether it checked all of the change's` } });
   }
 
   // Spec text the change edits: a changed rule with no code or tests yet, and code or tests that quote text the
@@ -691,9 +704,10 @@ function linesOf(problems, links) {
     x.kind = p.kind;
     x.langs = [...new Set(x.problems.flatMap(q => q.langs))];
   }
-  // A cause is said in full once: a later line with the same cause points at it.
+  // A cause is said in full once: a later line with the same cause points at it. full keeps the whole line, for
+  // Ask Kiro, which shows one line with nothing above it.
   const causes = new Set();
-  for (const x of out) x.text = String(x.text).replace(BECAUSE, (all, why) => causes.has(why) ? ", for the same cause as above" : (causes.add(why), all));
+  for (const x of out) { x.full = x.text; x.text = String(x.text).replace(BECAUSE, (all, why) => causes.has(why) ? ", for the same cause as above" : (causes.add(why), all)); }
   return out;
 }
 const BECAUSE = /, because (.+?)(?=, so |$)/;
@@ -749,7 +763,7 @@ function verdictOf(problems, links) {
   return { ready: true, running: running.length > 0, text: running.length ? "Nothing to fix so far" : "Nothing to fix", sub, state };
 }
 
-const api = { ranHere, hasComponent, editsComponent, bugSkips, skipsWords, skipsCount, declaredFor, runWords, unmeasuredWords, byContract, citesNoRule, KINDS: K.problems, KIND, GROUPS, problemsOf, groupOf, groupsOf, stateOf, linesOf, oldGapsOf, verdictOf, shortOf, ownOf, mergeAdjacent, testName, resultWords, quoteOf, cut, plural, andList, STATE_WORDS };
+const api = { ranHere, hasComponent, editsComponent, bugSkips, skipsWords, skipsCount, declaredFor, runWords, unmeasuredWords, byContract, citesNoRule, quotesOnly, KINDS: K.problems, KIND, GROUPS, problemsOf, groupOf, groupsOf, stateOf, linesOf, oldGapsOf, verdictOf, shortOf, ownOf, mergeAdjacent, testName, resultWords, quoteOf, cut, plural, andList, STATE_WORDS };
 if (node) module.exports = api;
 else window.ChangeProblems = api;
 })();
