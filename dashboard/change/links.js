@@ -779,9 +779,9 @@ function build(inputs) {
 
   // A rule that the change's tests, findings and annotations quote only in other words, like "SHA-384" where a
   // report says "SHA-512", is the change's words. The report's words are rule.reportQuote, by the reports
-  // rule.reportBy names.
+  // rule.inReport names.
   for (const r of rules.values()) if ((r.reworded || []).length && !r.asIs)
-    Object.assign(r, { reportQuote: r.quote, reportBy: [...r.inReport], quote: r.reworded[0], reworded: r.reworded.slice(1) });
+    Object.assign(r, { reportQuote: r.quote, quote: r.reworded[0], reworded: r.reworded.slice(1) });
 
   return { source: inputs.source || "", prs, stale: inputs.stale || [], files, codebases, edited,
     rules: [...rules.values()].map(r => ({ ...r, codebases: [...r.codebases], inReport: [...r.inReport] })),

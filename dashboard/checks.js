@@ -350,8 +350,8 @@ function cellHtml(c, attrs = "") {
   const title = c.title ? ` title="${escHtml(c.title)}"` : "";
   // facts are the cell's counts as data, like {caught, notCaught}, for a reader that isn't a person: Kiro's side bar.
   const facts = c.facts ? ` data-facts="${escHtml(JSON.stringify(c.facts))}"` : "";
-  // A cell that couldn't be read says why under its words, and has a Try again button.
-  const why = c.state === "err" && !c.sub ? whyOf(c.title) : "";
+  // A cell that couldn't be read says why under its words, from its error, and has a Try again button.
+  const why = c.state === "err" && !c.sub ? whyOf(c.error) : "";
   // A result from another PR's run says whose (runFrom), on a line of its own.
   const sub = (c.sub || why ? `<small>${escHtml(c.sub || why)}</small>` : "") + (c.run ? `<small class="run">${escHtml(c.run)}'s run</small>` : "") + (c.state === "err" ? retryHtml(true) : "");
   // A loading cell with no text keeps the height of one line. Its spinner sits on that line: the cell

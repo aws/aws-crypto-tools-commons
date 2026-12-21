@@ -551,7 +551,7 @@ function skipTable(rows, servers, withKind = false) {
   let h = `<div class="wide"><table class="grid small skiptab"><thead><tr><th></th>${withKind ? "<th></th>" : ""}${servers.map(s => `<th>${esc(s)}</th>`).join("")}</tr></thead><tbody>`;
   for (const [r, by] of rows) {
     h += `<tr><th>${reasonName(r)}</th>${withKind ? `<th class="dim">${KIND_WORDS[reasonKind(r)]}</th>` : ""}`;
-    for (const s of servers) h += Checks.cellHtml(by[s] ? skipCell(r, s, by[s]) : noSkipCell(r, s), by[s] ? `data-reason="${esc(r)}" data-rs="${esc(s)}"` : "");
+    for (const s of servers) h += Checks.cellHtml(by[s] ? skipCell(r, s, by[s]) : noSkipCell(r, s), by[s] ? `data-reason="${esc(r)}" data-rs="${esc(s)}"${r.startsWith("KNOWN BUG ") ? ` data-bug="${esc(r.slice(10))}"` : ""}` : "");
     h += "</tr>";
   }
   return h + "</tbody></table></div>";
@@ -585,7 +585,7 @@ function drawSkips() {
       for (const s of servers) {
         const n = runs(id, s);
         h += stale[id]?.has(s) ? Checks.cellHtml({ state: "blue", text: "fixed", title: `${s} declares it, but the bug no longer reproduces: remove it from bug-config.json` })
-          : n ? Checks.cellHtml({ state: "warn", text: plural(n, "run"), title: `${s}: ${plural(n, "run")} skipped for a known bug` }, `data-reason="KNOWN BUG ${esc(id)}" data-rs="${esc(s)}"`)
+          : n ? Checks.cellHtml({ state: "warn", text: plural(n, "run"), title: `${s}: ${plural(n, "run")} skipped for a known bug` }, `data-reason="KNOWN BUG ${esc(id)}" data-bug="${esc(id)}" data-rs="${esc(s)}"`)
           : S.src[s].bugs.includes(id) ? Checks.cellHtml({ state: "zero", text: "0 runs", title: `${s} declares it, but no test hit it in this run` })
           : Checks.cellHtml({ state: "na", title: `${s} doesn't have this bug` });
       }

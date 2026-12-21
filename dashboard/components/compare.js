@@ -79,7 +79,7 @@ function scopeOf(impl, mutation) {
 function testsCell(comp, impl, tests) {
   if (impl.noTestServer) return { state: "none", title: impl.noTestServer };
   if (!tests || tests.state === "load") return { state: "load", text: "" };
-  if (tests.state === "err") return { state: "err", text: "couldn't read", title: tests.error };
+  if (tests.state === "err") return { state: "err", text: "couldn't read", title: tests.error, error: tests.error };
   if (tests.state !== "done" || !tests.servers[impl.lang]) return { state: "none", title: tests.reason || `${impl.lang} is not in this run` };
   const S = C.summaries.tests;
   const cases = S.featuresOf(tests.decl, tests.results).byFeature[comp.feature] || [];
@@ -119,7 +119,7 @@ function mutationCell(impl, mutation) {
     return { state: "none", title: `No mutation testing of this code in ${impl.lang} yet` };
   }
   if (!mutation || mutation.status === "load") return { state: "load", text: "" };
-  if (mutation.status === "err") return { state: "err", text: "couldn't read", title: mutation.error };
+  if (mutation.status === "err") return { state: "err", text: "couldn't read", title: mutation.error, error: mutation.error };
   if (mutation.status === "none") return { state: "none", title: mutation.why };
   const n = mutation.counts;
   const caught = (n.killed || 0) + (n.timed_out || 0), notCaught = (n.survived || 0) + (n.not_covered || 0);

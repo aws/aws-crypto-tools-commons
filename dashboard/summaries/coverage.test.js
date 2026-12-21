@@ -74,7 +74,7 @@ test("cells while loading, after a failed load, with no run, and with no code", 
   assert.deepStrictEqual(S.cells(loading, "rust").lines, { state: "load", text: "" });
   assert.deepStrictEqual(S.cells(undefined, "rust").branches, { state: "load", text: "" });
   const failed = data([], { servers: [], error: "HTTP 500", serverPhase: "error" });
-  assert.deepStrictEqual(S.cells(failed, "rust").lines, { state: "err", text: "couldn't read", title: "HTTP 500" });
+  assert.deepStrictEqual(S.cells(failed, "rust").lines, { state: "err", text: "couldn't read", title: "HTTP 500", error: "HTTP 500" });
   const norun = data([], { servers: [], error: "no finished run with esdk-test-server-reports", serverPhase: "norun" });
   assert.strictEqual(S.cells(norun, "rust").branches.title, "no run yet: no finished run with esdk-test-server-reports");
   // ESDK has no python test server here, and ESDK python is in Checks.IMPLEMENTATIONS; MPL has no c code.

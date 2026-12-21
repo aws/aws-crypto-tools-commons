@@ -57,7 +57,7 @@ test("a server in the run that IMPLEMENTATIONS does not list still gets its cell
 
 test("loading, failed and missing runs", () => {
   assert.strictEqual(T.cells({ lib: "ESDK", state: "load" }, "c").tests.state, "load");
-  assert.deepStrictEqual(T.cells({ lib: "ESDK", state: "err", error: "boom" }, "c").tests, { state: "err", text: "couldn't read", title: "boom" });
+  assert.deepStrictEqual(T.cells({ lib: "ESDK", state: "err", error: "boom" }, "c").tests, { state: "err", text: "couldn't read", title: "boom", error: "boom" });
   assert.deepStrictEqual(T.cells({ lib: "MPL", state: "none", reason: "no run yet" }, "go").tests, { state: "none", text: "", title: "no run yet" });
   assert.deepStrictEqual(T.cells({ lib: "ESDK", state: "load" }, "java-native").tests, { state: "empty" });
 });

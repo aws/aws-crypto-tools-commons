@@ -47,7 +47,7 @@ test("a Verus run with errors fails the cell", () => {
 test("a crate whose runs couldn't be read is couldn't read", () => {
   const s = { ...status, counts: [{ name: "esdk", unavailable: "verus not installed" }] };
   assert.deepStrictEqual(P.cells(data("ESDK", { status: s }), "rust").proofs,
-    { state: "err", text: "couldn't read", title: "verus not installed" });
+    { state: "err", text: "couldn't read", title: "verus not installed", error: "verus not installed" });
 });
 
 test("no file, or no crate in it, has no check", () => {
@@ -97,5 +97,5 @@ test("the Dafny run is the newest run on the default branch with the code's veri
 test("loading and a failed load", () => {
   assert.deepStrictEqual(P.cells(data("ESDK", { loading: true, status: null }), "rust").proofs, { state: "load", text: "" });
   assert.deepStrictEqual(P.cells(data("ESDK", { status: null, error: "GitHub 500" }), "rust").proofs,
-    { state: "err", text: "couldn't read", title: "GitHub 500" });
+    { state: "err", text: "couldn't read", title: "GitHub 500", error: "GitHub 500" });
 });

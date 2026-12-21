@@ -47,7 +47,7 @@ test("no results, loading, errors, and code without mutation testing", () => {
   assert.strictEqual(cell("ESDK", "java", { status: "none", why: "not set up" }).text, "");
   assert.strictEqual(cell("ESDK", "rust", null, true).state, "load");
   assert.strictEqual(cell("ESDK", "rust", null, false).state, "none");
-  assert.deepStrictEqual(cell("ESDK", "rust", { status: "err", error: "boom" }), { state: "err", text: "couldn't read", title: "boom" });
+  assert.deepStrictEqual(cell("ESDK", "rust", { status: "err", error: "boom" }), { state: "err", text: "couldn't read", title: "boom", error: "boom" });
   assert.strictEqual(cell("ESDK", "go", null).state, "none");
   assert.strictEqual(cell("ESDK", "java-native", null).state, "empty");
   assert.strictEqual(cell("S3EC", "rust", null).state, "empty");

@@ -92,6 +92,8 @@ const GROUPS = [
   { id: "checked", name: "Checked and fine", counts: false },
 ];
 
+// A cause as the end of a line's words: ", because <why>", or "" when there is none.
+const because = why => why ? `, because ${why}` : "";
 // ---------- the kinds ----------
 // Each kind:
 //   group      the group of its problems, or "by language": "existing" when every language it is in is one whose
@@ -202,8 +204,8 @@ const KINDS = [
     text: f => `${f.test} never runs the ${f.where} code of ${f.quote}` },
   // A test annotation whose code the language's coverage counts no line of: nobody knows whether the test runs it.
   { id: "reach-cant", group: "unmeasured", severity: "warn", ownSection: "test", ask: "test-server-tests", steps: "Make the language's line coverage count the code under the rule's annotation, so test reach can check it.",
-    text: f => `${f.where}: ${f.n === 1 ? "1 test annotation can't" : `${f.n} test annotations can't`} be checked, because ${f.why}`,
-    short: f => `${f.where}: can't check whether it runs its rule's code, because ${f.why}`,
+    cause: "why", text: f => `${f.where}: ${f.n === 1 ? "1 test annotation can't" : `${f.n} test annotations can't`} be checked${because(f.why)}`,
+    short: f => `${f.where}: can't check whether it runs its rule's code${because(f.why)}`,
     merge: { by: p => p.codebase, words: list => KIND["reach-cant"].text({ ...list[0].fields, n: list.length }) } },
   { id: "spec-changed", group: "spec", severity: "bad", ask: "duvet-annotation-patterns", steps: "Add code and a test for the changed rule, with their duvet annotations.",
     text: f => `The changed rule ${f.quote} has ${andList(f.none)} yet` },
@@ -222,7 +224,9 @@ const KINDS = [
     text: f => `${f.pr} marks the \`${f.feature}\` feature unsupported in the ${f.where} test servers, so ${plural(f.n, "rule")} ${f.n === 1 ? "isn't" : "aren't"} tested there` },
   { id: "checked", group: "checked", severity: "ok", steps: "Nothing to fix.", text: f => `${f.pr}'s own CI: ${andList(f.parts)}` },
   // The languages of one library whose test servers wrote no per-test coverage are one line.
-  { id: "unmeasured", group: "unmeasured", severity: "warn", steps: "Find why CI wrote no data for this, and make it write it.", text: f => f.words,
+  // A PR's own CI whose coverage counts none of its changed lines says so from its counts, with the cause (blind).
+  { id: "unmeasured", group: "unmeasured", severity: "warn", steps: "Find why CI wrote no data for this, and make it write it.", cause: "blind",
+    text: f => f.blindPr ? `${f.blindPr}'s own CI: its coverage ${f.changed === 1 ? "doesn't count the 1 line" : `counts none of the ${f.changed} lines`} of code it changes${because(f.blind)}, so no test is known to run ${f.changed === 1 ? "it" : "them"}` : f.words,
     merge: { by: p => p.fields.noLines || "", words: list => list.length === 1 ? list[0].fields.words
       : `${list[0].lib} ${andList(list.flatMap(p => p.langs))}: which lines each test runs is not measured: their test servers write no per-test coverage` } },
 ];
@@ -513,7 +517,7 @@ function problemsOf(links) {
       (read.mutation || []).length && n.mutants && !mine.some(f => /^mutant/.test(f.kind)) && "no mutant survives"].filter(Boolean);
     if (parts.length) add({ kind: "checked", thing: { kind: "pr", id: p.id }, pr: p.id, url: `${p.url}/checks`, fields: { pr: p.name, parts } });
     if (n.changed && n.lines === 0 && (read.lines || []).length) add({ kind: "unmeasured", thing: { kind: "pr", id: p.id }, pr: p.id, where: "blind", url: `${p.url}/checks`, lib: n.lib,
-      fields: { words: `${p.name}'s own CI: its coverage ${n.changed === 1 ? "doesn't count the 1 line" : `counts none of the ${n.changed} lines`} of code it changes${n.blind ? `, because ${n.blind}` : ""}, so no test is known to run ${n.changed === 1 ? "it" : "them"}` } });
+      fields: { blindPr: p.name, changed: n.changed, blind: n.blind || "" } });
   }
 
   // What wasn't measured.
@@ -694,13 +698,19 @@ function linesOf(problems, links) {
     x.kind = p.kind;
     x.langs = [...new Set(x.problems.flatMap(q => q.langs))];
   }
-  // A cause is said once, on the first line it is for; a later line leaves it out. full keeps the whole line, for
-  // Ask Kiro, which shows one line with nothing above it.
+  // A cause, the field its kind names (cause), is said once, on the first line it is for; a later line is drawn
+  // again with it blank. full keeps the whole line, for Ask Kiro, which shows one line with nothing above it.
   const causes = new Set();
-  for (const x of out) { x.full = x.text; x.text = String(x.text).replace(BECAUSE, (all, why) => causes.has(why) ? "" : (causes.add(why), all)); }
+  for (const x of out) {
+    x.full = x.text;
+    const p = x.problems[0], k = KIND[p.kind], why = k.cause && p.fields[k.cause];
+    if (!why) continue;
+    if (!causes.has(why)) { causes.add(why); continue; }
+    const bare = x.problems.map(q => ({ ...q, fields: { ...q.fields, [k.cause]: "" } }));
+    x.text = x.problems.length > 1 || (k.merge && k.merge.words && k.merge.by(p)) ? k.merge.words(bare, links) : k.text(bare[0].fields);
+  }
   return out;
 }
-const BECAUSE = /, because (.+?)(?=, so |$)/;
 
 // The old gaps of the change's components: rules the change doesn't touch that no test cites or that a
 // language's annotations don't cite, and the rules it touches whose gap is in a language's code that the

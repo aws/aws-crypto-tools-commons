@@ -78,7 +78,7 @@ test("whyOf turns the words that older reads kept into the same plain words", ()
 });
 
 test("a cell that couldn't be read shows why as text, not only in its tooltip, and has a Try again button", () => {
-  const html = C.cellHtml({ state: "err", text: "couldn't read", title: "GitHub 502 for repos/x/actions/runs: bad gateway" });
+  const html = C.cellHtml({ state: "err", text: "couldn't read", title: "GitHub 502 for repos/x/actions/runs: bad gateway", error: "GitHub 502 for repos/x/actions/runs: bad gateway" });
   const text = html.replace(/ title="[^"]*"/g, "").replace(/<[^>]+>/g, " ").replace(/&#39;/g, "'");
   assert.match(text, /couldn't read\s+GitHub had an error \(502\); try again/);
   assert.match(html, /<button class="btn retry" data-retry=""[^>]*>Try again<\/button>/);

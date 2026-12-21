@@ -23,7 +23,7 @@ test("a failing crate, or one with an open finding, fails the cell", () => {
 
 test("a report with no result line can't be read, unless another crate fails", () => {
   assert.deepStrictEqual(S.cells({ crates: { rust: [crate("esdk", "PASS"), crate("mpl", null)] } }, "rust").conformance,
-    { state: "err", text: "couldn't read", title: "esdk: pass\nmpl: couldn't read" });
+    { state: "err", text: "couldn't read", title: "esdk: pass\nmpl: couldn't read", error: "esdk: pass\nmpl: couldn't read" });
   assert.strictEqual(S.cells({ crates: { rust: [crate("prim", "FAIL"), crate("mpl", null)] } }, "rust").conformance.state, "fail");
 });
 
@@ -38,7 +38,7 @@ test("loading, no report, a failed read, and code with no check", () => {
   assert.deepStrictEqual(S.cells({ crates: { rust: null } }, "rust").conformance, { state: "load", text: "" });
   assert.deepStrictEqual(S.cells({ crates: { rust: [] } }, "rust").conformance, { state: "none", text: "", title: "not set up" });
   assert.deepStrictEqual(S.cells({ error: "GitHub 500", crates: { rust: [] } }, "rust").conformance,
-    { state: "err", text: "couldn't read", title: "GitHub 500" });
+    { state: "err", text: "couldn't read", title: "GitHub 500", error: "GitHub 500" });
   assert.strictEqual(S.cells({ lib: "ESDK", crates: { rust: [] } }, "java").conformance.state, "none");
 });
 

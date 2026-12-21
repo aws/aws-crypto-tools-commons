@@ -167,10 +167,10 @@ const nameOf = (data, feature) => (data.keyrings.find(k => k.feature === feature
 function cells(data, lang) {
   if (!data || !C.implementationOf(data.lib, lang)) return { examples: { state: "empty" } };
   if (data.state === "na") return { examples: { state: "na", text: "", title: "no keyrings of this library in the catalog" } };
-  if (data.error) return { examples: { state: "err", text: "couldn't read", title: data.error } };
+  if (data.error) return { examples: { state: "err", text: "couldn't read", title: data.error, error: data.error } };
   const col = data.cols && data.cols[lang];
   if (!col) return { examples: { state: data.state === "load" ? "load" : "na", text: "" } };
-  if (col.error) return { examples: { state: "err", text: "couldn't read", title: col.error } };
+  if (col.error) return { examples: { state: "err", text: "couldn't read", title: col.error, error: col.error } };
   if (!col.found || col.added === null) return { examples: { state: "load", text: "" } };
   const missing = data.keyrings.filter(k => !col.found[k.feature].length);
   if (!data.source) {

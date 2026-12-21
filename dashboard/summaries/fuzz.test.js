@@ -82,7 +82,7 @@ test("a cell says when the reports are loading, still running, unreadable, missi
   assert.deepStrictEqual(fuzz.cells({ lib: "MPL", phase: "loading" }, "rust").fuzz, { state: "load", text: "" });
   assert.deepStrictEqual(fuzz.cells({ lib: "MPL", phase: "running" }, "rust").fuzz,
     { state: "ci", text: "", title: "The CI run that uploads fuzz results is still going." });
-  assert.deepStrictEqual(fuzz.cells({ lib: "MPL", phase: "error", error: "GitHub 500" }, "rust").fuzz, { state: "err", text: "couldn't read", title: "GitHub 500" });
+  assert.deepStrictEqual(fuzz.cells({ lib: "MPL", phase: "error", error: "GitHub 500" }, "rust").fuzz, { state: "err", text: "couldn't read", title: "GitHub 500", error: "GitHub 500" });
   assert.deepStrictEqual(fuzz.cells({ lib: "MPL", phase: "none", reason: "no fuzz run yet" }, "rust").fuzz, { state: "none", text: "", title: "no fuzz run yet" });
   assert.deepStrictEqual(fuzz.cells({ lib: "MPL", phase: "done", fuzz: { logged: false, cases: [], langs: [] } }, "rust").fuzz, { state: "none", text: "", title: "fuzzing was off" });
   // S3EC has code in go, but no test server to fuzz.

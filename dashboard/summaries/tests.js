@@ -309,7 +309,7 @@ C.summaries.tests = {
     if (x) return { tests: casesCell(x, lang, data.lib) };
     if (!data || !C.implementationOf(data.lib, lang)) return { tests: { state: "empty" } };
     if (data.state === "load") return { tests: { state: "load", text: "", title: data.step || "loading" } };
-    if (data.state === "err") return { tests: { state: "err", text: "couldn't read", title: data.error } };
+    if (data.state === "err") return { tests: { state: "err", text: "couldn't read", title: data.error, error: data.error } };
     if (data.state === "none") return { tests: { state: "none", text: "", title: data.reason } };
     return { tests: { state: "none", text: "", title: "not in this run" } };
   },

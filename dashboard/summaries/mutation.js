@@ -165,7 +165,7 @@ function cells(data, lang) {
   if (impl.mutation === undefined) return { mutants: { state: "na", text: "—", title: "doesn't apply" } };
   const r = data.langs && data.langs[lang];
   if (!r || r.status === "load") return { mutants: data.loading === false ? { state: "none", text: "", title: "not set up" } : { state: "load", text: "" } };
-  if (r.status === "err") return { mutants: { state: "err", text: "couldn't read", title: r.error } };
+  if (r.status === "err") return { mutants: { state: "err", text: "couldn't read", title: r.error, error: r.error } };
   if (r.status === "none") return { mutants: { state: "none", text: "", title: r.why || "not set up" } };
   const n = r.counts;
   const killed = (n.killed || 0) + (n.timed_out || 0), survived = n.survived || 0, uncovered = n.not_covered || 0;

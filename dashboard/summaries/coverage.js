@@ -304,7 +304,7 @@ function cells(data, lang) {
   // A library with no code in a language leaves the cell empty, once its server list is known.
   if (!impl && !server) return both(data.phase === "done" || data.servers.length ? { state: "empty" } : LOADING);
   if (data.phase !== "done") return both(LOADING);
-  if (data.serverPhase === "error") return both({ state: "err", text: "couldn't read", title: data.error });
+  if (data.serverPhase === "error") return both({ state: "err", text: "couldn't read", title: data.error, error: data.error });
   if (data.serverPhase === "norun") return both({ state: "none", text: "", title: "no run yet: " + data.error });
   if (server) return both({ state: "none", text: "", title: "not set up: this server wrote no coverage in this run" });
   if (!impl.coverage.length) return both({ state: "none", text: "", title: "not set up" });

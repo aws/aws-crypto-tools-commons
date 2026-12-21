@@ -478,7 +478,7 @@ function fileView() {
 // ---------- Verus runs ----------
 function runsTable(c) {
   if (!c) return `<div class="note">No Verus runs.</div>`;
-  if (!c.runs) return `<table class="list"><tbody><tr>${Checks.cellHtml({ state: "err", text: "couldn't read", title: c.unavailable || "" }, 'class="r"')}
+  if (!c.runs) return `<table class="list"><tbody><tr>${Checks.cellHtml({ state: "err", text: "couldn't read", title: c.unavailable || "", error: c.unavailable || "" }, 'class="r"')}
     <td><code>${escHtml(c.cmd)}</code></td></tr></tbody></table>`;
   return `<table class="list claims" title="${escHtml(c.cmd)}"><thead><tr><th></th><th>Run</th><th>Verified</th></tr></thead><tbody>${c.runs.map(r =>
     `<tr>${Checks.cellHtml({ state: r.errors ? "fail" : "pass", text: Checks.plural(r.errors, "error") }, 'class="r"')}

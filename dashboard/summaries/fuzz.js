@@ -309,7 +309,7 @@ function fuzzCell(data, lang) {
   // Fuzzing runs on the test servers, so a library without one has fuzz to set up too.
   if (data.reason === "no test server") return { state:"none", text:"", title:"not set up: no test server" };
   if (data.phase === "running") return { state:"ci", text:"", title:"The CI run that uploads fuzz results is still going." };
-  if (data.phase === "error") return { state:"err", text:"couldn't read", title:data.error };
+  if (data.phase === "error") return { state:"err", text:"couldn't read", title:data.error, error:data.error };
   if (data.phase !== "done") return { state:"none", text:"", title:data.reason || "not set up" };
   if (!data.fuzz.logged && !data.fuzz.cases.length) return { state:"none", text:"", title:"fuzzing was off" };
   if (!ran) return { state:"none", text:"", title:"not set up" };

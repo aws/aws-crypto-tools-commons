@@ -305,12 +305,12 @@ function cells(data, lang) {
     return { conformance: impl && impl.dafny ? GENERATED : NO_CHECK };
   }
   if (crates === null) return { conformance: { state: "load", text: "" } };
-  if (!crates.length) return { conformance: data.error ? { state: "err", text: "couldn't read", title: data.error } : { state: "none", text: "", title: "not set up" } };
+  if (!crates.length) return { conformance: data.error ? { state: "err", text: "couldn't read", title: data.error, error: data.error } : { state: "none", text: "", title: "not set up" } };
   const failed = crates.filter(c => resultOf(c) === "fail").length;
   const unread = crates.filter(c => resultOf(c) === "couldn't read").length;
   const title = crates.map(crateTitle).join("\n");
   if (failed) return { conformance: { state: "fail", text: `${failed} of ${crates.length} fail`, title } };
-  if (unread) return { conformance: { state: "err", text: "couldn't read", title } };
+  if (unread) return { conformance: { state: "err", text: "couldn't read", title: title, error: title } };
   return { conformance: { state: "pass", text: "pass", title } };
 }
 

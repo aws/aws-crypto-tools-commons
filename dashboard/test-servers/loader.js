@@ -148,7 +148,7 @@ const reportArtifact = async (repo, runId, product) => (await reportArtifacts(re
 //     -> that run if it is this product's; otherwise this product's run on the same commit
 //   a commit SHA or a branch name (commons)
 // How a finished run that wrote no reports ended, in words, by its conclusion.
-const ENDED = { startup_failure: "failed to start (startup_failure)", failure: "failed before it wrote its reports", cancelled: "was cancelled",
+const ENDED = { startup_failure: "failed to start", failure: "failed before it wrote its reports", cancelled: "was cancelled",
   timed_out: "timed out", action_required: "is waiting for a maintainer to approve it", skipped: "was skipped" };
 
 // Each product's TestServer is its own workflow run, so one PR or commit gives

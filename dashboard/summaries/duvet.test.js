@@ -91,7 +91,7 @@ test("no report: bare stripes; loading, errors and a PR with nothing in the repo
   });
   assert.deepStrictEqual(D.cells(d, "c").duvet, { state: "none", text: "", title: "not set up" });
   assert.deepStrictEqual(D.cells(d, "c").reach, { state: "none", text: "", title: "not set up" });
-  assert.deepStrictEqual(D.cells(d, "rust").duvet, { state: "err", text: "couldn't read", title: "boom" });
+  assert.deepStrictEqual(D.cells(d, "rust").duvet, { state: "err", text: "couldn't read", title: "boom", error: "boom" });
   assert.deepStrictEqual(D.cells(d, "rust").reach, { state: "load", text: "" });
   assert.strictEqual(D.cells(d, "rust-cpp").duvet.title, "not in this PR");
   assert.strictEqual(D.cells(data("ESDK", {}), "go").duvet.state, "load");

@@ -250,7 +250,7 @@ test("a cell whose numbers may be another PR's run says whose, and while the cha
 });
 
 test("a cell that couldn't be read says why on the page, with a Try again button", async () => {
-  const { els } = await open({ rust: { tests: { state: "err", text: "couldn't read", title: "GitHub 401 for repos/x" } } }, "?lib=MPL");
+  const { els } = await open({ rust: { tests: { state: "err", text: "couldn't read", title: "GitHub 401 for repos/x", error: "GitHub 401 for repos/x" } } }, "?lib=MPL");
   assert.match(els.body.innerHTML, /<span class="cell v-err"[^>]*>couldn&#39;t read<small>GitHub sign-in expired: sign in again<\/small><button class="btn retry" data-retry=""/);
 });
 

@@ -153,7 +153,7 @@ function reachCounts(findings) {
 const cell = {
   load: () => ({ state: "load", text: "" }),
   none: why => ({ state: "none", text: "", title: why || "not set up" }),
-  err: why => ({ state: "err", text: "couldn't read", title: why }),
+  err: why => ({ state: "err", text: "couldn't read", title: why, error: why }),
   na: () => ({ state: "na", text: "—", title: "doesn't apply" }),
 };
 // A cell for an entry that is not loaded, or null when it is.
