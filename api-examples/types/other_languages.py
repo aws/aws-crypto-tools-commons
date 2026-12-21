@@ -319,7 +319,10 @@ def main():
         shipped.setdefault(lang, {})[lib] = artifact.get("shipped")
         for api in artifact["apis"]:
             entry = apis.setdefault((lib, api["id"]), {"lib": lib, "id": api["id"], "name": api["name"],
-                                                       "group": api.get("group", ""), "options": {}})
+                                                       "group": api.get("group", ""), "options": {}, "values": {}})
+            # An enum's values, like AesWrappingAlg's, by language.
+            if api.get("values"):
+                entry["values"][lang] = api["values"]
             for way in api["ways"]:
                 row = way.get("row") or ""
                 if way["kind"] != "setter" or row in ("", "construct"):

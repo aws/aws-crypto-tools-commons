@@ -193,7 +193,11 @@ public final class TestServerOrchestratorMain {
             "rust-dafny", new RustLaunchPlan(
                 orchestratorBuildDir.resolve("launch/rust-dafny"), product),
             "go", new GoLaunchPlan(
-                orchestratorBuildDir.resolve("launch/go"), product)));
+                orchestratorBuildDir.resolve("launch/go"), product),
+            // The native Java MPL's server is a Gradle build like the Java one, built from source with no
+            // Maven install, so JavaLaunchPlan skips its install step.
+            "java-native", new JavaLaunchPlan(
+                orchestratorBuildDir.resolve("launch/java-native"), modelDir)));
 
         // The reference implementation for single-sided Tests: the
         // referenceImplementation=<lang> argument, defaulting to java. The

@@ -57,3 +57,35 @@ class MethodSpans(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def method(name, receiver, inputs, output):
+    return {"name": name, "receiver": receiver, "inputs": inputs, "output": output, "docs": ""}
+
+
+class Structures(unittest.TestCase):
+    def test_a_structure_without_a_builder_is_built_by_its_constructors_froms_variants_and_adders(self):
+        context = {"name": "EncryptionContext", "variants": [],
+                   "traits": ["From<HashMap<String, String>>", "From<&EncryptionContext>"],
+                   "methods": [method("new", None, [], "Self"),
+                               method("from_bytes", None, [["bytes", "&[u8]"]], "Result<Self, Error>"),
+                               method("insert", "&mut self", [["key", "impl Into<String>"], ["value", "impl Into<String>"]],
+                                      "Option<String>"),
+                               method("remove", "&mut self", [["key", "&str"]], "Option<String>"),
+                               method("len", "&self", [], "usize")]}
+        options, start, shown = rust_api.structure_options("m::EncryptionContext", context, context, {}, {}, {})
+        self.assertEqual((start, shown), ("m::EncryptionContext", "EncryptionContext"))
+        self.assertEqual([(o["name"], o["ctor"], o["setter"], o["takes"]) for o in options], [
+            ("from_bytes", "from_bytes", None, "&[u8]"),
+            ("from", "from", None, "HashMap<String, String>"),
+            ("insert", None, "insert", "impl Into<String>, impl Into<String>")])
+        self.assertEqual(options[2]["start"], "m::EncryptionContext::new()")
+
+    def test_an_enum_is_reached_through_an_option_and_lists_its_values(self):
+        alg = {"name": "AesWrappingAlg", "variants": [{"name": "Aes128", "payload": None}], "traits": [],
+               "methods": []}
+        keyring = {"lib": "mpl", "type": "RawAesKeyring", "options": [{"takes": "AesWrappingAlg"}]}
+        short = {"types": {"m::AesWrappingAlg": alg}, "traits": {}}
+        found = rust_api.structure_apis([keyring], {}, {"mpl": (short, short)}, {"mpl": {}})
+        self.assertEqual([(a["type"], a["group"], a["values"]) for a in found],
+                         [("AesWrappingAlg", "Structures", ["Aes128"])])

@@ -82,8 +82,14 @@ API = json.loads((HERE / "rust-api.json").read_text())
 
 def kinds_of(opt):
     """The kinds of held value to try on an option, from the type its setter takes."""
+    # A structure's From option, like EncryptionContext::from, takes each type it has a From for.
+    if opt.get("overloads"):
+        found = [k for o in opt["overloads"] for k in kinds_of({**opt, "overloads": None, "takes": o, "takes_code": o})]
+        return list(dict.fromkeys(found))
     if opt["params"] == 2:
         return ["map", "pair"] if "EncryptionContext" in (opt.get("set_takes") or "") else ["pair"]
+    if re.fullmatch(r"(?:Hash|BTree)Map<String, String>", opt["takes"]):
+        return ["map"]
     takes = opt["takes"]
     handle = re.search(r"IntoShared<(\w+)>", takes)
     if handle:
@@ -125,7 +131,9 @@ def neutral_key(api, opt):
 
 # Each option, with the code that starts its call, the part of that code the page shows as the API's call,
 # and the kinds of held value to try on it.
-OPTIONS = [{"key": page_key(api, opt), "neutral": neutral_key(api, opt), "start": api["start"], "strip": api["strip"],
+# A structure's add method, like EncryptionContext's insert, starts from the structure's new() instead.
+OPTIONS = [{"key": page_key(api, opt), "neutral": neutral_key(api, opt), "start": opt.get("start") or api["start"],
+            "strip": api["strip"],
             "setter": opt["setter"], "set": opt["set"], "ctor": opt["ctor"], "kinds": kinds_of(opt)}
            for api in API["apis"] for opt in api["options"]]
 
@@ -545,6 +553,7 @@ def main():
         # Each API and option, in rust-api.json's order. key is the one every language shares, and rust_key is
         # the one the proposals skill uses.
         "apis": [{"lib": a["lib"], "id": a["id"], "name": a["name"], "group": a["group"], "call": a["shown"],
+                  "values": a.get("values", []),
                   "options": [{"key": neutral_key(a, o), "rust_key": page_key(a, o), "name": o["name"],
                                "takes": o["takes"], "doc": o.get("doc", "")} for o in a["options"]]}
                  for a in API["apis"]],

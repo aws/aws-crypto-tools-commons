@@ -317,6 +317,7 @@ def main():
         "note": (f"Native Java: {len(trials):,} tries compiled and {runs} calls run on aws-crypto-tools-java at "
                  f"{commit[:7]} with javac {javac_version}."),
         "apis": [{"lib": a["lib"], "id": a["id"], "name": a["name"], "group": a["group"], "call": a["shown"],
+                  "values": a.get("values", []),
                   "options": [{"key": o["key"], "name": o["name"], "takes": o["takes"]} for o in a["options"]]}
                  for a in API["apis"]],
         "rows": rows,

@@ -106,6 +106,30 @@ class SmithyNamesTest(unittest.TestCase):
                             "aliases": {}},
         })
 
+    def test_adds_the_structures_and_enums_an_api_takes_and_what_those_take(self):
+        mp = "aws.cryptography.materialProviders"
+        shapes = {
+            f"{mp}#Mpl": {"type": "service", "operations": [{"target": f"{mp}#CreateRawAesKeyring"}]},
+            f"{mp}#CreateRawAesKeyring": {"type": "operation", "input": {"target": f"{mp}#RInput"}},
+            f"{mp}#RInput": {"type": "structure", "members": {"wrappingAlg": {"target": f"{mp}#AesWrappingAlg"},
+                                                                "edks": {"target": f"{mp}#EdkList"},
+                                                                "keyring": {"target": f"{mp}#KeyringReference"}}},
+            f"{mp}#AesWrappingAlg": {"type": "string", "traits": {"smithy.api#enum": [
+                {"name": "ALG_AES128", "value": "a128"}, {"name": "ALG_AES256", "value": "a256"}]}},
+            f"{mp}#EdkList": {"type": "list", "member": {"target": f"{mp}#EncryptedDataKey"}},
+            f"{mp}#EncryptedDataKey": {"type": "structure", "members": {"keyProviderId": {"target": "smithy.api#String"},
+                                                                        "info": {"target": f"{mp}#Info"}}},
+            f"{mp}#Info": {"type": "structure", "members": {"id": {"target": "smithy.api#String"}}},
+            # A handle to a component, and a marker with no members, are left out.
+            f"{mp}#KeyringReference": {"type": "structure", "members": {},
+                                       "traits": {"aws.polymorph#reference": {}}},
+        }
+        found = smithy_names.names(shapes, {})["mpl"]
+        self.assertEqual(sorted(found), ["aes-wrapping-alg", "encrypted-data-key", "info", "raw-aes-keyring"])
+        self.assertEqual(found["aes-wrapping-alg"]["values"], ["ALG_AES128", "ALG_AES256"])
+        self.assertEqual(found["encrypted-data-key"]["group"], "Structures")
+        self.assertEqual(found["encrypted-data-key"]["members"], ["keyProviderId", "info"])
+
 
 class ShippedTest(unittest.TestCase):
     NAMES = names_entry(["keyNamespace", "keyName", "wrappingKey", "wrappingAlg"])
