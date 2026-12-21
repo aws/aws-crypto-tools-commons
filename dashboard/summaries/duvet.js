@@ -183,7 +183,8 @@ function reachCell(col, pr) {
   // A test annotation whose code the coverage can't see is neither reached nor not reached: it is counted apart.
   // Test annotations whose rule no code annotation of this language cites have no code to check, so they are
   // said, not counted as not reached. An older report counts them over every test, not only the ones it checked
-  // for a PR: on a PR, that count is only in the tooltip.
+  // for a PR: on a PR, that count is only in the tooltip. Such a skip has no code to check, and the change view
+  // names each rule of the change that no code annotation cites, so it leaves nothing unknown here.
   const none = ((col.reach.skipped || {})["no implementation annotation"]) || 0;
   const whole = col.reach.mode === "changed" && !col.reach.skippedNamed;
   const noCode = none && !(pr && whole) ? `${C.fmt(none)} cite a rule no code annotates` : "";
@@ -195,8 +196,6 @@ function reachCell(col, pr) {
   const ran = `${C.fmt(ok)} run their code`;
   if (bad) return { state: "fail", text: `${C.fmt(bad)} miss their code`, sub, title };
   if (cant) return { state: "cant", text: `${C.fmt(cant)} can't check`, sub: [ok && ran, noCode].filter(Boolean).join(" · "), title };
-  // An older report skips test annotations without naming them, so on a PR it can't say all of the change's ran.
-  if (ok && pr && whole && none) return { state: "cant", text: ran, sub: "its report doesn't name the ones it skipped", title };
   if (ok) return { state: "pass", text: "all run their code", sub: noCode, title };
   return { state: "zero", text: "no changes", title };
 }

@@ -53,7 +53,7 @@ const DAFNY_REACH = "Dafny's generated code names the line of Dafny of each func
 // Why rust's test reach can't check some test annotations: since async-trait 0.1.89, rust's line coverage drops the
 // lines of an #[async_trait] method's body and keeps only those with a branch, like an if or a match guard. A rule
 // whose code has no such line has no line a test could be seen to run.
-const RUST_BLIND = "rust's coverage can't see the lines inside an #[async_trait] method, except an if or match guard";
+const RUST_BLIND = "rust's coverage can't see the lines inside an #[async_trait] method, other than the lines that branch, like an if";
 // The PR that a change's commons test server run built lang from, for lib, like "rust#179", when the change has
 // another PR in that repository that the run didn't build, like rust#180. Then the cell's results are from
 // rust#179, not rust#180, and it says whose. "" otherwise. links is the change's (change/links.js).
@@ -379,15 +379,15 @@ function shareCell(n, of, title = "") {
 // ---------- the checks ----------
 // All checks' rows, in order, and every check page's own row. summary names the file in summaries/ that
 // fills the row, and page is the dashboard section of the row's own page. lines is 2 for a row whose
-// cells have a second line.
+// cells have a second line. share is what a row's percent is a share of, like "83% caught".
 const ROWS = [
   { id: "tests", name: "Test servers", summary: "tests", page: "test-servers", lines: 2 },
   { id: "fuzz", name: "Fuzz", summary: "fuzz", page: "fuzz", lines: 2 },
-  { id: "duvet", name: "Duvet", summary: "duvet", page: "duvet", lines: 2 },
-  { id: "reach", name: "Duvet test reach", summary: "duvet", page: "duvet-test-reach" },
-  { id: "lines", name: "Line coverage", summary: "coverage", page: "line-coverage" },
-  { id: "branches", name: "Branch coverage", summary: "coverage", page: "branch-coverage" },
-  { id: "mutants", name: "Mutation testing", summary: "mutation", page: "mutation" },
+  { id: "duvet", name: "Duvet", summary: "duvet", page: "duvet", lines: 2, share: "of requirements done" },
+  { id: "reach", name: "Duvet test reach", summary: "duvet", page: "duvet-test-reach", share: "of tests reach their code" },
+  { id: "lines", name: "Line coverage", summary: "coverage", page: "line-coverage", share: "of lines run" },
+  { id: "branches", name: "Branch coverage", summary: "coverage", page: "branch-coverage", share: "of branch sides run" },
+  { id: "mutants", name: "Mutation testing", summary: "mutation", page: "mutation", share: "caught" },
   { id: "proofs", name: "Proofs", summary: "proofs", page: "proofs", lines: 2 },
   { id: "conformance", name: "Smithy conformance", summary: "conformance", page: "smithy-conformance", lines: 2 },
   { id: "examples", name: "Examples", summary: "examples", page: "examples" },

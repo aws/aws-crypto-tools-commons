@@ -64,6 +64,9 @@ test("the grid shows each summary's cell, and no row for a check that applies to
   assert.match(body, /<span class="cell v-pass">1,294 passed<\/span>/);
   assert.match(body, /<span class="cell v-fail">3 failed<\/span>/);
   assert.match(body, />Proofs</);
+  // A row whose cells are shares says what of; one that counts says nothing.
+  assert.match(body, /data-row="mutants" data-share="caught"/);
+  assert.match(body, /data-row="tests">/);
   const s3 = await open({ go: { tests: { state: "pass", text: "9 passed" }, proofs: na } }, "?lib=S3EC");
   assert.doesNotMatch(s3.els.body.innerHTML, />Proofs</);
 });
@@ -231,7 +234,9 @@ test("a cell whose numbers may be another PR's run says whose, and while the cha
   // While the change is read, the cell doesn't say 100% alone.
   const reading = await open({}, "?lib=&lang=&run=%235", replies, stub);
   await settle();
-  assert.match(reading.els.body.innerHTML, /100%<small>finding whose run this is…<\/small>/);
+  assert.match(reading.els.body.innerHTML, /100%<small>checking which PR&#39;s run this is…<\/small>/);
+  // A row says what its percent is a share of, for Kiro's side bar.
+  assert.match(reading.els.body.innerHTML, /data-row="mutants" data-share="caught"/);
   // Once it is read, the cell names the PR whose run built rust, and Kiro reads it from data-run.
   const links = { runs: { MPL: { built: { rust: { pr: "aws/aws-crypto-tools-rust#7" } }, from: { rust: "rust#7" } } },
     unmeasured: [{ kind: "unbuilt", pr: "aws/aws-crypto-tools-rust#8", lang: "rust", langs: ["rust"] }] };
@@ -241,7 +246,7 @@ test("a cell whose numbers may be another PR's run says whose, and while the cha
   await settle();
   assert.match(read.els.body.innerHTML, /data-run="rust#7"/);
   assert.match(read.els.body.innerHTML, /100%<small class="run">rust#7's run<\/small>/);
-  assert.doesNotMatch(read.els.body.innerHTML, /finding whose run/);
+  assert.doesNotMatch(read.els.body.innerHTML, /which PR's run this is/);
 });
 
 test("a cell that couldn't be read says why on the page, with a Try again button", async () => {

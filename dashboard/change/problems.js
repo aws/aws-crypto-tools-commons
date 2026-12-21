@@ -43,11 +43,11 @@ const byContract = t => {
   const rs = Object.values(t.results);
   return rs.length > 0 && rs.every(r => r.contract && r.contract === r.runs);
 };
+// A new test whose every annotation quotes text that is no rule.
+const quotesOnly = t => t.isNew && !t.unitTest && !t.rules.length && t.notRules > 0 && t.notRules === (t.unknownRules || []).length;
 // A test server test the change adds or edits that cites no rule, itself or through a model class it uses.
 // A unit test of commons's own code calls no language's server, so it has no spec rule to cite.
 // Only a test the change adds counts; an old test it edits isn't the change's to annotate.
-// A test whose annotations all quote words that are no rule: it checks no rule.
-const quotesOnly = t => t.isNew && !t.unitTest && !t.rules.length && t.notRules > 0 && t.notRules === (t.unknownRules || []).length;
 const citesNoRule = t => t.isNew && !t.unitTest && !t.rules.length && !(t.unknownRules || []).length && t.kind !== "fuzz" && t.kind !== "local" && !byContract(t);
 const STATE_WORDS = { pass: "passes", mixed: "passes some runs", fail: "fails", bug: "skipped for a known bug", unsupported: "not supported", contract: "doesn't apply here",
   skip: "skipped", "not run": "not run" };
@@ -145,7 +145,8 @@ const KINDS = [
     text: f => f.adds ? `Known bug "${f.name}": ${f.pr} declares it in ${f.langs}, and it skips none of the change's tests`
       : `Known bug "${f.name}" skips ${f.what}, in ${f.langs}`,
     short: f => f.adds ? `${f.pr} declares it in ${f.langs}, and it skips none of the change's tests` : `skips ${f.what}, in ${f.langs}`,
-    // Its count is each language's. More than two languages are counted; the line's tip names them.
+    // The test count is per language: "skips 1 test, in each of 3 languages". More than two languages are counted;
+    // the line's tip names them.
     merge: { by: p => `${p.thing.id}|${p.fields.adds ? "adds" : p.fields.what}|${p.fields.pr || ""}`,
       words: list => KIND.bug.text({ ...list[0].fields, name: cut(list[0].fields.name, 60), langs: list.length > 2 ? `each of ${list.length} languages` : list.length === 2 ? `each of ${andList(list.map(p => p.fields.langs))}` : list[0].fields.langs }),
       thing: list => list[0].thing } },
@@ -467,17 +468,6 @@ function problemsOf(links) {
     else add({ kind: "reach", thing, where: key, codebase: x.codebase, langs: x.langs, lib: x.lib,
       file: x.path, line: x.line, fields: { test: name, where, quote: quoted(x) } });
   }
-  // A PR's reach run skips test annotations whose rule no code annotation of its language cites. A report that
-  // doesn't name them can't say whether the change's own test annotations were all checked. It is said when every
-  // one it checked runs its code, as the grid's reach cell does; else that cell's own line says what is wrong.
-  for (const cb of links.codebases) {
-    const r = cb.reach || {}, n = (r.skipped || {})["no implementation annotation"] || 0, mine = (links.reach || []).filter(x => x.codebase === cb.key);
-    if (r.mode !== "changed" || r.skippedNamed !== false || !n || !mine.length || mine.some(x => x.verdict !== "reached") || !cb.langs.some(l => links.edited.has(L.libraryId(cb.lib, l)))) continue;
-    const name = L.codebaseName(cb);
-    add({ kind: "unmeasured", thing: { kind: "library", id: L.libraryId(cb.lib, cb.langs[0]) }, where: `reach-unnamed|${cb.key}`, lib: cb.lib, langs: cb.langs,
-      fields: { words: `${name}: duvet test reach skipped ${plural(n, "test annotation")} whose rule no ${name} code annotation cites, without naming them, so it isn't known whether it checked all of the change's` } });
-  }
-
   // Spec text the change edits: a changed rule with no code or tests yet, and code or tests that quote text the
   // change takes out.
   for (const f of links.files.filter(f => f.kind === "spec")) {
@@ -704,10 +694,10 @@ function linesOf(problems, links) {
     x.kind = p.kind;
     x.langs = [...new Set(x.problems.flatMap(q => q.langs))];
   }
-  // A cause is said in full once: a later line with the same cause points at it. full keeps the whole line, for
+  // A cause is said once, on the first line it is for; a later line leaves it out. full keeps the whole line, for
   // Ask Kiro, which shows one line with nothing above it.
   const causes = new Set();
-  for (const x of out) { x.full = x.text; x.text = String(x.text).replace(BECAUSE, (all, why) => causes.has(why) ? ", for the same cause as above" : (causes.add(why), all)); }
+  for (const x of out) { x.full = x.text; x.text = String(x.text).replace(BECAUSE, (all, why) => causes.has(why) ? "" : (causes.add(why), all)); }
   return out;
 }
 const BECAUSE = /, because (.+?)(?=, so |$)/;

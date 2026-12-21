@@ -437,6 +437,8 @@ function build(inputs) {
     }
     return rules.get(id);
   };
+  // The words a test or finding quotes a rule in, when they differ from the report's: rule.reworded.
+  const reword = (rule, q) => { const w = String(q || "").trim(); if (w && !(rule.reworded ??= []).includes(w)) rule.reworded.push(w); };
   for (const cb of codebases) {
     if (cb.state !== "done") continue;
     for (const [spec, sp] of Object.entries(cb.specs || {})) {
@@ -517,7 +519,7 @@ function build(inputs) {
       // One line per PR, whichever libraries the runs built.
       const by = prName(prs.find(q => q.id === built[langs[0]].pr));
       const had = unmeasured.find(u => u.kind === "unbuilt" && u.pr === p.id);
-      if (had) { had.lang = [...new Set([...had.lang.split(", "), ...langs])].join(", "); had.why = `${had.lang} results are from ${by}`; }
+      if (had) { had.langs = [...new Set([...had.langs, ...langs])]; had.lang = had.langs.join(", "); had.why = `${had.lang} results are from ${by}`; }
       else note({ kind: "unbuilt", pr: p.id, lang: langs.join(", "), langs, state: "none", why: `${langs.join(", ")} results are from ${by}` });
     }
     if (run.state !== "done") { note({ kind: "tests", lib, state: run.state, why: run.why, url: run.url }); continue; }
@@ -578,7 +580,7 @@ function build(inputs) {
       const exact = here.find(r => q && (letters(r.quote).includes(q) || q.includes(letters(r.quote))));
       const near = !exact && q ? here.map(r => [r, overlap(r.quote, a.quote)]).filter(([, n]) => n >= REWORDED).sort((x, y) => y[1] - x[1])[0] : null;
       const rule = exact || (near && near[0]);
-      if (rule) { if (!t.rules.includes(rule.id)) t.rules.push(rule.id); if (!rule.tests.includes(t.id)) rule.tests.push(t.id); if (!exact) (t.reworded ??= []).push(rule.id); }
+      if (rule) { if (!t.rules.includes(rule.id)) t.rules.push(rule.id); if (!rule.tests.includes(t.id)) rule.tests.push(t.id); if (!exact) { (t.reworded ??= []).push(rule.id); reword(rule, a.quote); } }
       else {
         (t.unknownRules ??= []).push(a.target); (t.unknownQuotes ??= []).push(a.quote || "");
         // A report read the spec, so the words are known to be no rule of it.
@@ -752,11 +754,17 @@ function build(inputs) {
   // words of summaries/duvet.js reachOf, so the grid, view 1 and every tab read a finding the same way.
   // rule is the change's rule the finding is about, matched as ruleOf matches a twin, or "".
   const reach = [];
+  // A finding that quotes a newer version of the spec than the reports hold is about the rule of its section in
+  // nearly the same words, as a test's annotation is.
   const ruleOfFinding = (target, q) => {
     const [spec, sec = ""] = String(target).split("#"), id = ruleId(spec, sec, q);
     if (rules.has(id)) return id;
-    const l = letters(q), twin = (bySection.get(`${specOf(spec)}#${sec.toLowerCase()}`) || []).find(x => { const o = letters(x.quote); return o && l && (o.includes(l) || l.includes(o)); });
-    return twin ? twin.id : "";
+    const here = bySection.get(`${specOf(spec)}#${sec.toLowerCase()}`) || [];
+    const l = letters(q), twin = here.find(x => { const o = letters(x.quote); return o && l && (o.includes(l) || l.includes(o)); });
+    if (twin) return twin.id;
+    const near = l ? here.map(r => [r, overlap(r.quote, q)]).filter(([, n]) => n >= REWORDED).sort((x, y) => y[1] - x[1])[0] : null;
+    if (near) reword(near[0], q);
+    return near ? near[0].id : "";
   };
   for (const cb of codebases) if (cb.reach && cb.reach.state === "done") for (const x of cb.reach.findings || []) {
     const verdict = D.reachOf(x);

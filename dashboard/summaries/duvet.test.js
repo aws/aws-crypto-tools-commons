@@ -74,9 +74,9 @@ test("reach on a PR: how many changed test annotations don't run their code", ()
   const none = skips(true);
   assert.deepStrictEqual([none.state, none.text, none.sub], ["pass", "all run their code", "6 cite a rule no code annotates"]);
   assert.match(none.title, /^6 test annotations cite a rule that no rust annotation cites/m);
-  // An older report counts every test's: on a PR, the count is only in the tooltip, and the cell can't say all ran.
+  // An older report counts every test's: on a PR, the count is only in the tooltip. The skips have no code to check.
   const old = skips(false);
-  assert.deepStrictEqual([old.state, old.text, old.sub], ["cant", "1 run their code", "its report doesn't name the ones it skipped"]);
+  assert.deepStrictEqual([old.state, old.text, old.sub], ["pass", "all run their code", ""]);
   assert.match(old.title, /6 test annotations of every test, not only this change's, cite a rule that no rust annotation cites/);
   assert.deepStrictEqual(D.skippedOf([{ skipped: { a: 1 } }, { skipped: { a: 2, b: 1 } }, {}]), { a: 3, b: 1 });
   // Two reports name their skips only when both do.

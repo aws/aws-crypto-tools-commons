@@ -223,7 +223,7 @@ const cellAt = (lib, lang, row) => Checks.prCellOf(Checks.summaries, datas[lib] 
   parent || "main", { all: ui.all, fulls: fulls[lib] });
 // One check's row of a library's block. cells are the row's cells in the order of langs.
 const rowOf = (lib, langs, row, cells = langs.map(lang => cellAt(lib, lang, row))) => ({
-  label: row.name, lines: scope ? 2 : row.lines, attrs: `data-open="${row.page}" data-lib="${escHtml(lib)}" data-row="${row.id}"`,
+  label: row.name, lines: scope ? 2 : row.lines, attrs: `data-open="${row.page}" data-lib="${escHtml(lib)}" data-row="${row.id}"${row.share ? ` data-share="${escHtml(row.share)}"` : ""}`,
   cells: cells.map(cell => ({ cell, attrs: `data-open="${row.page}"` })),
 });
 
@@ -277,7 +277,7 @@ function changedHtml(sums) {
   const cols = [...used].sort();
   const at = (list, l) => list.indexOf(l);
   const blocks = [
-    ...sums.map(s => ({ lib: s.comp.name, pick: false, rows: s.rows.map(r => ({ label: r.label, depth: r.depth, lines: r.lines, attrs: `data-row="${escHtml(r.id || "")}"`,
+    ...sums.map(s => ({ lib: s.comp.name, pick: false, rows: s.rows.map(r => ({ label: r.label, depth: r.depth, lines: r.lines, attrs: `data-row="${escHtml(r.id || "")}"${(Checks.ROW[r.id] || {}).share ? ` data-share="${escHtml(Checks.ROW[r.id].share)}"` : ""}`,
       cells: cols.map(l => {
         const i = s.impls.findIndex(x => x.lang === l);
         if (i < 0) return { cell: { state: "empty" } };
@@ -285,7 +285,7 @@ function changedHtml(sums) {
         const run = r.run && change && change.links ? Checks.runFrom(change.links, s.impls[i].lib, l) : "";
         // Until the change is read, a cell whose numbers may be another PR's run says so.
         const finding = r.run && change && !change.links && !change.error && r.cells[i].text;
-        const cell = run ? { ...r.cells[i], run } : finding ? { ...r.cells[i], sub: [r.cells[i].sub, "finding whose run this is…"].filter(Boolean).join(" · ") } : r.cells[i];
+        const cell = run ? { ...r.cells[i], run } : finding ? { ...r.cells[i], sub: [r.cells[i].sub, "checking which PR's run this is…"].filter(Boolean).join(" · ") } : r.cells[i];
         return { cell, attrs: `data-open="${r.page}" data-impl-lib="${escHtml(s.impls[i].lib)}"${run ? ` data-run="${escHtml(run)}"` : ""}${reason}` };
       }) })) })),
     ...others.map(b => ({ lib: b.lib, rows: b.rows.map(r => rowOf(b.lib, cols, r.row, cols.map(l => at(langs, l) < 0 ? { state: "empty" } : r.cells[at(langs, l)]))) })),
