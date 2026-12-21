@@ -953,9 +953,11 @@ const KINDS = [
     relations: [
       // Each PR, and under it its files, by folder when it has many.
       { id: "prs", name: "PRs", fold: "all", icon: "git-pull-request", actions: true, label: (items, x, links) => items.length === 1 ? "The PR in this change" : `${plural(items.length, "PR")} in this change, with their ${plural(links.files.length, "file")}`,
-        items: (x, links, ps) => links.prs.map(p => { const files = filesOfPr(links, p, ps);
-          return { ...prItem(p), sub: [files.n && plural(files.n, "file"), prItem(p).sub].filter(Boolean).join(" · "), open: { kind: "pr", id: p.id },
-            children: files.items }; }) },
+        items: (x, links, ps) => { const fixes = fixLinesOf(links, ps);
+          return links.prs.map(p => { const files = filesOfPr(links, p, ps), mine = fixes.filter(l => l.prs ? p.id in l.prs : l.pr === p.id);
+          // A PR with a thing to fix, like merge conflicts, is red and says how many, as its row in the side bar does.
+          return { ...prItem(p), state: mine.length ? "bad" : "info", sub: [files.n && plural(files.n, "file"), mine.length && `${plural(mine.length, "thing")} to fix`, prItem(p).sub].filter(Boolean).join(" · "),
+            open: { kind: "pr", id: p.id }, children: files.groups }; }); } },
       { id: "components", name: "Components", fold: "all", icon: "symbol-namespace", label: items => `Components: ${items.length}`,
         items: (x, links) => links.components.filter(c => c.mine).map(c => ({ text: c.title, sub: c.id, state: "info", open: { kind: "component", id: c.id } })) },
       // Its tests are a tab of their own, which the change's first links open.
@@ -1014,9 +1016,10 @@ const KINDS = [
     componentsOf: r => [r.component],
     relations: [
       // A duvet report can pin an older spec than the change quotes, like "SHA-512" where the change says "SHA-384".
-      { id: "reworded", name: "Quoted in other words", open: true,
+      { id: "reworded", name: "Quoted with different words", open: true,
         items: (r, links) => [
-          ...(r.reportQuote ? [{ text: `“${P.cut(r.reportQuote, 300)}”`, sub: `${reportsOf(r, links)}'s words; the change's tests and code quote the words above`, state: "info" }] : []),
+          // It says what differs, like "says “SHA-512” where the words above say “SHA-384”": that can be another rule.
+          ...(r.reportQuote ? [{ text: `“${P.cut(r.reportQuote, 300)}”`, sub: `${reportsOf(r, links)}'s words${wordsApart(r.reportQuote, P.quoteOf(r.quote))}; the change's tests and code quote the words above`, state: "warn" }] : []),
           // With the report's words in their own row, the words above are the change's own.
           ...(r.reworded || []).map(q => ({ text: `“${P.cut(q, 300)}”`, sub: r.reportQuote ? "another test or finding of the change quotes it this way"
             : `a test or finding of the change quotes it this way; the words above are ${reportsOf(r, links)}'s`, state: "info" }))] },
@@ -1029,6 +1032,8 @@ const KINDS = [
   { id: "test", name: "Test", list: "tests",
     kindName: t => t.kind === "local" ? "Local test" : t.kind === "fuzz" ? "Fuzz test" : t.unitTest ? "Unit test" : "Test server test",
     title: t => P.testName(t),
+    // Its tab is named by the test alone, in words: the page's heading names its class.
+    tab: t => { const n = String(t.name).replace(/^\[[^\]]*\]\s*/, ""); return /\s/.test(n) ? n : spaced(n); },
     componentsOf: (t, links) => t.rules.map(id => (L.get(links, "rule", id) || {}).component).filter(Boolean),
     relations: [
       // A new test that cites no rule, or quotes only text that is no rule, says so once, under its Problems.
@@ -1124,7 +1129,7 @@ const KINDS = [
     ] },
   { id: "bug", name: "Known bug", list: "bugs",
     // Its title says what it does; its id, which bug-config.json names it by, comes after.
-    title: b => b.description ? `${b.description} (${b.id})` : b.id, short: b => b.description || b.id,
+    title: b => b.description || b.id, short: b => b.description || b.id,
     // Its Languages rows say what view 1's lines about it say, one language each, so it lists no problems again.
     within: () => false,
     relations: [
@@ -1265,7 +1270,7 @@ const KINDS = [
         const other = otherFailed(p) ? [otherFailed(p)] : [];
         return [...required, ...other, ...(!required.length ? [{ text: "GitHub requires no check on this PR's base branch", state: "info" }] : [])];
       } },
-      { id: "files", name: "Files it adds or edits", fold: "all", items: (p, links, ps) => filesOfPr(links, p, ps).items },
+      { id: "files", name: "Files it adds or edits", fold: "ordered", items: (p, links, ps) => filesOfPr(links, p, ps).groups },
     ] },
   // A list of tests: the tests the change adds or edits ("change"), the tests of a library's test server feature
   // ("feature|MPL|multi") or of a whole library ("lib|MPL"). Each test once, the ones that need a look first.
@@ -1354,15 +1359,44 @@ function filesOfPr(links, p, problems) {
   // A file in a folder's group is named by its name alone: the group's line names the folder.
   // A file that isn't code, with nothing to fix or review, has only its diff to show, so a click opens that.
   const diffOnly = f => !isCode(f.path) && !own(f) && !of(f, false);
+  // A file's words; in a group of its kind, its kind goes unsaid.
+  const subOf = (f, kind = true) => [f.status === "added" ? "new" : f.status === "removed" ? "removed" : changeWords(f), kind && f.kind,
+    own(f) && `${plural(own(f), "thing")} to fix`, of(f, false) && `${of(f, false)} to review`].filter(Boolean).join(" · ");
   const fileItem = f => ({ text: dirs.size === 1 || fs.length <= FILES_FLAT ? f.path : fileName(f.path), state: own(f) ? "bad" : "info", file: f,
-    open: diffOnly(f) ? { url: `${prUrl(links, f.pr)}/files`, diff: { pr: f.pr, file: f.path } } : { kind: "code", id: f.id },
-    sub: [f.status === "added" ? "new" : f.status === "removed" ? "removed" : changeWords(f), f.kind,
-      own(f) && `${plural(own(f), "thing")} to fix`, of(f, false) && `${of(f, false)} to review`].filter(Boolean).join(" · ") });
+    open: diffOnly(f) ? { url: `${prUrl(links, f.pr)}/files`, diff: { pr: f.pr, file: f.path } } : { kind: "code", id: f.id }, sub: subOf(f) });
   // A folder of one file is that file, named by its whole path.
   const items = fs.length <= FILES_FLAT || dirs.size === 1 ? fs.map(fileItem)
     : [...dirs].sort().map(([d, list]) => list.length === 1 ? { ...fileItem(list[0]), text: list[0].path }
       : { text: `${d}/`, sub: plural(list.length, "file"), state: list.some(own) ? "bad" : "info", folder: true, children: list.map(fileItem) });
-  return { n: fs.length, items };
+  return { n: fs.length, items, groups: fileGroupsOf(links, fs, f => ({ ...fileItem(f), sub: subOf(f, false) })) };
+}
+// A PR's files by what they are, the ones that matter first: [{id, text, sub, state, expand, children}], each group
+// only when it has files. A file is named by its name, its folder after it in grey; one with a thing to fix comes
+// first in its group. What a file is comes from the change's data: a test file holds tests the change read, library
+// code is a library's code (the IMPLEMENTATIONS table), a helper is test code the tests use that holds no test.
+const FILE_GROUPS = [
+  { id: "tests", name: "Tests", expand: true, is: (f, links) => testsIn(links, f).length > 0 },
+  { id: "library", name: "Library code", expand: true, is: f => f.kind === "library" },
+  { id: "spec", name: "Spec and model", expand: true, is: f => f.kind === "spec" || /\.smithy$/.test(f.path) },
+  { id: "helpers", name: "Test helpers", expand: false, is: f => /test/.test(f.kind) && isCode(f.path) },
+  { id: "other", name: "Other files", expand: false, is: () => true },
+];
+const testsIn = (links, f) => links.tests.filter(t => t.repo === f.repo && t.path === f.path);
+function fileGroupsOf(links, fs, fileItem) {
+  const left = [...fs], out = [];
+  for (const g of FILE_GROUPS) {
+    const mine = left.filter(f => g.is(f, links));
+    if (!mine.length) continue;
+    for (const f of mine) left.splice(left.indexOf(f), 1);
+    const children = mine.map(f => {
+      const i = fileItem(f), dir = f.path.includes("/") ? f.path.slice(0, f.path.lastIndexOf("/")) : "";
+      // Tests of one method, like a parameterized test's cases, are one test here.
+      const added = g.id === "tests" ? new Set(testsIn(links, f).filter(t => t.added).map(t => t.bodyLine || t.line)).size : 0;
+      return { ...i, text: fileName(f.path), sub: [added && plural(added, "new test"), i.sub, dir].filter(Boolean).join(" · ") };
+    }).sort((a, b) => (a.state === "bad" ? 0 : 1) - (b.state === "bad" ? 0 : 1));
+    out.push({ id: g.id, text: g.name, sub: plural(children.length, "file"), state: children.some(c => c.state === "bad") ? "bad" : "info", folder: true, expand: g.expand || children.some(c => c.state === "bad"), children });
+  }
+  return out;
 }
 
 // ---------- folds ----------
@@ -1395,15 +1429,19 @@ function foldOf(items, mode = "look") {
   return { shown, more: n ? { label, mark: ok ? "✓" : none === n ? "–" : "", items: folded } : null };
 }
 // What a fold holds that needs a look, in words: "1 to fix · 2 to look at". A ❌ is a thing to fix, as on the
-// first line, and a ⚠ or a running CI a thing to look at.
+// first line, and a ⚠ or a running CI a thing to look at. A row whose mark comes from a row under it, like a
+// folder with a red file, is that one thing, so only the row under it counts.
 const countLooks = items => items.reduce((n, i) => { const k = i.children ? countLooks(i.children) : { fix: 0, look: 0 };
-  return { fix: n.fix + k.fix + (i.state === "bad" ? 1 : 0), look: n.look + k.look + (LOOK.has(i.state) && i.state !== "bad" ? 1 : 0) }; }, { fix: 0, look: 0 });
+  const own = s => i.state === s && !(i.children && countLooks(i.children)[s === "bad" ? "fix" : "look"]);
+  return { fix: n.fix + k.fix + (own("bad") ? 1 : 0), look: n.look + k.look + (LOOK.has(i.state) && i.state !== "bad" && own(i.state) ? 1 : 0) }; }, { fix: 0, look: 0 });
 const badgeOf = items => { const { fix, look } = countLooks(items); return [fix && `${fix} to fix`, look && `${look} to look at`].filter(Boolean).join(" · "); };
 
 // ---------- the views' models ----------
 // A problem line as both views draw it: its words, its severity, what a click opens, and its Ask Kiro id.
 // url is the line's page, like the mutation page of mutants with no reason, which a tab of its thing links.
-const lineModel = x => ({ text: x.text, severity: x.severity, kind: x.kind, open: x.url && (x.thing.kind === "change" || x.thing.kind === "unmeasured") ? { url: x.url } : x.thing, ask: x.id, url: x.url || "",
+// group is the name of the line's group, like "Not measured", when the first line doesn't count it.
+const UNCOUNTED = new Map(P.GROUPS.filter(g => !g.counts).map(g => [g.id, g.name]));
+const lineModel = x => ({ text: x.text, severity: x.severity, kind: x.kind, group: UNCOUNTED.get(((x.problems || [])[0] || {}).group) || "", open: x.url && (x.thing.kind === "change" || x.thing.kind === "unmeasured") ? { url: x.url } : x.thing, ask: x.id, url: x.url || "",
   tip: (x.langs || []).length ? `Languages: ${x.langs.join(", ")}` : "", pr: x.pr || ((x.problems || [])[0] || {}).pr || "",
   // Each PR the line is about, with the line in the words of that PR's own row: a line over two PRs, like "MPL#1966
   // and rust#179 have merge conflicts", is on both rows.
@@ -1430,7 +1468,7 @@ function viewOf(links, problems, kind, id) {
     const items = saidOnce((r.items(x, links, problems) || []).filter(Boolean));
     return { id: r.id, name: typeof r.name === "function" ? r.name(x, links, items) : r.name, open: !!r.open, panel: r.panel || 0, badge: badgeOf(items), ...foldOf(items, r.ordered ? "ordered" : r.fold) };
   }).filter(s => s.shown.length || s.more);
-  return { kind, name: k.kindName ? k.kindName(x) : k.name, title: k.title(x, links), short: k.short ? k.short(x) : "", quote: k.quote ? k.quote(x) : "", ask: `${kind}|${id}`, problems: lines, sections, thing: x };
+  return { kind, name: k.kindName ? k.kindName(x) : k.name, title: k.title(x, links), short: k.short ? k.short(x) : "", tab: k.tab ? k.tab(x) : "", quote: k.quote ? k.quote(x) : "", ask: `${kind}|${id}`, problems: lines, sections, thing: x };
 }
 
 // View 1, the change: {verdict, top, groups, old, folds}. top are the links to its tests' and rules' tabs. groups are the problem groups that have lines, each
@@ -1452,7 +1490,64 @@ function changeOf(links, problems) {
   return { verdict: P.verdictOf(problems, links), top, groups, old, folds };
 }
 
-const api = { badgeOf, saidOnce, hoisted, sectionName, changeWords, testedWords, scenarioItems, inputItems, pairWords, reachItems, KINDS: K.things, KIND, within, viewOf, changeOf, foldOf, findThing, ruleByText, testByRun, rulesAt, sectionRulesAt, reachEnd, codeAt, summaryOf, testItem, testList, filesOfPr, ruleRow, resultItems, RULE_REACH };
+// The change's counted ❌ lines, as the views draw them, each naming the PRs it is about.
+const fixLinesOf = (links, problems) => { const counts = new Set(P.GROUPS.filter(g => g.counts).map(g => g.id));
+  return P.linesOf(problems.filter(p => counts.has(p.group)), links).map(lineModel).filter(x => x.severity === "bad"); };
+
+// What one quote says that another doesn't, in words: `, which say “SHA-512” where the words above say “SHA-384”`,
+// or "" when they differ only in spacing or in more than 3 words each.
+function wordsApart(theirs, ours) {
+  const split = q => String(q || "").replace(/[.,;:]+(\s|$)/g, "$1").split(/\s+/).filter(Boolean);
+  const a = split(theirs), b = split(ours);
+  const only = (xs, ys) => xs.filter(w => !ys.includes(w));
+  const mine = only(a, b), other = only(b, a);
+  if (!mine.length || !other.length || mine.length > 3 || other.length > 3) return "";
+  const q = ws => ws.map(w => `“${w}”`).join(" ");
+  return `, which say ${q(mine)} where the words above say ${q(other)}`;
+}
+
+// ---------- the PR list ----------
+// The change's PRs as one table, a row per PR, like merge_prs.html: {summary, rows, fixable}. Each row is
+// {id, name, title, url, state, checks, review, waits, conflicts, fixes, files}. state, checks, review and
+// conflicts are pills, {tone, text, why}: tone is ok, bad, wait, done (merged) or na (nothing to say). why is the
+// line under a pill, only when something is wrong. fixes are the change's counted lines about this PR.
+function prListOf(links, problems) {
+  const lines = fixLinesOf(links, problems);
+  const name = id => (L.get(links, "pr", id) || {}).name || L.short(id);
+  const rows = links.prs.map(p => {
+    const ci = p.ci || {}, failed = ci.failed || [], required = failed.filter(c => c.required);
+    const running = (p.wait && !p.wait.done && !p.wait.never) || ci.running > 0;
+    const checks = ci.error ? { tone: "na", text: "Couldn't read", why: ci.error }
+      : required.length ? { tone: "bad", text: `${required.length} required failed`, why: andList(required.map(c => c.name)) }
+      : running ? { tone: "wait", text: "Running" }
+      : failed.length ? { tone: "na", text: `${failed.length} not required failed`, why: P.cut(andList(failed.map(c => c.name)), 160) }
+      : ci.total ? { tone: "ok", text: "Passing" } : { tone: "na", text: "No checks" };
+    const review = p.state === "merged" ? { tone: "done", text: "Merged" } : p.review === "APPROVED" ? { tone: "ok", text: "Approved" }
+      : p.review === "CHANGES_REQUESTED" ? { tone: "bad", text: "Changes asked" } : p.review === "REVIEW_REQUIRED" ? { tone: "wait", text: "Needs a review" }
+      : { tone: "na", text: "Not required" };
+    const state = p.state === "merged" ? { tone: "done", text: "Merged" } : p.state === "closed" ? { tone: "bad", text: "Closed" }
+      : p.draft ? { tone: "na", text: "Draft" } : { tone: "ok", text: "Open" };
+    const below = p.waitsOn ? `${p.waitsOn.repo}#${p.waitsOn.n}` : "";
+    const conflicts = p.mergeableState === "dirty" ? { tone: "bad", text: "Merge conflicts" }
+      : p.waitsOn && p.waitsOn.conflicted ? { tone: "bad", text: "Conflicts below", why: `${name(`${p.waitsOn.conflicted.repo}#${p.waitsOn.conflicted.n}`)} has merge conflicts` }
+      : { tone: "ok", text: "None" };
+    const fixes = lines.filter(x => x.prs ? p.id in x.prs : x.pr === p.id);
+    return { id: p.id, name: p.name, title: p.title, url: p.url, state, checks, review, conflicts, fixes,
+      waits: below ? { id: below, name: name(below) } : null, files: links.files.filter(f => f.pr === p.id).length, open: p.state === "open" };
+  });
+  // A count in the summary, with its verb for one and for many: "1 needs a review", "3 need a review".
+  const n = (f, one, many = one) => { const k = rows.filter(f).length; return k ? `${k} ${k === 1 ? one : many}` : ""; };
+  const summary = [plural(rows.length, "PR"), n(r => r.conflicts.text === "Merge conflicts", "has merge conflicts", "have merge conflicts"),
+    n(r => r.conflicts.text === "Conflicts below", "merges after a PR with merge conflicts", "merge after a PR with merge conflicts"),
+    n(r => r.checks.tone === "bad", "has a failed required check", "have a failed required check"), n(r => r.checks.tone === "wait", "is running CI", "are running CI"),
+    n(r => r.review.tone === "wait", "needs a review", "need a review"), n(r => r.state.text === "Draft", "is a draft", "are drafts"),
+    n(r => r.state.tone === "done", "is merged", "are merged")].filter(Boolean).join(" · ");
+  // Later work stacked on a PR of the change isn't in it: one line names it.
+  const above = (links.above || []).map(x => `${L.prName(x)} builds on ${L.prName(x.on)}, so it isn't in this change`);
+  return { summary, rows, above };
+}
+
+const api = { fileGroupsOf, wordsApart, prListOf, badgeOf, saidOnce, hoisted, sectionName, changeWords, testedWords, scenarioItems, inputItems, pairWords, reachItems, KINDS: K.things, KIND, within, viewOf, changeOf, foldOf, findThing, ruleByText, testByRun, rulesAt, sectionRulesAt, reachEnd, codeAt, summaryOf, testItem, testList, filesOfPr, ruleRow, resultItems, RULE_REACH };
 if (node) module.exports = api;
 else window.ChangeThings = api;
 })();

@@ -775,16 +775,18 @@ function verdictOf(problems, links) {
   const unread = problems.filter(p => p.kind === "unmeasured" && p.fields.read && p.fields.feeds !== "views");
   const running = links.prs.filter(p => p.state === "open" && ((p.wait && !p.wait.done && !p.wait.never) || (p.ci && p.ci.running))).map(p => p.name);
   const state = stateOf(problems, links);
-  const sub = [state, running.length && `CI is still running on ${andList(running)}`].filter(Boolean).join(" · ");
+  // note is what Kiro's change tab says under the first line: the PR list page says the PRs' states.
+  const note = running.length ? `CI is still running on ${andList(running)}` : "";
+  const sub = [state, note].filter(Boolean).join(" · ");
   // A rate limit that kept the last read: its counts are that read's, and the line says when it was.
   const kept = links.unmeasured.find(u => u.kind === "read" && u.rate);
-  if (kept) return { ready: false, text: fix ? `Not ready: ${plural(fix, "thing")} to fix when last read` : "Nothing to fix when last read", sub: kept.why, state };
+  if (kept) return { ready: false, text: fix ? `Not ready: ${plural(fix, "thing")} to fix when last read` : "Nothing to fix when last read", sub: kept.why, state, note: kept.why };
   // The read that failed, in words: "the MPL test sources, because GitHub had an error (502); try again".
   const failedRead = p => p.fields.what ? `${p.fields.what}${p.fields.why ? `, because ${p.fields.why}` : ""}` : p.text;
   const reads = !unread.length ? "" : `${plural(unread.length, "thing")} couldn't be read: ${unread.length > 1 ? "like " : ""}${failedRead(unread[0])}`;
-  if (fix) return { ready: false, text: `Not ready: ${plural(fix, "thing")} to fix${looks}${unread.length ? `; ${reads}` : ""}`, sub, state };
-  if (unread.length) return { ready: false, text: `Nothing to fix in what was read; ${reads}`, sub, state };
-  return { ready: true, running: running.length > 0, text: `${running.length ? "Nothing to fix so far" : "Nothing to fix"}${looks}`, sub, state };
+  if (fix) return { ready: false, text: `Not ready: ${plural(fix, "thing")} to fix${looks}${unread.length ? `; ${reads}` : ""}`, sub, state, note };
+  if (unread.length) return { ready: false, text: `Nothing to fix in what was read; ${reads}`, sub, state, note };
+  return { ready: true, running: running.length > 0, text: `${running.length ? "Nothing to fix so far" : "Nothing to fix"}${looks}`, sub, state, note };
 }
 
 const api = { ranHere, hasComponent, editsComponent, bugSkips, skipsWords, skipsCount, declaredFor, runWords, unmeasuredWords, byContract, citesNoRule, quotesOnly, KINDS: K.problems, KIND, GROUPS, problemsOf, groupOf, groupsOf, stateOf, linesOf, oldGapsOf, verdictOf, shortOf, ownOf, mergeAdjacent, testName, resultWords, quoteOf, cut, plural, andList, STATE_WORDS };

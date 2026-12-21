@@ -15,6 +15,7 @@
 //               wait is Checks.ciDone's {done, waiting, never}, or null.
 //               findings is the PR's pr-findings list, null when CI wrote none; checked is what its checks read.
 //   stale       the PRs the Override line names that are merged or closed: [{repo, n, merged}].
+//   above       the PRs built on top of a PR of the change, which aren't in it: [{repo, n, on: {repo, n}}].
 //   codebases   one per duvet report: {key, label, lib, langs, repo, dir, from, state, why, ref, specs, base, reach}.
 //   runs        by library, the test server run: {state, why, url, repo, sha, langs, cases, built, bugCatalog, servers}.
 //   sources     the commons test files of the run's tests: [{repo, sha, path, text}].
@@ -790,7 +791,7 @@ function build(inputs) {
   for (const r of rules.values()) if ((r.reworded || []).length && !r.asIs)
     Object.assign(r, { reportQuote: r.quote, quote: r.reworded[0], reworded: r.reworded.slice(1) });
 
-  return { source: inputs.source || "", prs, stale: inputs.stale || [], files, codebases, edited,
+  return { source: inputs.source || "", prs, stale: inputs.stale || [], above: inputs.above || [], files, codebases, edited,
     rules: [...rules.values()].map(r => ({ ...r, codebases: [...r.codebases], inReport: [...r.inReport] })),
     components: [...components.values()].map(c => ({ ...c, codebases: [...c.codebases], readers: [...c.readers] })),
     measured, unreadLines, counted, codeLines: codeLinesOf(inputs.libSources), sources: sourcesOf(inputs.libSources), testsOnLine: Object.fromEntries(linesAt), tests: [...tests.values()], bugs: [...bugs.values()], libraries: [...libraries.values()],

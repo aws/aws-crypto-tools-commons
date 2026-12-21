@@ -42,7 +42,12 @@ async function prsOf(text) {
     for (const q of naming) if (!has(q.repo, q.n)) prs.push(q);
   }
   if (!has(p.repo, p.n)) prs.push(...await C.prsFor(text));
-  return { source, prs, errors };
+  // A PR that names the change but isn't on its Override line, and is stacked on a PR of the change, is later work
+  // built on top, like rust#180 on rust#179: it isn't in the change. The PR picked always is.
+  const onTop = x => !x.named && x.repo !== C.COMMONS_REPO && !(x.repo === p.repo && x.n === p.n) && x.pr && x.pr.base
+    && prs.find(y => y !== x && y.repo === x.repo && y.pr && y.pr.head && y.pr.head.ref === x.pr.base.ref);
+  const above = prs.filter(onTop).map(x => ({ repo: x.repo, n: x.n, on: { repo: onTop(x).repo, n: onTop(x).n } }));
+  return { source, prs: prs.filter(x => !onTop(x)), errors, above };
 }
 // The open PRs whose Override line names commons PR n: [{repo, n, pr}], found with GitHub's search and kept
 // only when their own line names it.
@@ -248,7 +253,7 @@ async function read(text, progress = () => {}, opts = {}) {
 }
 async function readOnce(text, progress = () => {}, { components: given = [], componentsOf = null, Compare = null } = {}) {
   progress("Finding the PRs of the change…");
-  const { source, prs: raw, errors = [] } = await prsOf(text);
+  const { source, prs: raw, errors = [], above = [] } = await prsOf(text);
   if (!raw.length) return null;
   // Each read that fails is a "couldn't read" line, never a smaller change.
   // feeds says whether a problem kind reads the data ("problems") or only view 2 does ("views").
@@ -303,7 +308,7 @@ async function readOnce(text, progress = () => {}, { components: given = [], com
   }));
   const files = L.filesOf(prs);
   const libs = await libsOf(source, raw, files, errors);
-  const inputs = { source, prs, stale: stale.map(p => ({ repo: p.repo, n: p.n, merged: !!p.pr.merged_at })), codebases: [], runs: {}, sources: [], fuzz: {}, coverage: {},
+  const inputs = { source, prs, stale: stale.map(p => ({ repo: p.repo, n: p.n, merged: !!p.pr.merged_at })), above, codebases: [], runs: {}, sources: [], fuzz: {}, coverage: {},
     configs: [], readErrors: errors };
   for (const lib of libs) {
     progress(`Reading ${lib}'s duvet reports, test server and fuzz runs…`);
