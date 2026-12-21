@@ -53,7 +53,7 @@ const DAFNY_REACH = "Dafny's generated code names the line of Dafny of each func
 // Why rust's test reach can't check some test annotations: since async-trait 0.1.89, rust's line coverage drops the
 // lines of an #[async_trait] method's body and keeps only those with a branch, like an if or a match guard. A rule
 // whose code has no such line has no line a test could be seen to run.
-const RUST_BLIND = "rust's coverage counts only the lines with a branch inside an #[async_trait] method";
+const RUST_BLIND = "rust's coverage can't see the lines inside an #[async_trait] method, except an if or match guard";
 // Why a language's line coverage can't see the code under some annotations: the implementation's coverageBlind,
 // like RUST_BLIND, or the plain fact. The grid's reach cell, view 1 and a test's tab all say it this way.
 const blindWhy = (lib, lang) => (implementationOf(lib, lang) || {}).coverageBlind || `${lang}'s coverage counts no line of the code under those annotations`;
@@ -693,16 +693,32 @@ function addedLines(patch) {
   return out;
 }
 // The lines of code that one file's patch adds or changes: addedLines without the blank lines and the lines
-// that are only a comment (//, /*, a block comment's * or */, or # and a space), which no coverage tool counts.
+// that are only a comment (//, # and a space, or a line inside a /* */ block), which no coverage tool counts.
+// A line that starts with *, like a long expression's "* self.factor", is code unless it is inside a block.
+// A hunk can start inside a block it doesn't show: it is inside one when a */ closes before any /* opens.
 function addedCode(patch) {
   const out = new Set();
-  let n = 0;
+  let n = 0, hunk = [];
+  const flush = () => {
+    const texts = hunk.map(x => x.text), close = texts.findIndex(t => t.includes("*/")), open = texts.findIndex(t => t.includes("/*"));
+    let inBlock = close >= 0 && (open < 0 || close < open || (close === open && texts[close].indexOf("*/") < texts[close].indexOf("/*")));
+    for (const x of hunk) {
+      const t = x.text;
+      let comment;
+      if (inBlock) { comment = true; if (t.includes("*/")) inBlock = /\/\*/.test(t.slice(t.lastIndexOf("*/") + 2)); }
+      else if (/^\s*\/\*/.test(t)) { comment = true; inBlock = !t.slice(t.indexOf("/*") + 2).includes("*/"); }
+      else { comment = /^\s*($|\/\/|#(\s|$))/.test(t); if (t.includes("/*") && !t.slice(t.lastIndexOf("/*")).includes("*/")) inBlock = true; }
+      if (x.added && !comment) out.add(x.n);
+    }
+    hunk = [];
+  };
   for (const line of String(patch).split("\n")) {
-    const hunk = line.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
-    if (hunk) n = +hunk[1];
-    else if (line.startsWith("+")) { if (!/^\s*($|\/\/|\/\*|\*(\/|\s|$)|#(\s|$))/.test(line.slice(1))) out.add(n); n++; }
-    else if (line.startsWith(" ")) n++;
+    const h = line.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
+    if (h) { flush(); n = +h[1]; }
+    else if (line.startsWith("+")) hunk.push({ n: n++, text: line.slice(1), added: true });
+    else if (line.startsWith(" ")) hunk.push({ n: n++, text: line.slice(1), added: false });
   }
+  flush();
   return out;
 }
 // The lines one of prsFor's PRs adds or changes: Map(path -> Set of line numbers), or null for a file
@@ -765,7 +781,7 @@ function prScope(source) {
 // What a PR's results are compared with: its parent, the branch it merges into. {source, label}, where
 // source is the PR box value that reads the parent's results ("" for main) and label is its name in the
 // page's words. A PR into the default branch has main as its parent. A PR stacked on another PR, whose
-// base branch is that PR's head branch, has that PR: {source: "owner/repo#179", label: "#179"}. A base
+// base branch is that PR's head branch, has that PR: {source: "owner/repo#179", label: "rust#179"}. A base
 // branch that no open PR has as its head falls back to main, with fallback set and title saying why.
 // null on main.
 const parentOf = source => !parsePR(source) ? Promise.resolve(null) : memo("parent:" + source, async () => {
@@ -774,7 +790,7 @@ const parentOf = source => !parsePR(source) ? Promise.resolve(null) : memo("pare
   if (base === await defaultBranch(p.repo)) return { source: "", label: "main" };
   const owner = p.repo.split("/")[0];
   const [under] = await ghJson(`repos/${p.repo}/pulls?head=${owner}:${encodeURIComponent(base)}&state=open&per_page=5`);
-  if (under) return { source: `${p.repo}#${under.number}`, label: `#${under.number}` };
+  if (under) return { source: `${p.repo}#${under.number}`, label: shortName(`${p.repo}#${under.number}`) };
   return { source: "", label: "main", fallback: true, title: `Compared with main: the base branch ${base} has no open PR.` };
 });
 
@@ -821,10 +837,16 @@ function versusMain(cell, main, row, parent = "main", all = false) {
   const counts = counted(cell.text) && counted(main.text) && words(cell.text) === words(main.text) ? num(cell.text) - num(main.text) : 0;
   const sign = d => d > 0 ? "+" : "−";
   const sub = delta ? `${sign(delta)}${plural(Math.abs(delta), unit(of))}`
-    : counts ? `${sign(counts)}${fmt(Math.abs(counts))} ${words(cell.text)}`
+    : counts ? `${fmt(Math.abs(counts))} ${counts > 0 ? "more" : "fewer"} than ${label}`
     : `${label}: ${main.state === "part" ? main.text : STATE_NAMES[main.state]}`;
   return { ...cell, sub, title: title(`this PR: ${cell.text}${cell.sub ? `, ${cell.sub}` : ""}\n${label}: ${was}`), facts: { ...cell.facts, versus: { label, was } } };
 }
+// The names the team says for each repository, like "rust#211" for aws/aws-crypto-tools-rust#211.
+const REPO_NAMES = { "aws-crypto-tools-commons": "commons", "aws-crypto-tools-rust": "rust", "aws-cryptographic-material-providers-library": "MPL",
+  "aws-encryption-sdk": "ESDK", "aws-encryption-sdk-javascript": "ESDK-JS", "aws-encryption-sdk-java": "ESDK-Java", "aws-encryption-sdk-python": "ESDK-Python",
+  "aws-encryption-sdk-c": "ESDK-C", "aws-database-encryption-sdk-dynamodb": "DB-ESDK", "aws-crypto-tools-java": "java" };
+// A repository's short name, and "rust#211" for "owner/repo#211".
+const shortName = repo => { const r = String(repo).split("#")[0].split("/").pop(); const n = String(repo).split("#")[1]; return (REPO_NAMES[r] || r) + (n ? "#" + n : ""); };
 // The parent's label from parentOf's answer: "main" while it is read and on main.
 const labelOf = parent => parent ? parent.label : "main";
 
@@ -916,7 +938,7 @@ const summaries = new Proxy({}, {
 
 const Checks = { REPO_RUST, REPO_ESDK, REPO_MPL, REPO_DBESDK, SPEC_REPORT, LIBRARIES, LIBRARY, IMPLEMENTATIONS, implementationsOf,
   implementationOf, ownsFile, readLibrary, writeLibrary, libraryBox, readAll, writeAll, allToggleHtml, pickAll, LANGUAGES, readLanguage, writeLanguage, languageBox, gridOf,
-  addedLines, addedCode, blindWhy, prFiles: prFileList, prChanges, isLibraryCode, scopeFor, prScope, parentOf, labelOf, matters, versusMain, openCheck, dragWidth, STATE_NAMES, cellHtml, legendHtml, pctText, shareCell, fmt, plural, countsText,
+  addedLines, addedCode, blindWhy, prFiles: prFileList, prChanges, isLibraryCode, scopeFor, prScope, parentOf, labelOf, matters, versusMain, openCheck, dragWidth, STATE_NAMES, shortName, cellHtml, legendHtml, pctText, shareCell, fmt, plural, countsText,
   ROWS, ROW, SUMMARIES, EXAMPLE_LIBRARIES, applies, rowsOf, cellOf, prCellOf, everyLine, prRowsOf, gridHtml, gridClicks, detailHeadHtml, commitHtml, runHtml,
   workflowUrl, unreadOf, unreadCell, unreadNoteHtml, readWhy, rateOf, readError, networkError, ghFetch, whyOf, retryHtml, unreadHtml,
   COMMONS_REPO, parsePR, sourceHtml, fromHtml, overridesOf, prsFor, staleOverridesFor, ciOf, ciLine, ciFor, CI_WORKFLOW, ciDone, ciWaitFor, whileCi,

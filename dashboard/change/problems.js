@@ -111,7 +111,7 @@ const KINDS = [
     merge: { by: () => "draft", words: (list, links) => list.length > 2 && list.length === links.prs.filter(p => p.state === "open").length
       ? `All ${list.length} PRs are drafts` : list.length === 1 ? KIND.draft.text(list[0].fields) : `${prsWords(list).names} are drafts` } },
   { id: "merge-checks", group: "merge", severity: "bad", steps: "Read the failed or cancelled required check's log, find why, and fix it in the PR's code or CI, or run it again.",
-    text: f => f.n === 1 ? `${f.pr}: the required check ${cut(f.name, 80)} ${f.cancelled ? "was cancelled" : "failed"}`
+    text: f => f.n === 1 ? `${f.pr}: the ${f.on ? "" : "required "}check ${cut(f.name, 80)}${f.on ? `, which ${f.on} requires,` : ""} ${f.cancelled ? "was cancelled" : "failed"}`
       : `${f.pr}: ${f.n} required checks ${f.cancelled === f.n ? "were cancelled" : f.cancelled ? `failed or were cancelled` : "failed"}, like ${cut(f.name, 60)}` },
   { id: "merge-overlap", group: "merge", severity: "bad", steps: "Merge one of the PRs, then merge its branch into the other PR and fix what conflicts.",
     text: f => `${f.prs} both edit ${andList(f.files)}: merge one, then update the other` },
@@ -123,6 +123,9 @@ const KINDS = [
   { id: "merge-conflicts", group: "merge", severity: "bad", steps: "Merge the PR's base branch into its branch, and fix the merge conflicts.",
     text: f => `${f.pr} has merge conflicts with ${f.base}`,
     merge: { by: () => "conflicts", words: list => list.length === 1 ? KIND["merge-conflicts"].text(list[0].fields) : `${prsWords(list).names} have merge conflicts` } },
+  // A PR the change's PR merges after, outside the change, whose conflicts keep both from landing.
+  { id: "merge-base-conflicts", group: "merge", severity: "bad", steps: "Merge the base branch of the PR it merges after into that PR's branch, and fix the merge conflicts.",
+    text: f => `${f.on}, which ${f.pr} merges after, has merge conflicts` },
   { id: "merge-waits", group: "state", severity: "info", steps: "Merge the PR it waits on first, or change this PR's base branch.", state: f => `merges after ${f.on}`,
     text: f => `${f.pr} merges after ${f.on}` },
   { id: "merge-noci", group: "merge", severity: "bad", steps: "Find why CI didn't run on the PR's head, and start it.", text: f => `${f.pr}: ${f.why}` },
@@ -231,13 +234,16 @@ function problemsOf(links) {
     if (p.mergeableState === "dirty") add({ ...at, kind: "merge-conflicts", url: p.url, fields: { pr, base: p.base } });
     if (p.waitsOn) add({ ...at, kind: "merge-waits", url: `https://github.com/${p.waitsOn.repo}/pull/${p.waitsOn.n}`,
       fields: { pr, on: L.prName(p.waitsOn) }, facts: [["Waits on", `${p.waitsOn.repo}#${p.waitsOn.n} ${p.waitsOn.title || ""}`.trim()]] });
+    // A PR below that is in the change says its own conflicts.
+    if (p.waitsOn && p.waitsOn.conflicts && !links.prs.some(x => x.repo === p.waitsOn.repo && Number(x.n) === Number(p.waitsOn.n)))
+      add({ ...at, kind: "merge-base-conflicts", url: `https://github.com/${p.waitsOn.repo}/pull/${p.waitsOn.n}`, fields: { pr, on: L.prName(p.waitsOn) } });
     if (p.wait && p.wait.never) add({ ...at, kind: "merge-noci", url: `${p.url}/checks`, fields: { pr, why: p.wait.never } });
     const ci = p.ci || {};
     if (ci.error) add({ ...at, kind: "unmeasured", url: `${p.url}/checks`, where: "checks",
       fields: { words: `Couldn't read ${pr}'s checks: ${C.whyOf(ci.error)}`, read: true, what: `${pr}'s checks`, why: C.whyOf(ci.error) } });
     const failed = (ci.required || []).filter(c => L.CHECK_FAILED.includes(c.conclusion) || L.CHECK_CANCELLED.includes(c.conclusion));
     const cancelled = failed.filter(c => L.CHECK_CANCELLED.includes(c.conclusion)).length;
-    if (failed.length) add({ ...at, kind: "merge-checks", url: `${p.url}/checks`, fields: { pr, n: failed.length, name: failed[0].name, cancelled },
+    if (failed.length) add({ ...at, kind: "merge-checks", url: `${p.url}/checks`, fields: { pr, n: failed.length, name: failed[0].name, cancelled, on: failed.every(c => c.on) ? failed[0].on : "" },
       facts: [["Failed required checks", capped(failed.map(c => `${c.name} ${c.url || ""}`.trim()))]] });
     if (p.review === "REVIEW_REQUIRED") add({ ...at, kind: "merge-review", url: p.url, fields: { pr } });
     if (p.review === "CHANGES_REQUESTED") add({ ...at, kind: "merge-changes", url: p.url, fields: { pr } });
@@ -287,7 +293,9 @@ function problemsOf(links) {
   const lost = links.tests.filter(t => t.added && (t.unknownRules || []).length), nLost = lost.reduce((n, t) => n + t.unknownRules.length, 0);
   if (lost.length) add({ kind: "unmeasured", thing: change, where: "unknown-rules", lib: lost[0].lib,
     // One test is named; more are listed in the line's facts.
-    fields: { words: `${lost.length === 1 ? `${testName(lost[0])}: ${plural(nLost, "test annotation")}` : `${plural(nLost, "test annotation")} of ${lost.length} of the change's tests`} ${nLost === 1 ? "quotes" : "quote"} text that is no MUST, SHOULD or MAY rule in any duvet report, so ${nLost === 1 ? "it counts" : "they count"} for no rule` },
+    // One annotation says what it quotes, so the reader sees why it is no rule.
+    fields: { words: nLost === 1 && (lost[0].unknownQuotes || [])[0] ? `${testName(lost[0])}: it quotes “${cut(quoteOf(lost[0].unknownQuotes[0]), 90)}”, which no duvet report has as a rule, so it checks no rule`
+      : `${lost.length === 1 ? `${testName(lost[0])}: ${plural(nLost, "test annotation")}` : `${plural(nLost, "test annotation")} of ${lost.length} of the change's tests`} ${nLost === 1 ? "quotes" : "quote"} text that no duvet report has as a rule, so ${nLost === 1 ? "it checks" : "they check"} no rule` },
     facts: [["Tests", lost.map(t => `${testName(t)}: ${t.unknownRules.join(", ")}`)]] });
 
   // A test the change adds that runs in no language, and one that cites no rule.
@@ -468,7 +476,7 @@ function problemsOf(links) {
       (read.mutation || []).length && n.mutants && !mine.some(f => /^mutant/.test(f.kind)) && "no mutant survives"].filter(Boolean);
     if (parts.length) add({ kind: "checked", thing: { kind: "pr", id: p.id }, pr: p.id, url: `${p.url}/checks`, fields: { pr: p.name, parts } });
     if (n.changed && n.lines === 0 && (read.lines || []).length) add({ kind: "unmeasured", thing: { kind: "pr", id: p.id }, pr: p.id, where: "blind", url: `${p.url}/checks`, lib: n.lib,
-      fields: { words: `${p.name}'s own CI: its coverage counts none of the ${plural(n.changed, "line")} of code it changes${n.blind ? `, because ${n.blind}` : ""}, so no test is known to run them` } });
+      fields: { words: `${p.name}'s own CI: its coverage ${n.changed === 1 ? "doesn't count the 1 line" : `counts none of the ${n.changed} lines`} of code it changes${n.blind ? `, because ${n.blind}` : ""}, so no test is known to run ${n.changed === 1 ? "it" : "them"}` } });
   }
 
   // What wasn't measured.

@@ -102,6 +102,13 @@ async function requiredOf(repo, n) {
   for (const c of checks) latest.set(`${c.suite}\u0000${c.name}`, c);
   return { review, checks: [...latest.values()], running };
 }
+// The names of the checks that a branch's active rules require, as a Set. A ruleset that only evaluates
+// requires nothing, and GitHub's branch rules list leaves it out.
+async function landsOnRequired(repo, branch) {
+  const rules = await ghJson(`repos/${repo}/rules/branches/${encodeURIComponent(branch)}`);
+  return new Set(rules.filter(r => r.type === "required_status_checks")
+    .flatMap(r => ((r.parameters || {}).required_status_checks || []).map(c => c.context)));
+}
 // A check's conclusion that means it failed. A cancelled run didn't fail, it was stopped, but GitHub still
 // blocks a merge on a required check that was cancelled (BLOCKING).
 const FAILED = new Set(L.CHECK_FAILED);
@@ -261,16 +268,22 @@ async function readOnce(text, progress = () => {}, { components: given = [], com
     if (branch && p.pr.base.ref !== branch) {
       const [under] = (await ghJson(`repos/${p.repo}/pulls?head=${p.repo.split("/")[0]}:${encodeURIComponent(p.pr.base.ref)}&state=open&per_page=5`)
         .catch(failed(`which PR ${L.prName(p)} is stacked on`, { pr: `${p.repo}#${p.n}` }))) || [];
-      if (under) waitsOn = { repo: p.repo, n: under.number, title: under.title };
+      // The list GitHub answers has no merge state, so the PR below is read on its own: its conflicts hold this one back.
+      const below = under ? await ghJson(`repos/${p.repo}/pulls/${under.number}`).catch(failed(`whether ${p.repo}#${under.number} has merge conflicts`, { pr: `${p.repo}#${p.n}` })) : null;
+      if (under) waitsOn = { repo: p.repo, n: under.number, title: under.title, conflicts: !!below && below.mergeable_state === "dirty" };
     }
-    const checks = req.checks || [];
+    // A stacked PR lands on the default branch once the PR under it merges, so the checks that branch's rules
+    // require count for it now. GitHub's isRequired reads only the PR's current base, a feature branch.
+    const later = branch && p.pr.base.ref !== branch && !req.error
+      ? await landsOnRequired(p.repo, branch).catch(failed(`which checks ${branch} of ${p.repo} requires`, { pr: `${p.repo}#${p.n}` })) : null;
+    const checks = (req.checks || []).map(c => !c.required && later && later.has(c.name) ? { ...c, required: true, on: branch } : c);
     return { repo: p.repo, n: p.n, title: p.pr.title, url: p.pr.html_url, state: p.pr.merged_at ? "merged" : p.pr.state,
       named: !!p.named, draft: !!p.pr.draft, mergeableState: p.pr.mergeable_state || "", review: req.review || "", base: p.pr.base.ref, head: p.pr.head.ref, sha: p.pr.head.sha,
       defaultBranch: branch, waitsOn, files: files.map(f => ({ path: f.filename, status: f.status, patch: f.patch })),
       ci: req.error ? { error: req.error, failed: [], required: [], running: 0, total: 0 } : {
-        failed: checks.filter(c => FAILED.has(c.conclusion)).map(c => ({ name: c.name, url: c.url, required: c.required })),
+        failed: checks.filter(c => FAILED.has(c.conclusion)).map(c => ({ name: c.name, url: c.url, required: c.required, ...(c.on ? { on: c.on } : {}) })),
         cancelled: checks.filter(c => CANCELLED.has(c.conclusion)).length, running: req.running, total: checks.length,
-        required: checks.filter(c => c.required).map(c => ({ name: c.name, url: c.url, conclusion: c.conclusion })) },
+        required: checks.filter(c => c.required).map(c => ({ name: c.name, url: c.url, conclusion: c.conclusion, ...(c.on ? { on: c.on } : {}) })) },
       wait: await waitOf(p), findings: findings ? findings.findings : null, checked: findings ? findings.checked : null, measured: findings ? findings.measured : null,
       baseSha: p.pr.base.sha || "" };
   }));

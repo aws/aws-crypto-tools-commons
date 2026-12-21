@@ -168,11 +168,11 @@ const go = kms.implementations[0];
 test("a component's tests on a server are new when the parent ran none of them, else compared with the parent's", () => {
   const now = run(114, 1211, "bug-1");
   assert.deepStrictEqual(Object.entries(Compare.testsChange(kms, go, now, run(0, 1211))).filter(([k]) => k !== "title" && k !== "facts"),
-    [["state", "warn"], ["text", "+114 passed"], ["sub", "1 known bug skips some runs"]]);
+    [["state", "warn"], ["text", "114 new runs pass"], ["sub", "1 known bug skips some runs"]]);
   assert.match(Compare.testsChange(kms, go, now, run(0, 1211)).title, /A pair test runs once for each pair of languages\.$/);
   const same = Compare.testsChange(kms, go, now, now);
   assert.deepStrictEqual([same.text, same.sub, same.same], ["114 passed", "same as main", true]);
-  assert.strictEqual(Compare.testsChange(kms, go, now, run(100, 1211, "bug-1"), "#179").sub, "+14 passed");
+  assert.strictEqual(Compare.testsChange(kms, go, now, run(100, 1211, "bug-1"), "#179").sub, "14 more than #179");
   // Until the parent's run is read, the cell is the PR's own.
   assert.strictEqual(Compare.testsChange(kms, go, now, { state: "load" }).text, "114 passed");
 });
@@ -180,7 +180,7 @@ test("a component's tests on a server are new when the parent ran none of them, 
 test("a server's other tests are its tests without the component's, against the parent's", () => {
   assert.ok(Compare.otherCell(kms, go, run(114, 1211), run(0, 1211)).same);
   const fewer = Compare.otherCell(kms, go, run(114, 1200), run(0, 1211));
-  assert.deepStrictEqual([fewer.same, fewer.text, fewer.sub], [false, "1,200 passed", "−11 passed"]);
+  assert.deepStrictEqual([fewer.same, fewer.text, fewer.sub], [false, "1,200 passed", "11 fewer than main"]);
   assert.strictEqual(Compare.otherCell(kms, go, run(114, 1211), { state: "load" }), null);
 });
 
@@ -193,14 +193,14 @@ test("a component's block shows only rows with something to show, and says what 
   // java-native has no K keyring, and no row of coverage has anything to show.
   assert.deepStrictEqual(s.impls.map(i => i.lang), ["go", "rust"]);
   assert.deepStrictEqual(s.rows.map(r => [r.id, r.cells.map(c => c.text || "")]),
-    [["tests", ["+114 passed", "+114 passed"]], ["mutants", ["33%", ""]], ["noReason", ["1", ""]]]);
+    [["tests", ["114 new runs pass", "114 new runs pass"]], ["mutants", ["33%", ""]], ["noReason", ["1", ""]]]);
   assert.deepStrictEqual(s.added.map(a => [a.impl.lang, a.n]), [["go", 114], ["rust", 114]]);
   assert.deepStrictEqual(s.noReason.map(a => [a.impl.lang, a.n]), [["go", 1]]);
   assert.deepStrictEqual(Compare.sameTestsWords(s.others), ["the 1,211 other MPL tests on every server"]);
   // Only the code that the PR is about shows. Other tests that differ get a row.
   const one = Compare.summaryOf(kms, { ...data, tests: { MPL: run(114, 1200) } }, { tests: { MPL: run(0, 1211) } }, "main", new Set(["MPL|go"]));
   assert.deepStrictEqual(one.impls.map(i => i.lang), ["go"]);
-  assert.deepStrictEqual(one.rows.find(r => r.id === "other").cells.map(c => c.sub), ["−11 passed"]);
+  assert.deepStrictEqual(one.rows.find(r => r.id === "other").cells.map(c => c.sub), ["11 fewer than main"]);
   assert.deepStrictEqual(Compare.sameTestsWords(one.others), []);
   assert.deepStrictEqual(Compare.sameTestsWords({ ESDK: { same: true, n: null, langs: ["rust"] } }), ["the other ESDK tests on rust"]);
 });

@@ -31,12 +31,8 @@ const C = node ? require("../checks.js") : window.Checks;
 const D = node ? require("../summaries/duvet.js") : window.Checks.summaries.duvet;
 
 // ---------- names ----------
-// The names the team says for each repository, like "rust#211" for aws/aws-crypto-tools-rust#211.
-const NAMES = { "aws-crypto-tools-commons": "commons", "aws-crypto-tools-rust": "rust", "aws-cryptographic-material-providers-library": "MPL",
-  "aws-encryption-sdk": "ESDK", "aws-encryption-sdk-javascript": "ESDK-JS", "aws-encryption-sdk-java": "ESDK-Java", "aws-encryption-sdk-python": "ESDK-Python",
-  "aws-encryption-sdk-c": "ESDK-C", "aws-database-encryption-sdk-dynamodb": "DB-ESDK", "aws-crypto-tools-java": "java" };
-// A repository's short name, and "rust#211" for a PR's id or {repo, n}.
-const short = repo => { const r = String(repo).split("#")[0].split("/").pop(); const n = String(repo).split("#")[1]; return (NAMES[r] || r) + (n ? "#" + n : ""); };
+// A repository's short name, and "rust#211" for a PR's id or {repo, n}: checks.js shortName.
+const short = C.shortName;
 const prId = p => `${p.repo}#${p.n}`;
 const prName = p => `${short(p.repo)}#${p.n}`;
 const L_REPO = id => String(id).split("#")[0];
@@ -512,7 +508,7 @@ function build(inputs) {
       const near = !exact && q ? here.map(r => [r, overlap(r.quote, a.quote)]).filter(([, n]) => n >= REWORDED).sort((x, y) => y[1] - x[1])[0] : null;
       const rule = exact || (near && near[0]);
       if (rule) { if (!t.rules.includes(rule.id)) t.rules.push(rule.id); if (!rule.tests.includes(t.id)) rule.tests.push(t.id); if (!exact) (t.reworded ??= []).push(rule.id); }
-      else (t.unknownRules ??= []).push(a.target);
+      else { (t.unknownRules ??= []).push(a.target); (t.unknownQuotes ??= []).push(a.quote || ""); }
     }
   }
   // The lines each test ran, in each language, from the run's per-test coverage: test.lines[lang] is

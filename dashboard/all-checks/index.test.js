@@ -15,11 +15,12 @@ const na = { state: "na", text: "—" };
 const read = f => fs.readFileSync(path.join(__dirname, f), "utf8");
 const html = read("index.html");
 const inline = html.split("<script>")[1].split("</script>")[0];
-// The stand-in summaries replace ../summaries/*.js: every language gets the cells given here.
+// The stand-in summaries replace ../summaries/*.js: every language gets the cells given here, and "no check" for
+// the rest, as a real summary answers every row it fills once it has read.
 // Each load the page starts goes in window.loads as "summary library source".
 const SUMMARY_STUB = cells => `for (const id of ${JSON.stringify(C.SUMMARIES)}) Checks.summaries[id] = {
   load: async (lib, source) => { (window.loads ??= []).push(id + " " + lib + " " + source); return { ready: true }; },
-  cells: (data, lang) => (${JSON.stringify(cells)}[lang] || {}) };`;
+  cells: (data, lang) => ({ ...${JSON.stringify(Object.fromEntries(C.ROWS.map(r => [r.id, { state: "none", text: "" }])))}, ...(${JSON.stringify(cells)}[lang] || {}) }) };`;
 
 // extra is JavaScript that runs just before the page's own script, like stand-ins for Compare.
 async function open(cells, query = "", replies = {}, extra = "") {
@@ -87,7 +88,7 @@ test("a click on a language's column head shows only that language, and a second
 
 test("a PR's side column waits for a click, and its grid shows only the code the PR changes", async () => {
   const sha = "a".repeat(40);
-  const { els } = await open({}, "?lib=MPL&run=" + encodeURIComponent("aws/aws-crypto-tools-rust#7"), {
+  const { els } = await open({ rust: { lines: { state: "part", f: 0.5, text: "50%" } }, java: { lines: { state: "part", f: 0.5, text: "50%" } } }, "?lib=MPL&run=" + encodeURIComponent("aws/aws-crypto-tools-rust#7"), {
     "repos/aws/aws-crypto-tools-rust/pulls/7": { html_url: "https://github.com/x/pull/7", title: "feat: k", head: { sha, ref: "k" }, base: { ref: "main" },
       body: "", state: "open", draft: true, user: { login: "lucmcdon" }, updated_at: "2026-12-01T00:00:00Z", changed_files: 1, additions: 2, deletions: 0 },
     "repos/aws/aws-crypto-tools-rust/pulls/7/files?per_page=100&page=1": [{ filename: "mpl/src/k.rs" }],
@@ -97,7 +98,7 @@ test("a PR's side column waits for a click, and its grid shows only the code the
   await settle();
   // The change view above the grid says what fails; the column beside it stays empty until a thing is clicked.
   assert.strictEqual(els.side.innerHTML, '<p class="dim side-hint">Click a problem, a rule, a test or a file to see everything about it here.</p>');
-  // The PR changes only mpl/, so only the MPL's rust code shows.
+  // The PR changes only mpl/, so only the MPL's rust code shows, though java has a cell too.
   assert.deepStrictEqual([...els.body.innerHTML.matchAll(/data-pick-lang="[^"]*"[^>]*>([^<]+)<\/th>/g)].map(m => m[1]), ["rust"]);
   assert.match(els.from.innerHTML, /aws-crypto-tools-rust#7<\/a>/);
 });
@@ -145,6 +146,24 @@ test("while a PR's CI workflow waits in its queue, empty cells say CI running", 
   assert.doesNotMatch(els.side.innerHTML, /Nothing fails/);
   assert.match(els.body.innerHTML, /<span class="cell v-ci"[^>]*>CI running</);
   assert.doesNotMatch(els.body.innerHTML, /not set up/);
+});
+
+test("a PR's grid draws only once every cell is read, so no column or block shows and then goes away", async () => {
+  const sha = "a".repeat(40);
+  const replies = {
+    "repos/aws/aws-crypto-tools-rust/pulls/7": { html_url: "https://github.com/x/pull/7", title: "feat: k", head: { sha, ref: "k" }, base: { ref: "main" },
+      body: "", state: "open", user: { login: "l" } },
+    "repos/aws/aws-crypto-tools-rust/pulls/7/files?per_page=100&page=1": [{ filename: "mpl/src/k.rs" }] };
+  const { els } = await open({ rust: { lines: { state: "part", f: 0.5, text: "50%" }, tests: { state: "load", text: "" } } }, "?lib=MPL&run=" + encodeURIComponent("aws/aws-crypto-tools-rust#7"), replies);
+  assert.doesNotMatch(els.body.innerHTML, /<table/);
+  assert.match(els.body.innerHTML, /data-reading="1"[^>]*><i class="spin"><\/i>Reading the checks: \d+ of \d+ read/);
+  const done = await open({ rust: { lines: { state: "part", f: 0.5, text: "50%" } } }, "?lib=MPL&run=" + encodeURIComponent("aws/aws-crypto-tools-rust#7"), replies);
+  assert.match(done.els.body.innerHTML, /<table/);
+  assert.doesNotMatch(done.els.body.innerHTML, /data-reading/);
+  // A summary that has drawn its cells but is still reading counts as reading too.
+  const slow = await open({ rust: { lines: { state: "part", f: 0.5, text: "50%" } } }, "?lib=MPL&run=" + encodeURIComponent("aws/aws-crypto-tools-rust#7"), replies,
+    "Checks.summaries.coverage.load = (lib, source, put) => { put({ ready: true }); return new Promise(() => {}); };");
+  assert.match(slow.els.body.innerHTML, /Reading the checks/);
 });
 
 test("on main there is no toggle", async () => {
@@ -210,7 +229,7 @@ test("a change that couldn't be read says why above the grid, with a Try again b
   const reset = new Date(); reset.setHours(16, 11, 0, 0);
   // The change's read fails the way readError fails it for a used-up rate limit.
   const fail = `ChangeRead.read = () => Promise.reject(new Error(Checks.readWhy({ status: 403, headers: { "x-ratelimit-remaining": "0", "x-ratelimit-reset": "${reset.getTime() / 1000}" } })));`;
-  const { els } = await open({}, "?lib=MPL&run=" + encodeURIComponent("aws/aws-crypto-tools-rust#7"), {
+  const { els } = await open({ rust: { lines: { state: "part", f: 0.5, text: "50%" } }, java: { lines: { state: "part", f: 0.5, text: "50%" } } }, "?lib=MPL&run=" + encodeURIComponent("aws/aws-crypto-tools-rust#7"), {
     [`${R}/pulls/7`]: { html_url: "u", title: "t", head: { sha, ref: "k" }, base: { ref: "main" },
       body: "", state: "open", user: { login: "l" }, changed_files: 1, additions: 1, deletions: 0 },
     [`${R}/pulls/7/files?per_page=100&page=1`]: [{ filename: "mpl/src/k.rs" }],

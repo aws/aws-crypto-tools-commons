@@ -109,6 +109,7 @@ async function load() {
     fulls[lib] = scope && parent.source ? {} : mains[lib];
   }
   started = new Set();
+  inflight.clear();
   more();
   draw();
 }
@@ -120,6 +121,8 @@ async function load() {
 // only its test servers, fuzz and duvet test reach, so it reads only those.
 // A click on All code reads the rest.
 let started = new Set();
+// The reads that haven't ended, by the keys of started. A summary can say "done" for a cell while it reads on.
+const inflight = new Set();
 const COMMONS_SUMMARIES = new Set(["tests", "fuzz", "duvet"]);
 const COMPARED_SUMMARIES = new Set(["tests", "fuzz", "duvet", "conformance", "proofs"]);
 const COMMONS_COMPARED = new Set(["tests", "fuzz"]);
@@ -132,7 +135,9 @@ function more() {
     if (started.has(k)) return;
     started.add(k);
     const put = data => { if (loadKey === key) { into[lib][id] = data; later(); } };
-    Checks.summaries[id].load(lib, source, put).then(put, into === datas ? e => put({ error: e.message || String(e) }) : () => {});
+    const end = f => x => { inflight.delete(`${key}|${k}`); f(x); if (loadKey === key) later(); };
+    inflight.add(`${key}|${k}`);
+    Checks.summaries[id].load(lib, source, put).then(end(put), end(into === datas ? e => put({ error: e.message || String(e) }) : () => {}));
   };
   for (const lib of grid().libs) for (const id of Checks.SUMMARIES) {
     if (commons && !COMMONS_SUMMARIES.has(id)) continue;
@@ -218,7 +223,7 @@ const cellAt = (lib, lang, row) => Checks.prCellOf(Checks.summaries, datas[lib] 
   parent || "main", { all: ui.all, fulls: fulls[lib] });
 // One check's row of a library's block. cells are the row's cells in the order of langs.
 const rowOf = (lib, langs, row, cells = langs.map(lang => cellAt(lib, lang, row))) => ({
-  label: row.name, lines: scope ? 2 : row.lines, attrs: `data-open="${row.page}" data-lib="${escHtml(lib)}"`,
+  label: row.name, lines: scope ? 2 : row.lines, attrs: `data-open="${row.page}" data-lib="${escHtml(lib)}" data-row="${row.id}"`,
   cells: cells.map(cell => ({ cell, attrs: `data-open="${row.page}"` })),
 });
 
@@ -253,10 +258,15 @@ function changedHtml(sums) {
   const tested = new Set(sums.flatMap(s => s.impls.filter(i => !i.noTestServer).map(i => i.lib)));
   const commons = Checks.parsePR(ui.source).repo === Checks.COMMONS_REPO;
   const others = [], same = [];
-  for (const lib of libs) {
-    const rows = Checks.prRowsOf(lib, langs, scope).rows
-      .filter(row => (!commons || COMMONS_ROWS.has(row.id)) && !(row.id === "tests" && tested.has(lib)))
-      .map(row => ({ row, cells: langs.map(lang => cellAt(lib, lang, row)) }));
+  const byLib = libs.map(lib => ({ lib, rows: Checks.prRowsOf(lib, langs, scope).rows
+    .filter(row => (!commons || COMMONS_ROWS.has(row.id)) && !(row.id === "tests" && tested.has(lib)))
+    .map(row => ({ row, cells: langs.map(lang => cellAt(lib, lang, row)) })) }));
+  // Which columns, rows and libraries show depends on every cell, so a grid drawn while some still read would
+  // show columns and blocks that then go away. Until all are read, the page says how many are.
+  const cells = [...sums.flatMap(s => s.rows.flatMap(r => r.cells || [])), ...byLib.flatMap(b => b.rows.flatMap(r => r.cells))];
+  const reading = cells.filter(c => c && c.state === "load").length;
+  if (reading || inflight.size) return `<div class="note" data-reading="${reading}"><i class="spin"></i>Reading the checks: ${cells.length - reading} of ${cells.length} read</div>`;
+  for (const { lib, rows } of byLib) {
     const shown = rows.filter(r => sums.length ? r.cells.some(c => c.state === "fail" && !c.same) : r.cells.some(c => !quiet(c)));
     if (shown.length) others.push({ lib, rows: shown });
     else if (!tested.has(lib) && rows.every(r => r.cells.every(quiet))) same.push(lib);
@@ -267,7 +277,7 @@ function changedHtml(sums) {
   const cols = [...used].sort();
   const at = (list, l) => list.indexOf(l);
   const blocks = [
-    ...sums.map(s => ({ lib: s.comp.name, pick: false, rows: s.rows.map(r => ({ label: r.label, depth: r.depth, lines: r.lines,
+    ...sums.map(s => ({ lib: s.comp.name, pick: false, rows: s.rows.map(r => ({ label: r.label, depth: r.depth, lines: r.lines, attrs: `data-row="${escHtml(r.id || "")}"`,
       cells: cols.map(l => {
         const i = s.impls.findIndex(x => x.lang === l);
         if (i < 0) return { cell: { state: "empty" } };

@@ -53,7 +53,7 @@ test("the languages built from one Dafny repository read that repository's one r
 });
 
 test("reach on main: the share of checked test annotations that run their code", () => {
-  const c = D.cells(data("ESDK", { rust: { ...done([]), reach: reach(["ok", "ok", "ok", "never-reaches", "no-region", "not-run", "no-coverage"]) } }), "rust").reach;
+  const c = D.cells(data("ESDK", { rust: { ...done([]), reach: { ...reach(["ok", "ok", "ok", "never-reaches", "no-region", "not-run", "no-coverage"]), blind: "the coverage counts no line of their code" } } }), "rust").reach;
   // A no-region finding is neither reached nor not reached: it is counted apart, as "can't check".
   assert.deepStrictEqual([c.state, c.text, c.sub, c.title], ["part", "75%", "1 can't check",
     "3 of 4 checked test annotations run their code\n1 test annotation can't be checked: the coverage counts no line of their code"]);
@@ -67,6 +67,11 @@ test("reach on a PR: how many changed test annotations don't run their code", ()
   assert.deepStrictEqual([cant.state, cant.text, cant.sub], ["cant", "13 can't check", "8 reached"]);
   assert.deepStrictEqual([pr(["ok", "not-run"]).state, pr(["ok", "not-run"]).text], ["pass", "all reached"]);
   assert.deepStrictEqual([pr(["not-run"]).state, pr([]).text], ["zero", "no changes"]);
+  // Test annotations whose rule no code annotates are said under "all reached", not hidden by it.
+  const none = D.cells(data("ESDK", { rust: { ...done([]), reach: { ...reach(["ok"]), skipped: { "no implementation annotation": 6, "implication or exception only": 3 } } } }, "#89"), "rust").reach;
+  assert.deepStrictEqual([none.state, none.text, none.sub], ["pass", "all reached", "6 cite a rule no code annotates"]);
+  assert.match(none.title, /6 test annotations of every test, not only this change's, cite a rule that no rust annotation cites/);
+  assert.deepStrictEqual(D.skippedOf([{ skipped: { a: 1 } }, { skipped: { a: 2, b: 1 } }, {}]), { a: 3, b: 1 });
 });
 
 test("no report: bare stripes; loading, errors and a PR with nothing in the repository", () => {

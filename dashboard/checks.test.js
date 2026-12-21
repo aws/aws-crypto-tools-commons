@@ -168,7 +168,7 @@ test("a PR's parent is main for a PR into the default branch, the PR whose head 
     [`repos/${RUST}/pulls?head=aws:gone&state=open&per_page=5`]: [],
   });
   assert.deepStrictEqual(await C.parentOf(`${RUST}#20`), { source: "", label: "main" });
-  assert.deepStrictEqual(await C.parentOf(`${RUST}#21`), { source: `${RUST}#179`, label: "#179" });
+  assert.deepStrictEqual(await C.parentOf(`${RUST}#21`), { source: `${RUST}#179`, label: "rust#179" });
   const fell = await C.parentOf(`${RUST}#22`);
   assert.deepStrictEqual([fell.source, fell.label, fell.fallback], ["", "main", true]);
   assert.match(fell.title, /base branch gone has no open PR/);
@@ -346,8 +346,8 @@ test("a test server cell whose count of tests changed differs from its parent's,
   const was = { state: "pass", text: "1,211 passed" };
   const now = C.versusMain({ state: "pass", text: "1,331 passed" }, was, C.ROW.tests);
   assert.ok(!now.same);
-  assert.strictEqual(now.sub, "+120 passed");
-  assert.strictEqual(C.versusMain({ state: "pass", text: "1,200 passed" }, was, C.ROW.tests).sub, "−11 passed");
+  assert.strictEqual(now.sub, "120 more than main");
+  assert.strictEqual(C.versusMain({ state: "pass", text: "1,200 passed" }, was, C.ROW.tests).sub, "11 fewer than main");
   // A fuzz family's count of values is not compared.
   assert.ok(C.versusMain({ state: "pass", text: "12 passed" }, { state: "pass", text: "10 passed" }, C.ROW.fuzz).same);
 });
@@ -367,4 +367,11 @@ test("a block named after a component has no library pick", () => {
   const h = C.gridHtml({ langs: ["go"], blocks: [{ lib: "AWS KMS keyring", pick: false, rows: [] }, { lib: "MPL", rows: [] }] });
   assert.match(h, /<th class="group" colspan="2">AWS KMS keyring<\/th>/);
   assert.match(h, /<th class="group" colspan="2" data-pick-lib="MPL" title="Show only MPL">MPL<\/th>/);
+});
+
+test("addedCode: a line that starts with * is code outside a block comment, and a line inside one is a comment", () => {
+  const patch = ["@@ -1,1 +1,8 @@", " let x = a", "+        * self.factor;", "+/* a block", "+ * inside", "+   still inside */", "+let y = 1; // after", "+// only a comment", "+"].join("\n");
+  assert.deepStrictEqual([...C.addedCode(patch)], [2, 6]);
+  // A hunk that starts inside a block it doesn't show: a */ closes before any /* opens.
+  assert.deepStrictEqual([...C.addedCode(["@@ -5,1 +5,3 @@", "+ * the rest of a doc", "+ */", "+fn a() {}"].join("\n"))], [7]);
 });
