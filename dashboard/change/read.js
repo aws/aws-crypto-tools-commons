@@ -272,12 +272,19 @@ async function readOnce(text, progress = () => {}, { components: given = [], com
       p.repo === C.COMMONS_REPO ? null : findingsOf(p).catch(failed(`${L.prName(p)}'s pr-findings`, { pr: `${p.repo}#${p.n}` })),
       C.defaultBranch(p.repo).catch(failed(`${p.repo}'s default branch`, { pr: `${p.repo}#${p.n}` }))]);
     let waitsOn = null;
-    if (branch && p.pr.base.ref !== branch) {
-      const [under] = (await ghJson(`repos/${p.repo}/pulls?head=${p.repo.split("/")[0]}:${encodeURIComponent(p.pr.base.ref)}&state=open&per_page=5`)
-        .catch(failed(`which PR ${L.prName(p)} is stacked on`, { pr: `${p.repo}#${p.n}` }))) || [];
-      // The list GitHub answers has no merge state, so the PR below is read on its own: its conflicts hold this one back.
-      const below = under ? await ghJson(`repos/${p.repo}/pulls/${under.number}`).catch(failed(`whether ${p.repo}#${under.number} has merge conflicts`, { pr: `${p.repo}#${p.n}` })) : null;
-      if (under) waitsOn = { repo: p.repo, n: under.number, title: under.title, conflicts: !!below && below.mergeable_state === "dirty" };
+    // Walk down the stack to the default branch. Conflicts in any PR below hold this one back, not only the next one.
+    // conflicted is the first PR below with merge conflicts, or null.
+    let base = p.pr.base.ref;
+    for (let depth = 0; branch && base !== branch && depth < 6; depth++) {
+      const [under] = (await ghJson(`repos/${p.repo}/pulls?head=${p.repo.split("/")[0]}:${encodeURIComponent(base)}&state=open&per_page=5`)
+        .catch(failed(`which PR ${depth ? `${p.repo}'s ${base}` : L.prName(p)} is stacked on`, { pr: `${p.repo}#${p.n}` }))) || [];
+      if (!under) break;
+      // The list GitHub answers has no merge state, so the PR below is read on its own.
+      const below = await ghJson(`repos/${p.repo}/pulls/${under.number}`).catch(failed(`whether ${p.repo}#${under.number} has merge conflicts`, { pr: `${p.repo}#${p.n}` }));
+      if (!waitsOn) waitsOn = { repo: p.repo, n: under.number, title: under.title, conflicted: null };
+      if (below && below.mergeable_state === "dirty") { waitsOn.conflicted = { repo: p.repo, n: under.number, title: under.title }; break; }
+      if (!below || !below.base) break;
+      base = below.base.ref;
     }
     // A stacked PR lands on the default branch once the PR under it merges, so the checks that branch's rules
     // require count for it now. GitHub's isRequired reads only the PR's current base, a feature branch.

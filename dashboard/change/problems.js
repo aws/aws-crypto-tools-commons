@@ -158,6 +158,8 @@ const KINDS = [
     // quote: the one text its annotation quotes that is no rule of the spec.
     text: f => f.quote ? `${f.test}: it quotes “${f.quote}”, which is no rule of the spec` : `${f.test} cites no rule`,
     short: f => f.quote ? `it quotes “${f.quote}”, which is no rule of the spec` : "cites no rule",
+    // The keys of a test row's parts that its merged line's title says (things.js hoisted).
+    says: ["noRule"],
     merge: { by: () => "no-rule", words: list => list.length === 1 ? KIND["no-rule"].text(list[0].fields)
       : `${list.reduce((n, p) => n + p.fields.methods, 0)} new tests cite no rule` } },
   { id: "rule-no-test", group: "new", severity: "bad", ask: "test-server-tests", steps: "Write a test that checks the rule, with its duvet test annotation.",
@@ -265,10 +267,12 @@ function problemsOf(links) {
     if (p.waitsOn) add({ ...at, kind: "merge-waits", url: `https://github.com/${p.waitsOn.repo}/pull/${p.waitsOn.n}`,
       fields: { pr, on: L.prName(p.waitsOn) }, facts: [["Waits on", `${p.waitsOn.repo}#${p.waitsOn.n} ${p.waitsOn.title || ""}`.trim()]] });
     // When the PR it merges after is in the change, that PR's own merge conflicts line says it.
-    if (p.waitsOn && p.waitsOn.conflicts && !links.prs.some(x => x.repo === p.waitsOn.repo && Number(x.n) === Number(p.waitsOn.n)))
-      // fixes names the PR whose branch a fix changes: the one it merges after, not this one.
-      add({ ...at, kind: "merge-base-conflicts", url: `https://github.com/${p.waitsOn.repo}/pull/${p.waitsOn.n}`, fixes: { id: L.prId(p.waitsOn), repo: p.waitsOn.repo, n: p.waitsOn.n, name: L.prName(p.waitsOn) },
-        fields: { pr, on: L.prName(p.waitsOn) } });
+    // conflicted is the first PR below it in the stack with merge conflicts, however far down.
+    const cf = p.waitsOn && p.waitsOn.conflicted;
+    if (cf && !links.prs.some(x => x.repo === cf.repo && Number(x.n) === Number(cf.n)))
+      // fixes names the PR whose branch a fix changes: the one with the conflicts, not this one.
+      add({ ...at, kind: "merge-base-conflicts", url: `https://github.com/${cf.repo}/pull/${cf.n}`, fixes: { id: L.prId(cf), repo: cf.repo, n: cf.n, name: L.prName(cf) },
+        fields: { pr, on: L.prName(cf) } });
     if (p.wait && p.wait.never) add({ ...at, kind: "merge-noci", url: `${p.url}/checks`, fields: { pr, why: p.wait.never } });
     const ci = p.ci || {};
     if (ci.error) add({ ...at, kind: "unmeasured", url: `${p.url}/checks`, where: "checks",
@@ -747,7 +751,11 @@ function oldGapsOf(links, problems = []) {
 // its own group, never in the first line.
 function verdictOf(problems, links) {
   const groups = groupsOf(problems);
-  const fix = groups.filter(g => g.counts).reduce((n, g) => n + linesOf(g.problems, links).length, 0);
+  // Only a ❌ line is a thing to fix. A ⚠ line, like "8 new tests cite no rule", needs a look: it is listed with
+  // the others, and the first line counts it apart.
+  const lines = groups.filter(g => g.counts).flatMap(g => linesOf(g.problems, links));
+  const fix = lines.filter(l => l.severity === "bad").length, look = lines.length - fix;
+  const looks = look ? `; ${plural(look, "thing")} to look at` : "";
   // A read that failed makes every count a floor, so the first line says what couldn't be read, and why.
   const unread = problems.filter(p => p.kind === "unmeasured" && p.fields.read && p.fields.feeds !== "views");
   const running = links.prs.filter(p => p.state === "open" && ((p.wait && !p.wait.done && !p.wait.never) || (p.ci && p.ci.running))).map(p => p.name);
@@ -759,9 +767,9 @@ function verdictOf(problems, links) {
   // The read that failed, in words: "the MPL test sources, because GitHub had an error (502); try again".
   const failedRead = p => p.fields.what ? `${p.fields.what}${p.fields.why ? `, because ${p.fields.why}` : ""}` : p.text;
   const reads = !unread.length ? "" : `${plural(unread.length, "thing")} couldn't be read: ${unread.length > 1 ? "like " : ""}${failedRead(unread[0])}`;
-  if (fix) return { ready: false, text: `Not ready: ${plural(fix, "thing")} to fix${unread.length ? `; ${reads}` : ""}`, sub, state };
+  if (fix) return { ready: false, text: `Not ready: ${plural(fix, "thing")} to fix${looks}${unread.length ? `; ${reads}` : ""}`, sub, state };
   if (unread.length) return { ready: false, text: `Nothing to fix in what was read; ${reads}`, sub, state };
-  return { ready: true, running: running.length > 0, text: running.length ? "Nothing to fix so far" : "Nothing to fix", sub, state };
+  return { ready: true, running: running.length > 0, text: `${running.length ? "Nothing to fix so far" : "Nothing to fix"}${looks}`, sub, state };
 }
 
 const api = { ranHere, hasComponent, editsComponent, bugSkips, skipsWords, skipsCount, declaredFor, runWords, unmeasuredWords, byContract, citesNoRule, quotesOnly, KINDS: K.problems, KIND, GROUPS, problemsOf, groupOf, groupsOf, stateOf, linesOf, oldGapsOf, verdictOf, shortOf, ownOf, mergeAdjacent, testName, resultWords, quoteOf, cut, plural, andList, STATE_WORDS };

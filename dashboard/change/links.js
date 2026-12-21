@@ -9,6 +9,7 @@
 //               state is "open", "merged" or "closed".
 //               named says the commons PR's Override line names it, so the test server run built it.
 //               waitsOn is {repo, n} of the open PR whose head branch is this PR's base branch, or null.
+//               Its conflicted is {repo, n, title} of the first PR down the stack with merge conflicts, or null.
 //               files is GitHub's list, as [{path, status, patch}].
 //               ci is read.js's {failed, cancelled, running, total, required, error}.
 //               wait is Checks.ciDone's {done, waiting, never}, or null.
@@ -356,7 +357,8 @@ function resultOf(counts, why, lang) {
   for (const [w, by] of Object.entries(why || {})) {
     if (!by[lang]) continue;
     if (w.startsWith(KNOWN_BUG)) bugs[w.slice(KNOWN_BUG.length)] = by[lang];
-    else if (CONTRACT.test(w)) { contract += by[lang]; contracts.push(w.replace(CONTRACT, "")); }
+    // A reason that starts with the spec section it is from, like "multi-keyring.md#onencrypt: ", reads from its words.
+    else if (CONTRACT.test(w)) { contract += by[lang]; contracts.push(w.replace(CONTRACT, "").replace(/^[\w./-]+\.md#[\w-]+:\s*/, "")); }
   }
   const bugRuns = Object.values(bugs).reduce((a, b) => a + b, 0);
   if (!p && !f && !gated && !other && !partner) return null;
