@@ -38,8 +38,16 @@ const short = C.shortName;
 const prId = p => `${p.repo}#${p.n}`;
 const prName = p => `${short(p.repo)}#${p.n}`;
 const L_REPO = id => String(id).split("#")[0];
-// The letters and digits of a text, lower case, without markdown links: how two quotes of a rule compare.
-const letters = s => String(s || "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").toLowerCase().replace(/[^a-z0-9]+/g, "");
+// The letters and digits of a text, without markdown links: how two quotes of a rule compare. Case counts:
+// "The [ciphertext] MUST be" and "the [ciphertext] MUST be" are two rules of one section.
+const letters = s => String(s || "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[^A-Za-z0-9]+/g, "");
+// Of the rules whose letters hold q's or are held in q's, the one nearest q's length: so "If all Encrypt calls
+// succeed, OnEncrypt MUST output" picks that rule, not a shorter "MUST output" beside it.
+const closest = (rules, q) => {
+  if (!q) return null;
+  const hits = rules.filter(r => { const o = letters(r.quote); return o && (o.includes(q) || q.includes(o)); });
+  return hits.sort((a, b) => Math.abs(letters(a.quote).length - q.length) - Math.abs(letters(b.quote).length - q.length))[0] || null;
+};
 const SPEC_PREFIX = /^(spec|specification|aws-encryption-sdk-specification)\//;
 const specOf = target => String(target).replace(SPEC_PREFIX, "");
 // A rule's id: its spec file, its section and its quote's letters. The same rule in two reports has one id.
@@ -428,11 +436,12 @@ function build(inputs) {
     if (title && c.title === id) c.title = title;
     return c;
   };
-  const ruleOf = (spec, r, title) => {
+  // A twin is a rule of another report: two rules one report holds side by side are two rules.
+  const ruleOf = (spec, r, title, report) => {
     let id = ruleId(spec, r.sec, r.q);
     const sectionKey = `${specOf(spec)}#${String(r.sec).toLowerCase()}`, q = letters(r.q);
     if (!rules.has(id) && q) {
-      const twin = (bySection.get(sectionKey) || []).find(x => { const o = letters(x.quote); return o && (o.includes(q) || q.includes(o)); });
+      const twin = closest((bySection.get(sectionKey) || []).filter(x => !x.inReport.has(report)), q);
       if (twin) id = twin.id;
     }
     const component = componentOf(spec, title);
@@ -452,7 +461,7 @@ function build(inputs) {
       // A report that lists a spec but read none of its rules doesn't read it.
       if (sp.reqs.length) componentOf(spec, sp.title).readers.add(cb.key);
       for (const r of sp.reqs) {
-        const rule = ruleOf(spec, r, sp.title);
+        const rule = ruleOf(spec, r, sp.title, cb.key);
         rule.inReport.add(cb.key);
         rule.heading ??= (sp.headings || {})[r.sec];
         if (r.ann.length) rule.asIs = true;
@@ -586,7 +595,7 @@ function build(inputs) {
       const here = [...rules.values()].filter(r => r.spec === spec && r.section.toLowerCase() === sec);
       // A test can quote a newer version of the spec than a report holds, like "SHA-384" where the report says
       // "SHA-512": the rule of its section whose words are nearly all the same is that rule, reworded.
-      const exact = here.find(r => q && (letters(r.quote).includes(q) || q.includes(letters(r.quote))));
+      const exact = closest(here, q);
       const near = !exact && q ? here.map(r => [r, overlap(r.quote, a.quote)]).filter(([, n]) => n >= REWORDED).sort((x, y) => y[1] - x[1])[0] : null;
       const rule = exact || (near && near[0]);
       if (rule) { if (!t.rules.includes(rule.id)) t.rules.push(rule.id); if (!rule.tests.includes(t.id)) rule.tests.push(t.id); if (exact) rule.asIs = true; else { (t.reworded ??= []).push(rule.id); reword(rule, a.quote); } }
@@ -769,7 +778,7 @@ function build(inputs) {
     const [spec, sec = ""] = String(target).split("#"), id = ruleId(spec, sec, q);
     if (rules.has(id)) { rules.get(id).asIs = true; return id; }
     const here = bySection.get(`${specOf(spec)}#${sec.toLowerCase()}`) || [];
-    const l = letters(q), twin = here.find(x => { const o = letters(x.quote); return o && l && (o.includes(l) || l.includes(o)); });
+    const l = letters(q), twin = closest(here, l);
     if (twin) { twin.asIs = true; return twin.id; }
     const near = l ? here.map(r => [r, overlap(r.quote, q)]).filter(([, n]) => n >= REWORDED).sort((x, y) => y[1] - x[1])[0] : null;
     if (near) reword(near[0], q);
@@ -821,7 +830,7 @@ const codebaseLangs = cb => cb.label === "dafny" ? `Dafny builds ${cb.langs.join
 // What GitHub says a check did, by its conclusion: failed, or was cancelled. Both block a required check.
 const CHECK_FAILED = ["FAILURE", "TIMED_OUT", "STARTUP_FAILURE", "ACTION_REQUIRED", "ERROR"], CHECK_CANCELLED = ["CANCELLED"];
 
-const Links = { dropSection, build, testsInSource, namesRun, resultOf, ownLanguages, leadOf, worse, stateOfResult, filesOf, fileKind, editedOf, letters, ruleId, fileId, lineId, libraryId,
+const Links = { dropSection, build, testsInSource, namesRun, resultOf, ownLanguages, leadOf, worse, stateOfResult, filesOf, fileKind, editedOf, letters, closest, ruleId, fileId, lineId, libraryId,
   repoPath, localTestsIn, localTestAt, specOf, prId, prName, short, get, LISTS, codebaseOf, codebaseName, codebaseLangs, changedAt, nameOf, generatedTest, overlap, REWORDED, CHECK_FAILED, CHECK_CANCELLED, COUNTS };
 if (node) module.exports = Links;
 else window.ChangeLinks = Links;

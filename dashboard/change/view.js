@@ -14,7 +14,7 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 // `code` in a line's words shows as code.
 const words = s => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>");
 const askButton = id => `<button class="ask" data-ask="${esc(id)}" title="Ask Kiro">✦ Ask Kiro</button>`;
-// A fact (info) has no mark. An old gap is grey, as in Kiro's tabs (tab.js MARK).
+// A fact (info) has no mark. An old gap is grey, as in Kiro's tabs (html.js MARK).
 const MARK = { bad: "✗", warn: "⚠", ci: "…", ok: "✓", info: "", none: "–", old: "–" };
 
 // What a click on a line or an item opens, as attributes.
@@ -50,10 +50,10 @@ const lineHtml = x => `<li class="pb ${esc(x.severity)}"><a${openAttrs(x.open)}$
 function changeHtml(m, { grid = "", merge = false, source = "" } = {}) {
   const v = m.verdict;
   let h = `<section class="change-view"><div class="verdict ${v.ready ? "ready" : "not"}">${v.ready ? "✓" : "✗"} ${esc(v.text)}`
-    + (v.sub ? ` <small>${esc(v.sub)}</small>` : "") + `${askButton(`change|${source}`)}</div>`;
+    + (v.note ? ` <small>${esc(v.note)}</small>` : "") + `${askButton(`change|${source}`)}</div>`;
   if ((m.top || []).length) h += `<ul class="its ctop">${m.top.map(itemHtml).join("")}</ul>`;
-  for (const g of m.groups) h += `<div class="pgroup ${g.counts ? "" : "dim"}"><h3>${esc(g.name)} <small>${g.lines.length}${g.counts ? "" : " · not counted"}</small></h3><ul class="pbs">${g.lines.map(lineHtml).join("")}</ul></div>`;
-  if (m.old.length) h += `<div class="pgroup old"><h3>Gaps from before this change <small>not counted</small></h3><ul class="pbs">${m.old.map(lineHtml).join("")}</ul></div>`;
+  for (const g of m.groups) h += `<div class="pgroup ${g.counts ? "" : "dim"}"><h3>${esc(g.name)} <small>${g.lines.length}</small></h3><ul class="pbs">${g.lines.map(lineHtml).join("")}</ul></div>`;
+  if (m.old.length) h += `<div class="pgroup old"><h3>Gaps from before this change</h3><ul class="pbs">${m.old.map(lineHtml).join("")}</ul></div>`;
   for (const f of m.folds) h += `<details class="cfold" data-fold="${esc(f.id)}"><summary>${esc(f.label)}${f.badge ? ` <small class="bad">${esc(f.badge)}</small>` : ""}</summary>${foldHtml(f)}`
     + (f.actions ? `<div class="prbtns">${merge ? `<button class="btn" data-change-act="merge">Squash and merge all</button> ` : ""}<button class="btn" data-ask="change|${esc(source)}">✦ Ask Kiro to review all</button></div>` : "")
     + `</details>`;

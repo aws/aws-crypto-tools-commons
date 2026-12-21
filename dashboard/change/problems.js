@@ -132,9 +132,11 @@ const KINDS = [
     merge: { by: () => "conflicts", words: list => list.length === 1 ? KIND["merge-conflicts"].text(list[0].fields) : `${prsWords(list).names} have merge conflicts` } },
   // A PR the change's PR merges after, outside the change, whose conflicts keep both from landing.
   { id: "merge-base-conflicts", group: "merge", severity: "bad", steps: "Merge the base branch of the PR it merges after into that PR's branch, and fix the merge conflicts.",
-    // via is the PR in between, when the conflicts are further down the stack than the PR it merges after.
-    text: f => f.via ? `${f.on} has merge conflicts; ${f.pr} merges after ${f.via}, which merges after ${f.on}` : `${f.on}, which ${f.pr} merges after, has merge conflicts`,
-    own: f => f.via ? `merges after ${f.via}, which merges after ${f.on}, which has merge conflicts` : `merges after ${f.on}, which has merge conflicts` },
+    // via is the PR in between, when the conflicts are two PRs down. depth is how far down they are, when it is more.
+    text: f => f.depth ? `${f.on} has merge conflicts, ${f.depth} PRs below ${f.pr}`
+      : f.via ? `${f.on} has merge conflicts; ${f.pr} merges after ${f.via}, which merges after ${f.on}` : `${f.on}, which ${f.pr} merges after, has merge conflicts`,
+    own: f => f.depth ? `${f.on}, ${f.depth} PRs below, has merge conflicts`
+      : f.via ? `merges after ${f.via}, which merges after ${f.on}, which has merge conflicts` : `merges after ${f.on}, which has merge conflicts` },
   { id: "merge-waits", group: "state", severity: "info", steps: "Merge the PR it waits on first, or change this PR's base branch.", state: f => `merges after ${f.on}`,
     text: f => `${f.pr} merges after ${f.on}` },
   { id: "merge-noci", group: "merge", severity: "bad", steps: "Find why CI didn't run on the PR's head, and start it.", text: f => `${f.pr}: ${f.why}` },
@@ -152,7 +154,7 @@ const KINDS = [
     // The test count is per language: "skips 1 test, in each of 3 languages". More than two languages are counted;
     // the line's tip names them.
     merge: { by: p => `${p.thing.id}|${p.fields.adds ? "adds" : p.fields.what}|${p.fields.pr || ""}`,
-      words: list => KIND.bug.text({ ...list[0].fields, name: cut(list[0].fields.name, 60), langs: list.length > 2 ? `each of ${list.length} languages` : list.length === 2 ? `each of ${andList(list.map(p => p.fields.langs))}` : list[0].fields.langs }),
+      words: list => KIND.bug.text({ ...list[0].fields, name: cut(list[0].fields.name, 60), langs: list.length > 2 ? `each of ${list.length} languages` : list.length === 2 ? andList(list.map(p => p.fields.langs)) : list[0].fields.langs }),
       thing: list => list[0].thing } },
   { id: "no-run", group: "new", severity: "bad", ask: "test-server-plugin", steps: "Make the test run in at least one language: fix the known bug or serve its feature in a test server.",
     text: f => `${f.test} runs in no language: ${f.how}`, short: f => `runs in no language: ${f.how}` },
@@ -272,11 +274,14 @@ function problemsOf(links) {
     // merges after is in the change, that PR's own line says it, so one conflict is one thing to fix.
     const cf = p.waitsOn && p.waitsOn.conflicted;
     const inChange = x => links.prs.some(y => y.repo === x.repo && Number(y.n) === Number(x.n));
-    if (cf && !inChange(p.waitsOn) && !inChange(cf)) {
-      const via = Number(cf.n) === Number(p.waitsOn.n) && cf.repo === p.waitsOn.repo ? "" : L.prName(p.waitsOn);
+    // A PR of the change anywhere down the stack to the conflict says it on its own line instead.
+    const chain = p.waitsOn && p.waitsOn.chain && p.waitsOn.chain.length ? p.waitsOn.chain : [p.waitsOn, cf].filter(Boolean);
+    if (cf && !chain.some(inChange) && !inChange(cf)) {
+      const depth = chain.length > 2 ? chain.length : 0;
+      const via = depth || (Number(cf.n) === Number(p.waitsOn.n) && cf.repo === p.waitsOn.repo) ? "" : L.prName(p.waitsOn);
       // fixes names the PR whose branch a fix changes: the one with the conflicts, not this one.
       add({ ...at, kind: "merge-base-conflicts", url: `https://github.com/${cf.repo}/pull/${cf.n}`, fixes: { id: L.prId(cf), repo: cf.repo, n: cf.n, name: L.prName(cf) },
-        fields: { pr, on: L.prName(cf), via } });
+        fields: { pr, on: L.prName(cf), via, depth } });
     }
     if (p.wait && p.wait.never) add({ ...at, kind: "merge-noci", url: `${p.url}/checks`, fields: { pr, why: p.wait.never } });
     const ci = p.ci || {};
@@ -459,10 +464,12 @@ function problemsOf(links) {
 
   // Mutants of the change's components that no test catches and that no reason in the mutation reasons file explains.
   // They are the change's to explain: its components' reasons file is where a reason goes.
+  // The reasons file is in commons, so the line is the change's commons PR's to fix.
   const cmp = node ? require("../components/compare.js") : window.Compare;
+  const reasonsPr = links.prs.find(p => p.repo === C.COMMONS_REPO && p.state === "open");
   for (const { comp, data } of cmp ? links.mutation || [] : []) for (const [key, r] of Object.entries((data || {}).mutation || {})) {
     const cell = cmp.noReasonCell(r) || {}, n = cell.n || 0, [lib, lang] = key.split("|");
-    if (n) add({ kind: "no-reason", thing: { kind: "component", id: comp.spec || comp.id }, where: key, langs: [lang], lib, url: mutationUrl(links, comp),
+    if (n) add({ kind: "no-reason", thing: { kind: "component", id: comp.spec || comp.id }, where: key, langs: [lang], lib, url: mutationUrl(links, comp), ...(reasonsPr ? { pr: reasonsPr.id } : {}),
       fields: { title: (get("component", comp.spec) || {}).title || comp.name || comp.id, lang, n, all: (cell.facts || {}).notCaught || 0 } });
   }
 
@@ -758,7 +765,7 @@ function oldGapsOf(links, problems = []) {
 }
 
 // The change's first line, from the lines the view shows: how many things there are to fix, or nothing to fix.
-// sub is a grey line: the PR's state (stateOf), and which PRs CI is still running on. What isn't measured is in
+// state is the PRs' state (stateOf), for the PR list page. note is which PRs CI is still running on. What isn't measured is in
 // its own group, never in the first line.
 function verdictOf(problems, links) {
   const groups = groupsOf(problems);
@@ -777,16 +784,15 @@ function verdictOf(problems, links) {
   const state = stateOf(problems, links);
   // note is what Kiro's change tab says under the first line: the PR list page says the PRs' states.
   const note = running.length ? `CI is still running on ${andList(running)}` : "";
-  const sub = [state, note].filter(Boolean).join(" · ");
   // A rate limit that kept the last read: its counts are that read's, and the line says when it was.
   const kept = links.unmeasured.find(u => u.kind === "read" && u.rate);
-  if (kept) return { ready: false, text: fix ? `Not ready: ${plural(fix, "thing")} to fix when last read` : "Nothing to fix when last read", sub: kept.why, state, note: kept.why };
+  if (kept) return { ready: false, text: fix ? `Not ready: ${plural(fix, "thing")} to fix when last read` : "Nothing to fix when last read", state, note: kept.why };
   // The read that failed, in words: "the MPL test sources, because GitHub had an error (502); try again".
   const failedRead = p => p.fields.what ? `${p.fields.what}${p.fields.why ? `, because ${p.fields.why}` : ""}` : p.text;
   const reads = !unread.length ? "" : `${plural(unread.length, "thing")} couldn't be read: ${unread.length > 1 ? "like " : ""}${failedRead(unread[0])}`;
-  if (fix) return { ready: false, text: `Not ready: ${plural(fix, "thing")} to fix${looks}${unread.length ? `; ${reads}` : ""}`, sub, state, note };
-  if (unread.length) return { ready: false, text: `Nothing to fix in what was read; ${reads}`, sub, state, note };
-  return { ready: true, running: running.length > 0, text: `${running.length ? "Nothing to fix so far" : "Nothing to fix"}${looks}`, sub, state, note };
+  if (fix) return { ready: false, text: `Not ready: ${plural(fix, "thing")} to fix${looks}${unread.length ? `; ${reads}` : ""}`, state, note };
+  if (unread.length) return { ready: false, text: `Nothing to fix in what was read; ${reads}`, state, note };
+  return { ready: true, running: running.length > 0, text: `${running.length ? "Nothing to fix so far" : "Nothing to fix"}${looks}`, state, note };
 }
 
 const api = { ranHere, hasComponent, editsComponent, bugSkips, skipsWords, skipsCount, declaredFor, runWords, unmeasuredWords, byContract, citesNoRule, quotesOnly, KINDS: K.problems, KIND, GROUPS, problemsOf, groupOf, groupsOf, stateOf, linesOf, oldGapsOf, verdictOf, shortOf, ownOf, mergeAdjacent, testName, resultWords, quoteOf, cut, plural, andList, STATE_WORDS };

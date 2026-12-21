@@ -1214,12 +1214,14 @@ const KINDS = [
           state: by.fail ? "bad" : "info", open: run.url ? { url: run.url } : undefined, sub: from }];
       } },
       { id: "failing", name: "Tests that fail", items: (x, links) => links.tests.filter(t => t.lib === x.lib && (t.results[x.lang] || {}).state === "fail").map(t => testItem(t, links)) },
-      // The bugs of components outside the change fold under one row, as facts.
+      // A bug the change's problems name is under Problems, so it isn't listed again. The bugs of components outside
+      // the change fold under one row, as facts. Each is named by what it does, as its tab is.
       { id: "bugs", name: "Known bugs", items: (x, links) => {
         const ours = b => b.tests.some(id => (L.get(links, "test", id) || { rules: [] }).rules.some(r => ((L.get(links, "component", (L.get(links, "rule", r) || {}).component) || {}).mine)));
+        const inProblems = b => P.bugSkips(links, b, x.lang, true).length > 0 || b.added.some(a => a.lang === x.lang);
         const row = b => { const skips = P.bugSkips(links, b, x.lang);
-          return { text: b.id, sub: skips.length ? `skips ${P.skipsWords(skips)}` : "declared, and it skips no run of the tests read", state: skips.length && ours(b) ? "warn" : "info", open: { kind: "bug", id: b.id } }; };
-        const all = links.bugs.filter(b => b.lib === x.lib && b.langs[x.lang]), other = all.filter(b => !ours(b));
+          return { text: b.description || b.id, sub: skips.length ? `skips ${P.skipsWords(skips)}` : "declared, and it skips no run of the tests read", state: skips.length && ours(b) ? "warn" : "info", open: { kind: "bug", id: b.id } }; };
+        const all = links.bugs.filter(b => b.lib === x.lib && b.langs[x.lang] && !inProblems(b)), other = all.filter(b => !ours(b));
         return [...all.filter(ours).map(row), ...(other.length ? [{ text: `${plural(other.length, "known bug")} of components outside the change`, state: "info", folder: true, children: other.map(row) }] : [])];
       } },
       { id: "coverage", name: "Lines the change adds that no test runs", items: (x, links) => links.findings.filter(f => f.lib === x.lib && f.lang === x.lang && f.kind === "line-not-run").map(findingItem) },
@@ -1339,7 +1341,7 @@ const findThing = (links, kind, id, problems = []) => {
 function ruleByText(links, spec, section, quote) {
   const q = L.letters(quote), same = r => r.spec === spec && (!section || r.section.toLowerCase() === String(section).toLowerCase());
   return q ? links.rules.find(r => same(r) && L.letters(r.quote) === q)
-    || links.rules.find(r => r.spec === spec && (L.letters(r.quote).includes(q) || q.includes(L.letters(r.quote)))) || null : null;
+    || L.closest(links.rules.filter(r => r.spec === spec), q) : null;
 }
 // The change's test that a test server run of class cls named name is a run of. null when the change has none.
 const testByRun = (links, cls, name) => links.tests.find(t => t.cls === cls && t.kind !== "local" && L.namesRun(t.name, name)) || null;
@@ -1375,10 +1377,12 @@ function filesOfPr(links, p, problems) {
 // first in its group. What a file is comes from the change's data: a test file holds tests the change read, library
 // code is a library's code (the IMPLEMENTATIONS table), a helper is test code the tests use that holds no test.
 const FILE_GROUPS = [
-  { id: "tests", name: "Tests", expand: true, is: (f, links) => testsIn(links, f).length > 0 },
+  // A file the change's tests point into, or a library's own test file, like rust's tests/test_multi_keyring.rs.
+  { id: "tests", name: "Tests", expand: true, is: (f, links) => testsIn(links, f).length > 0 || f.kind === "test" },
   { id: "library", name: "Library code", expand: true, is: f => f.kind === "library" },
   { id: "spec", name: "Spec and model", expand: true, is: f => f.kind === "spec" || /\.smithy$/.test(f.path) },
-  { id: "helpers", name: "Test helpers", expand: false, is: f => /test/.test(f.kind) && isCode(f.path) },
+  // Code of the test server tests that holds no test, like MockKms.java. The test server's own code, like handlers.rs, is other.
+  { id: "helpers", name: "Test helpers", expand: false, is: f => f.kind === "test server test" && isCode(f.path) },
   { id: "other", name: "Other files", expand: false, is: () => true },
 ];
 const testsIn = (links, f) => links.tests.filter(t => t.repo === f.repo && t.path === f.path);
@@ -1510,38 +1514,43 @@ function wordsApart(theirs, ours) {
 // The change's PRs as one table, a row per PR, like merge_prs.html: {summary, rows, fixable}. Each row is
 // {id, name, title, url, state, checks, review, waits, conflicts, fixes, files}. state, checks, review and
 // conflicts are pills, {tone, text, why}: tone is ok, bad, wait, done (merged) or na (nothing to say). why is the
-// line under a pill, only when something is wrong. fixes are the change's counted lines about this PR.
+// line under a pill, only when something is wrong. fixes are the change's counted lines about this PR. waits is the
+// PR it merges after, with that PR's conflicts; base is the branch it merges into. failedNames are the checks that
+// failed but aren't required, for a fold.
 function prListOf(links, problems) {
   const lines = fixLinesOf(links, problems);
   const name = id => (L.get(links, "pr", id) || {}).name || L.short(id);
   const rows = links.prs.map(p => {
     const ci = p.ci || {}, failed = ci.failed || [], required = failed.filter(c => c.required);
     const running = (p.wait && !p.wait.done && !p.wait.never) || ci.running > 0;
-    const checks = ci.error ? { tone: "na", text: "Couldn't read", why: ci.error }
-      : required.length ? { tone: "bad", text: `${required.length} required failed`, why: andList(required.map(c => c.name)) }
+    // A check a branch below requires, like main's for a PR on a feature branch, is named by that branch.
+    const later = (required.find(c => c.on) || {}).on;
+    const checks = ci.error ? { tone: "na", text: "Couldn't read", why: C.whyOf(ci.error) }
+      : required.length ? { tone: "bad", text: later ? `Fails ${plural(required.length, "check")} ${later} requires` : `${required.length} required failed`, why: andList(required.map(c => c.name)) }
       : running ? { tone: "wait", text: "Running" }
-      : failed.length ? { tone: "na", text: `${failed.length} not required failed`, why: P.cut(andList(failed.map(c => c.name)), 160) }
+      : failed.length ? { tone: "na", text: `${failed.length} not required failed` }
       : ci.total ? { tone: "ok", text: "Passing" } : { tone: "na", text: "No checks" };
+    const below = p.waitsOn ? `${p.waitsOn.repo}#${p.waitsOn.n}` : "";
+    // A PR on another PR's branch needs no review until that PR merges and it moves to main.
     const review = p.state === "merged" ? { tone: "done", text: "Merged" } : p.review === "APPROVED" ? { tone: "ok", text: "Approved" }
       : p.review === "CHANGES_REQUESTED" ? { tone: "bad", text: "Changes asked" } : p.review === "REVIEW_REQUIRED" ? { tone: "wait", text: "Needs a review" }
-      : { tone: "na", text: "Not required" };
+      : below ? { tone: "na", text: `After ${name(below)}` } : { tone: "na", text: "Not required" };
     const state = p.state === "merged" ? { tone: "done", text: "Merged" } : p.state === "closed" ? { tone: "bad", text: "Closed" }
       : p.draft ? { tone: "na", text: "Draft" } : { tone: "ok", text: "Open" };
-    const below = p.waitsOn ? `${p.waitsOn.repo}#${p.waitsOn.n}` : "";
-    const conflicts = p.mergeableState === "dirty" ? { tone: "bad", text: "Merge conflicts" }
-      : p.waitsOn && p.waitsOn.conflicted ? { tone: "bad", text: "Conflicts below", why: `${name(`${p.waitsOn.conflicted.repo}#${p.waitsOn.conflicted.n}`)} has merge conflicts` }
-      : { tone: "ok", text: "None" };
+    // Conflicts are the PR's own. A conflict in a PR below is said beside that PR, under Merges after.
+    const conflicts = p.mergeableState === "dirty" ? { tone: "bad", text: "Merge conflicts", kind: "here" } : { tone: "na", text: "None", kind: "none" };
+    const stuck = p.waitsOn && p.waitsOn.conflicted ? name(`${p.waitsOn.conflicted.repo}#${p.waitsOn.conflicted.n}`) : "";
     const fixes = lines.filter(x => x.prs ? p.id in x.prs : x.pr === p.id);
-    return { id: p.id, name: p.name, title: p.title, url: p.url, state, checks, review, conflicts, fixes,
-      waits: below ? { id: below, name: name(below) } : null, files: links.files.filter(f => f.pr === p.id).length, open: p.state === "open" };
+    return { id: p.id, name: p.name, title: p.title, url: p.url, state, checks, review, conflicts, fixes, failedNames: required.length ? [] : failed.map(c => c.name),
+      waits: below ? { id: below, name: name(below), conflicts: stuck } : null, base: p.base || "", files: links.files.filter(f => f.pr === p.id).length, open: p.state === "open" };
   });
   // A count in the summary, with its verb for one and for many: "1 needs a review", "3 need a review".
   const n = (f, one, many = one) => { const k = rows.filter(f).length; return k ? `${k} ${k === 1 ? one : many}` : ""; };
-  const summary = [plural(rows.length, "PR"), n(r => r.conflicts.text === "Merge conflicts", "has merge conflicts", "have merge conflicts"),
-    n(r => r.conflicts.text === "Conflicts below", "merges after a PR with merge conflicts", "merge after a PR with merge conflicts"),
+  const summary = [plural(rows.length, "PR"), n(r => r.conflicts.kind === "here", "has merge conflicts", "have merge conflicts"),
+    n(r => r.waits && r.waits.conflicts, "merges after a PR with merge conflicts", "merge after a PR with merge conflicts"),
     n(r => r.checks.tone === "bad", "has a failed required check", "have a failed required check"), n(r => r.checks.tone === "wait", "is running CI", "are running CI"),
     n(r => r.review.tone === "wait", "needs a review", "need a review"), n(r => r.state.text === "Draft", "is a draft", "are drafts"),
-    n(r => r.state.tone === "done", "is merged", "are merged")].filter(Boolean).join(" · ");
+    n(r => r.state.tone === "done", "is merged", "are merged"), n(r => r.state.text === "Closed", "is closed", "are closed")].filter(Boolean).join(" · ");
   // Later work stacked on a PR of the change isn't in it: one line names it.
   const above = (links.above || []).map(x => `${L.prName(x)} builds on ${L.prName(x.on)}, so it isn't in this change`);
   return { summary, rows, above };

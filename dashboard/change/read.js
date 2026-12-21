@@ -278,7 +278,7 @@ async function readOnce(text, progress = () => {}, { components: given = [], com
       C.defaultBranch(p.repo).catch(failed(`${p.repo}'s default branch`, { pr: `${p.repo}#${p.n}` }))]);
     let waitsOn = null;
     // Walk down the stack to the default branch. Conflicts in any PR below hold this one back, not only the next one.
-    // conflicted is the first PR below with merge conflicts, or null.
+    // conflicted is the first PR below with merge conflicts, or null. chain is every PR walked, nearest first.
     let base = p.pr.base.ref;
     for (let depth = 0; branch && base !== branch && depth < 6; depth++) {
       const [under] = (await ghJson(`repos/${p.repo}/pulls?head=${p.repo.split("/")[0]}:${encodeURIComponent(base)}&state=open&per_page=5`)
@@ -286,7 +286,8 @@ async function readOnce(text, progress = () => {}, { components: given = [], com
       if (!under) break;
       // The list GitHub answers has no merge state, so the PR below is read on its own.
       const below = await ghJson(`repos/${p.repo}/pulls/${under.number}`).catch(failed(`whether ${p.repo}#${under.number} has merge conflicts`, { pr: `${p.repo}#${p.n}` }));
-      if (!waitsOn) waitsOn = { repo: p.repo, n: under.number, title: under.title, conflicted: null };
+      if (!waitsOn) waitsOn = { repo: p.repo, n: under.number, title: under.title, conflicted: null, chain: [] };
+      waitsOn.chain.push({ repo: p.repo, n: under.number });
       if (below && below.mergeable_state === "dirty") { waitsOn.conflicted = { repo: p.repo, n: under.number, title: under.title }; break; }
       if (!below || !below.base) break;
       base = below.base.ref;
