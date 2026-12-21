@@ -129,7 +129,10 @@ function filesOf(prs) {
     const removed = String(f.patch || "").split("\n").filter(l => l.startsWith("-") && !l.startsWith("---")).map(l => l.slice(1));
     out.push({ id: fileId(p.repo, f.path), repo: p.repo, path: f.path, pr: prId(p), sha: p.sha, status: f.status, kind: fileKind(p.repo, f.path, impl),
       lines: typeof f.patch === "string" ? [...C.addedLines(f.patch)] : null, code: typeof f.patch === "string" ? [...C.addedCode(f.patch, f.path)] : null, added: typeof f.patch === "string" ? addedText(f.patch) : [],
-      text: typeof f.patch === "string" ? newSideOf(f.patch) : {}, removed, lib: impl ? impl.lib : null, lang: impl ? impl.lang : null });
+      text: typeof f.patch === "string" ? newSideOf(f.patch) : {}, removed, lib: impl ? impl.lib : null, lang: impl ? impl.lang : null,
+      // GitHub's counts of the lines it adds and removes; a patch's own lines when GitHub sent none.
+      adds: Number.isInteger(f.additions) ? f.additions : typeof f.patch === "string" ? C.addedLines(f.patch).size : null,
+      drops: Number.isInteger(f.deletions) ? f.deletions : typeof f.patch === "string" ? removed.length : null });
   }
   return out;
 }

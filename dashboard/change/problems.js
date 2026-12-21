@@ -65,12 +65,12 @@ function runWords(r, bug = "") {
   const known = bug ? `the known bug: ${bug}` : "a known bug";
   const bugs = Object.entries(r.bugRuns || r.bugs || {}).filter(([, k]) => k).map(([, k]) => `${k} skip for ${known}`);
   const parts = [r.fail && `${r.fail} fail`, ...bugs, r.unsupported && `${r.unsupported} not supported`,
-    r.contract && `${r.contract} skip for a contract exception`, r.partner && `${r.partner} skip because the other side skipped`, r.skip && `${r.skip} skipped${(r.why || []).length ? `: ${cut(r.why[0], 70)}` : ""}`].filter(Boolean);
+    r.contract && `${r.contract} skip because this component turns that shared test off`, r.partner && `${r.partner} skip because the other side skipped`, r.skip && `${r.skip} skipped${(r.why || []).length ? `: ${cut(r.why[0], 70)}` : ""}`].filter(Boolean);
   if (!r.pass && parts.length === 1) {
     if (r.fail) return r.fail === n && n > 1 ? `all ${n} runs fail` : `fails${n > 1 ? ` in ${plural(r.fail, "run")}` : ""}`;
     if (bugs.length) return `skips for ${known}${n > 1 ? `, all ${n} runs` : ""}`;
     if (r.unsupported) return "not supported";
-    if (r.contract) return `doesn't apply here: ${cut((r.contracts || [])[0] || "the component's test config turns this shared test off", 80)}`;
+    if (r.contract) return `doesn't apply here: ${cut((r.contracts || [])[0] || "this component turns this shared test off", 80)}`;
     return `skipped${(r.why || []).length ? `: ${cut(r.why[0], 70)}` : ""}`;
   }
   return `${r.pass} of ${plural(n, "run")} pass${parts.length ? `, ${parts.join(", ")}` : ""}`;
@@ -229,7 +229,7 @@ const KINDS = [
   { id: "unmeasured", group: "unmeasured", severity: "warn", steps: "Find why CI wrote no data for this, and make it write it.", cause: "blind",
     text: f => f.blindPr ? `${f.blindPr}'s own CI: its coverage ${f.changed === 1 ? "doesn't count the 1 line" : `counts none of the ${f.changed} lines`} of code it changes${because(f.blind)}, so no test is known to run ${f.changed === 1 ? "it" : "them"}` : f.words,
     merge: { by: p => p.fields.noLines || "", words: list => list.length === 1 ? list[0].fields.words
-      : `${list[0].lib} ${andList(list.flatMap(p => p.langs))}: which lines each test runs is not measured: their test servers write no per-test coverage` } },
+      : `${list[0].lib} ${andList(list.flatMap(p => p.langs))}: which lines each test runs is not measured: their test servers don't record it` } },
 ];
 K.add({ problems: KINDS });
 const KIND = K.problem;

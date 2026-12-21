@@ -883,8 +883,9 @@ function versusMain(cell, main, row, parent = "main", all = false) {
     : counts ? `${fmt(Math.abs(counts))} ${counts > 0 ? "more" : "fewer"} than ${label}`
     : `${label}: ${main.state === "part" ? main.text : STATE_NAMES[main.state]}`;
   // n is the change since main of what the first line counts, like 120 for 1,331 passed against 1,211, so a
-  // reader like Kiro's side bar needn't read it back out of the words. null when the sub counts something else.
-  const since = counts || (delta && unit(of) === unit(words(cell.text)) ? delta : null);
+  // reader like Kiro's side bar needn't read it back out of the words. null when the sub says the change of
+  // something else, like "+2 known bugs".
+  const since = delta ? (unit(of) === unit(words(cell.text)) ? delta : null) : counts || null;
   return { ...cell, sub, title: title(`this PR: ${cell.text}${cell.sub ? `, ${cell.sub}` : ""}\n${label}: ${was}`), facts: { ...cell.facts, versus: { label, was, n: since } } };
 }
 // The names the team says for each repository, like "rust#211" for aws/aws-crypto-tools-rust#211.

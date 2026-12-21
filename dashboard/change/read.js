@@ -286,7 +286,7 @@ async function readOnce(text, progress = () => {}, { components: given = [], com
     const checks = (req.checks || []).map(c => !c.required && later && later.has(c.name) ? { ...c, required: true, on: branch } : c);
     return { repo: p.repo, n: p.n, title: p.pr.title, url: p.pr.html_url, state: p.pr.merged_at ? "merged" : p.pr.state,
       named: !!p.named, draft: !!p.pr.draft, mergeableState: p.pr.mergeable_state || "", review: req.review || "", base: p.pr.base.ref, head: p.pr.head.ref, sha: p.pr.head.sha,
-      defaultBranch: branch, waitsOn, files: files.map(f => ({ path: f.filename, status: f.status, patch: f.patch })),
+      defaultBranch: branch, waitsOn, files: files.map(f => ({ path: f.filename, status: f.status, patch: f.patch, additions: f.additions, deletions: f.deletions })),
       ci: req.error ? { error: req.error, failed: [], required: [], running: 0, total: 0 } : {
         failed: checks.filter(c => FAILED.has(c.conclusion)).map(c => ({ name: c.name, url: c.url, required: c.required, ...(c.on ? { on: c.on } : {}) })),
         cancelled: checks.filter(c => CANCELLED.has(c.conclusion)).length, running: req.running, total: checks.length,
