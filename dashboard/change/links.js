@@ -14,6 +14,8 @@
 //               ci is read.js's {failed, cancelled, running, total, required, error}.
 //               wait is Checks.ciDone's {done, waiting, never}, or null.
 //               findings is the PR's pr-findings list, null when CI wrote none; checked is what its checks read.
+//               talk is its conversation, oldest first: [{who, kind: "review" | "comment", state, body, url, at}],
+//               or null when it couldn't be read.
 //   stale       the PRs the Override line names that are merged or closed: [{repo, n, merged}].
 //   above       the PRs built on top of a PR of the change, which aren't in it: [{repo, n, on: {repo, n}}].
 //   codebases   one per duvet report: {key, label, lib, langs, repo, dir, from, state, why, ref, specs, base, reach}.

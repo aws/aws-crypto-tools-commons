@@ -305,6 +305,13 @@ async function readOnce(text, progress = () => {}, { components: given = [], com
     return runs ? { ...C.ciDone(runs, p.repo), url: `https://github.com/${p.repo}/pull/${p.n}/checks` } : null;
   };
   const prs = await Promise.all(raw.map(async p => {
+    // The PR's conversation: its reviews and its comments, oldest first, for its tab.
+    const talk = Promise.all([C.pages(`repos/${p.repo}/pulls/${p.n}/reviews`, null, 3), C.pages(`repos/${p.repo}/issues/${p.n}/comments`, null, 3)])
+      .then(([reviews, comments]) => [
+        ...(reviews || []).filter(r => r.state !== "PENDING").map(r => ({ who: (r.user || {}).login || "", kind: "review", state: r.state || "", body: r.body || "", url: r.html_url || "", at: r.submitted_at || "" })),
+        ...(comments || []).map(c => ({ who: (c.user || {}).login || "", kind: "comment", state: "", body: c.body || "", url: c.html_url || "", at: c.created_at || "" }))]
+        .sort((a, b) => String(a.at).localeCompare(String(b.at))))
+      .catch(() => null);
     const [files, req, findings, branch] = await Promise.all([
       C.prFiles(p), requiredOf(p.repo, p.n).catch(e => ({ error: e.message || String(e) })),
       p.repo === C.COMMONS_REPO ? null : findingsOf(p).catch(failed(`${L.prName(p)}'s pr-findings`, { pr: `${p.repo}#${p.n}` })),
@@ -337,7 +344,7 @@ async function readOnce(text, progress = () => {}, { components: given = [], com
         failed: checks.filter(c => FAILED.has(c.conclusion)).map(c => ({ name: c.name, url: c.url, required: c.required, ...(c.on ? { on: c.on } : {}) })),
         cancelled: checks.filter(c => CANCELLED.has(c.conclusion)).length, running: req.running, total: checks.length,
         required: checks.filter(c => c.required).map(c => ({ name: c.name, url: c.url, conclusion: c.conclusion, ...(c.on ? { on: c.on } : {}) })) },
-      wait: await waitOf(p), findings: findings ? findings.findings : null, checked: findings ? findings.checked : null, measured: findings ? findings.measured : null,
+      wait: await waitOf(p), talk: await talk, findings: findings ? findings.findings : null, checked: findings ? findings.checked : null, measured: findings ? findings.measured : null,
       baseSha: p.pr.base.sha || "" };
   }));
   const files = L.filesOf(prs);

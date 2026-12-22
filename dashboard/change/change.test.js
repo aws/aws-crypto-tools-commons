@@ -875,6 +875,15 @@ test("Before merging lists only what GitHub requires: required checks, a review,
   const rows = [...checks.shown, ...(checks.more ? checks.more.items : [])];
   assert.ok(rows.some(c => c.text === "1 check that isn't required failed" && c.open.url.endsWith("/checks")), JSON.stringify(rows));
   assert.ok(!rows.some(c => c.text === "Lint"));
+  // Its page starts with what it is now, and the diff is one click away.
+  const sum = v.sections.find(s => s.id === "summary"), sumRows = [...sum.shown, ...(sum.more ? sum.more.items : [])];
+  assert.deepStrictEqual(sumRows.find(i => i.text === "Open the diff").open, { diff: { pr: `${RUST}#211` } });
+  assert.ok(sumRows.some(i => i.text === "Has merge conflicts" && i.state === "bad"), JSON.stringify(sumRows));
+  // Its conversation, oldest first: a review says what it did, a comment who wrote it.
+  const talked = L.build({ ...i, prs: i.prs.map(p => p.n === 211 ? { ...p, talk: [{ who: "ana", kind: "review", state: "APPROVED", body: "", url: "u1", at: "2026-12-01T00:00:00Z" },
+    { who: "bo", kind: "comment", state: "", body: "Why  this\nloop?", url: "u2", at: "2026-12-02T00:00:00Z" }] } : p) });
+  const talk = T.viewOf(talked, P.problemsOf(talked), "pr", `${RUST}#211`).sections.find(s => s.id === "talk");
+  assert.deepStrictEqual([...talk.shown, ...(talk.more ? talk.more.items : [])].map(t => [t.text, t.sub, t.state]), [["ana approved", "2026-12-01", "ok"], ["bo commented", "2026-12-02 · Why this loop?", "info"]]);
   const prRow = T.changeOf(links, ps).folds.find(f => f.id === "prs").shown.find(i => i.open.id === `${RUST}#211`);
   // Its things to fix make its row red and are counted on it; its failed checks that aren't required are a count
   // too; under it are only its files.

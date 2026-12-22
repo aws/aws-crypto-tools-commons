@@ -1406,7 +1406,18 @@ const KINDS = [
     title: p => `${p.name}: ${p.title}`,
     within: (q, p) => q.pr === p.id,
     relations: [
-      { id: "github", name: "GitHub", items: p => [{ text: `Open ${p.name} on GitHub`, state: "info", open: { url: p.url } }] },
+      // What the PR is now: draft or ready, its base, its review and whether it merges cleanly, then its diff.
+      { id: "summary", name: "Summary", items: p => {
+        const review = { APPROVED: ["Approved", "ok"], CHANGES_REQUESTED: ["Changes requested", "bad"], REVIEW_REQUIRED: ["Waiting for a review", "warn"] }[p.review] || [p.review ? p.review.toLowerCase() : "No review needed", "info"];
+        const merge = { dirty: ["Has merge conflicts", "bad"], behind: ["Behind its base branch", "warn"], blocked: ["Blocked by a required check or review", "warn"], clean: ["Merges cleanly", "ok"], unstable: ["Merges, with checks failing that aren't required", "warn"] }[p.mergeableState];
+        return [
+          { text: p.state === "merged" ? "Merged" : p.state === "closed" ? "Closed" : p.draft ? "Draft" : "Ready for review", sub: p.author ? `by ${p.author}` : "", state: p.draft || p.state !== "open" ? "info" : "ok" },
+          { text: `Base: ${p.base || "?"}`, sub: p.waitsOn ? `merges after ${L.short(`${p.waitsOn.repo}#${p.waitsOn.n}`)}` : "", state: "info", ...(p.waitsOn ? { open: { kind: "pr", id: `${p.waitsOn.repo}#${p.waitsOn.n}` } } : {}) },
+          { text: review[0], state: review[1], open: { url: p.url } },
+          ...(merge ? [{ text: merge[0], state: merge[1], open: { url: p.url } }] : []),
+          { text: "Open the diff", sub: `every file ${p.name} changes`, state: "info", open: { diff: { pr: p.id } } },
+          { text: `Open ${p.name} on GitHub`, state: "info", open: { url: p.url } }];
+      } },
       { id: "checks", name: "Checks", items: p => {
         const ci = p.ci || {};
         if (ci.error) return [{ text: `Couldn't read its checks: ${C.whyOf(ci.error)}`, state: "none", open: { url: `${p.url}/checks` } }];
@@ -1415,6 +1426,12 @@ const KINDS = [
         return [...required, ...other, ...(!required.length ? [{ text: "GitHub requires no check on this PR's base branch", state: "info" }] : [])];
       } },
       { id: "files", name: "Files", fold: "ordered", items: (p, links, ps) => filesOfPr(links, p, ps).groups },
+      // Its reviews and comments, oldest first; each opens on GitHub.
+      { id: "talk", name: "Conversation", fold: "ordered", items: p => p.talk === null ? [{ text: "Couldn't read its reviews and comments", state: "none", open: { url: p.url } }]
+        : !(p.talk || []).length ? [{ text: "No reviews or comments yet", state: "info" }]
+        : p.talk.map(t => ({ text: t.kind === "review" ? `${t.who} ${{ APPROVED: "approved", CHANGES_REQUESTED: "asked for changes", COMMENTED: "reviewed", DISMISSED: "had a review dismissed" }[t.state] || t.state.toLowerCase()}` : `${t.who} commented`,
+          sub: [String(t.at).slice(0, 10), P.cut(String(t.body).replace(/\s+/g, " ").trim(), 160)].filter(Boolean).join(" · "),
+          state: t.state === "APPROVED" ? "ok" : t.state === "CHANGES_REQUESTED" ? "bad" : "info", open: { url: t.url || p.url } })) },
     ] },
   // A list of tests: the tests the change adds or edits ("change"), the tests of a library's test server feature
   // ("feature|MPL|multi") or of a whole library ("lib|MPL"). Each test once, the ones that need a look first.
