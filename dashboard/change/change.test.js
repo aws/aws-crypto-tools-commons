@@ -3613,3 +3613,30 @@ test("the review on load can also write its verdicts to a file, which thinksOf r
   // Another change's or heads' verdicts, or a file that isn't JSON, show nothing.
   assert.deepStrictEqual([A.thinksOf({ ...json, key: "other" }, links), A.thinksOf("not json", links)], [[], []]);
 });
+
+test("Kiro's whole review JSON gives every verdict worst first, each with an id, the tests it looked at, and notes on single tests", () => {
+  const { links, ps } = all();
+  const added = links.tests.filter(t => t.added);
+  assert.ok(added.length > 0);
+  const t = added[0], name = P.testName(t);
+  // The prompt lists the new tests by name and asks for notes on them.
+  const prompt = A.reviewOf(links, ps, {}, { reply: true }).prompt;
+  assert.ok(prompt.includes(`- ${name}`), prompt);
+  assert.ok(prompt.includes('"notes": [{"test":'), prompt);
+  const cited = links.rules.find(x => x.tests.some(id => (L.get(links, "test", id) || {}).added));
+  const json = { key: A.reviewKey(links), verdicts: [
+    { rule: "x.md#y", quote: "Fine.", verdict: "Covered", why: "" },
+    { rule: `${cited.spec}#${cited.section}`, quote: cited.quote, verdict: "Gaps", why: "No test passes an empty list.", tests: [name, "no such test"] },
+    { rule: "x.md#y", quote: "Something else MUST hold.", verdict: "Needs a person", why: "Unclear." },
+    { rule: "x.md#y", quote: "Odd.", verdict: "Maybe", why: "" }],
+    notes: [{ test: name, note: "It never checks the error." }, { test: "nope", note: "x" }] };
+  const m = A.reviewModelOf(json, links, T.ruleByText);
+  assert.deepStrictEqual(m.verdicts.map(v => v.verdict), ["Needs a person", "Gaps", "Covered"]);
+  assert.strictEqual(m.verdicts[1].rule, cited.id);
+  assert.deepStrictEqual(m.verdicts[1].tests, [t.id]);
+  assert.deepStrictEqual(m.notes, [{ test: t.id, note: "It never checks the error." }]);
+  // The same spec requirement gets the same id in a later review.
+  assert.strictEqual(A.reviewModelOf(json, links, T.ruleByText).verdicts[1].id, m.verdicts[1].id);
+  assert.notStrictEqual(m.verdicts[0].id, m.verdicts[1].id);
+  assert.strictEqual(A.reviewModelOf({ ...json, key: "other" }, links), null);
+});
