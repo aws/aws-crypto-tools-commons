@@ -1836,7 +1836,7 @@ function prListOf(links, problems) {
       waits: below ? { id: below, name: name(below), conflicts: stuck } : null, base: p.base || "", files: links.files.filter(f => f.pr === p.id).length,
       groups: filesOfPr(links, p, problems).groups, open: p.state === "open",
       // What a PR action needs to tell whether it can act on the PR, like Approve on one's own PR.
-      act: { state: p.state, mergeableState: p.mergeableState || "", author: p.author || "", review: p.review || "" } };
+      act: { state: p.state, mergeableState: p.mergeableState || "", author: p.author || "", review: p.review || "", draft: !!p.draft, nodeId: p.nodeId || "" } };
   });
   // The summary says the change's first line, reads that failed included: drafts and reviews are each row's own state.
   const summary = `${plural(rows.length, "PR")} · ${P.wordsOf(problems, links).words}`;

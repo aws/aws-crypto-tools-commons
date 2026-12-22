@@ -338,7 +338,7 @@ async function readOnce(text, progress = () => {}, { components: given = [], com
       ? await landsOnRequired(p.repo, branch).catch(failed(`which checks ${branch} of ${p.repo} requires`, { pr: `${p.repo}#${p.n}` })) : null;
     const checks = (req.checks || []).map(c => !c.required && later && later.checks.has(c.name) ? { ...c, required: true, on: branch } : c);
     return { repo: p.repo, n: p.n, title: p.pr.title, url: p.pr.html_url, state: p.pr.merged_at ? "merged" : p.pr.state,
-      named: !!p.named, over: p.over || [], author: (p.pr.user || {}).login || "", draft: !!p.pr.draft, mergeableState: p.pr.mergeable_state || "", review: req.review || "", ...(later ? { reviewLater: later.review } : {}), base: p.pr.base.ref, head: p.pr.head.ref, sha: p.pr.head.sha,
+      named: !!p.named, over: p.over || [], nodeId: p.pr.node_id || "", author: (p.pr.user || {}).login || "", draft: !!p.pr.draft, mergeableState: p.pr.mergeable_state || "", review: req.review || "", ...(later ? { reviewLater: later.review } : {}), base: p.pr.base.ref, head: p.pr.head.ref, sha: p.pr.head.sha,
       defaultBranch: branch, waitsOn, files: files.map(f => ({ path: f.filename, status: f.status, patch: f.patch, additions: f.additions, deletions: f.deletions })),
       ci: req.error ? { error: req.error, failed: [], required: [], running: 0, total: 0 } : {
         failed: checks.filter(c => FAILED.has(c.conclusion)).map(c => ({ name: c.name, url: c.url, required: c.required, ...(c.on ? { on: c.on } : {}) })),
