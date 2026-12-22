@@ -111,7 +111,7 @@ function askFor(what, links, problems, folders = {}) {
       ...problems.filter(p => p.group === "old" && p.fields.component === what.old.component).map(p => p.text)];
     const comp = L.get(links, "component", what.old.component);
     return { title: P.cut(what.old.text, 80), prompt: promptOf(`These are old gaps in ${comp && comp.title || what.old.component}: the change ${links.source} didn't make them, and doesn't need to fix them. Say which are worth fixing, and how.`,
-      [["Old gaps", what.old.text], ["Its old gaps", capped(old)]],
+      [["Gaps from before this change", what.old.text], ["Its gaps from before this change", capped(old)]],
       ["Read each spec requirement and say whether a test or a duvet annotation should cite it, and where.", "Don't change any code."], ["duvet-annotation-patterns"]) };
   }
   const v = T.viewOf(links, problems, what.kind, what.id);

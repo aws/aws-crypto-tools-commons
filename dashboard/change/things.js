@@ -1179,7 +1179,7 @@ const KINDS = [
       }) },
       { id: "rules", name: "Spec requirements", items: (c, links, ps) => c.rules.map(id => L.get(links, "rule", id)).filter(r => r.touched).map(r => ruleItem(r, ps, links)) },
       // Its other rules with a gap: the old gaps, shown, since a click on an old-gaps line opens them here.
-      { id: "old", name: "Old gaps", fold: "all", open: true, items: (c, links) => {
+      { id: "old", name: "Gaps from before this change", fold: "all", open: true, items: (c, links) => {
         // The languages a rule misses an annotation in: a report that has its text and no annotation of it, or a
         // report with no text for its spec whose annotations don't cite its section. One list both picks the
         // rules and says what each misses.
@@ -1202,7 +1202,7 @@ const KINDS = [
         return testList(links.tests.filter(t => citing.includes(t) || (t.kind !== "local" && files.has(t.path))), links);
       } },
       // Its not caught mutants by reason; each reason opens its own page, with every mutant and the code around it.
-      { id: "reasons", name: "Not caught, by reason", when: (c, links) => reasonRowsOf(links, c.id).length > 0, items: (c, links) => reasonRowsOf(links, c.id).map(r => ({
+      { id: "reasons", name: "Mutants no test catches, by reason", when: (c, links) => reasonRowsOf(links, c.id).length > 0, items: (c, links) => reasonRowsOf(links, c.id).map(r => ({
         text: r.title, sub: Object.entries(r.n).map(([k, n]) => `${k.split("|")[1]} ${n}`).join(", "), state: r.title === NO_REASON ? "warn" : "info", open: { kind: "reason", id: `${c.id}|${r.title}` } })) },
       { id: "bugs", name: "Known bugs", items: (c, links) => links.bugs.filter(b => b.tests.some(id => (L.get(links, "test", id) || { rules: [] }).rules.some(r => (L.get(links, "rule", r) || {}).component === c.id)))
         // Named by what it does, as the bug's tab and view 1 name it.
@@ -1224,7 +1224,7 @@ const KINDS = [
       { id: "tests", name: "Tests", open: true, items: (r, links) => { const ts = r.tests.map(id => L.get(links, "test", id)).filter(Boolean);
         // The heading says what the list is, so an empty one says only "None".
         return ts.length ? testItems(ts, links) : [{ text: "None", state: r.touched ? "bad" : "info" }]; } },
-      { id: "untested", name: "Not caught", items: (r, links) => findingsUnder(links, r).map(findingItem) },
+      { id: "untested", name: "Its code that no test checks", items: (r, links) => findingsUnder(links, r).map(findingItem) },
     ] },
   // A test file, like AwsKmsKeyringTest.java: its id is "<repo>|<path>". follows names the kind of its rows: the
   // page marks the row of the test the cursor is in, and a row's link also moves an editor of the file to it.
@@ -1239,10 +1239,10 @@ const KINDS = [
     within: (p, x) => p.file === x.path && p.thing.kind === "test",
     relations: [
       { id: "grid", name: (x, links) => `Tests · ${testFileCounts(x, links)}`, ordered: true, items: (x, links) => testFileGrid(x, links) },
-      { id: "uncited", name: "Uncited spec requirements", fold: "all", items: (x, links, ps) => { const cited = new Set(x.tests.flatMap(t => t.rules));
+      { id: "uncited", name: "Spec requirements no test here cites", fold: "all", items: (x, links, ps) => { const cited = new Set(x.tests.flatMap(t => t.rules));
         const comps = new Set([...cited].map(r => (L.get(links, "rule", r) || {}).component).filter(Boolean));
         return links.rules.filter(r => comps.has(r.component) && !cited.has(r.id) && P.gapRule(r)).map(r => ruleItem(r, ps, links)); } },
-      { id: "helpers", name: "Helpers", items: (x, links) => { const body = x.tests.map(t => t.body || "").join("\n");
+      { id: "helpers", name: "Helper code it uses", items: (x, links) => { const body = x.tests.map(t => t.body || "").join("\n");
         return links.files.filter(f => f.repo === x.repo && f.path !== x.path && FILE_GROUPS.find(g => g.id === "helpers").is(f, links) && !testsIn(links, f).length
           && new RegExp(`\\b${fileName(f.path).replace(/\.\w+$/, "")}\\b`).test(body))
           .map(f => ({ text: fileName(f.path), sub: f.path.slice(0, f.path.lastIndexOf("/")), state: "info", open: code(f.repo, shaOf(links, f.repo), f.path, 1) })); } },
@@ -1281,7 +1281,7 @@ const KINDS = [
       // A test of one input has nothing to show here that its results don't.
       { id: "inputs", name: "Inputs", open: true, when: t => (t.inputs || []).length > 1, items: (t, links) => inputItems(t, links) },
       { id: "results", name: "Results", panel: 2, open: true, fold: "all", items: (t, links) => resultItems(t, links) },
-      { id: "lines", name: "Lines run", panel: 3, open: true, fold: "all", when: t => t.kind !== "local" && !t.unitTest, items: (t, links) => [...reachItems(t, links), ...unmeasuredLines(t, links), ...(links.runs[t.lib] || { langs: [] }).langs.filter(l => l !== "(none)").map(l => {
+      { id: "lines", name: "Lines it runs", panel: 3, open: true, fold: "all", when: t => t.kind !== "local" && !t.unitTest, items: (t, links) => [...reachItems(t, links), ...unmeasuredLines(t, links), ...(links.runs[t.lib] || { langs: [] }).langs.filter(l => l !== "(none)").map(l => {
         const at = (t.lines || {})[l];
         if (!at) return null;
         // Library lines only: the test server's own code isn't what the test checks. Files the change edits come first.
@@ -1300,7 +1300,7 @@ const KINDS = [
           state: "info", children: mine.map(row) };
       })] },
       // Only when the mutation results name the test that caught each mutant.
-      { id: "kills", name: "Mutants caught", open: true, fold: "all", when: (t, links) => killsOf(t, links).length > 0, items: (t, links) => killItems(t, links) },
+      { id: "kills", name: "Mutants it catches", open: true, fold: "all", when: (t, links) => killsOf(t, links).length > 0, items: (t, links) => killItems(t, links) },
     ] },
   { id: "code", name: "Code",
     find: (links, id) => ({ id, ...codeAt(id) }),
@@ -1349,7 +1349,7 @@ const KINDS = [
         // A line outside every test opens the file's page, with all its tests.
         const file = { id: `${x.repo}|${x.path}`, repo: x.repo, path: x.path, tests: ts };
         return [{ text: `Every test in ${fileName(x.path)}`, sub: testFileCounts(file, links), state: "info", open: { kind: "testfile", id: file.id } }, ...(next ? [(i => ({ ...i, sub: [i.sub, `the next test, at line ${next.line}`].filter(Boolean).join(" · ") }))(testItem(next, links))] : [])]; } },
-      { id: "findings", name: "Not caught", panel: 3, when: x => isCode(x.path), items: (x, links) => links.findings.filter(f => f.repo === x.repo && f.file === x.path && (!x.line || f.line === x.line)
+      { id: "findings", name: "What no test checks here", panel: 3, when: x => isCode(x.path), items: (x, links) => links.findings.filter(f => f.repo === x.repo && f.file === x.path && (!x.line || f.line === x.line)
         && /^(line-not-run|mutant)/.test(f.kind)).map(findingItem) },
     ] },
   // One input of a test: its result in each language, its pairs, and the report's entry.
@@ -1443,7 +1443,7 @@ const KINDS = [
         sub: ts.length === 1 ? "" : (() => { const by = new Map(); for (const l of Object.keys(b.langs)) { const k = ((t.results[l] || {}).bugRuns || {})[b.id]; if (k) { const w = k === t.results[l].runs ? (k === 1 ? "it" : `all ${k} runs`) : `${k} of ${plural(t.results[l].runs, "run")}`; (by.get(w) || by.set(w, []).get(w)).push(l); } }
           return [...by].map(([w, ls]) => `skips ${w} in ${P.andList(ls)}`).join(" · "); })() })) },
       // A row names its repository only when the configs are in more than one.
-      { id: "code", name: "Declared in", items: (b, links) => b.configs.map(c => ({ text: `${c.lang}: ${c.path}`, sub: new Set(b.configs.map(x => x.repo)).size > 1 ? L.short(c.repo) : "", state: "info",
+      { id: "code", name: "Where it is declared", items: (b, links) => b.configs.map(c => ({ text: `${c.lang}: ${c.path}`, sub: new Set(b.configs.map(x => x.repo)).size > 1 ? L.short(c.repo) : "", state: "info",
         open: code(c.repo, shaOf(links, c.repo), c.path, 1) })) },
       // A PR that removes the bug from its config fixes it. A PR of the change that edits the same code, and whose
       // config doesn't declare the bug, is named too: it may be the fix, as its title can say.

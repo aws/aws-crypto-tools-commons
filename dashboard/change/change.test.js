@@ -1543,7 +1543,7 @@ test("an old-gaps line's prompt says the gaps are old and asks for no fix", () =
   // It lists the old gaps: Q4, which nothing touches, and Q2's Dafny gap, in code the change doesn't edit, not Q1.
   assert.match(a.prompt, /each child keyring/);
   assert.match(a.prompt, /If the generator keyring fails OnEncrypt.*no Dafny annotation cites it/);
-  assert.doesNotMatch(a.prompt.split("Its old gaps")[1], /On keyring initialization, a keyring MUST define at least one of the following:” \(multi-keyring\.md#inputs\)/);
+  assert.doesNotMatch(a.prompt.split("Its gaps from before this change")[1], /On keyring initialization, a keyring MUST define at least one of the following:” \(multi-keyring\.md#inputs\)/);
 });
 
 // ---------- each part of the problems, one at a time ----------
