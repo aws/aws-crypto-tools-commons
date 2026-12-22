@@ -106,10 +106,11 @@ function resultItems(t, links) {
     if (key) same.set(key, i);
     out.push(i);
   }
-  // Each language's run opens its own page; languages that share a row each get one under it.
+  // Each language's run opens its own page; languages that share a row each get one under it, named by the
+  // language alone and with no mark, since the row says their words and their mark.
   const runOf = l => ({ kind: "run", id: `${t.id}|${l}` });
   return out.map(({ langs, words, pair, ...i }) => ({ ...i, text: pair || `${P.andList(langs)}: ${words}`, open: i.open || runOf(langs[0]),
-    ...(langs.length > 1 ? { children: langs.map(l => ({ text: `${l}: ${words}`, state: i.state, open: runOf(l) })) } : {}) }));
+    ...(langs.length > 1 ? { children: langs.map(l => ({ text: l, open: runOf(l) })) } : {}) }));
 }
 // One test's runs in one language, by "<test id>|<language>": what they did, where they ran, and the entry the
 // test server run's reports gave.
@@ -471,13 +472,8 @@ function inputItems(t, links) {
   const rows = t.inputs.map((i, n) => { const cells = langs.map(l => cellOf(i.results[l], links));
     return { name: label(i), cells, open: { kind: "input", id: `${t.id}|${n}` },
     pairs: i.pairs ? (() => { const ps = Object.values(i.pairs); return `${ps.filter(p => p[0] && !p[1]).length} of ${plural(ps.length, "pair")} pass`; })() : "" }; });
-  const fine = rows.filter(r => r.cells.every(c => c.state === "ok")), rest = rows.filter(r => !fine.includes(r));
-  const items = [];
-  if (rest.length || fine.length < 2) items.push({ text: fine.length > 1 ? `${plural(rest.length, "input")} that ${rest.length === 1 ? "doesn't" : "don't"} pass in every language` : plural(rows.length, "input"), state: rest.some(r => r.cells.some(c => c.state === "bad")) ? "bad" : "info",
-    grid: { cols: langs, rows: (fine.length > 1 ? rest : rows) } });
-  // Inputs that pass everywhere are one line: a grid of ✓ says no more than its count.
-  if (fine.length > 1) items.push({ text: `${plural(fine.length, "input")} pass in every language`, state: "ok", sub: P.cut(fine.map(r => r.name).join(", "), 200),
-    children: fine.map(r => ({ text: r.name, state: "ok", open: r.open })) });
+  // One grid: the page says the inputs to look at first and folds the ones that pass everywhere (html.js gridHtml).
+  const items = [{ text: plural(rows.length, "input"), state: rows.some(r => r.cells.some(c => c.state === "bad")) ? "bad" : "info", grid: { cols: langs, rows } }];
   return items;
 }
 // Whether the test runs the code under each rule it cites, in each language. The language's duvet test reach report
@@ -1615,8 +1611,8 @@ const KINDS = [
           { text: `Open ${p.name} on GitHub`, state: "info", open: { url: p.url } }];
       } },
       // Its description, which GitHub shows on top of the PR. Only an open PR's can be edited here.
-      { id: "body", name: "Description", when: p => typeof p.body === "string", items: p => [{ text: p.body.trim() ? P.cut(p.body.trim().split("\n")[0], 120) : "It has no description", state: "info",
-        code: p.body, codeEdit: p.state === "open" ? { value: p.body, pr: p.id, field: "body" } : undefined }] },
+      { id: "body", name: "Description", when: p => typeof p.body === "string", items: p => [{ text: p.body.trim() ? "" : "It has no description", state: "info",
+        code: p.body, wrap: true, codeEdit: p.state === "open" ? { value: p.body, pr: p.id, field: "body" } : undefined }] },
       { id: "checks", name: "Checks", items: p => {
         const ci = p.ci || {};
         if (ci.error) return [{ text: `Couldn't read its checks: ${C.whyOf(ci.error)}`, state: "none", open: { url: `${p.url}/checks` } }];
@@ -1914,16 +1910,16 @@ function prListOf(links, problems) {
     // A check a branch below requires, like main's for a PR on a feature branch, is named by that branch.
     const later = (required.find(c => c.on) || {}).on;
     const checks = ci.error ? { tone: "na", text: "Couldn't read", why: C.whyOf(ci.error) }
-      : required.length ? { tone: "bad", text: later ? `Fails ${plural(required.length, "check")} ${later} requires` : `${required.length} required failed`, why: andList(required.map(c => c.name)) }
+      : required.length ? { tone: "bad", text: later ? `Fails ${plural(required.length, "check")} ${later} requires` : `${plural(required.length, "required check")} failed`, why: andList(required.map(c => c.name)) }
       : running ? { tone: "wait", text: "Running" }
-      : failed.length ? { tone: "na", text: `${failed.length} not required failed` }
+      : failed.length ? { tone: "na", text: `${plural(failed.length, "check")} that ${failed.length === 1 ? "isn't" : "aren't"} required failed` }
       : ci.total ? { tone: "ok", text: "Passing" } : { tone: "na", text: "No checks" };
     const below = p.waitsOn ? `${p.waitsOn.repo}#${p.waitsOn.n}` : "";
     // GitHub asks no review of a PR on another PR's branch yet. It needs one when the default branch's rules ask
     // one (reviewLater), or when they weren't read.
     const review = p.state === "merged" ? { tone: "done", text: "Merged" } : p.review === "APPROVED" ? { tone: "ok", text: "Approved" }
-      : p.review === "CHANGES_REQUESTED" ? { tone: "bad", text: "Changes asked" } : p.review === "REVIEW_REQUIRED" || (below && p.reviewLater !== false)
-        ? { tone: "wait", text: "Needs a review" } : { tone: "na", text: "Not required" };
+      : p.review === "CHANGES_REQUESTED" ? { tone: "bad", text: "Changes requested" } : p.review === "REVIEW_REQUIRED" || (below && p.reviewLater !== false)
+        ? { tone: "wait", text: "Needs a review" } : { tone: "na", text: "No review needed" };
     const state = p.state === "merged" ? { tone: "done", text: "Merged" } : p.state === "closed" ? { tone: "bad", text: "Closed" }
       : p.draft ? { tone: "na", text: "Draft" } : { tone: "ok", text: "Open" };
     // Conflicts are the PR's own. A conflict in a PR below is said beside that PR, under Base.

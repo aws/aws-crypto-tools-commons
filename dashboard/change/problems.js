@@ -350,7 +350,10 @@ const LABELS = {
   "merge-conflicts": list => count(list) === 1 ? { what: "Merge conflicts", where: `${list[0].fields.pr} · with ${list[0].fields.base}` }
     : { what: `${count(list)} PRs have merge conflicts`, where: andList(list.map(p => p.fields.pr)) },
   "merge-checks": list => { const f = list[0].fields; return { what: f.n === 1 ? `Required check ${f.cancelled ? "cancelled" : "failed"}` : `${f.n} required checks ${f.cancelled === f.n ? "cancelled" : "failed"}`, where: `${f.pr} · ${f.name}` }; },
-  "merge-overlap": list => ({ what: "Two PRs edit the same file", where: `${list[0].fields.prs} · ${andList(list[0].fields.files)}` }),
+  // fields.files names at most 3; the facts have them all.
+  "merge-overlap": list => { const f = list[0].fields, n = ((list[0].facts || []).find(x => x[0] === "Files both edit") || [, f.files])[1].length;
+    return { what: n === 1 ? "Two PRs edit the same file" : `Two PRs edit the same ${n} files`, where: `${f.prs} · ${andList(f.files)}` }; },
+  "merge-override": list => { const f = list[0].fields; return { what: `Override line names ${plural(f.n, f.merged ? "merged PR" : "merged or closed PR")}`, where: `${f.pr} · ${andList(f.names)}` }; },
 };
 function labelOf(list, text) {
   const own = LABELS[list[0].kind];

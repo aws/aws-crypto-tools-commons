@@ -692,6 +692,8 @@ test("the new tests of a spec requirement that a language's test server doesn't 
   // The test's results there read as a fact, not a warning.
   const t = testNamed(d, "failsWhenGeneratorFails");
   assert.deepStrictEqual(T.resultItems(t, d).filter(i => /^go/.test(i.text)).map(i => [i.state, i.text]), [["info", "go and java: MPL#9 marks it unsupported"]]);
+  // Each language under that row opens its own run, named by the language alone.
+  assert.deepStrictEqual(T.resultItems(t, d).find(i => /^go/.test(i.text)).children, [{ text: "go", open: { kind: "run", id: `${t.id}|go` } }, { text: "java", open: { kind: "run", id: `${t.id}|java` } }]);
   assert.match(T.ruleRow(ruleOf(d, Q2), d.codebases[1], d).text, /MPL#9 marks its test unsupported$/);
   // A library where the component isn't found, as when its PR only turns the tests off, still has the decision.
   for (const c of d.components) c.codebases = [];
@@ -2433,20 +2435,18 @@ test("a test's sides are its own comments, and the sides with none are counted o
     ["generator keyring is unable to decrypt, first child keyring succeeds: succeeds", 2], ["generator and first child keyring are unable to decrypt: fails", 4]]);
 });
 
-test("a test's inputs are a grid by language, and the inputs that pass everywhere fold into one line", () => {
+test("a test's inputs are one grid by language, each input named past the words every input's name starts with", () => {
   const ok = { pass: 1 }, bug = { bug: 1, bugs: { "b-1": 1 } };
   const t = { inputs: [{ name: "[x] a", results: { go: ok, rust: ok } }, { name: "[x] b", results: { go: ok, rust: ok } }, { name: "[x] c", results: { go: bug, rust: { fail: 1, message: "boom" } } }] };
-  const [rest, fine] = T.inputItems(t, {});
+  const [all, more] = T.inputItems(t, {});
+  assert.strictEqual(more, undefined);
+  assert.deepStrictEqual([all.text, all.state], ["3 inputs", "bad"]);
   // A known bug is said in its cell, which opens it, and not again in the input's name.
-  assert.deepStrictEqual(rest.grid.rows.map(r => [r.name, r.cells.map(c => c.text)]), [["c", ["known bug", "✗"]]]);
-  assert.deepStrictEqual(rest.grid.rows[0].cells[0].open, { kind: "bug", id: "b-1" });
-  assert.strictEqual(rest.state, "bad");
-  // The inputs that pass everywhere are one line that names them, with no grid of ✓.
-  assert.deepStrictEqual([fine.text, fine.sub, fine.grid], ["2 inputs pass in every language", "a, b", undefined]);
-  assert.strictEqual(rest.text, "1 input that doesn't pass in every language");
+  assert.deepStrictEqual(all.grid.rows.map(r => [r.name, r.cells.map(c => c.text)]), [["a", ["✓", "✓"]], ["b", ["✓", "✓"]], ["c", ["known bug", "✗"]]]);
+  assert.deepStrictEqual(all.grid.rows[2].cells[0].open, { kind: "bug", id: "b-1" });
   // The words every input's name starts with are the test's, so they are cut.
   const named = { inputs: ["GenerateDataKey request with 1 key", "GenerateDataKey request with 2 keys"].map(n => ({ name: `[x] ${n}`, results: { go: ok } })) };
-  assert.deepStrictEqual(T.inputItems(named, {})[0].sub, "1 key, 2 keys");
+  assert.deepStrictEqual(T.inputItems(named, {})[0].grid.rows.map(r => r.name), ["1 key", "2 keys"]);
 });
 
 test("a test's tab counts the mutants the mutation results say it caught, and none it didn't", () => {
@@ -3183,8 +3183,8 @@ test("prListOf: a row per PR with its state, checks, review and conflicts as pil
   const m = T.prListOf(links, []);
   const pills = r => [r.state.text, r.checks.text, r.review.text, r.conflicts.text].join(" | ");
   // A conflict is the PR's own: rust#2's base's conflict is said beside its base, not in its Conflicts pill.
-  assert.deepStrictEqual(m.rows.map(pills), ["Draft | Passing | Needs a review | Merge conflicts", "Open | 1 required failed | Approved | None",
-    "Merged | 1 not required failed | Merged | None", "Open | Running | Changes asked | None"]);
+  assert.deepStrictEqual(m.rows.map(pills), ["Draft | Passing | Needs a review | Merge conflicts", "Open | 1 required check failed | Approved | None",
+    "Merged | 1 check that isn't required failed | Merged | None", "Open | Running | Changes requested | None"]);
   assert.deepStrictEqual([m.rows[1].checks.why, m.rows[1].waits, m.rows[0].checks.why, m.rows[0].files, m.rows[2].failedNames], ["build", { id: `${RUST}#1`, name: "rust#1", conflicts: "rust#1" }, undefined, 1, ["lint"]]);
   // The summary counts only things to fix: drafts, reviews and running CI are each row's own.
   // It counts the things to fix as the first line does.
@@ -3198,12 +3198,12 @@ test("prListOf: a row per PR with its state, checks, review and conflicts as pil
   // another PR's branch needs a review, in amber, with no second word for its base.
   const more = T.prListOf({ unmeasured: [], prs: [pr(6, { ci: { error: "HTTP 403: {\"message\":\"API rate limit exceeded for user\"}" } }),
     pr(7, { waitsOn: { repo: RUST, n: 6 }, ci: { failed: [{ name: "all-required", required: true, on: "main" }], running: 0, total: 3 } }), pr(8, { state: "closed" })], files: [] }, []);
-  assert.deepStrictEqual(more.rows.map(r => [r.checks.text, r.checks.why || "", r.review.text]), [["Couldn't read", C.whyOf("HTTP 403: {\"message\":\"API rate limit exceeded for user\"}"), "Not required"],
-    ["Fails 1 check main requires", "all-required", "Needs a review"], ["Passing", "", "Not required"]]);
+  assert.deepStrictEqual(more.rows.map(r => [r.checks.text, r.checks.why || "", r.review.text]), [["Couldn't read", C.whyOf("HTTP 403: {\"message\":\"API rate limit exceeded for user\"}"), "No review needed"],
+    ["Fails 1 check main requires", "all-required", "Needs a review"], ["Passing", "", "No review needed"]]);
   assert.strictEqual(more.rows[1].review.tone, "wait");
   // A stacked PR whose default branch's rules ask no review, like rust main, needs none.
   const later = T.prListOf({ unmeasured: [], prs: [pr(9, { waitsOn: { repo: RUST, n: 6 }, reviewLater: false }), pr(10, { waitsOn: { repo: RUST, n: 6 }, reviewLater: true })], files: [] }, []);
-  assert.deepStrictEqual(later.rows.map(r => r.review.text), ["Not required", "Needs a review"]);
+  assert.deepStrictEqual(later.rows.map(r => r.review.text), ["No review needed", "Needs a review"]);
   assert.notStrictEqual(more.rows[0].checks.why, "HTTP 403: {\"message\":\"API rate limit exceeded for user\"}");
   // Later work stacked on a PR of the change isn't in it, and isn't a thing to fix: the list doesn't name it.
   assert.ok(!JSON.stringify(m).includes("rust#5"));
@@ -3483,6 +3483,11 @@ test("a line's side bar words are what and how many, with where in the grey word
   // A kind with no words of its own is split at its first ": ", where first.
   assert.deepStrictEqual(P.labelOf([p("spec-old", {})], "rust#1: a reviewer asked for changes"), { what: "A reviewer asked for changes", where: "rust#1" });
   assert.deepStrictEqual(P.labelOf([p("spec-old", {})], "No colon here"), { what: "No colon here", where: "" });
+  // A line whose words are a list says what and how many; the list is its grey words.
+  assert.deepStrictEqual(P.labelOf([p("merge-override", { pr: "commons#101", n: 2, merged: true, names: ["ESDK#982", "ESDK-C#841"] })], ""),
+    { what: "Override line names 2 merged PRs", where: "commons#101 · ESDK#982 and ESDK-C#841" });
+  assert.deepStrictEqual(P.labelOf([{ ...p("merge-overlap", { prs: "rust#211 and rust#179", files: ["a.rs", "b.rs", "c.rs", "2 more files"] }), facts: [["Files both edit", ["a", "b", "c", "d", "e"]]] }], "").what,
+    "Two PRs edit the same 5 files");
 });
 
 test("a PR's Summary rows act on themselves: a waited-on review has the review's actions, a branch behind has Update from base, merge conflicts have Fix with Kiro", () => {
