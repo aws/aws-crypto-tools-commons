@@ -149,8 +149,10 @@ async function fromMergedPrs(repo, commit, newest, names) {
 // -> {files, branches, from, at, artifacts, missing, prs}, with files null when none was found. prs lists the
 // merged pull requests that fromMergedPrs took artifacts from. from is the run that
 // uploaded the newest of the artifacts and at is when.
-async function localCoverageFor(repo, commit, run, names, progress) {
+// impl, when given, takes in the coverage artifacts it doesn't list yet (Checks.discoverArtifacts).
+async function localCoverageFor(repo, commit, run, names, progress, impl = null) {
   const newest = await fromMergedPrs(repo, commit, await localArtifacts(repo, commit, run), names);
+  if (impl) C.discoverArtifacts(impl, [...newest.keys()]);
   const chosen = names && names.length ? names.filter(n => newest.has(n)).map(n => newest.get(n)) : [...newest.values()];
   const missing = names ? names.filter(n => !newest.has(n)) : [];
   if (!chosen.length) return { files: null, missing };
@@ -203,6 +205,7 @@ async function loadLibrary(data, onUpdate) {
       if (!data.run) throw Object.assign(new Error(`no successful ${product}-test-server.yml run on main`), { none: true });
       const ref = data.run.repo === COMMONS ? data.run.headSha : "main";
       const entries = JSON.parse(await ghRaw(COMMONS, `${product}/test-server/config/server-config.json`, ref)).entries;
+      C.discoverLanguages(lib, entries);
       data.servers = entries.map(e => e.language);
       // The library is the part of its repository that server-config.json names (esdk/ in
       // aws-crypto-tools-rust, which also holds mpl/ and prim/). A folder another server claims is left out,
@@ -223,7 +226,7 @@ async function loadLibrary(data, onUpdate) {
       note("finding local test coverage…");
       await Promise.all(data.covs.map(async c => {
         const impl = C.implementationOf(lib, c.language);
-        const got = await localCoverageFor(c.repository, c.commit, data.run, impl && impl.coverage, note)
+        const got = await localCoverageFor(c.repository, c.commit, data.run, impl && impl.coverage, note, impl)
           .catch(err => ({ files: null, missing: [], error: String(err.message || err) }));
         c.local = got.files ? got : null; c.localMissing = got.missing; c.localError = got.error; c.pendingLocal = false;
         remerge(c); onUpdate(data);
@@ -239,7 +242,7 @@ async function loadLibrary(data, onUpdate) {
     try {
       const commit = await localOnlyCommit(impl, source);
       if (!commit) continue;
-      const got = await localCoverageFor(impl.repo, commit, null, impl.coverage, note);
+      const got = await localCoverageFor(impl.repo, commit, null, impl.coverage, note, impl);
       const c = { language: impl.lang, repository: impl.repo, commit, server: new Map(), serverBranches: new Map(),
         local: got.files ? got : null, localMissing: got.missing, localOnly: true };
       c.libPath = (impl.dirs || [""])[0].replace(/\/$/, "");

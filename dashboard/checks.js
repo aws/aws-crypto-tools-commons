@@ -123,6 +123,50 @@ const IMPLEMENTATIONS = [
     duvetCi: "duvet.yml", linesCi: "python-integ.yml" },
 ].sort((a, b) => a.lang.localeCompare(b.lang));
 
+// ---------- what CI has that IMPLEMENTATIONS doesn't name yet ----------
+// A new test server or a new artifact shows on every page before anyone adds it here, under its raw name.
+// A language that a product's server-config.json lists and IMPLEMENTATIONS has no entry for, like a new kotlin
+// server, is that library's code in that language: an entry {lib, lang, repo, discovered: true} with no checks
+// of its own yet. entries are server-config.json's. Answers the languages it added.
+function discoverLanguages(lib, entries) {
+  const added = [];
+  for (const e of entries || []) {
+    const lang = e.language, url = ((e.libraryRepository || e.serverLocation) || {}).url || "";
+    if (!lang || IMPLEMENTATIONS.some(i => i.lib === lib && i.lang === lang)) continue;
+    const repo = (url.match(/github\.com[:/](.+?)(?:\.git)?$/) || [])[1] || "";
+    IMPLEMENTATIONS.push({ lib, lang, repo, coverage: [], mutation: [], reach: [], discovered: true });
+    if (!LANGUAGES.includes(lang)) { LANGUAGES.push(lang); LANGUAGES.sort(); }
+    added.push(lang);
+  }
+  IMPLEMENTATIONS.sort((a, b) => a.lang.localeCompare(b.lang));
+  return added;
+}
+// The artifact names a check reads, by the field of IMPLEMENTATIONS that lists them.
+const ARTIFACT_FIELDS = [["local-coverage-", "coverage"], ["mutation-results-", "mutation"], ["duvet-test-reach-", "reach"],
+  ["per-test-coverage-", "perTest"], ["smithy-conformance-", "conformance"]];
+// An artifact of impl's repository that a check reads, which impl doesn't list, is impl's when the rest of its
+// name is one of impl's folders, alone or with impl's language, like duvet-test-reach-prim-rust for prim/. In a
+// repository with only impl's code, like aws-encryption-sdk-c, the library's product or the language will do.
+// A longer name, like mutation-results-mpl-aws-kms-keyring, is one component's run (components.json), not the
+// whole library's. names are the artifacts CI uploaded. Answers the names it added.
+function discoverArtifacts(impl, names) {
+  const mine = IMPLEMENTATIONS.filter(i => i.repo === impl.repo);
+  const all = new Set(mine.flatMap(i => [...ARTIFACT_FIELDS.flatMap(([, f]) => i[f] || []), ...(i.componentMutation || [])]));
+  const folders = (impl.dirs || []).map(d => d.replace(/\/$/, "").replace(/\//g, "-"));
+  if (mine.length === 1) folders.push((LIBRARY[impl.lib] || {}).product || "", impl.lang);
+  const added = [];
+  for (const name of names || []) {
+    const kind = ARTIFACT_FIELDS.find(([p]) => name.startsWith(p));
+    if (!kind || all.has(name) || impl[kind[1]] === undefined) continue;
+    const rest = name.slice(kind[0].length);
+    if (!folders.some(f => f && (rest === f || rest === `${f}-${impl.lang}`))) continue;
+    impl[kind[1]].push(name);
+    (impl.discoveredArtifacts ??= []).push(name);
+    added.push(name);
+  }
+  return added;
+}
+
 // One library's code, by language.
 const implementationsOf = lib => IMPLEMENTATIONS.filter(i => i.lib === lib);
 const implementationOf = (lib, lang) => IMPLEMENTATIONS.find(i => i.lib === lib && i.lang === lang) || null;
@@ -1009,7 +1053,7 @@ const summaries = new Proxy({}, {
   },
 });
 
-const Checks = { REPO_RUST, REPO_ESDK, REPO_MPL, REPO_DBESDK, SPEC_REPORT, LIBRARIES, LIBRARY, IMPLEMENTATIONS, implementationsOf,
+const Checks = { REPO_RUST, REPO_ESDK, REPO_MPL, REPO_DBESDK, SPEC_REPORT, LIBRARIES, LIBRARY, IMPLEMENTATIONS, implementationsOf, discoverLanguages, discoverArtifacts,
   implementationOf, ownsFile, readLibrary, writeLibrary, libraryBox, readAll, writeAll, allToggleHtml, pickAll, LANGUAGES, readLanguage, writeLanguage, languageBox, gridOf,
   addedLines, addedCode, codeLines, blindWhy, runFrom, prFiles: prFileList, prChanges, isLibraryCode, scopeFor, prScope, parentOf, labelOf, matters, versusMain, openCheck, dragWidth, STATE_NAMES, shortName, cellHtml, legendHtml, pctText, shareCell, valued, subKind, fmt, plural, countsText,
   ROWS, ROW, SUMMARIES, EXAMPLE_LIBRARIES, applies, rowsOf, cellOf, prCellOf, everyLine, prRowsOf, gridHtml, gridClicks, detailHeadHtml, commitHtml, runHtml,
