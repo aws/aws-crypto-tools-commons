@@ -1842,7 +1842,7 @@ const badgeOf = items => { const { fix, look } = countLooks(items); return [fix 
 // group is the name of the line's group, like "Not measured", when the first line doesn't count it.
 const UNCOUNTED = new Map(P.GROUPS.filter(g => !g.counts).map(g => [g.id, g.name]));
 const lineModel = x => ({ text: x.text, label: x.label || x.text, where: x.where || "", severity: x.severity, kind: x.kind, group: UNCOUNTED.get(((x.problems || [])[0] || {}).group) || "", open: x.url && (x.thing.kind === "change" || x.thing.kind === "unmeasured") ? { url: x.url } : x.thing, ask: x.id, url: x.url || "",
-  tip: (x.langs || []).length ? `Languages: ${x.langs.join(", ")}` : "", pr: x.pr || ((x.problems || [])[0] || {}).pr || "",
+  tip: (x.langs || []).length ? `Languages: ${x.langs.join(", ")}` : "", langs: x.langs || [], pr: x.pr || ((x.problems || [])[0] || {}).pr || "",
   // Each problem's kind and the PR a fix changes, so a Kiro job started from another change that holds the same PR
   // shows on this line too (the extension's progress.js).
   // Each problem's id, kind and PR: a Fix with Kiro job's key (the extension's fix.js keyOf) is made from these.
