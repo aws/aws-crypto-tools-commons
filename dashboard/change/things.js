@@ -106,10 +106,11 @@ function resultItems(t, links) {
     if (key) same.set(key, i);
     out.push(i);
   }
-  // Each language's run opens its own page; languages that share a row each get one under it.
+  // Each language's run opens its own page; languages that share a row each get one under it, named by the
+  // language alone and with no mark, since the row says their words and their mark.
   const runOf = l => ({ kind: "run", id: `${t.id}|${l}` });
   return out.map(({ langs, words, pair, ...i }) => ({ ...i, text: pair || `${P.andList(langs)}: ${words}`, open: i.open || runOf(langs[0]),
-    ...(langs.length > 1 ? { children: langs.map(l => ({ text: `${l}: ${words}`, state: i.state, open: runOf(l) })) } : {}) }));
+    ...(langs.length > 1 ? { children: langs.map(l => ({ text: l, open: runOf(l) })) } : {}) }));
 }
 // One test's runs in one language, by "<test id>|<language>": what they did, where they ran, and the entry the
 // test server run's reports gave.
@@ -1615,8 +1616,8 @@ const KINDS = [
           { text: `Open ${p.name} on GitHub`, state: "info", open: { url: p.url } }];
       } },
       // Its description, which GitHub shows on top of the PR. Only an open PR's can be edited here.
-      { id: "body", name: "Description", when: p => typeof p.body === "string", items: p => [{ text: p.body.trim() ? P.cut(p.body.trim().split("\n")[0], 120) : "It has no description", state: "info",
-        code: p.body, codeEdit: p.state === "open" ? { value: p.body, pr: p.id, field: "body" } : undefined }] },
+      { id: "body", name: "Description", when: p => typeof p.body === "string", items: p => [{ text: p.body.trim() ? "" : "It has no description", state: "info",
+        code: p.body, wrap: true, codeEdit: p.state === "open" ? { value: p.body, pr: p.id, field: "body" } : undefined }] },
       { id: "checks", name: "Checks", items: p => {
         const ci = p.ci || {};
         if (ci.error) return [{ text: `Couldn't read its checks: ${C.whyOf(ci.error)}`, state: "none", open: { url: `${p.url}/checks` } }];
@@ -1914,16 +1915,16 @@ function prListOf(links, problems) {
     // A check a branch below requires, like main's for a PR on a feature branch, is named by that branch.
     const later = (required.find(c => c.on) || {}).on;
     const checks = ci.error ? { tone: "na", text: "Couldn't read", why: C.whyOf(ci.error) }
-      : required.length ? { tone: "bad", text: later ? `Fails ${plural(required.length, "check")} ${later} requires` : `${required.length} required failed`, why: andList(required.map(c => c.name)) }
+      : required.length ? { tone: "bad", text: later ? `Fails ${plural(required.length, "check")} ${later} requires` : `${plural(required.length, "required check")} failed`, why: andList(required.map(c => c.name)) }
       : running ? { tone: "wait", text: "Running" }
-      : failed.length ? { tone: "na", text: `${failed.length} not required failed` }
+      : failed.length ? { tone: "na", text: `${plural(failed.length, "check")} that ${failed.length === 1 ? "isn't" : "aren't"} required failed` }
       : ci.total ? { tone: "ok", text: "Passing" } : { tone: "na", text: "No checks" };
     const below = p.waitsOn ? `${p.waitsOn.repo}#${p.waitsOn.n}` : "";
     // GitHub asks no review of a PR on another PR's branch yet. It needs one when the default branch's rules ask
     // one (reviewLater), or when they weren't read.
     const review = p.state === "merged" ? { tone: "done", text: "Merged" } : p.review === "APPROVED" ? { tone: "ok", text: "Approved" }
-      : p.review === "CHANGES_REQUESTED" ? { tone: "bad", text: "Changes asked" } : p.review === "REVIEW_REQUIRED" || (below && p.reviewLater !== false)
-        ? { tone: "wait", text: "Needs a review" } : { tone: "na", text: "Not required" };
+      : p.review === "CHANGES_REQUESTED" ? { tone: "bad", text: "Changes requested" } : p.review === "REVIEW_REQUIRED" || (below && p.reviewLater !== false)
+        ? { tone: "wait", text: "Needs a review" } : { tone: "na", text: "No review needed" };
     const state = p.state === "merged" ? { tone: "done", text: "Merged" } : p.state === "closed" ? { tone: "bad", text: "Closed" }
       : p.draft ? { tone: "na", text: "Draft" } : { tone: "ok", text: "Open" };
     // Conflicts are the PR's own. A conflict in a PR below is said beside that PR, under Base.

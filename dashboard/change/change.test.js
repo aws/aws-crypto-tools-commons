@@ -692,6 +692,8 @@ test("the new tests of a spec requirement that a language's test server doesn't 
   // The test's results there read as a fact, not a warning.
   const t = testNamed(d, "failsWhenGeneratorFails");
   assert.deepStrictEqual(T.resultItems(t, d).filter(i => /^go/.test(i.text)).map(i => [i.state, i.text]), [["info", "go and java: MPL#9 marks it unsupported"]]);
+  // Each language under that row opens its own run, named by the language alone.
+  assert.deepStrictEqual(T.resultItems(t, d).find(i => /^go/.test(i.text)).children, [{ text: "go", open: { kind: "run", id: `${t.id}|go` } }, { text: "java", open: { kind: "run", id: `${t.id}|java` } }]);
   assert.match(T.ruleRow(ruleOf(d, Q2), d.codebases[1], d).text, /MPL#9 marks its test unsupported$/);
   // A library where the component isn't found, as when its PR only turns the tests off, still has the decision.
   for (const c of d.components) c.codebases = [];
@@ -3180,8 +3182,8 @@ test("prListOf: a row per PR with its state, checks, review and conflicts as pil
   const m = T.prListOf(links, []);
   const pills = r => [r.state.text, r.checks.text, r.review.text, r.conflicts.text].join(" | ");
   // A conflict is the PR's own: rust#2's base's conflict is said beside its base, not in its Conflicts pill.
-  assert.deepStrictEqual(m.rows.map(pills), ["Draft | Passing | Needs a review | Merge conflicts", "Open | 1 required failed | Approved | None",
-    "Merged | 1 not required failed | Merged | None", "Open | Running | Changes asked | None"]);
+  assert.deepStrictEqual(m.rows.map(pills), ["Draft | Passing | Needs a review | Merge conflicts", "Open | 1 required check failed | Approved | None",
+    "Merged | 1 check that isn't required failed | Merged | None", "Open | Running | Changes requested | None"]);
   assert.deepStrictEqual([m.rows[1].checks.why, m.rows[1].waits, m.rows[0].checks.why, m.rows[0].files, m.rows[2].failedNames], ["build", { id: `${RUST}#1`, name: "rust#1", conflicts: "rust#1" }, undefined, 1, ["lint"]]);
   // The summary counts only things to fix: drafts, reviews and running CI are each row's own.
   // It counts the things to fix as the first line does.
@@ -3195,12 +3197,12 @@ test("prListOf: a row per PR with its state, checks, review and conflicts as pil
   // another PR's branch needs a review, in amber, with no second word for its base.
   const more = T.prListOf({ unmeasured: [], prs: [pr(6, { ci: { error: "HTTP 403: {\"message\":\"API rate limit exceeded for user\"}" } }),
     pr(7, { waitsOn: { repo: RUST, n: 6 }, ci: { failed: [{ name: "all-required", required: true, on: "main" }], running: 0, total: 3 } }), pr(8, { state: "closed" })], files: [] }, []);
-  assert.deepStrictEqual(more.rows.map(r => [r.checks.text, r.checks.why || "", r.review.text]), [["Couldn't read", C.whyOf("HTTP 403: {\"message\":\"API rate limit exceeded for user\"}"), "Not required"],
-    ["Fails 1 check main requires", "all-required", "Needs a review"], ["Passing", "", "Not required"]]);
+  assert.deepStrictEqual(more.rows.map(r => [r.checks.text, r.checks.why || "", r.review.text]), [["Couldn't read", C.whyOf("HTTP 403: {\"message\":\"API rate limit exceeded for user\"}"), "No review needed"],
+    ["Fails 1 check main requires", "all-required", "Needs a review"], ["Passing", "", "No review needed"]]);
   assert.strictEqual(more.rows[1].review.tone, "wait");
   // A stacked PR whose default branch's rules ask no review, like rust main, needs none.
   const later = T.prListOf({ unmeasured: [], prs: [pr(9, { waitsOn: { repo: RUST, n: 6 }, reviewLater: false }), pr(10, { waitsOn: { repo: RUST, n: 6 }, reviewLater: true })], files: [] }, []);
-  assert.deepStrictEqual(later.rows.map(r => r.review.text), ["Not required", "Needs a review"]);
+  assert.deepStrictEqual(later.rows.map(r => r.review.text), ["No review needed", "Needs a review"]);
   assert.notStrictEqual(more.rows[0].checks.why, "HTTP 403: {\"message\":\"API rate limit exceeded for user\"}");
   // Later work stacked on a PR of the change isn't in it, and isn't a thing to fix: the list doesn't name it.
   assert.ok(!JSON.stringify(m).includes("rust#5"));
