@@ -315,6 +315,49 @@ const FOR_AGENTS = {
     local: "Nothing to run locally: CI didn't upload this data. `gh run view <run id>` shows whether the job that writes it ran." },
 };
 for (const k of KINDS) Object.assign(k, FOR_AGENTS[k.id] || {});
+// A line's short words for the side bar, where nothing may be cut off: what it is and how many, and where it is,
+// which goes in the row's grey words. list is the line's problems. A kind with none here is split at its first ": ",
+// as most lines say where first: "rust#179: required check CI failed" is "Required check CI failed" in rust#179.
+const upperFirst = s => String(s).charAt(0).toUpperCase() + String(s).slice(1);
+const count = list => list.length;
+const LABELS = {
+  "fails": list => ({ what: `Fails in ${andList([...new Set(list.map(p => p.fields.lang))])}`, where: list[0].fields.test }),
+  "pair-fails": list => ({ what: count(list) === 1 ? `Fails when ${list[0].fields.a} encrypts and ${list[0].fields.b} decrypts` : `Fails in ${count(list)} language pairs`,
+    where: list[0].fields.test }),
+  // A known bug is named by its id, which bug-config.json and the PRs name it by; its tab's heading says what it does.
+  "bug": list => ({ what: list[0].fields.bug || list[0].thing.id, where: list[0].fields.adds ? `${list[0].fields.pr} declares it in ${andList(list.map(p => p.fields.langs))}`
+    : `skips ${list[0].fields.what} · ${andList(list.map(p => p.fields.langs))}` }),
+  "no-run": list => ({ what: "Runs in no language", where: list[0].fields.test }),
+  "no-rule": list => count(list) === 1 ? { what: list[0].fields.quote ? "Quotes no spec requirement" : "Cites no spec requirement", where: list[0].fields.test }
+    : { what: `${list.reduce((k, p) => k + p.fields.methods, 0)} new tests cite no spec requirement`, where: "" },
+  "rule-no-test": list => ({ what: "No test cites a spec requirement", where: list[0].fields.quote }),
+  "rule-no-run": list => ({ what: "No test runs a spec requirement", where: list[0].fields.quote }),
+  "rule-unsupported": list => ({ what: count(list) === 1 ? "Its new tests aren't supported" : `New tests of ${plural(count(list), "spec requirement")} aren't supported`,
+    where: `${list[0].fields.where} · ${count(list) === 1 ? list[0].fields.quote : list[0].fields.title}` }),
+  "rule-not-run-here": list => ({ what: count(list) === 1 ? `No ${list[0].fields.where} test runs a spec requirement` : `${plural(count(list), "spec requirement")} no ${list[0].fields.where} test runs`,
+    where: count(list) === 1 ? list[0].fields.quote : list[0].fields.title }),
+  "rule-no-cite": list => ({ what: count(list) === 1 ? `No ${list[0].fields.where} annotation cites a spec requirement` : `${plural(count(list), "spec requirement")} no ${list[0].fields.where} annotation cites`,
+    where: count(list) === 1 ? list[0].fields.quote : list[0].fields.title }),
+  "untested": list => { const f = list[0].fields, lo = Math.min(...list.map(p => p.line)), hi = Math.max(...list.map(p => p.end || p.line));
+    const conds = list.filter(p => p.fields.condition || p.fields.what).length, runs = list.filter(p => !p.fields.condition && !p.fields.what && !p.fields.mutants).reduce((k, p) => k + (p.end || p.line) - p.line + 1, 0);
+    const mutants = list.reduce((k, p) => k + (p.fields.also || p.fields.mutants || 0), 0);
+    const parts = [runs && `${plural(runs, "line")} no test runs`, conds && `${plural(conds, "condition")} no test makes go both ways`, mutants && `${plural(mutants, "mutant")} can't be caught`].filter(Boolean);
+    return { what: upperFirst(parts.join("; ")), where: `${f.file} ${lo === hi ? `line ${lo}` : `lines ${lo}–${hi}`}${f.inPr ? ` · ${f.inPr}` : ""}` }; },
+  "mutant": list => ({ what: "A mutant no test catches", where: `${list[0].fields.file} line ${list[0].fields.line}` }),
+  "no-reason": list => { const f = list[0].fields; return { what: `${plural(f.n, "mutant")} ${f.n === 1 ? "has" : "have"} no reason`, where: `${f.lang} · ${f.title}` }; },
+  "reach": list => ({ what: "Never runs its spec requirement's code", where: `${list[0].fields.where} · ${list[0].fields.test}` }),
+  "reach-cant": list => ({ what: `${plural(count(list), "test annotation")} can't be checked`, where: list[0].fields.where }),
+  "merge-conflicts": list => count(list) === 1 ? { what: "Merge conflicts", where: `${list[0].fields.pr} · with ${list[0].fields.base}` }
+    : { what: `${count(list)} PRs have merge conflicts`, where: andList(list.map(p => p.fields.pr)) },
+  "merge-checks": list => { const f = list[0].fields; return { what: f.n === 1 ? `Required check ${f.cancelled ? "cancelled" : "failed"}` : `${f.n} required checks ${f.cancelled === f.n ? "cancelled" : "failed"}`, where: `${f.pr} · ${f.name}` }; },
+  "merge-overlap": list => ({ what: "Two PRs edit the same file", where: `${list[0].fields.prs} · ${andList(list[0].fields.files)}` }),
+};
+function labelOf(list, text) {
+  const own = LABELS[list[0].kind];
+  if (own) return own(list);
+  const m = /^([^:“”]{1,60}): (.+)$/s.exec(text);
+  return m ? { what: upperFirst(m[2]), where: m[1] } : { what: text, where: "" };
+}
 K.add({ problems: KINDS });
 const KIND = K.problem;
 const rankOf = id => K.problems.indexOf(K.problem[id]);
@@ -823,6 +866,8 @@ function linesOf(problems, links) {
     x.severity = KIND[p.kind].severity;
     x.kind = p.kind;
     x.langs = [...new Set(x.problems.flatMap(q => q.langs))];
+    const l = labelOf(x.problems, x.text);
+    x.label = l.what; x.where = l.where;
   }
   // A cause, the field its kind names (cause), is said once, on the first line it is for; a later line is drawn
   // again with it blank. full keeps the whole line, for Ask Kiro, which shows one line with nothing above it.
@@ -934,7 +979,7 @@ function verdictOf(problems, links) {
   return { ...v, text: fix ? `Not ready: ${words}` : words };
 }
 
-const api = { spaced, ackable, ackOf, acknowledge, fingerprintOf, ranHere, hasComponent, editsComponent, bugSkips, skipsWords, skipsCount, declaredFor, runWords, unmeasuredWords, byContract, citesNoRule, quotesOnly, KINDS: K.problems, KIND, GROUPS, problemsOf, groupOf, groupsOf, stateOf, linesOf, oldGapsOf, gapRule, wordsOf, verdictOf, shortOf, ownOf, mergeAdjacent, testName, resultWords, quoteOf, cut, plural, andList, STATE_WORDS };
+const api = { labelOf, spaced, ackable, ackOf, acknowledge, fingerprintOf, ranHere, hasComponent, editsComponent, bugSkips, skipsWords, skipsCount, declaredFor, runWords, unmeasuredWords, byContract, citesNoRule, quotesOnly, KINDS: K.problems, KIND, GROUPS, problemsOf, groupOf, groupsOf, stateOf, linesOf, oldGapsOf, gapRule, wordsOf, verdictOf, shortOf, ownOf, mergeAdjacent, testName, resultWords, quoteOf, cut, plural, andList, STATE_WORDS };
 if (node) module.exports = api;
 else window.ChangeProblems = api;
 })();

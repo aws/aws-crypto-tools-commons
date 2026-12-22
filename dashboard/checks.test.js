@@ -470,3 +470,13 @@ test("a test server of a language no entry names yet, and an artifact of a libra
     assert.strictEqual(C.IMPLEMENTATIONS.length, n);
   }
 });
+
+test("on main, each language's name in the grid says how many of its checks pass, of the cells that pass or need a look", () => {
+  const cell = state => ({ cell: { state, text: state } });
+  const blocks = [{ lib: "MPL", rows: [{ label: "Line coverage", cells: [cell("pass"), cell("fail")] }, { heading: "x" }, { label: "Mutation", cells: [cell("part"), cell("load")] }] },
+    { lib: "ESDK", rows: [{ label: "Duvet", cells: [cell("gen"), cell("none")] }] }];
+  const h = C.gridHtml({ langs: ["java", "rust"], blocks, scores: true });
+  assert.match(h, /<th data-pick-lang="java" title="Show only java">java<span class="score">2 of 3 pass<\/span><\/th>/);
+  assert.match(h, /<th data-pick-lang="rust" title="Show only rust">rust<span class="score">0 of 1 pass<\/span><\/th>/);
+  assert.ok(!C.gridHtml({ langs: ["java", "rust"], blocks }).includes('class="score"'));
+});

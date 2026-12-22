@@ -332,6 +332,7 @@ aside.code-pane { cursor:auto; }
 .code-pane .line-info a.go { margin-left:4px; font-size:12px; text-transform:none; }
 /* The ⚠ after a language's name in a grid's head: what it was built from is not on main. */
 .grid thead .mark { color:var(--amber); cursor:help; }
+.grid thead .score { display:block; font-weight:400; font-size:11px; color:var(--faint); }
 /* Code page: a cell's details */
 /* A folder's row opens it only from its name, so the rule above for [data-toggle] doesn't hold for the row. */
 .tree tr[data-toggle] { cursor:auto; }

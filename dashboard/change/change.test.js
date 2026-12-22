@@ -1543,7 +1543,7 @@ test("an old-gaps line's prompt says the gaps are old and asks for no fix", () =
   // It lists the old gaps: Q4, which nothing touches, and Q2's Dafny gap, in code the change doesn't edit, not Q1.
   assert.match(a.prompt, /each child keyring/);
   assert.match(a.prompt, /If the generator keyring fails OnEncrypt.*no Dafny annotation cites it/);
-  assert.doesNotMatch(a.prompt.split("Its old gaps")[1], /On keyring initialization, a keyring MUST define at least one of the following:” \(multi-keyring\.md#inputs\)/);
+  assert.doesNotMatch(a.prompt.split("Its gaps from before this change")[1], /On keyring initialization, a keyring MUST define at least one of the following:” \(multi-keyring\.md#inputs\)/);
 });
 
 // ---------- each part of the problems, one at a time ----------
@@ -3433,6 +3433,7 @@ test("a pair test that fails only when java encrypts and rust decrypts is one li
   assert.deepStrictEqual(pair.map(p => [p.text, p.langs]), [["MultiKeyringTest: encrypts and decrypts fails when java encrypts and rust decrypts", ["java", "rust"]]]);
   assert.ok(!ps.some(p => p.kind === "fails" && p.thing.id === pair[0].thing.id), texts(links, ps).join("\n"));
   assert.strictEqual(P.KIND["pair-fails"].severity, "bad");
+  assert.deepStrictEqual(P.labelOf(pair, pair[0].text), { what: "Fails when java encrypts and rust decrypts", where: "MultiKeyringTest: encrypts and decrypts" });
 });
 
 test("the checks file for agents names every red and yellow kind with what it means and how to check it locally", () => {
@@ -3467,4 +3468,45 @@ test("a text that lives in a file says where, so Kiro can edit it in place: a si
   const pv = T.viewOf(links, ps, "pr", p.id);
   assert.deepStrictEqual(pv.titleEdit, { value: p.title, pr: p.id, field: "title" });
   assert.deepStrictEqual(pv.sections.find(s => s.id === "body").shown[0].codeEdit, { value: p.body, pr: p.id, field: "body" });
+});
+
+test("a line's side bar words are what and how many, with where in the grey words; a known bug is its id", () => {
+  const p = (kind, fields, more = {}) => ({ kind, fields, langs: [], line: 0, end: 0, ...more });
+  assert.deepStrictEqual(P.labelOf([p("no-reason", { title: "AWS KMS Keyring", lang: "JavaScript", n: 56 })], ""), { what: "56 mutants have no reason", where: "JavaScript · AWS KMS Keyring" });
+  assert.deepStrictEqual(P.labelOf([p("bug", { bug: "kms-alias", name: "Alias ARNs fail", what: "2 tests", langs: "Go" }), p("bug", { bug: "kms-alias", what: "2 tests", langs: "Java" })], ""),
+    { what: "kms-alias", where: "skips 2 tests · Go and Java" });
+  assert.deepStrictEqual(P.labelOf([p("untested", { file: "a.rs" }, { line: 3, end: 5 }), p("untested", { file: "a.rs", condition: "x > 1" }, { line: 9 })], ""),
+    { what: "3 lines no test runs; 1 condition no test makes go both ways", where: "a.rs lines 3–9" });
+  // A kind with no words of its own is split at its first ": ", where first.
+  assert.deepStrictEqual(P.labelOf([p("spec-old", {})], "rust#1: a reviewer asked for changes"), { what: "A reviewer asked for changes", where: "rust#1" });
+  assert.deepStrictEqual(P.labelOf([p("spec-old", {})], "No colon here"), { what: "No colon here", where: "" });
+});
+
+test("a PR's Summary rows act on themselves: a waited-on review has the review's actions, a branch behind has Update from base, merge conflicts have Fix with Kiro", () => {
+  const pr = { id: "aws/r#1", name: "rust#1", repo: "aws/r", n: 1, url: "https://github.com/aws/r/pull/1", state: "open", review: "REVIEW_REQUIRED", mergeableState: "behind", base: "main" };
+  const rows = (p, ps = []) => T.KIND.pr.relations.find(r => r.id === "summary").items(p, { prs: [p] }, ps);
+  const acts = items => items.filter(i => i.acts).map(i => [i.text, i.acts.map(a => a.action || `fix ${a.fix}`)]);
+  assert.deepStrictEqual(acts(rows(pr)), [["Waiting for a review", ["approve", "approveComment", "requestChanges", "comment", "reviewers"]], ["Behind its base branch", ["update"]]]);
+  const conflicts = { id: "merge-conflicts|change|#9|aws/r#1|", kind: "merge-conflicts", group: "merge", pr: "aws/r#1", fields: { pr: "rust#1", base: "main" }, thing: { kind: "change", id: "#9" }, langs: [], text: "rust#1 has merge conflicts with main" };
+  assert.deepStrictEqual(acts(rows({ ...pr, review: "APPROVED", mergeableState: "dirty" }, [conflicts])), [["Has merge conflicts", [`fix ${conflicts.id}`]]]);
+  // A merged PR has nothing to act on.
+  assert.deepStrictEqual(acts(rows({ ...pr, state: "merged" })), []);
+});
+
+test("the review on load can also write its verdicts to a file, which thinksOf reads back: only what needs a person or misses a case, of this change's heads", () => {
+  const { links, ps } = all();
+  const file = "/w/commons/.kiro/ct-dashboard/kiro-thinks.json";
+  const r = A.reviewOf(links, ps, { [COMMONS]: "/w/commons" }, { thinks: file });
+  assert.ok(r.prompt.includes(`Then write those verdicts to ${file} as JSON, and write no other file: {"key": "${A.reviewKey(links)}"`), r.prompt);
+  assert.ok(!A.reviewOf(links, ps, { [COMMONS]: "/w/commons" }).prompt.includes("kiro-thinks"));
+  const cited = links.rules.find(x => x.tests.some(id => (L.get(links, "test", id) || {}).added));
+  const json = { key: A.reviewKey(links), verdicts: [
+    { rule: `${cited.spec}#${cited.section}`, quote: cited.quote, verdict: "Gaps", why: "No test passes an empty list." },
+    { rule: "x.md#y", quote: "Something else MUST hold.", verdict: "Needs a person", why: "The words are unclear." },
+    { rule: "x.md#y", quote: "Fine.", verdict: "Covered", why: "" }] };
+  const got = A.thinksOf(JSON.stringify(json), links, T.ruleByText);
+  assert.deepStrictEqual(got.map(v => [v.verdict, v.says, !!v.rule]), [["Needs a person", "needs a person", false], ["Gaps", "is missing a case", true]]);
+  assert.strictEqual(got[1].rule, cited.id);
+  // Another change's or heads' verdicts, or a file that isn't JSON, show nothing.
+  assert.deepStrictEqual([A.thinksOf({ ...json, key: "other" }, links), A.thinksOf("not json", links)], [[], []]);
 });

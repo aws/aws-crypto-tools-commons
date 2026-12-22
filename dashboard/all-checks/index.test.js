@@ -81,14 +81,14 @@ test("a click on a cell opens that check's page for its library and language", a
 
 test("a click on a language's column head shows only that language, and a second click shows them all", async () => {
   const { els, click } = await open({ rust: { tests: { state: "pass", text: "9 passed" } }, java: { tests: { state: "pass", text: "8 passed" } } }, "?lib=MPL");
-  assert.match(els.body.innerHTML, />java<\/th>/);
+  assert.match(els.body.innerHTML, />java(<span class="score">[^<]*<\/span>)?<\/th>/);
   click({ "data-pick-lang": { pickLang: "rust", tagName: "TH" } });
   await settle();
-  assert.doesNotMatch(els.body.innerHTML, />java<\/th>/);
-  assert.match(els.body.innerHTML, /<th data-pick-lang="" class="on" title="Show every language">rust<\/th>/);
+  assert.doesNotMatch(els.body.innerHTML, />java(<span class="score">[^<]*<\/span>)?<\/th>/);
+  assert.match(els.body.innerHTML, /<th data-pick-lang="" class="on" title="Show every language">rust<span class="score">1 of 1 pass<\/span><\/th>/);
   click({ "data-pick-lang": { pickLang: "", tagName: "TH" } });
   await settle();
-  assert.match(els.body.innerHTML, />java<\/th>/);
+  assert.match(els.body.innerHTML, />java(<span class="score">[^<]*<\/span>)?<\/th>/);
 });
 
 test("a PR's side column waits for a click, and its grid shows only the code the PR changes", async () => {

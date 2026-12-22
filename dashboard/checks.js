@@ -564,13 +564,19 @@ function prRowsOf(lib, langs, scope) {
 //             {heading, depth}  a name over the rows under it, like a group of features
 //             {fold, depth, attrs}  a line in place of rows that are hidden, which a click can show
 //   marks   language -> words: a ⚠ after that language's name, with the words as its tooltip
-function gridHtml({ langs, lang = "", named = true, blocks, marks = {} }) {
+//   scores  whether each language's name says how many of its checks pass, like "5 of 6 pass", as wpt.fyi does. Of
+//           the cells that pass or need a look: one still reading, or with no verdict, isn't scored.
+const SCORED = { pass: true, gen: true, fail: false, err: false, part: false, warn: false, review: false };
+function gridHtml({ langs, lang = "", named = true, blocks, marks = {}, scores = false }) {
   const states = new Set();
   const span = langs.length + 1;
   const mark = l => marks[l] ? ` <span class="mark" title="${escHtml(marks[l])}">⚠\uFE0E</span>` : "";
+  const scoreOf = i => { const cs = blocks.flatMap(b => b.rows.filter(r => r.cells).map(r => (r.cells[i] || {}).cell)).filter(c => c && c.state in SCORED);
+    return cs.length ? `<span class="score">${cs.filter(c => SCORED[c.state]).length} of ${cs.length} pass</span>` : ""; };
+  const score = l => scores ? scoreOf(langs.indexOf(l)) : "";
   const head = langs.map(l => l === lang
-    ? `<th data-pick-lang="" class="on" title="Show every language">${escHtml(l)}${mark(l)}</th>`
-    : `<th data-pick-lang="${escHtml(l)}" title="Show only ${escHtml(l)}">${escHtml(l)}${mark(l)}</th>`).join("");
+    ? `<th data-pick-lang="" class="on" title="Show every language">${escHtml(l)}${mark(l)}${score(l)}</th>`
+    : `<th data-pick-lang="${escHtml(l)}" title="Show only ${escHtml(l)}">${escHtml(l)}${mark(l)}${score(l)}</th>`).join("");
   let h = `<table class="grid"><thead><tr><th></th>${head}</tr></thead><tbody>`;
   for (const b of blocks) {
     const pick = b.pick === false ? "" : ` data-pick-lib="${escHtml(b.lib)}" title="Show only ${escHtml(b.lib)}"`;
