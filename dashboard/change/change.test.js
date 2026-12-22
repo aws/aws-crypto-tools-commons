@@ -3423,3 +3423,15 @@ test("a PR whose files are all in one folded group, like a dependency bump's Oth
   const two = T.fileGroupsOf(links, [...fs, { repo: COMMONS, path: "spec/x.smithy" }], item);
   assert.deepStrictEqual(two.map(g => [g.id, g.expand]), [["spec", true], ["other", false]]);
 });
+
+test("a line's side bar words are what and how many, with where in the grey words; a known bug is its id", () => {
+  const p = (kind, fields, more = {}) => ({ kind, fields, langs: [], line: 0, end: 0, ...more });
+  assert.deepStrictEqual(P.labelOf([p("no-reason", { title: "AWS KMS Keyring", lang: "JavaScript", n: 56 })], ""), { what: "56 mutants have no reason", where: "JavaScript · AWS KMS Keyring" });
+  assert.deepStrictEqual(P.labelOf([p("bug", { bug: "kms-alias", name: "Alias ARNs fail", what: "2 tests", langs: "Go" }), p("bug", { bug: "kms-alias", what: "2 tests", langs: "Java" })], ""),
+    { what: "kms-alias", where: "skips 2 tests · Go and Java" });
+  assert.deepStrictEqual(P.labelOf([p("untested", { file: "a.rs" }, { line: 3, end: 5 }), p("untested", { file: "a.rs", condition: "x > 1" }, { line: 9 })], ""),
+    { what: "3 lines no test runs; 1 condition no test makes go both ways", where: "a.rs lines 3–9" });
+  // A kind with no words of its own is split at its first ": ", where first.
+  assert.deepStrictEqual(P.labelOf([p("spec-old", {})], "rust#1: a reviewer asked for changes"), { what: "A reviewer asked for changes", where: "rust#1" });
+  assert.deepStrictEqual(P.labelOf([p("spec-old", {})], "No colon here"), { what: "No colon here", where: "" });
+});

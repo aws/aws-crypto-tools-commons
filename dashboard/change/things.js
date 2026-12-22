@@ -1426,7 +1426,7 @@ const KINDS = [
     ] },
   { id: "bug", name: "Known bug", list: "bugs",
     // Its title says what it does; its id, which bug-config.json names it by, comes after.
-    title: b => b.description || b.id, short: b => b.description || b.id,
+    title: b => b.description || b.id, short: b => b.description || b.id, tab: b => b.id,
     // Its Languages rows say what view 1's lines about it say, one language each, so it lists no problems again.
     within: () => false,
     relations: [
@@ -1771,7 +1771,7 @@ const badgeOf = items => { const { fix, look } = countLooks(items); return [fix 
 // url is the line's page, like the mutation page of mutants with no reason, which a tab of its thing links.
 // group is the name of the line's group, like "Not measured", when the first line doesn't count it.
 const UNCOUNTED = new Map(P.GROUPS.filter(g => !g.counts).map(g => [g.id, g.name]));
-const lineModel = x => ({ text: x.text, severity: x.severity, kind: x.kind, group: UNCOUNTED.get(((x.problems || [])[0] || {}).group) || "", open: x.url && (x.thing.kind === "change" || x.thing.kind === "unmeasured") ? { url: x.url } : x.thing, ask: x.id, url: x.url || "",
+const lineModel = x => ({ text: x.text, label: x.label || x.text, where: x.where || "", severity: x.severity, kind: x.kind, group: UNCOUNTED.get(((x.problems || [])[0] || {}).group) || "", open: x.url && (x.thing.kind === "change" || x.thing.kind === "unmeasured") ? { url: x.url } : x.thing, ask: x.id, url: x.url || "",
   tip: (x.langs || []).length ? `Languages: ${x.langs.join(", ")}` : "", pr: x.pr || ((x.problems || [])[0] || {}).pr || "",
   // Whether the reader can acknowledge the line, whether it is acknowledged, and whether it came back because its
   // facts changed since (problems.js acknowledge).
