@@ -1,0 +1,446 @@
+// dashboard/change/kiroreview.js: Kiro's review of one PR, as data the page draws.
+// The extension gathers the facts (factsOf), Kiro answers JSON in one schema (promptOf), and this file checks what
+// Kiro wrote (checkOf): a finding whose lines don't exist, or a map that leaves a changed file out, is sent back to
+// Kiro once with what failed (againOf), and what still fails is dropped and counted. Kiro's questions go to Kiro's
+// read tools (askPromptOf) before the reader. Then fixed code lays out the map (layoutOf), says where each comment
+// goes (placeOf) and makes the one review GitHub takes (postOf). Kiro writes no HTML and no code quotes.
+(() => {
+"use strict";
+const node = typeof module !== "undefined";
+const A = node ? require("./ask.js") : window.ChangeAsk;
+
+// A link's verb, and what it means. The map's legend relies on each verb meaning one thing.
+const VERBS = {
+  runs: "runs a command or a job in the second part",
+  starts: "starts the second part",
+  tests: "is a test of the second part",
+  launches: "starts the second part as a server",
+  adds: "adds the second part to the test server or the config",
+  "picks code": "chooses which code the second part builds from",
+  configures: "sets the second part's options",
+  reads: "reads the second part",
+  calls: "calls the second part",
+  checks: "checks what the second part does or makes",
+  draws: "shows the second part on a page",
+  "ran in": "ran in the second part, a CI run",
+};
+// The severities, worst first: their mark and word on the page.
+const SEV = { block: ["❌", "Blocker"], should: ["⚠", "Should fix"], nit: ["·", "Nit"], check: ["?", "You check"], answered: ["✓", "Answered"] };
+const RANK = { block: 5, should: 4, check: 3, nit: 2, answered: 1 };
+const KINDS = ["changed", "affected", "proof"];
+// The map shows at most this many changed parts: past it, files go in groups.
+const MAX_CHANGED = 8;
+// How much of the PR's diff the prompt holds; Kiro reads the rest at its paths.
+const MAX_DIFF = 60000;
+
+const SEVERITY_RULES = [
+  "block: something breaks. Say in breaks what stops working, like 'a Go PR's run never tests its own v3 code'.",
+  "should: it is wrong, but it works.",
+  "nit: words, comments or names.",
+  "check: a question that no tool here can answer, like an IAM trust policy or a decision. Its fix says what to check or decide.",
+  "answered: a question the tools settled. Its src says where the answer came from: a CI report by name, or the file you read.",
+];
+
+// ---------- the facts ----------
+// The diff hunks of a file, from its patch: [[from, to]] in the new file's lines. GitHub takes a line comment only
+// inside one of them.
+function hunksOf(patch) {
+  const out = [];
+  for (const l of String(patch || "").split("\n")) {
+    const h = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/.exec(l);
+    if (h) { const a = Number(h[1]), n = h[2] === undefined ? 1 : Number(h[2]); if (n > 0) out.push([a, a + n - 1]); }
+  }
+  return out;
+}
+// The facts of one PR for its review: pr is links.js's PR (with files from GitHub, each {path, status, patch, adds,
+// drops}), viewer the signed-in login, ci and problems the change view's lines about it, folder its clone at head.
+function factsOf(pr, { viewer = "", ci = [], problems = [], folder = "", body = "" } = {}) {
+  const files = (pr.files || []).map(f => ({ path: f.path || f.filename, status: f.status || "", adds: f.adds ?? f.additions, drops: f.drops ?? f.deletions,
+    patch: f.patch || "", hunks: f.hunks || hunksOf(f.patch) }));
+  return { repo: pr.repo, n: pr.n, name: pr.name || `${pr.repo.split("/").pop()}#${pr.n}`, title: pr.title || "", body: String(body || pr.body || ""),
+    author: pr.author || "", viewer, head: pr.sha || "", base: pr.baseSha || "", baseRef: pr.base || "", headRef: pr.head || "", folder, files,
+    ci: [...ci], problems: [...problems] };
+}
+// Who reads the review: reviewer when the viewer isn't the PR's author, author when they are. No viewer known is a
+// reviewer, so nothing offers to push.
+const modeOf = facts => facts.viewer && facts.author && facts.viewer.toLowerCase() === facts.author.toLowerCase() ? "author" : "reviewer";
+
+// ---------- the prompt ----------
+const SCHEMA = `{
+  "verdict": "<one line, like No blockers. 3 should fix before merge.>",
+  "summary": "<one or two plain sentences: what the PR does and what CI showed>",
+  "parts": [{"id": "<short id>", "kind": "changed | affected | proof", "type": "<for affected: server, component, page, workflow job or library>",
+    "name": "<a few plain words>", "sub": "<a file name or folder>", "paths": ["<for changed: each PR path it holds>"]}],
+  "links": [{"from": "<part id>", "to": "<part id>", "verb": "<one of the verbs>"}],
+  "findings": [{"id": "F1", "sev": "block | should | nit | check | answered", "title": "<12 words or fewer>",
+    "on": ["<part id, or from>to for a link>"], "where": [{"path": "<repo path>", "from": <line>, "to": <line>}],
+    "why": "<one sentence>", "fix": "<one sentence; for check: what to check or decide>", "breaks": "<for block: what stops working>",
+    "touches": ["<what else it touches, in plain words>"], "say": "<the review comment, in a reviewer's voice, at most three sentences>",
+    "suggestion": {"path": "<path>", "from": <line>, "to": <line>, "lines": ["<each new line>"]},
+    "pre": <true when the problem was already there at the base commit>, "you": <true when it needs the reader's call>, "src": "<for answered: where the answer came from>"}],
+  "questions": ["<each question you couldn't settle by reading>"]
+}`;
+const and = xs => xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
+// The diff for the prompt: whole patches while they fit in MAX_DIFF, then only each file's changed lines.
+function diffOf(files) {
+  let left = MAX_DIFF;
+  return files.map(f => {
+    const head = `--- ${f.path} (${f.status}, +${f.adds ?? "?"} -${f.drops ?? "?"}, diff hunks at lines ${f.hunks.map(([a, b]) => a === b ? a : `${a}-${b}`).join(", ") || "none"})`;
+    if (f.patch && f.patch.length <= left) { left -= f.patch.length; return `${head}\n${f.patch}`; }
+    return `${head}\n(diff left out to keep this short: read the file at its path)`;
+  }).join("\n\n");
+}
+// The review's prompt: what to do, the facts, the schema and the rules. read names the agent's files to read first.
+function promptOf(facts, { read = [] } = {}) {
+  const mode = modeOf(facts);
+  const lines = [
+    `Review ${facts.repo}#${facts.n} at ${facts.head.slice(0, 7)}, and answer ONLY one JSON value in the schema below, in a \`\`\`json block. Write no HTML, no Markdown outside the block, and never quote code: the page shows the code from the PR's files itself.`,
+    "",
+    `PR: ${facts.repo}#${facts.n}: ${facts.title}`,
+    `Author: ${facts.author || "unknown"}. The reader is ${facts.viewer || "unknown"}, so this review is for ${mode === "author" ? "the author, who fixes what you find" : "a reviewer, who comments on someone else's PR"}.`,
+    `Head ${facts.head}${facts.headRef ? ` (branch ${facts.headRef})` : ""}, base ${facts.base || "?"}${facts.baseRef ? ` (branch ${facts.baseRef})` : ""}.`,
+    ...(facts.folder ? [`The PR's clone at its head: ${facts.folder}. Read every file there, by its path from that folder.`] : []),
+    "", "The PR's description:", A.cut ? A.cut(facts.body, 3000) : String(facts.body).slice(0, 3000),
+    "", `What CI ran and showed:`, ...(facts.ci.length ? facts.ci.map(x => `- ${x}`) : ["- nothing read"]),
+    ...(facts.problems.length ? ["", "What the change view already found:", ...facts.problems.slice(0, 40).map(x => `- ${x}`)] : []),
+    "", `The PR's ${facts.files.length} changed files and their diff:`, diffOf(facts.files),
+    "", "The JSON schema:", SCHEMA,
+    "", "Rules:",
+    `1. ${read.length ? `First read ${and(read)} in full: they say what each part of a change is for.` : "Read the files the PR changes before you judge them."}`,
+    "2. parts are the boxes of a map of how the PR's parts connect. Every changed file is in exactly one changed part."
+      + ` With more than ${MAX_CHANGED} changed files, group them into at most ${MAX_CHANGED} changed parts by folder and role (like the dashboard's tests, or the cache models), never one part per file.`
+      + " affected parts are what the change sets up or changes (a server, a component, a page, a workflow job, a library); proof parts are a CI run, a test suite or a report that shows it works.",
+    `3. Each link's verb is one of: ${Object.keys(VERBS).join(", ")}. A link from A to B with verb V reads "A V B". ${Object.entries(VERBS).map(([v, m]) => `${v}: A ${m}`).join("; ")}.`,
+    `4. Severities: ${SEVERITY_RULES.join(" ")}`,
+    "5. Every finding cites lines in where: a path of the PR or of its repo at the head, and lines that exist there. The first where is where its comment goes. A comment can go inline only on lines inside one diff hunk; that's fine either way, the page decides.",
+    "6. pre: a line outside the diff hunks is unchanged by this PR. Read the diff to judge whether the problem was already there before this PR; say pre: true when it was.",
+    "7. A suggestion replaces exactly the lines of the finding's first where, so its path, from and to are that where's, and lines are the new lines. Give one only when the fix is small and sure.",
+    `8. Write for a reader who has never seen this code. ${A.PLAIN}`,
+    "9. Titles are 12 words or fewer, in the reader's words. why and fix are one sentence each. say is what a reviewer would write on the PR, at most three sentences, and never says Kiro.",
+    "10. Don't report what CI already proves fine, and don't pad: a PR with nothing wrong gets no findings. Never repeat a finding.",
+    "11. Put each question you can't settle by reading in questions; don't guess an answer. A question you did settle is an answered finding with its src.",
+    mode === "reviewer" ? "12. This is someone else's PR: findings are for the reader to comment on, not for you to fix." : "12. This is the reader's own PR: findings are for them to fix.",
+  ];
+  return lines.join("\n").replace(A.TOKEN, "[token removed]");
+}
+
+// ---------- the checks ----------
+const words = s => String(s || "").trim().split(/\s+/).filter(Boolean).length;
+const sentences = s => (String(s || "").trim().match(/[^.!?]+[.!?]+(\s|$)|[^.!?]+$/g) || []).filter(x => x.trim()).length;
+// The JSON of Kiro's answer: its ```json block, else the whole text when it is JSON. null when there is none.
+function jsonOf(text) {
+  const t = String(text || ""), m = t.match(/```json\s*\n([\s\S]*?)```/);
+  for (const s of [m && m[1], t, t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1)]) { if (!s) continue; try { const j = JSON.parse(s); if (j && typeof j === "object") return j; } catch { /* the next */ } }
+  return null;
+}
+// The paths Kiro cites, so the extension reads them at the head before the checks.
+const citedOf = j => [...new Set(((j && j.findings) || []).flatMap(f => [...(Array.isArray(f.where) ? f.where : []), ...(f.suggestion ? [f.suggestion] : [])].map(w => w && w.path).filter(Boolean)))];
+const int = x => Number.isInteger(x) && x > 0;
+// A finding's comment goes on its first where's lines.
+const anchorOf = f => { const w = (f.where || [])[0]; return w ? { path: w.path, from: w.from, to: w.to } : null; };
+// Whether lines sit inside one diff hunk of their file.
+const inDiff = (facts, at) => !!at && ((facts.files.find(f => f.path === at.path) || {}).hunks || []).some(([a, b]) => at.from >= a && at.to <= b);
+// The names a title may hold: those of the PR's title, description and paths. Others are the code's own names.
+const allowedOf = facts => [facts.title, facts.body, ...facts.files.map(f => f.path)].join("\n");
+
+// One finding's failures. textOf(path) answers the file's lines at the head, or null when it isn't there.
+function findingFailures(f, facts, textOf, partIds) {
+  const out = [], id = f && f.id ? f.id : "a finding";
+  if (!f || typeof f !== "object") return ["a finding isn't an object"];
+  if (!(f.sev in SEV)) out.push(`${id}: sev "${f.sev}" isn't one of ${Object.keys(SEV).join(", ")}`);
+  if (!f.title || words(f.title) > 12) out.push(`${id}: its title needs 1 to 12 words`);
+  const bad = A.internalOf(f.title, { quote: allowedOf(facts) });
+  if (bad.length) out.push(`${id}: its title uses names a reader doesn't know: ${bad.join(", ")}`);
+  if (!f.why) out.push(`${id}: it has no why`);
+  if (f.sev === "block" && words(f.breaks) < 3) out.push(`${id}: a blocker must say in breaks what stops working`);
+  if (f.sev === "answered" && !String(f.src || "").trim()) out.push(`${id}: an answered finding must say in src where the answer came from`);
+  if (f.say && sentences(f.say) > 3) out.push(`${id}: say has more than three sentences`);
+  const where = Array.isArray(f.where) ? f.where : [];
+  if (!where.length && f.sev !== "answered") out.push(`${id}: it cites no lines in where`);
+  for (const w of where) {
+    if (!w || !w.path || !int(w.from) || !int(w.to) || w.to < w.from) { out.push(`${id}: a where needs a path and lines from <= to`); continue; }
+    const t = textOf(w.path);
+    if (!t) out.push(`${id}: ${w.path} isn't in the PR or its repo at ${facts.head.slice(0, 7)}`);
+    else if (w.to > t.length) out.push(`${id}: ${w.path} has ${t.length} lines at the head, so lines ${w.from}-${w.to} don't exist`);
+  }
+  for (const o of Array.isArray(f.on) ? f.on : []) for (const p of String(o).split(">")) if (!partIds.has(p)) out.push(`${id}: on names "${o}", but there is no part ${p}`);
+  return out;
+}
+// A suggestion's failures: it replaces exactly the comment's lines, inside the diff, and changes them.
+function suggestionFailures(f, facts, textOf) {
+  const s = f.suggestion, at = anchorOf(f), id = f.id || "a finding";
+  if (!s) return [];
+  if (!at || s.path !== at.path || s.from !== at.from || s.to !== at.to) return [`${id}: its suggestion must cover exactly the lines of its first where`];
+  if (!inDiff(facts, at)) return [`${id}: its suggestion is on lines outside the diff, where GitHub takes no suggestion`];
+  if (!Array.isArray(s.lines) || s.lines.some(l => typeof l !== "string")) return [`${id}: its suggestion's lines must be strings`];
+  const t = textOf(s.path) || [], old = t.slice(s.from - 1, s.to);
+  if (old.length !== s.to - s.from + 1) return [`${id}: its suggestion's lines don't exist at the head`];
+  if (old.join("\n") === s.lines.join("\n")) return [`${id}: its suggestion changes nothing`];
+  return [];
+}
+// The map's failures: every changed file in exactly one changed part, each link between parts that exist, with a
+// listed verb, and at most MAX_CHANGED changed parts when the PR has more files than that.
+function mapFailures(j, facts) {
+  const out = [], parts = Array.isArray(j.parts) ? j.parts : [], ids = new Set();
+  for (const p of parts) {
+    if (!p || !p.id || !KINDS.includes(p.kind) || !p.name) { out.push(`a part needs an id, a kind (${KINDS.join(", ")}) and a name`); continue; }
+    if (ids.has(p.id)) out.push(`two parts have the id ${p.id}`);
+    ids.add(p.id);
+  }
+  const changed = parts.filter(p => p && p.kind === "changed"), files = facts.files.map(f => f.path);
+  for (const path of files) {
+    const n = changed.filter(p => (p.paths || []).includes(path)).length;
+    if (n !== 1) out.push(`${path} is in ${n} changed parts; every changed file is in exactly one`);
+  }
+  for (const p of changed) for (const path of p.paths || []) if (!files.includes(path)) out.push(`part ${p.id} holds ${path}, which the PR doesn't change`);
+  if (files.length > MAX_CHANGED && changed.length > MAX_CHANGED) out.push(`there are ${changed.length} changed parts; group the ${files.length} files into at most ${MAX_CHANGED}`);
+  for (const l of Array.isArray(j.links) ? j.links : []) {
+    if (!l || !ids.has(l.from) || !ids.has(l.to)) out.push(`the link ${l && l.from}>${l && l.to} names a part that doesn't exist`);
+    if (!l || !(l.verb in VERBS)) out.push(`the link ${l && l.from}>${l && l.to} has the verb "${l && l.verb}", which isn't in the list`);
+  }
+  return out;
+}
+// Checks Kiro's JSON j against the facts. textOf(path) answers a file's lines at the head (citedOf says which to
+// read). Answers {failures, review}: failures say each thing that failed, for againOf; review is what passed, with
+// every failing finding and suggestion dropped and counted, and the map replaced by groups of files when it failed.
+function checkOf(j, facts, textOf) {
+  if (!j || typeof j !== "object") return { failures: ["the answer isn't one JSON value in the schema"], review: null };
+  const failures = [], dropped = [];
+  const mapBad = mapFailures(j, facts);
+  failures.push(...mapBad);
+  const parts = mapBad.length ? folderParts(facts.files) : j.parts.map(p => ({ id: String(p.id), kind: p.kind, type: String(p.type || ""), name: String(p.name), sub: String(p.sub || ""), paths: p.kind === "changed" ? p.paths || [] : [] }));
+  const links = mapBad.length ? [] : (j.links || []).map(l => ({ from: String(l.from), to: String(l.to), verb: l.verb }));
+  const ids = new Set(parts.map(p => p.id)), seen = new Set(), findings = [];
+  for (const f of Array.isArray(j.findings) ? j.findings : []) {
+    // On a map that failed, a finding sits on the group of its first file.
+    const g = mapBad.length && f && anchorOf(f) && parts.find(p => p.paths.includes(anchorOf(f).path));
+    const on = mapBad.length ? (g ? [g.id] : []) : (Array.isArray(f && f.on) ? f.on.map(String) : []);
+    const fails = findingFailures({ ...f, on }, facts, textOf, ids);
+    if (f && f.id && seen.has(f.id)) fails.push(`two findings have the id ${f.id}`);
+    if (fails.length) { failures.push(...fails); dropped.push({ id: (f && f.id) || "", title: (f && f.title) || "", why: fails[0] }); continue; }
+    seen.add(f.id);
+    const sf = suggestionFailures(f, facts, textOf);
+    if (sf.length) { failures.push(...sf); dropped.push({ id: f.id, title: `the suggestion of ${f.id}`, why: sf[0] }); }
+    const at = anchorOf(f);
+    findings.push({ id: String(f.id), sev: f.sev, title: String(f.title), on, where: (f.where || []).map(w => ({ path: w.path, from: w.from, to: w.to })),
+      why: String(f.why), fix: String(f.fix || ""), breaks: String(f.breaks || ""), touches: (Array.isArray(f.touches) ? f.touches : []).map(String),
+      say: String(f.say || ""), suggestion: sf.length || !f.suggestion ? null : { path: f.suggestion.path, from: f.suggestion.from, to: f.suggestion.to, lines: f.suggestion.lines },
+      pre: f.pre === true, you: f.you === true || f.sev === "check", src: String(f.src || ""), inDiff: inDiff(facts, at) });
+  }
+  findings.sort((a, b) => RANK[b.sev] - RANK[a.sev]);
+  const verdict = String(j.verdict || ""), summary = String(j.summary || "");
+  return { failures, review: { verdict, summary, parts, links, findings, mapChecked: !mapBad.length, questions: (Array.isArray(j.questions) ? j.questions : []).map(String).filter(Boolean), dropped } };
+}
+// The follow-up that sends the failures back to Kiro once.
+const againOf = failures => [`Some of your answer failed the page's checks:`, ...failures.slice(0, 40).map(f => `- ${f}`),
+  "Answer the whole JSON value again, in one ```json block, with each of these fixed. Read the files again where a path or line was wrong, and drop a finding you can't place on real lines."].join("\n");
+// The follow-up for Kiro's questions: answer each from the CI facts first, then by reading, else leave it for the reader.
+const askPromptOf = questions => [`Before the reader sees them, settle these questions you asked:`, ...questions.map((q, i) => `${i + 1}. ${q}`),
+  "First look in what CI ran and showed (listed at the start), then read the files in the clone. Answer one ```json block: {\"findings\": [...]} in the same finding schema, one per question:"
+  + " sev answered with src naming the CI report or the file you read, or sev check when neither settles it, with fix saying what the reader should check or decide. Cite the lines the answer rests on in where."].join("\n");
+
+// Kiro's answers to its questions (askPromptOf's JSON j), checked like its findings and added to review: answered
+// ones as Answered, the rest as You check. Answers {failures, review}.
+function answersOf(review, j, facts, textOf) {
+  const ids = new Set(review.parts.map(p => p.id)), taken = new Set(review.findings.map(f => f.id)), failures = [], findings = [...review.findings], dropped = [...review.dropped];
+  let n = 0;
+  for (const f of (j && Array.isArray(j.findings) ? j.findings : [])) {
+    if (!f || typeof f !== "object") continue;
+    let id = String(f.id || ""); while (!id || taken.has(id)) id = `Q${++n}`;
+    taken.add(id);
+    const sev = f.sev === "answered" ? "answered" : "check", on = (Array.isArray(f.on) ? f.on.map(String) : []).filter(o => o.split(">").every(p => ids.has(p)));
+    const fails = findingFailures({ ...f, id, sev, on }, facts, textOf, ids);
+    if (fails.length) { failures.push(...fails); dropped.push({ id, title: String(f.title || ""), why: fails[0] }); continue; }
+    const at = anchorOf(f);
+    findings.push({ id, sev, title: String(f.title), on, where: (f.where || []).map(w => ({ path: w.path, from: w.from, to: w.to })), why: String(f.why), fix: String(f.fix || ""),
+      breaks: "", touches: (Array.isArray(f.touches) ? f.touches : []).map(String), say: String(f.say || ""), suggestion: null, pre: f.pre === true, you: sev === "check",
+      src: String(f.src || ""), inDiff: inDiff(facts, at), asked: true });
+  }
+  findings.sort((a, b) => RANK[b.sev] - RANK[a.sev]);
+  return { failures, review: { ...review, findings, dropped, questions: [] } };
+}
+
+// The whole review: the prompt, the checks, one ask again with what failed, then Kiro's questions to Kiro's read
+// tools. ask(text) sends the first prompt and answers Kiro's words; more(text) sends a follow-up in the same
+// conversation. read(path) answers a file's text at the head, or null. Answers the review with how it was made:
+// {..., made: {turns, failed: [first failures], still: [failures after the retry], asked, answered}}.
+async function reviewWith(facts, { ask, more, read, first = [] }) {
+  const cache = new Map();
+  const load = async paths => { for (const p of paths) if (!cache.has(p)) { let t = null; try { t = await read(p); } catch { t = null; } cache.set(p, t === null || t === undefined ? null : String(t).replace(/\n$/, "").split("\n")); } };
+  const textOf = p => cache.get(p) || null;
+  const checked = async text => { const j = jsonOf(text); await load(citedOf(j)); return checkOf(j, facts, textOf); };
+  let turns = 1, r = await checked(await ask(promptOf(facts, { read: first })));
+  const failed = r.failures;
+  if (r.failures.length) { turns++; const again = await checked(await more(againOf(r.failures))); if (again.review) r = again; }
+  if (!r.review) return null;
+  let review = r.review;
+  const still = r.failures, asked = review.questions;
+  let answered = 0;
+  if (asked.length) {
+    turns++;
+    let j = jsonOf(await more(askPromptOf(asked)));
+    await load(citedOf(j));
+    let a = answersOf(review, j, facts, textOf);
+    // Answers that fail the checks go back to Kiro once too.
+    if (a.failures.length) {
+      turns++;
+      const j2 = jsonOf(await more(againOf(a.failures)));
+      await load(citedOf(j2));
+      if (j2) { j = j2; a = answersOf(review, j, facts, textOf); }
+    }
+    answered = a.review.findings.filter(f => f.asked && f.sev === "answered").length;
+    review = a.review;
+  }
+  return { ...review, made: { turns, failed, still, asked, answered } };
+}
+
+// ---------- the map's parts when Kiro's map fails ----------
+const dirOf = p => p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "";
+const cutDir = (d, n) => d.split("/").slice(0, n).join("/");
+// The changed files grouped by folder, at most MAX_CHANGED parts: the folders are cut shorter until they fit, and the
+// smallest groups then go in one "Other files" part.
+function folderParts(files) {
+  const paths = files.map(f => f.path), depth = Math.max(0, ...paths.map(p => dirOf(p).split("/").length));
+  let groups = null;
+  for (let n = depth; n >= 1; n--) {
+    const m = new Map();
+    for (const p of paths) { const k = cutDir(dirOf(p), n); (m.get(k) || m.set(k, []).get(k)).push(p); }
+    groups = m;
+    if (m.size <= MAX_CHANGED) break;
+  }
+  let list = [...(groups || new Map([["", paths]])).entries()].sort((a, b) => b[1].length - a[1].length);
+  if (list.length > MAX_CHANGED) list = [...list.slice(0, MAX_CHANGED - 1), ["", list.slice(MAX_CHANGED - 1).flatMap(([, ps]) => ps)]];
+  return list.map(([d, ps], i) => ({ id: `g${i + 1}`, kind: "changed", type: "", paths: ps,
+    name: ps.length === 1 ? ps[0].split("/").pop() : d ? `${d.split("/").pop()} (${ps.length} files)` : `Other files (${ps.length})`,
+    sub: ps.length === 1 ? dirOf(ps[0]) || "the repo's root" : d || "several folders" }));
+}
+
+// ---------- the map's layout ----------
+// The box sizes and where the three columns sit, in the SVG's units.
+const W = 660, ROW = 56, TOP = 34;
+const COLS = { 3: [[4, 200], [330, 510], [550, 656]], 2: [[4, 230], [420, 656]], 1: [[4, 330]] };
+const plural = t => /s$/.test(t) ? t : /y$/.test(t) ? `${t.slice(0, -1)}ies` : `${t}s`;
+// The middle column's head, for what is in it: "SERVERS IT ADDS" when every part is a server that a link adds.
+function headOf(kind, parts, links) {
+  if (kind === "changed") return "CHANGED IN THIS PR";
+  if (kind === "proof") return "PROOF";
+  const types = [...new Set(parts.map(p => p.type).filter(Boolean))], ins = links.filter(l => parts.some(p => p.id === l.to)).map(l => l.verb);
+  const what = types.length === 1 ? plural(types[0]) : "what";
+  const verb = ins.length && ins.every(v => v === "adds") ? "adds" : "affects";
+  return `${what} it ${verb}`.toUpperCase();
+}
+// Each part's place and each link's lines. Parts go in three columns by kind; each column's order cuts crossings
+// (each part goes to the mean place of the parts it links to, in two sweeps); a part's links of one verb to the next
+// column leave on one stem that fans out, with the verb written once on the stem.
+function layoutOf(parts, links) {
+  const kinds = KINDS.filter(k => parts.some(p => p.kind === k)), xs = COLS[kinds.length] || COLS[1];
+  const col = {}, order = kinds.map(k => parts.filter(p => p.kind === k).map(p => p.id));
+  parts.forEach(p => { col[p.id] = kinds.indexOf(p.kind); });
+  const nb = id => links.flatMap(l => l.from === id ? [l.to] : l.to === id ? [l.from] : []).filter(x => col[x] !== col[id]);
+  const rank = () => { const r = {}; order.forEach(o => o.forEach((id, i) => { r[id] = i - (o.length - 1) / 2; })); return r; };
+  for (let sweep = 0; sweep < 2; sweep++) for (const c of [1, 2, 0, 1]) {
+    if (!order[c]) continue;
+    const r = rank(), mean = id => { const n = nb(id); return n.length ? n.reduce((s, x) => s + r[x], 0) / n.length : r[id]; };
+    order[c] = order[c].map((id, i) => [id, mean(id), i]).sort((a, b) => a[1] - b[1] || a[2] - b[2]).map(x => x[0]);
+  }
+  // A column with a link inside it leaves room on its left for the loop.
+  const loops = links.filter(l => col[l.from] === col[l.to] && col[l.from] !== undefined);
+  const gutter = loops.some(l => col[l.from] === 0) ? 84 : 0;
+  // A loop's word sits in the gutter, at the left edge, moved down past any word already there.
+  const taken = [];
+  const free = y => { while (taken.some(t => Math.abs(t - y) < 12)) y += 12; taken.push(y); return y; };
+  const cols = kinds.map((k, c) => ({ kind: k, head: headOf(k, parts.filter(p => p.kind === k), links), x1: xs[c][0] + (c === 0 ? gutter : 0), x2: xs[c][1] }));
+  const rows = Math.max(1, ...order.map(o => o.length)), height = TOP + rows * ROW + 8, box = {};
+  order.forEach((o, c) => o.forEach((id, i) => {
+    const p = parts.find(x => x.id === id), y = TOP + ROW / 2 + (i + (rows - o.length) / 2) * ROW;
+    box[id] = { id, col: c, x1: cols[c].x1, x2: cols[c].x2, y, name: p.name, sub: p.sub, kind: p.kind };
+  }));
+  const edges = [], stems = [];
+  const groups = new Map();
+  for (const l of links) {
+    const a = box[l.from], b = box[l.to];
+    if (!a || !b) continue;
+    const key = `${l.from}>${l.to}`;
+    if (a.col === b.col) {
+      // Each loop of a column bulges a little further out, so loops don't sit on each other.
+      const i = loops.filter(k => col[k.from] === a.col).indexOf(l), x = a.x1, lx = x - 14 - 8 * Math.min(i, 4);
+      edges.push({ key, from: l.from, to: l.to, verb: l.verb, kind: "loop", d: `M${x},${a.y} C${lx},${a.y} ${lx},${b.y} ${x},${b.y}`, end: [x, b.y], dir: [1, 0], label: a.col === 0 ? [2, free((a.y + b.y) / 2 + 4), "start"] : [lx - 2, free((a.y + b.y) / 2 + 4), "end"] });
+    } else if (b.col === a.col + 1) {
+      const g = `${l.from}|${l.verb}`;
+      (groups.get(g) || groups.set(g, []).get(g)).push({ l, key, a, b });
+    } else {
+      const [x1, x2] = a.col < b.col ? [a.x2, b.x1] : [a.x1, b.x2];
+      edges.push({ key, from: l.from, to: l.to, verb: l.verb, kind: "direct", d: `M${x1},${a.y} L${x2},${b.y}`, end: [x2, b.y], dir: unit(x1, a.y, x2, b.y), label: [x1 + (x2 - x1) * 0.3, a.y + (b.y - a.y) * 0.3 - 4, "start"] });
+    }
+  }
+  // A part's stems, one per verb, sit a little apart on its box's right side.
+  const byPart = new Map();
+  for (const [g, es] of groups) { const id = g.split("|")[0]; (byPart.get(id) || byPart.set(id, []).get(id)).push([g, es]); }
+  for (const [id, list] of byPart) list.forEach(([g, es], i) => {
+    const a = box[id], y = a.y + (i - (list.length - 1) / 2) * 10, gap = cols[a.col + 1].x1 - a.x2, sx = a.x2 + Math.max(30, gap * 0.42);
+    const verb = es[0].l.verb, allUp = es.every(e => e.b.y < y);
+    stems.push({ part: id, verb, keys: es.map(e => e.key), d: `M${a.x2},${y} L${sx},${y}`, label: [a.x2 + 6, allUp ? y + 14 : y - 5, "start"] });
+    for (const e of es) edges.push({ key: e.key, from: e.l.from, to: e.l.to, verb, kind: "branch", d: `M${sx},${y} L${e.b.x1},${e.b.y}`, end: [e.b.x1, e.b.y], dir: unit(sx, y, e.b.x1, e.b.y),
+      badge: [sx + (e.b.x1 - sx) * 0.62, y + (e.b.y - y) * 0.62 + (e.b.y > y ? -4 : 12)] });
+  });
+  for (const e of edges) if (!e.badge) e.badge = e.label ? [e.label[0] + (e.label[2] === "end" ? -6 * e.verb.length - 4 : 6 * e.verb.length + 4), e.label[1]] : e.end;
+  return { width: W, height, cols, boxes: Object.values(box), edges, stems };
+}
+const unit = (x1, y1, x2, y2) => { const n = Math.hypot(x2 - x1, y2 - y1) || 1; return [(x2 - x1) / n, (y2 - y1) / n]; };
+// How many pairs of lines between two columns cross: the order's cost, for the tests.
+function crossingsOf(lay) {
+  const at = Object.fromEntries(lay.boxes.map(b => [b.id, b]));
+  const es = lay.edges.filter(e => at[e.from].col + 1 === at[e.to].col);
+  let n = 0;
+  for (let i = 0; i < es.length; i++) for (let j = i + 1; j < es.length; j++) {
+    const [a, b] = [es[i], es[j]];
+    if (at[a.from].col !== at[b.from].col || a.from === b.from || a.to === b.to) continue;
+    if ((at[a.from].y - at[b.from].y) * (at[a.to].y - at[b.to].y) < 0) n++;
+  }
+  return n;
+}
+
+// ---------- the review GitHub takes ----------
+// Where a finding's comment goes: inline on its lines when they sit inside one diff hunk, else in the review's summary
+// with a link to the lines at the head.
+function placeOf(f, facts) {
+  const at = anchorOf(f);
+  if (!at) return { inline: false, at: null, url: "" };
+  const url = `https://github.com/${facts.repo}/blob/${facts.head}/${at.path}#L${at.from}${at.to !== at.from ? `-L${at.to}` : ""}`;
+  return { inline: inDiff(facts, at), at, url };
+}
+const linesWords = at => at.from === at.to ? `line ${at.from}` : `lines ${at.from}-${at.to}`;
+// The event Kiro picks: Request changes only for a blocker, Approve only with no findings, else Comment.
+const eventOf = findings => findings.some(f => f.sev === "block" && !f.pre) ? "REQUEST_CHANGES" : findings.filter(f => f.sev !== "answered").length ? "COMMENT" : "APPROVE";
+// The review's summary: the verdict, then each comment whose lines aren't in the diff, with a link to them.
+function summaryOf(verdict, drafts, facts) {
+  const out = drafts.filter(d => !placeOf(d.finding, facts).inline);
+  const s = [String(verdict || "").trim()];
+  if (out.length) s.push("", "On lines this PR doesn't change:", ...out.map(d => { const p = placeOf(d.finding, facts); return p.at ? `- [${p.at.path.split("/").pop()} ${linesWords(p.at)}](${p.url}): ${d.text}` : `- ${d.text}`; }));
+  return s.join("\n").trim();
+}
+// The one review that Post sends to POST repos/{repo}/pulls/{n}/reviews. drafts are [{finding, text, suggest}]: a
+// suggest adds the finding's suggestion as a ```suggestion block. body is the summary as the reader left it.
+function postOf(facts, { event, body, drafts }) {
+  const comments = drafts.filter(d => placeOf(d.finding, facts).inline).map(d => {
+    const at = placeOf(d.finding, facts).at, s = d.suggest && d.finding.suggestion;
+    const text = s ? `${d.text}\n\n\`\`\`suggestion\n${s.lines.join("\n")}\n\`\`\`` : d.text;
+    return { path: at.path, body: text, line: at.to, side: "RIGHT", ...(at.from !== at.to ? { start_line: at.from, start_side: "RIGHT" } : {}) };
+  });
+  return { commit_id: facts.head, event: event || "COMMENT", body: String(body || ""), comments };
+}
+
+// The h1: what the findings say, worst first, counted by code so it is always true.
+function verdictOf(findings) {
+  const now = findings.filter(f => !f.pre), n = s => now.filter(f => f.sev === s).length;
+  const b = n("block"), s = n("should"), c = n("check");
+  const first = b ? `${b} blocker${b === 1 ? "" : "s"}.` : "No blockers.";
+  const rest = [s && `${s} should fix before merge.`, c && `${c} for you to check.`].filter(Boolean);
+  return [first, ...(rest.length ? rest : [now.some(f => f.sev === "nit") ? "Only small things." : "Nothing to fix."])].join(" ");
+}
+
+const api = { VERBS, SEV, RANK, KINDS, MAX_CHANGED, SCHEMA, hunksOf, factsOf, modeOf, promptOf, jsonOf, citedOf, anchorOf, inDiff, checkOf, againOf, askPromptOf, answersOf, reviewWith,
+  folderParts, layoutOf, crossingsOf, placeOf, eventOf, summaryOf, postOf, verdictOf, mapFailures };
+if (node) module.exports = api;
+else window.ChangeReview = api;
+})();

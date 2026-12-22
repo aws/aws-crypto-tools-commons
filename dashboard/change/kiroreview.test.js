@@ -1,0 +1,196 @@
+// Kiro's review of one PR (kiroreview.js): each check of Kiro's JSON, the one ask again, the questions, the map's
+// layout, where a comment goes, and the review that Post sends. Each check test changes one thing in a review that
+// passes, so it fails when that check is gone.
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert");
+const R = require("./kiroreview.js");
+
+const lines = n => Array.from({ length: n }, (_, i) => `line ${i + 1}`);
+const FILES = { "wf/run.yml": lines(40), "test/A.java": lines(80), "src/Main.java": lines(300), "other/Old.java": lines(20) };
+const textOf = p => FILES[p] || null;
+const facts = () => R.factsOf({ repo: "o/r", n: 7, title: "Add the servers", sha: "abc1234def", author: "someone",
+  files: [{ path: "wf/run.yml", status: "modified", patch: "@@ -1,3 +3,20 @@\n x" }, { path: "test/A.java", status: "added", patch: "@@ -0,0 +1,71 @@\n+x" },
+    { path: "src/Main.java", status: "modified", patch: "@@ -170,4 +171,8 @@\n x" }] }, { viewer: "me" });
+const good = () => ({
+  verdict: "No blockers.", summary: "Adds two servers.",
+  parts: [{ id: "wf", kind: "changed", name: "Workflow", sub: "wf", paths: ["wf/run.yml"] }, { id: "t", kind: "changed", name: "Test", sub: "test", paths: ["test/A.java"] },
+    { id: "m", kind: "changed", name: "Main", sub: "src", paths: ["src/Main.java"] }, { id: "s1", kind: "affected", type: "server", name: "Server one" },
+    { id: "s2", kind: "affected", type: "server", name: "Server two" }, { id: "ci", kind: "proof", name: "CI run" }],
+  links: [{ from: "wf", to: "s1", verb: "picks code" }, { from: "wf", to: "s2", verb: "picks code" }, { from: "t", to: "m", verb: "tests" }, { from: "s1", to: "ci", verb: "ran in" }],
+  findings: [
+    { id: "F1", sev: "should", title: "The new test passes even if both servers share a folder", on: ["t>m"], where: [{ path: "test/A.java", from: 64, to: 69 }],
+      why: "It only checks that two objects differ.", fix: "Assert the folder.", say: "This only checks two objects differ.",
+      suggestion: { path: "test/A.java", from: 64, to: 69, lines: ["a", "b"] } },
+    { id: "F2", sev: "nit", pre: true, title: "A comment names the wrong repo", on: ["wf"], where: [{ path: "other/Old.java", from: 3, to: 4 }], why: "It was wrong before.", say: "Not from this PR." },
+    { id: "A1", sev: "answered", title: "CI ran both servers", on: ["ci"], where: [], why: "The run has both.", src: "From CI: the round trip report." }],
+  questions: [] });
+const check = j => R.checkOf(j, facts(), textOf);
+
+test("a review that passes every check keeps its findings, map and suggestion", () => {
+  const r = check(good());
+  assert.deepStrictEqual(r.failures, []);
+  assert.deepStrictEqual(r.review.findings.map(f => f.id), ["F1", "F2", "A1"]);
+  assert.ok(r.review.mapChecked);
+  assert.strictEqual(r.review.links.length, 4);
+  assert.ok(r.review.findings[0].suggestion);
+});
+
+// One change each to a passing review, the failure it must give, and whether the finding (or only its suggestion) goes.
+const CASES = [
+  ["a cited path that isn't at the head", j => { j.findings[0].where[0].path = "test/Gone.java"; }, /isn't in the PR or its repo/],
+  ["a cited line past the file's end", j => { j.findings[1].where[0] = { path: "other/Old.java", from: 19, to: 25 }; }, /has 20 lines at the head/],
+  ["a finding that cites no lines", j => { j.findings[1].where = []; }, /cites no lines/],
+  ["a severity not in the list", j => { j.findings[1].sev = "major"; }, /isn't one of/],
+  ["a title over 12 words", j => { j.findings[1].title = "one two three four five six seven eight nine ten eleven twelve thirteen"; }, /1 to 12 words/],
+  ["a title with the code's own names", j => { j.findings[1].title = "The storm-hit-waited case of CmcStatefulTest"; }, /names a reader doesn't know/],
+  ["a blocker that doesn't say what breaks", j => { j.findings[1].sev = "block"; }, /must say in breaks/],
+  ["an answered finding with no source", j => { delete j.findings[2].src; }, /must say in src/],
+  ["a comment of more than three sentences", j => { j.findings[1].say = "One. Two. Three. Four."; }, /more than three sentences/],
+  ["on naming a part that doesn't exist", j => { j.findings[1].on = ["nope"]; }, /there is no part nope/],
+];
+for (const [name, change, want] of CASES) test(`the checks drop ${name}`, () => {
+  const j = good(); change(j);
+  const r = check(j);
+  assert.ok(r.failures.some(f => want.test(f)), r.failures.join("\n"));
+  assert.strictEqual(r.review.dropped.length, 1);
+  assert.strictEqual(r.review.findings.length, 2);
+});
+
+const SUGGESTIONS = [
+  ["covers other lines than its comment's", j => { j.findings[0].suggestion.to = 68; }, /exactly the lines of its first where/],
+  ["sits outside the diff", j => { j.findings[0].where[0] = { path: "test/A.java", from: 75, to: 76 }; j.findings[0].suggestion = { path: "test/A.java", from: 75, to: 76, lines: ["x"] }; }, /outside the diff/],
+  ["changes nothing", j => { j.findings[0].suggestion.lines = lines(69).slice(63); }, /changes nothing/],
+];
+for (const [name, change, want] of SUGGESTIONS) test(`a suggestion that ${name} is dropped, and its finding kept`, () => {
+  const j = good(); change(j);
+  const r = check(j), f = r.review.findings.find(x => x.id === "F1");
+  assert.ok(r.failures.some(x => want.test(x)), r.failures.join("\n"));
+  assert.ok(f);
+  assert.strictEqual(f.suggestion, null);
+});
+
+const MAPS = [
+  ["leaves a changed file out of every part", j => { j.parts[2].paths = []; }, /src\/Main.java is in 0 changed parts/],
+  ["puts a changed file in two parts", j => { j.parts[1].paths.push("src/Main.java"); }, /src\/Main.java is in 2 changed parts/],
+  ["links a part that doesn't exist", j => { j.links[0].to = "s9"; }, /names a part that doesn't exist/],
+  ["uses a verb not in the list", j => { j.links[0].verb = "feeds"; }, /isn't in the list/],
+];
+for (const [name, change, want] of MAPS) test(`a map that ${name} fails, and the map becomes the files by folder with no links`, () => {
+  const j = good(); change(j);
+  const r = check(j);
+  assert.ok(r.failures.some(x => want.test(x)), r.failures.join("\n"));
+  assert.strictEqual(r.review.mapChecked, false);
+  assert.deepStrictEqual(r.review.links, []);
+  assert.deepStrictEqual(r.review.parts.flatMap(p => p.paths).sort(), ["src/Main.java", "test/A.java", "wf/run.yml"]);
+  // A finding then sits on the group of its first file.
+  assert.deepStrictEqual(r.review.findings.find(f => f.id === "F1").on, [r.review.parts.find(p => p.paths.includes("test/A.java")).id]);
+});
+
+test("a PR of more than 8 files needs at most 8 changed parts", () => {
+  const paths = Array.from({ length: 10 }, (_, i) => `d${i}/f.js`);
+  const f = R.factsOf({ repo: "o/r", n: 1, sha: "s", files: paths.map(path => ({ path, patch: "@@ -1 +1 @@" })) });
+  const j = { parts: paths.map((p, i) => ({ id: `p${i}`, kind: "changed", name: p, paths: [p] })), links: [], findings: [] };
+  assert.ok(R.mapFailures(j, f).some(x => /at most 8/.test(x)));
+  j.parts = [{ id: "all", kind: "changed", name: "All", paths }];
+  assert.deepStrictEqual(R.mapFailures(j, f), []);
+});
+
+test("the files by folder fit in 8 parts, each file in exactly one", () => {
+  const paths = [...Array.from({ length: 12 }, (_, i) => `a/b${i}/x.js`), "a/b0/y.js", "root.md", ...Array.from({ length: 6 }, (_, i) => `c/d/e${i}.js`)];
+  const parts = R.folderParts(paths.map(path => ({ path })));
+  assert.ok(parts.length <= 8, `${parts.length} parts`);
+  for (const p of paths) assert.strictEqual(parts.filter(x => x.paths.includes(p)).length, 1, p);
+  assert.ok(parts.every(p => p.kind === "changed" && p.name));
+});
+
+test("Kiro is asked again once with what failed, and its second answer is kept", async () => {
+  const bad = good(); bad.findings[0].where[0].path = "test/Gone.java";
+  const sent = [];
+  const r = await R.reviewWith(facts(), { ask: async t => { sent.push(t); return "```json\n" + JSON.stringify(bad) + "\n```"; },
+    more: async t => { sent.push(t); return "```json\n" + JSON.stringify(good()) + "\n```"; }, read: p => FILES[p] ? FILES[p].join("\n") : null });
+  assert.strictEqual(sent.length, 2);
+  assert.match(sent[1], /test\/Gone.java isn't in the PR/);
+  assert.strictEqual(r.made.turns, 2);
+  assert.strictEqual(r.made.failed.length, 1);
+  assert.deepStrictEqual(r.made.still, []);
+  assert.strictEqual(r.findings.length, 3);
+});
+
+test("what still fails after the one ask again is dropped and counted", async () => {
+  const bad = good(); bad.findings[1].sev = "block";
+  const answer = async () => "```json\n" + JSON.stringify(bad) + "\n```";
+  const r = await R.reviewWith(facts(), { ask: answer, more: answer, read: p => FILES[p] ? FILES[p].join("\n") : null });
+  assert.strictEqual(r.made.turns, 2);
+  assert.strictEqual(r.made.still.length, 1);
+  assert.deepStrictEqual(r.dropped.map(d => d.id), ["F2"]);
+});
+
+test("Kiro's questions go to Kiro before the reader: answered ones say their source, the rest are for you to check", async () => {
+  const j = good(); j.questions = ["Does the role trust the Go repo?", "Did CI launch both servers?"];
+  const answers = { findings: [{ sev: "answered", title: "CI launched both servers", where: [], why: "The report has both.", src: "From CI: the round trip report." },
+    { sev: "check", title: "Does the role trust the Go repo?", where: [{ path: "wf/run.yml", from: 15, to: 18 }], why: "No tool here reads IAM.", fix: "Check the role's trust policy." }] };
+  const replies = ["```json\n" + JSON.stringify(answers) + "\n```"];
+  const r = await R.reviewWith(facts(), { ask: async () => "```json\n" + JSON.stringify(j) + "\n```", more: async t => { assert.match(t, /Does the role trust/); return replies.shift(); }, read: p => FILES[p] ? FILES[p].join("\n") : null });
+  assert.strictEqual(r.made.answered, 1);
+  const asked = r.findings.filter(f => f.asked);
+  assert.deepStrictEqual(asked.map(f => f.sev).sort(), ["answered", "check"]);
+  assert.ok(asked.find(f => f.sev === "check").you);
+});
+
+test("the map puts parts in columns by kind, gives a part one stem per verb, and names the middle column for what is in it", () => {
+  const r = check(good()).review, lay = R.layoutOf(r.parts, r.links);
+  const col = id => lay.boxes.find(b => b.id === id).col;
+  assert.deepStrictEqual(["wf", "t", "m"].map(col), [0, 0, 0]);
+  assert.deepStrictEqual(["s1", "s2"].map(col), [1, 1]);
+  assert.strictEqual(col("ci"), 2);
+  assert.deepStrictEqual(lay.cols.map(c => c.head), ["CHANGED IN THIS PR", "SERVERS IT AFFECTS", "PROOF"]);
+  const stems = lay.stems.filter(s => s.part === "wf");
+  assert.strictEqual(stems.length, 1);
+  assert.strictEqual(stems[0].verb, "picks code");
+  assert.deepStrictEqual(stems[0].keys.sort(), ["wf>s1", "wf>s2"]);
+  // The link inside a column is a loop beside it, with its word.
+  assert.strictEqual(lay.edges.find(e => e.key === "t>m").kind, "loop");
+});
+
+test("the map's order cuts crossings that the order Kiro gave them in has", () => {
+  const parts = [{ id: "a", kind: "changed", name: "A" }, { id: "b", kind: "changed", name: "B" }, { id: "x", kind: "affected", name: "X" }, { id: "y", kind: "affected", name: "Y" }];
+  const links = [{ from: "a", to: "y", verb: "adds" }, { from: "b", to: "x", verb: "adds" }];
+  const lay = R.layoutOf(parts, links);
+  assert.strictEqual(R.crossingsOf(lay), 0);
+});
+
+test("a comment goes inline only when its lines sit inside one diff hunk, else in the summary with a link at the head", () => {
+  const f = facts(), r = check(good()).review, [f1, f2] = r.findings;
+  assert.strictEqual(R.placeOf(f1, f).inline, true);
+  assert.strictEqual(R.placeOf({ where: [{ path: "src/Main.java", from: 170, to: 172 }] }, f).inline, false, "starts before its hunk");
+  assert.strictEqual(R.placeOf(f2, f).inline, false);
+  const s = R.summaryOf("No blockers.", [{ finding: f1, text: "one" }, { finding: f2, text: "two" }], f);
+  assert.match(s, /\[Old.java lines 3-4\]\(https:\/\/github.com\/o\/r\/blob\/abc1234def\/other\/Old.java#L3-L4\): two/);
+  assert.doesNotMatch(s, /one/);
+});
+
+test("the review Post sends is one review: inline comments with their lines on the right side, a suggestion block, and the rest in its body", () => {
+  const f = facts(), r = check(good()).review, [f1, f2] = r.findings;
+  const body = R.postOf(f, { event: "COMMENT", body: "the summary", drafts: [{ finding: f1, text: "one", suggest: true }, { finding: f2, text: "two" }] });
+  assert.deepStrictEqual(body, { commit_id: "abc1234def", event: "COMMENT", body: "the summary",
+    comments: [{ path: "test/A.java", body: "one\n\n```suggestion\na\nb\n```", line: 69, side: "RIGHT", start_line: 64, start_side: "RIGHT" }] });
+});
+
+test("Kiro picks Request changes only for a blocker and Approve only with no findings", () => {
+  assert.strictEqual(R.eventOf([{ sev: "block" }]), "REQUEST_CHANGES");
+  assert.strictEqual(R.eventOf([{ sev: "block", pre: true }, { sev: "nit" }]), "COMMENT");
+  assert.strictEqual(R.eventOf([{ sev: "answered" }]), "APPROVE");
+});
+
+test("the reader is the author when gh's login is the PR's author, and a reviewer otherwise", () => {
+  assert.strictEqual(R.modeOf({ viewer: "Lucas", author: "lucas" }), "author");
+  assert.strictEqual(R.modeOf({ viewer: "lucas", author: "josh" }), "reviewer");
+  assert.strictEqual(R.modeOf({ viewer: "", author: "josh" }), "reviewer");
+});
+
+test("the h1 is counted from the findings that are from this PR", () => {
+  assert.strictEqual(R.verdictOf([{ sev: "should" }, { sev: "should" }, { sev: "nit", pre: true }]), "No blockers. 2 should fix before merge.");
+  assert.strictEqual(R.verdictOf([{ sev: "block" }, { sev: "check" }]), "1 blocker. 1 for you to check.");
+  assert.strictEqual(R.verdictOf([]), "No blockers. Nothing to fix.");
+});
