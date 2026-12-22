@@ -192,7 +192,7 @@ const PLAIN = "Write every line for a reader who has never seen the test code. N
 const HYPHEN_OK = new Set(["fan-out", "built-in", "read-only", "write-only", "time-to-live", "end-to-end", "up-to-date", "out-of-date",
   "back-off", "in-flight", "in-memory", "round-trip", "follow-up", "opt-in", "opt-out", "plug-in", "set-up", "look-up", "sign-in",
   "so-called", "first-time", "long-lived", "short-lived", "per-call", "per-key", "e-mail", "x-ray"]);
-const PREFIX_OK = /^(non|re|pre|multi|sub|self|cross|co|de|un|semi|anti|over|under|out|one|two|three|single|double|half|well)-/;
+const PREFIX_OK = /^(non|re|pre|multi|sub|self|cross|co|de|un|semi|anti|over|under|out|one|two|three|single|double|half|well|mid|zero)-/;
 const INTERNAL = /\b(transition maps?|cells?|stateful|parallel runs?|the model|checker|shrink(?:s|ing)?|shrunk|fuzz rules?)\b/gi;
 function internalOf(line, { quote = "", ids = [] } = {}) {
   const text = String(line || ""), q = String(quote || "").toLowerCase(), out = new Set();
@@ -226,6 +226,8 @@ function reviewModelOf(json, links, ruleByText) {
   try { j = typeof json === "string" ? JSON.parse(json) : json; } catch { return null; }
   if (!j || j.key !== reviewKey(links)) return null;
   const tests = links.tests.filter(t => t.added), ids = links.tests.flatMap(t => [t.name, t.id]).filter(Boolean);
+  // The words of every spec requirement of the change read fine, like an operation's name (GetCacheEntry).
+  const quotes = (links.rules || []).map(r => r.quote || "").join(" ");
   // A test as Kiro names it: its name as the prompt listed it, else the one new test whose name ends with it.
   const testOf = name => { const n = String(name || "").trim(); if (!n) return null;
     const exact = tests.find(t => P.testName(t) === n); if (exact) return exact;
@@ -238,13 +240,14 @@ function reviewModelOf(json, links, ruleByText) {
     const missing = (Array.isArray(v.missing) ? v.missing : v.missing ? [v.missing] : []).map(m => lineOf(m, "Missing")).filter(Boolean);
     // A line that uses the test code's names is left out, and unclear says which names, so the page says why.
     const quote = P.cut(P.quoteOf(v.quote), 200), unclear = new Set();
-    const plain = x => { const bad = internalOf(x, { quote: v.quote, ids }); bad.forEach(w => unclear.add(w)); return bad.length ? "" : x; };
+    const plain = x => { const bad = internalOf(x, { quote: `${v.quote} ${quotes}`, ids }); bad.forEach(w => unclear.add(w)); return bad.length ? "" : x; };
     return { id: idOf(`${v.rule || ""}|${v.quote}`), verdict: v.verdict, spec: spec || "", section: section || "",
       quote, name: plain(lineOf(v.name, "Name").slice(0, 80)), ask: plain(lineOf(v.ask, "Ask")), why: plain(lineOf(v.why, "Why")),
       missing: missing.map(plain).filter(Boolean), rule: rule ? rule.id : "", tests: [...new Set(named.map(t => t.id))], unclear: [...unclear] };
   }).filter(v => !aboutKnownBug(v)).filter((v, i, all) => all.findIndex(x => x.id === v.id) === i).sort((a, b) => RANK[a.verdict] - RANK[b.verdict]);
   const notes = (Array.isArray(j.notes) ? j.notes : []).map(n => n && { test: testOf(n.test), note: String(n.note || "").slice(0, 400) })
-    .filter(n => n && n.test && n.note).map(n => ({ test: n.test.id, note: n.note }));
+    // A note shows on the test's side bar row and page, so one with the test code's names is left out too.
+    .filter(n => n && n.test && n.note && !internalOf(n.note, { quote: quotes, ids }).length).map(n => ({ test: n.test.id, note: n.note }));
   return { verdicts, notes };
 }
 // The follow-up that asks Kiro to say again, plainly, the lines reviewModelOf left out for the test code's names: ""

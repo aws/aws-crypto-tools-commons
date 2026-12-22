@@ -2093,6 +2093,17 @@ test("read.js: the open PRs under a PR of the change in its stack merge with it,
   } finally { restore(); }
 });
 
+test("read.js: a commons PR stacked on another commons PR brings the one below into the change", async () => {
+  const top = { ...ghPr(COMMONS, 101), base: { ref: "lucmcdon/kms" } };
+  const restore = standIn({ [`repos/${COMMONS}/pulls/101`]: top, prsFor: { "#101": [{ repo: COMMONS, n: 101, pr: top }] }, search: [],
+    [`repos/${COMMONS}/pulls?head=aws:lucmcdon%2Fkms`]: [{ number: 72 }], [`repos/${COMMONS}/pulls/72`]: { ...ghPr(COMMONS, 72), base: { ref: "main" } } });
+  try {
+    const r = await R.prsOf("#101");
+    assert.deepStrictEqual(r.prs.map(p => [`${p.repo}#${p.n}`, p.over || []]), [[`${COMMONS}#101`, []], [`${COMMONS}#72`, [`${COMMONS}#101`]]]);
+    assert.deepStrictEqual(r.errors, []);
+  } finally { restore(); }
+});
+
 test("read.js: required checks and the review come from GraphQL, page by page, and the newest run of a name counts", async () => {
   const restore = standIn({ graphql: v => ({ data: { repository: { pullRequest: { reviewDecision: "REVIEW_REQUIRED", commits: { nodes: [{ commit: { statusCheckRollup: { contexts: v.after
     ? { pageInfo: { hasNextPage: false }, nodes: [{ __typename: "CheckRun", name: "Build", status: "COMPLETED", conclusion: "SUCCESS", isRequired: true }] }
@@ -3677,7 +3688,7 @@ test("Kiro's whole review JSON gives every verdict worst first, each with an id,
     { rule: `${cited.spec}#${cited.section}`, quote: cited.quote, verdict: "Missing a case", why: "No test passes an empty list.", missing: ["Missing: no test where the list is empty", ""], tests: [name, "no such test"] },
     { rule: "x.md#y", quote: "Something else MUST hold.", verdict: "Needs you", name: "Something else", ask: "Decide: should Go run\nthe fail case?", why: "Why: no test sends a null client." },
     { rule: "x.md#y", quote: "Odd.", verdict: "Maybe", why: "" }],
-    notes: [{ test: name, note: "It never checks the error." }, { test: "nope", note: "x" }] };
+    notes: [{ test: name, note: "It never checks the error." }, { test: "nope", note: "x" }, { test: name, note: "It fails on cells CmcCells.expected allows under rust-storm-abandoned-fetch." }] };
   const m = A.reviewModelOf(json, links, T.ruleByText);
   assert.deepStrictEqual(m.verdicts.map(v => v.verdict), ["Needs you", "Missing a case", "Covered"]);
   // Kiro's lines come as one line each, without a label the page adds again.
@@ -3694,7 +3705,11 @@ test("Kiro's whole review JSON gives every verdict worst first, each with an id,
   assert.deepStrictEqual(old.verdicts.map(v => v.verdict), ["Needs you", "Missing a case"]);
   assert.strictEqual(m.verdicts[1].rule, cited.id);
   assert.deepStrictEqual(m.verdicts[1].tests, [t.id]);
+  // A note with the test code's names is left out: it would show on the test's side bar row.
   assert.deepStrictEqual(m.notes, [{ test: t.id, note: "It never checks the error." }]);
+  // A word of another spec requirement of the change, like an operation's name, reads fine.
+  const op = (links.rules.map(r => r.quote).join(" ").match(/\b[A-Z][a-z]+[A-Z][A-Za-z]+\b/) || [])[0];
+  if (op) assert.strictEqual(A.reviewModelOf({ ...json, verdicts: [{ rule: "x.md#q", quote: "Q4.", verdict: "Needs you", ask: `Check: does ${op} fail here?` }] }, links, T.ruleByText).verdicts[0].ask, `Check: does ${op} fail here?`);
   // The same spec requirement gets the same id in a later review.
   assert.strictEqual(A.reviewModelOf(json, links, T.ruleByText).verdicts[1].id, m.verdicts[1].id);
   assert.notStrictEqual(m.verdicts[0].id, m.verdicts[1].id);
@@ -3713,7 +3728,8 @@ test("Kiro's review is told to write for a reader who never saw the test code, a
   assert.deepStrictEqual(A.internalOf("CmcStatefulTest never checks it.", { quote }), ["CmcStatefulTest"]);
   assert.deepStrictEqual(A.internalOf("A storm hit waited here.", { ids: ["storm-hit-waited"] }), ["storm hit waited"]);
   // Plain words, ordinary hyphenated words and the quote's own words read fine.
-  for (const line of ["No test makes a second get wait while the key is inflight.", "GetCacheEntry has a fan-out of 2 and a non-empty cache.", "No test where the key appears in the cache."])
+  for (const line of ["No test makes a second get wait while the key is inflight.", "GetCacheEntry has a fan-out of 2 and a non-empty cache.", "No test where the key appears in the cache.",
+    "no test sends a zero-length key", "the entry expires mid-get"])
     assert.deepStrictEqual(A.internalOf(line, { quote }), [], line);
   const json = { key: A.reviewKey(links), verdicts: [{ rule: "x.md#y", quote, name: "block until a slot is free", verdict: "Needs you",
     ask: "Check: does a second get wait?", why: "The key-appears case happens only in the stateful parallel runs.", missing: ["no test for storm-hit-waited", "no test where the clock passes the grace interval"] }] };

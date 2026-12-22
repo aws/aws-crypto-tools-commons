@@ -56,10 +56,10 @@ async function prsOf(text, joined = []) {
   const above = prs.filter(onTop).map(x => ({ repo: x.repo, n: x.n, on: { repo: onTop(x).repo, n: onTop(x).n } }));
   const kept = prs.filter(x => !onTop(x));
   // The open PRs under a PR of the change in its stack merge with it, so they are in the change too, like rust#180
-  // and rust#179 under rust#211. over names the PRs of the change each lands with; the test server run builds them
+  // and rust#179 under rust#211, or commons #72 under commons #101. over names the PRs of the change each lands with; the test server run builds them
   // from the top PR's branch, which holds their code.
   for (const x of [...kept]) {
-    if (x.repo === C.COMMONS_REPO || !x.pr || !x.pr.base) continue;
+    if (!x.pr || !x.pr.base) continue;
     const branch = await C.defaultBranch(x.repo)
       .catch(e => { errors.push({ what: `${x.repo}'s default branch`, why: plainError(e), raw: rawOf(e), feeds: "problems" }); return null; });
     let base = x.pr.base.ref;

@@ -163,7 +163,7 @@ function page() {
   const inline = read("stateful.html").split("<script>")[1].split("</script>")[0];
   const code = read("loader.js") + "\n" + read("../checks.js") + "\nconst Checks = window.Checks;\nwindow.Stateful = Stateful;\n" + inline
     + "\nreturn { ui, DATA, draw, emptyHtml, coverageHtml, stepHtml, compareHtml, smallestHtml, timelineHtml, stateHtml, spaceHtml,"
-    + " MAPS, HISTORY, loaded: () => { spaceKey = ui.source; }, els:document };";
+    + " MAPS, HISTORY, machineHtml, loaded: () => { spaceKey = ui.source; }, els:document };";
   return new Function("window", "document", "location", "localStorage", "sessionStorage", "history", "Stateful", code)(
     {}, doc, { search:"", origin:"http://x", hash:"" }, storage, storage, { replaceState() {} }, S);
 }
@@ -272,4 +272,15 @@ test("the Input space view draws words in every cell and links each hit cell to 
   assert.match(h, /not seen/);
   assert.match(h, /66%<\/text>/, "the line's point says its share");
   assert.doesNotMatch(h, /<span class="cell[^"]*"[^>]*><\/span>/, "no cell is blank");
+});
+
+test("a branch with no saved map says it has none yet, not that the map couldn't be read", () => {
+  const p = page();
+  p.DATA.MPL = { phase:"done", runs:[parse()] };
+  p.loaded();
+  p.ui.mComponent = "LocalCmc"; p.ui.component = "LocalCmc";
+  p.MAPS.LocalCmc = { missing:true };
+  assert.match(p.machineHtml([]), /This branch has no saved map of LocalCmc yet/);
+  assert.match(p.spaceHtml([]), /This branch has no saved map of LocalCmc's cells yet/);
+  assert.doesNotMatch(p.machineHtml([]), /Couldn't read/);
 });

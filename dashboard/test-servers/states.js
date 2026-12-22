@@ -29,11 +29,16 @@ function machine(map) {
   return { start:states[0], states, arrows, loops, old, operations:map.operations || [] };
 }
 
-// The cache a run file is of. A fixed run (CmcTransitionTest) is named after its cache, like
-// "SynchronizedLocalCmc.3", while its file names the model it was checked against ("LocalCmc"); the name wins.
+// The cache a run file is of. Its file names the model it was checked against ("LocalCmc"), and two caches share
+// that model, so the test's name wins. A fixed run (CmcTransitionTest) is named after its cache, like
+// "SynchronizedLocalCmc.3". A stateful test's name starts with the MPL's CacheType it makes, like
+// "multiThreadedCacheFollowsLocalCmcRules", and each CacheType is one cache's map.
+const CACHE_OF_TYPE = { singleThreaded:"LocalCmc", multiThreaded:"SynchronizedLocalCmc", stormTracking:"StormTrackingCmc", default:"DefaultCmc", no:"NoCache" };
 function componentOf(run) {
   const m = run.mode === "fixed" && /^([A-Za-z]+)\.\d+$/.exec(String(run.test || ""));
-  return m ? m[1] : run.component;
+  if (m) return m[1];
+  const type = /^([a-z]+(?:[A-Z][a-z]+)??)Cache[A-Z]/.exec(String(run.test || ""));
+  return (type && CACHE_OF_TYPE[type[1]]) || run.component;
 }
 
 // The tests a known bug skipped, from the JUnit reports next to the run files. A CmcTransitionTest case is named
@@ -77,6 +82,8 @@ function results(map, runs, lang = "", skips = []) {
     for (const s of run.steps) if (s.cell && !(failedFixed && s.cell === run.fixedCell)) hit(s.cell, run, s.index, true);
     for (const c of run.clockCells || []) if (!(failedFixed && c === run.fixedCell)) hit(c, run, 0, !!run.passed || c !== run.fixedCell);
     if (failedFixed) hit(run.fixedCell, run, run.steps.length - 1, false);
+    // A fixed run that passed passed its own cell, even a clock step that moves no key's entry.
+    else if (run.mode === "fixed" && run.passed && run.fixedCell) hit(run.fixedCell, run, run.steps.length - 1, true);
     if (run.failure) {
       const at = keyStates(map, run.steps);
       for (const r of run.failure.rejected) {

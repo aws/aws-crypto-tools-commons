@@ -149,6 +149,18 @@ test("a fixed run is of the cache its test names, not the model its file names",
   assert.strictEqual(St.markOf(St.results({ ...MAP, component:"SynchronizedLocalCmc" }, [r]).get("no entry | put")), "pass");
 });
 
+test("a stateful test's runs are of the cache its name makes, not the model its file names", () => {
+  const r = { ...runFile({ mode:"parallel" }), test:"multiThreadedCacheFollowsLocalCmcRulesAsTimeMoves" };
+  assert.strictEqual(St.componentOf(r), "SynchronizedLocalCmc");
+  assert.strictEqual(St.componentOf({ ...r, test:"noCacheNeverReturnsAnEntry" }), "NoCache");
+  assert.strictEqual(St.markOf(St.results(MAP, [r]).get("no entry | put")), "none");
+});
+
+test("a fixed test that passed passes its own cell, even a clock step that moves no entry", () => {
+  const r = { ...runFile({ lang:"rust-v1", mode:"fixed", fixedCell:"fresh entry | clock step" }), test:"LocalCmc.4", steps:[], clockCells:[] };
+  assert.strictEqual(St.resultText(St.results(MAP, [r]).get("fresh entry | clock step")), "passed in rust");
+});
+
 test("a run's clock step cells pass with the run", () => {
   const r = { ...runFile(), clockCells:["fresh entry | clock step"] };
   assert.strictEqual(St.markOf(St.results(MAP, [r]).get("fresh entry | clock step")), "pass");

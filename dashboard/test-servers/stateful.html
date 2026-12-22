@@ -269,6 +269,8 @@ function machineHtml(runs) {
     + (ui.testClass ? `<span>${own.length ? `${own.length} runs of ${escHtml(ui.test ? StatesView.words(ui.test) : ui.testClass)}` : `No run file of ${escHtml(ui.test ? StatesView.words(ui.test) : ui.testClass)} in this CI run`} · <a href="#" data-mall>every run</a></span>` : "") + `</div>`;
   const map = MAPS[ui.mComponent];
   if (!map) return h + `<div class="note"><i class="spin"></i>Reading the map of ${escHtml(ui.mComponent)}…</div>`;
+  // A branch from before the maps were saved has none, and trying again can't find one.
+  if (map.missing) return h + `<div class="note">➖ This branch has no saved map of ${escHtml(ui.mComponent)} yet, so there is no state machine to draw.</div>`;
   if (map.error) return h + `<div class="errors">${Checks.unreadHtml(`Couldn't read the map of ${ui.mComponent}`, map.error)}</div>`;
   const langs = [...new Set(mpl.map(r => r.lang))].sort();
   return h + `<div class="mtab">${StatesView.tabHtml({ map, runs:mpl, skips:d.skips || [], lang:ui.mLang, langs, picked:ui.mCell, runKey:ui.mRun, step:ui.mStep,
@@ -315,6 +317,7 @@ function spaceHtml(runs) {
     + `<label>Server <select id="spaceLang">${langs.map(l => `<option${l === lang ? " selected" : ""}>${escHtml(l)}</option>`).join("")}</select></label></div>`;
   const map = MAPS[ui.component];
   if (!map) return h + `<div class="note"><i class="spin"></i>Reading the map of ${escHtml(ui.component)}'s cells…</div>`;
+  if (map.missing) return h + `<div class="note">➖ This branch has no saved map of ${escHtml(ui.component)}'s cells yet.</div>`;
   if (map.error) return h + `<div class="errors">${Checks.unreadHtml(`Couldn't read the map of ${ui.component}'s cells`, map.error)}</div>`;
   const hits = mplRuns.map(S.cellsOfRun);
   const space = S.inputSpace(map, hits, lang);
@@ -386,7 +389,7 @@ function loadSpace() {
   spaceKey = key;
   const ref = run.repo === COMMONS ? run.headSha : "main";
   for (const c of COMPONENTS) {
-    ghRaw(COMMONS, MAP_PATH(c), ref).then(JSON.parse).then(m => { MAPS[c] = m; }, e => { MAPS[c] = { error:e.message || String(e) }; })
+    ghRaw(COMMONS, MAP_PATH(c), ref).then(JSON.parse).then(m => { MAPS[c] = m; }, e => { MAPS[c] = e.status === 404 ? { missing:true } : { error:e.message || String(e) }; })
       .then(() => { if (spaceKey === key) draw(); });
   }
   loadHistory(run).then(h => { HISTORY.MPL = h; }, e => { HISTORY.MPL = { error:e.message || String(e) }; })
