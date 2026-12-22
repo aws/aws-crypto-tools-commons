@@ -112,7 +112,7 @@ function askFor(what, links, problems, folders = {}) {
     const comp = L.get(links, "component", what.old.component);
     return { title: P.cut(what.old.text, 80), prompt: promptOf(`These are old gaps in ${comp && comp.title || what.old.component}: the change ${links.source} didn't make them, and doesn't need to fix them. Say which are worth fixing, and how.`,
       [["Old gaps", what.old.text], ["Its old gaps", capped(old)]],
-      ["Read each rule and say whether a test or a duvet annotation should cite it, and where.", "Don't change any code."], ["duvet-annotation-patterns"]) };
+      ["Read each spec requirement and say whether a test or a duvet annotation should cite it, and where.", "Don't change any code."], ["duvet-annotation-patterns"]) };
   }
   const v = T.viewOf(links, problems, what.kind, what.id);
   if (!v) return null;
@@ -193,7 +193,7 @@ function steeringOf(links, problems, folders = {}, tools = []) {
       const res = x ? x.cols.map((l, i) => `${l} ${x.r.cells[i].text}${x.r.cells[i].why ? ` (${x.r.cells[i].why})` : ""}`).join(", ") : "";
       return `${P.testName(t)}, lines ${t.bodyLine || t.line}-${t.end || t.line}${res ? `: ${res}` : ""}`; }), 30, "the tests tool lists them");
   }
-  part("Rules the tests or code cite", links.rules.filter(r => r.touched).map(r => `“${P.cut(P.quoteOf(r.quote), 160)}” (${r.spec}#${r.section})`), 40, "rule_status gives each one");
+  part("Spec requirements the tests or code cite", links.rules.filter(r => r.touched).map(r => `“${P.cut(P.quoteOf(r.quote), 160)}” (${r.spec}#${r.section})`), 40, "rule_status gives each one");
   for (const p of links.prs) {
     const groups = T.filesOfPr(links, p, problems).groups;
     part(`Files of ${p.name}`, groups.flatMap(g => g.children.map(c => `${g.text}: ${at(p.repo, c.file ? c.file.path : c.text)}${c.state === "bad" ? " (has a thing to fix)" : ""}`)), 25);

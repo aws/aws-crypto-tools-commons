@@ -204,7 +204,7 @@ function testItem(t, links, omit = new Set(), only = "") {
   // One that quotes text that is no rule is counted under Not measured, not in "N new tests cite no rule", so it says so apart.
   // parts are the sub's words one by one, so a list can say the ones every test shares once (hoisted).
   // keys name each part, so a list whose title says a part, like "8 new tests cite no rule", drops it by key (hoisted).
-  const named = [[noRule && (P.citesNoRule(t) ? "cites no spec rule" : "quotes no spec rule's text"), P.citesNoRule(t) ? "noRule" : "quotesOnly"], [nowhere && "runs in no language", "nowhere"], [words, "result"]].filter(([w]) => w);
+  const named = [[noRule && (P.citesNoRule(t) ? "cites no spec requirement" : "quotes no spec requirement's text"), P.citesNoRule(t) ? "noRule" : "quotesOnly"], [nowhere && "runs in no language", "nowhere"], [words, "result"]].filter(([w]) => w);
   const parts = named.map(([w]) => w);
   return { text: P.testName(t), bug: bugged, parts, keys: named.map(([, k]) => k), sub: parts.join(" · "),
     state: fail || nowhere ? "bad" : noRule ? "warn" : run.state === "ci" ? "ci" : t.kind === "local" ? "ok"
@@ -448,11 +448,11 @@ function reachItems(t, links) {
   // A language that reaches the code of several rules says so once. Under it is one row per line it reached, in
   // file and line order, with the rules reached there. Stacked annotations over one line share its row.
   const byPlace = (x, y) => x.file.localeCompare(y.file) || x.line - y.line;
-  const allOf = n => n === 2 ? "both rules" : `all ${n} rules`;
+  const allOf = n => n === 2 ? "both spec requirements" : `all ${n} spec requirements`;
   for (const l of langs) {
     const ok = out.filter(i => i.reached && i.reached.l === l);
     if (ok.length < 2) continue;
-    const all = ok.length === cited.length ? allOf(ok.length) : plural(ok.length, "rule");
+    const all = ok.length === cited.length ? allOf(ok.length) : plural(ok.length, "spec requirement");
     const places = [];
     for (const x of ok.map(i => ({ ...i.reached, open: i.open })).sort(byPlace)) {
       const p = x.file && places.find(p => p.file === x.file && p.line === x.line);
@@ -465,11 +465,11 @@ function reachItems(t, links) {
   }
   for (const i of out) delete i.reached;
   // A reason is said once, over the rules it is for, which open from under it.
-  for (const b of skipped.values()) out.push({ text: b.rules.length === 1 ? `${b.l}: can't check its code for ${name(b.rules[0])}` : `${b.l}: can't check the code of ${plural(b.rules.length, "rule")} it cites`,
+  for (const b of skipped.values()) out.push({ text: b.rules.length === 1 ? `${b.l}: can't check its code for ${name(b.rules[0])}` : `${b.l}: can't check the code of ${plural(b.rules.length, "spec requirement")} it cites`,
     sub: b.why || "its run has no finding for this test's annotation of it", state: "none", rules: b.rules.map(r => r.id), open: b.rules.length === 1 ? { kind: "rule", id: b.rules[0].id } : undefined,
     children: b.rules.length > 1 ? b.rules.map(r => ({ text: name(r), state: "none", open: { kind: "rule", id: r.id } })) : undefined });
   // Said once per language, with its cause. What it checks lists the rules, so several aren't listed again here.
-  for (const [l, b] of blind) out.push({ text: b.rules.length === 1 ? `${l}: can't check whether it reaches its code for ${b.rules[0].text}` : `${l}: can't check whether it reaches the code of ${plural(b.rules.length, "rule")} it cites`,
+  for (const [l, b] of blind) out.push({ text: b.rules.length === 1 ? `${l}: can't check whether it reaches its code for ${b.rules[0].text}` : `${l}: can't check whether it reaches the code of ${plural(b.rules.length, "spec requirement")} it cites`,
     sub: `because ${b.why}`, state: "none", rules: b.rules.map(r => r.id), open: b.rules.length === 1 ? b.rules[0].at || b.rules[0].open : undefined });
   return out;
 }
@@ -486,7 +486,7 @@ function codebasesOf(links, component) {
 // Why a report can't match its annotations of a spec to rules: it has them but not the spec's text. "" when it can.
 function textlessWhy(cb, spec) {
   const hit = Object.entries(cb.textless || {}).find(([k]) => L.specOf(k) === spec);
-  return hit ? `its duvet report has no text for this spec, so the ${plural(hit[1], "annotation")} it reads, in code and tests, can't be matched to rules` : "";
+  return hit ? `its duvet report has no text for this spec, so the ${plural(hit[1], "annotation")} it reads, in code and tests, can't be matched to spec requirements` : "";
 }
 // A report's row for a spec it holds annotations of but no text for: not measured, never "no annotation cites it".
 function textlessRow(cb, spec) {
@@ -511,7 +511,7 @@ function sectionRow(r, cb, links) {
   if (othersOnly(r, cb, links)) return { text: `${name}: no annotation cites it${old ? " (an old gap)" : ""}`, state: old ? "old" : "bad",
     sub: `no annotation of #${r.section} quotes it`, open: code(list[0].repo, list[0].sha, list[0].path, list[0].line) };
   const at = unknown[0] || list[0];
-  return { text: `${name}: can't tell if its ${exOnly ? "exception" : "annotation"} at ${fileName(at.path)} line ${at.line} is for this rule or another of its section`, state: "info",
+  return { text: `${name}: can't tell if its ${exOnly ? "exception" : "annotation"} at ${fileName(at.path)} line ${at.line} is for this spec requirement or another of its section`, state: "info",
     sub: "", open: code(at.repo, at.sha, at.path, at.line) };
 }
 // A component's row for a report with no text for its spec: how many of its sections the report's code
@@ -526,7 +526,7 @@ function sectionsRow(c, cb, links) {
   const seen = (links.reach || []).filter(x => x.codebase === cb.key), gap = c.rules.map(id => L.get(links, "rule", id)).filter(r => r && P.gapRule(r));
   const checked = gap.filter(r => seen.some(x => x.rule === r.id));
   const reached = checked.filter(r => seen.some(x => x.rule === r.id && x.verdict === "reached")).length;
-  const of = checked.length === gap.length ? `of its ${plural(gap.length, "rule")}` : `of the ${checked.length} checked`;
+  const of = checked.length === gap.length ? `of its ${plural(gap.length, "spec requirement")}` : `of the ${checked.length} checked`;
   const words = `annotations cite ${cited} of its ${plural(secs.length, "section")}${reached ? ` · a test runs the code of ${reached} ${of}` : ""}`;
   return { text: `${L.codebaseName(cb)}: ${words}`, words, sub: "", state: "info", open: { kind: "library", id: L.libraryId(cb.lib, cb.langs[0]) } };
 }
@@ -567,7 +567,7 @@ const runWords = n => `${plural(n, "test")} that ${n === 1 ? "cites" : "cite"} i
 // known bug in go, and runs in java". A way with no one form makes the row say each language's words whole.
 // On a PR, duvet test reach records the lines of a test only when the test cites a rule whose annotation the
 // PR's diff touches. Every page says it in these words.
-const UNRECORDED = "the lines a test runs are recorded only for the tests that cite a rule whose annotation this change edits";
+const UNRECORDED = "the lines a test runs are recorded only for the tests that cite a spec requirement whose annotation this change edits";
 const WAYS_OF_TESTS = {
   local: { words: () => "a local test cites it", state: "ok" },
   fail: { words: () => "a test fails", state: "bad" },
@@ -598,7 +598,7 @@ function ruleRow(r, cb, links) {
   if (!P.hasComponent(links, cb, r.component)) return null;
   // A report with no text for the rule's spec still has the rule's annotation when its `//#` lines quote the rule.
   const own = r.inReport.includes(cb.key) ? [] : quotedIn(r, cb, links);
-  if (!r.inReport.includes(cb.key) && !own.length) return reachRow(r, cb, links) || sectionRow(r, cb, links) || textlessRow(cb, r.spec) || { text: `${name}: no annotation cites any rule of this spec`, state: edits ? "bad" : "none" };
+  if (!r.inReport.includes(cb.key) && !own.length) return reachRow(r, cb, links) || sectionRow(r, cb, links) || textlessRow(cb, r.spec) || { text: `${name}: no annotation cites any spec requirement of this spec`, state: edits ? "bad" : "none" };
   const at = own[0] || (r.code[cb.key] || [])[0];
   // An implication says the code is right by how it is built, so it has no code of its own for a test to run.
   const cited = r.exceptions[cb.key] ? `an exception: ${P.cut(r.exceptions[cb.key][0].why || "no reason given", 80)}` : at ? `${at.implied || at.kind === "I" ? "implication" : "annotation"} at ${fileName(at.path)} line ${at.line}` : "no annotation cites it";
@@ -830,7 +830,7 @@ function lineTests(x, links) {
     // the list above can't hold it. Its tab links this line, so the panel says where it went.
     const unrecorded = [...new Set(lineRules(links, x).flatMap(r => r.tests))].map(id => L.get(links, "test", id))
       .filter(t => t && t.kind !== "local" && P.ranHere(t.results[lang]) && !(t.lines || {})[lang] && !mine.some(o => o.test === t.id));
-    if (unrecorded.length) items.push({ text: `${plural(unrecorded.length, "more test")} ${unrecorded.length === 1 ? "cites" : "cite"} this line's rule`, cites: true,
+    if (unrecorded.length) items.push({ text: `${plural(unrecorded.length, "more test")} ${unrecorded.length === 1 ? "cites" : "cite"} this line's spec requirement`, cites: true,
       sub: `this ${lang} run didn't record ${unrecorded.length === 1 ? "its" : "their"} lines`, state: "none", lang, children: unrecorded.map(t => ({ ...testItem(t, links), cites: true })) });
   }
   // The tests that pass in a language and cite the rule whose annotation is nearest above the line: the rule's
@@ -855,12 +855,12 @@ function lineTests(x, links) {
       : { text: `${l}: its coverage counts no code on this line`, uncounted: true, isCode, lang: l, state: "none", blind,
         sub: blind ? `a comment or blank line, or code it can't see: ${blind}` : "a comment or blank line, or code the coverage can't see" });
       // The tests that cite the rule this line is for are the ones that should run it.
-      for (const t of reach(l)) if (!items.some(i => i.open && i.open.id === t.id)) items.push({ ...testItem(t, links), cites: true, sub: `cites its rule · ${summaryOf(t, links)}` });
+      for (const t of reach(l)) if (!items.some(i => i.open && i.open.id === t.id)) items.push({ ...testItem(t, links), cites: true, sub: `cites its spec requirement · ${summaryOf(t, links)}` });
       continue; }
     const near = reach(l);
     items.push(unrun && !near.length ? { text: `${l}: no test runs it`, sub: "its PR's CI says so too", state: "bad", lang: l, words: "no test runs it" }
       : { text: `${l}: nothing records which tests run this line`, state: "none", lang: l, words: "nothing records which tests run this line",
-        sub: near.length ? `${plural(near.length, "test")} that ${near.length === 1 ? "cites" : "cite"} its rule ${near.length === 1 ? "passes" : "pass"} in ${l}` : "" });
+        sub: near.length ? `${plural(near.length, "test")} that ${near.length === 1 ? "cites" : "cite"} its spec requirement ${near.length === 1 ? "passes" : "pass"} in ${l}` : "" });
   }
   // A line of no library's code, with no test on it, has nothing to say.
   return items;
@@ -926,7 +926,7 @@ const prItem = p => ({ text: `${p.name}: ${p.title}`, state: "info", open: { url
   sub: [p.state !== "open" && p.state, otherFailed(p) && otherFailed(p).text].filter(Boolean).join(" · ") });
 
 // The name of the section that lists what a view 1 line is about: "The tests", "The PRs", or "The things".
-const ABOUT = { test: "The tests", pr: "The PRs", change: "The PRs", rule: "The rules", bug: "The known bugs", component: "The components", code: "The code", unmeasured: "What isn't measured" };
+const ABOUT = { test: "The tests", pr: "The PRs", change: "The PRs", rule: "The spec requirements", bug: "The known bugs", component: "The components", code: "The code", unmeasured: "What isn't measured" };
 const aboutName = ps => { const ks = new Set(ps.map(p => p.thing.kind === "change" && !p.pr ? "other" : p.thing.kind)); return ks.size === 1 && ABOUT[[...ks][0]] || "The things"; };
 
 // Whether a language's per-test coverage comes from a duvet test reach run that ran only the tests citing a
@@ -946,7 +946,7 @@ function unmeasuredLines(t, links) {
     // rule is never one of them. One that does links its rule's code, which is what it would run.
     const pr = !why && !implied && changedOnly(links, t.lib, l);
     const words = why ? [why.one, why.many] : implied
-      ? Array(2).fill("each rule it cites is an implication here, with no code to run")
+      ? Array(2).fill("each spec requirement it cites is an implication here, with no code to run")
       : pr ? Array(2).fill(UNRECORDED)
       : ["its", "their"].map(w => `${w} record of the lines each test runs has none for this test`);
     // A report with no text for the spec has the rule's annotation where its //# lines quote it (quotedIn).
@@ -959,7 +959,7 @@ function unmeasuredLines(t, links) {
   }
   return [...by.values()].map(x => ({ text: `${andList(x.langs)}: ${x.words[x.langs.length > 1 ? 1 : 0]}`, state: "none",
     children: x.code.length ? x.code.map(a => firstCode(links, a.repo, a.path, a.line)).map((n, i) => ({ a: x.code[i], n }))
-      .map(({ a, n }) => ({ text: `Rule's code: ${fileName(a.path)} line ${n}`, state: "info", open: { kind: "code", id: L.lineId(a.repo, a.path, n) } })) : undefined }));
+      .map(({ a, n }) => ({ text: `Spec requirement's code: ${fileName(a.path)} line ${n}`, state: "info", open: { kind: "code", id: L.lineId(a.repo, a.path, n) } })) : undefined }));
 }
 
 // The comment above a test, like its /** … */ block, as one line of words: "" when it has none. links.files holds
@@ -1027,7 +1027,7 @@ function testFileGrid(x, links) {
   const order = r => r ? links.rules.indexOf(r) : Infinity;
   const by = new Map();
   for (const t of x.tests) {
-    const r = t.rules.map(id => L.get(links, "rule", id)).find(Boolean), sec = r ? sectionName(r) : "Cites no spec rule";
+    const r = t.rules.map(id => L.get(links, "rule", id)).find(Boolean), sec = r ? sectionName(r) : "Cites no spec requirement";
     const g = by.get(sec) || by.set(sec, { tests: [], at: order(r) }).get(sec);
     g.tests.push(t); g.at = Math.min(g.at, order(r));
   }
@@ -1088,16 +1088,16 @@ const KINDS = [
         const name = L.codebaseName(cb);
         if (cb.state !== "done") return { text: `${name}: not measured: no duvet report`, state: "none" };
         if (!P.hasComponent(links, cb, c.id)) return null;
-        if (!c.readers.includes(cb.key)) return sectionsRow(c, cb, links) || textlessRow(cb, c.id) || { text: `${name}: no annotation cites any of its rules`, state: unreadIn(ps, cb) ? "bad" : "old",
+        if (!c.readers.includes(cb.key)) return sectionsRow(c, cb, links) || textlessRow(cb, c.id) || { text: `${name}: no annotation cites any of its spec requirements`, state: unreadIn(ps, cb) ? "bad" : "old",
           open: { kind: "library", id: L.libraryId(cb.lib, cb.langs[0]) } };
         const rs = c.rules.map(id => L.get(links, "rule", id)).filter(r => r.inReport.includes(cb.key));
         const cited = rs.filter(r => r.code[cb.key] || r.exceptions[cb.key]).length;
         const ran = rs.filter(r => r.tests.some(id => { const t = L.get(links, "test", id); return t.kind === "local" ? (r.local[cb.key] || []).length : cb.langs.some(l => P.ranHere(t.results[l])); })).length;
         const t = testedWords(cb, rs, ran, links);
-        return { text: `${name}: annotations cite ${cited} of ${plural(rs.length, "rule")} · ${t.words}`, state: cited === rs.length && t.all ? "ok" : "info",
+        return { text: `${name}: annotations cite ${cited} of ${plural(rs.length, "spec requirement")} · ${t.words}`, state: cited === rs.length && t.all ? "ok" : "info",
           open: { kind: "library", id: L.libraryId(cb.lib, cb.langs[0]) } };
       }) },
-      { id: "rules", name: "Rules", items: (c, links, ps) => c.rules.map(id => L.get(links, "rule", id)).filter(r => r.touched).map(r => ruleItem(r, ps, links)) },
+      { id: "rules", name: "Spec requirements", items: (c, links, ps) => c.rules.map(id => L.get(links, "rule", id)).filter(r => r.touched).map(r => ruleItem(r, ps, links)) },
       // Its other rules with a gap: the old gaps, shown, since a click on an old-gaps line opens them here.
       { id: "old", name: "Old gaps", fold: "all", open: true, items: (c, links) => {
         // The languages a rule misses an annotation in: a report that has its text and no annotation of it, or a
@@ -1125,8 +1125,8 @@ const KINDS = [
         // Named by what it does, as the bug's tab and view 1 name it.
         .map(b => ({ text: P.cut((b.description || b.id).replace(/\.$/, ""), 110), sub: andList(Object.keys(b.langs)), state: "warn", open: { kind: "bug", id: b.id } })) },
     ] },
-  { id: "rule", name: "Rule", list: "rules",
-    title: r => `${r.level ? `${r.level} rule` : "Rule"} in ${r.spec}#${r.section}`, quote: r => fullQuote(r),
+  { id: "rule", name: "Spec requirement", list: "rules",
+    title: r => `${r.level ? `${r.level} spec requirement` : "Spec requirement"} in ${r.spec}#${r.section}`, quote: r => fullQuote(r),
     componentsOf: r => [r.component],
     relations: [
       // A duvet report can pin an older spec than the change quotes, like "SHA-512" where the change says "SHA-384".
@@ -1156,7 +1156,7 @@ const KINDS = [
     within: (p, x) => p.file === x.path && p.thing.kind === "test",
     relations: [
       { id: "grid", name: (x, links) => `Tests · ${testFileCounts(x, links)}`, ordered: true, items: (x, links) => testFileGrid(x, links) },
-      { id: "uncited", name: "Uncited spec rules", fold: "all", items: (x, links, ps) => { const cited = new Set(x.tests.flatMap(t => t.rules));
+      { id: "uncited", name: "Uncited spec requirements", fold: "all", items: (x, links, ps) => { const cited = new Set(x.tests.flatMap(t => t.rules));
         const comps = new Set([...cited].map(r => (L.get(links, "rule", r) || {}).component).filter(Boolean));
         return links.rules.filter(r => comps.has(r.component) && !cited.has(r.id) && P.gapRule(r)).map(r => ruleItem(r, ps, links)); } },
       { id: "helpers", name: "Helpers", items: (x, links) => { const body = x.tests.map(t => t.body || "").join("\n");
@@ -1172,7 +1172,7 @@ const KINDS = [
     componentsOf: (t, links) => t.rules.map(id => (L.get(links, "rule", id) || {}).component).filter(Boolean),
     relations: [
       // A new test that cites no rule, or quotes only text that is no rule, says so once, under its Problems.
-      { id: "rules", name: "Rules", panel: 1, open: true, fold: "all", when: t => !P.citesNoRule(t) && !P.quotesOnly(t), items: (t, links, ps) => t.rules.length ? (unseen => t.rules.map(id => { const i = ruleItem(L.get(links, "rule", id), ps, links, ranIn(t, links));
+      { id: "rules", name: "Spec requirements", panel: 1, open: true, fold: "all", when: t => !P.citesNoRule(t) && !P.quotesOnly(t), items: (t, links, ps) => t.rules.length ? (unseen => t.rules.map(id => { const i = ruleItem(L.get(links, "rule", id), ps, links, ranIn(t, links));
         // A rule whose code reach didn't or can't check for this test is ➖, as What it runs says, and why is said there.
         const state = i.state === "ok" && unseen.has(id) ? "none" : i.state;
         // A rule this test alone cites, whose mark is from how its tests do, has that said by the Result below.
@@ -1180,9 +1180,9 @@ const KINDS = [
         // Lines run says once why a test's lines weren't recorded, so the rule's row doesn't say it again.
         const reason = i.why === UNRECORDED ? i.reason.split(`; ${UNRECORDED}`).join("") : i.reason;
         return { ...i, state, sub: state === "ok" || unseen.has(id) || alone ? "" : reason }; }))(new Set(reachItems(t, links).filter(x => x.state === "none").flatMap(x => x.rules || [])))
-        : (t.unknownRules || []).length ? [{ text: t.unknownRules.length === 1 && (t.unknownQuotes || [])[0] ? `It quotes “${P.cut(P.quoteOf(t.unknownQuotes[0]), 110)}”, which is no spec rule`
-          : `Its ${plural(t.unknownRules.length, "test annotation")} quote text that is no spec rule`, state: t.added ? "warn" : "info" }]
-        : [{ text: "It cites no spec rule", state: "info" }] },
+        : (t.unknownRules || []).length ? [{ text: t.unknownRules.length === 1 && (t.unknownQuotes || [])[0] ? `It quotes “${P.cut(P.quoteOf(t.unknownQuotes[0]), 110)}”, which is no spec requirement`
+          : `Its ${plural(t.unknownRules.length, "test annotation")} quote text that is no spec requirement`, state: t.added ? "warn" : "info" }]
+        : [{ text: "It cites no spec requirement", state: "info" }] },
       // The section is "What it does" when a row isn't from the test's comments, like the contract method it runs.
       // A test that cites no spec rule often says why in the comment above it: that comment, in its own words.
       { id: "comment", name: "Comment", open: true, when: (t, links) => (P.citesNoRule(t) || P.quotesOnly(t)) && !!docOf(t, links), items: (t, links) => [{ text: docOf(t, links), state: "info" }] },
@@ -1233,7 +1233,7 @@ const KINDS = [
         state: "info", open: { url: `${prUrl(links, f.pr)}/files`, diff: { pr: f.pr, file: f.path } } })) },
       { id: "lines", name: "Lines", open: true, fold: "all", when: x => isCode(x.path) && !x.line, items: (x, links) => fileLines(x, links) },
       { id: "tests", name: "Tests", panel: 2, open: true, when: x => isCode(x.path) && !!x.line, items: (x, links) => lineTests(x, links) },
-      { id: "rules", name: "Rules", panel: 1, when: x => isCode(x.path), items: (x, links, ps) => {
+      { id: "rules", name: "Spec requirements", panel: 1, when: x => isCode(x.path), items: (x, links, ps) => {
         // Only the reports that read this file's code: a rust file's rules say how rust does.
         const here = cb => cb.repo === x.repo && (!cb.dir || x.path.startsWith(`${cb.dir}/`));
         const item = r => ruleItem(r, ps, links, links.codebases.some(here) ? here : null);
@@ -1242,8 +1242,8 @@ const KINDS = [
         // A rule its `//#` lines quote is the line's rule. Else each rule of the section, with why said once.
         const bySection = sectionRulesAt(links, x.repo, x.path, x.line);
         if (bySection.quoted) return bySection.rules.map(item);
-        if (bySection.rules.length) return [{ text: x.line ? "Every rule of the annotation's section, since the annotation doesn't say which one"
-          : "The rules of the sections its annotations cite", state: "info", head: true },
+        if (bySection.rules.length) return [{ text: x.line ? "Every spec requirement of the annotation's section, since the annotation doesn't say which one"
+          : "The spec requirements of the sections its annotations cite", state: "info", head: true },
           ...bySection.rules.map(item)];
         // Duvet test reach names the code under each annotation it checked, so it can name a line's rule where the
         // duvet report can't.
@@ -1326,12 +1326,12 @@ const KINDS = [
           // A report with no text for the spec matches its annotations by section, as the component's tab does.
           const tw = textlessWhy(cb, c.id), secs = tw && sectionsRow(c, cb, links);
           if (secs) return { text: c.title, sub: secs.words, state: "info", open: { kind: "component", id: c.id } };
-          if (!c.readers.includes(cb.key)) return { text: c.title, sub: tw || `no ${L.codebaseName(cb)} annotation cites any of its rules`, state: tw ? "none" : c.mine && unreadIn(ps, cb) ? "bad" : "old", open: { kind: "component", id: c.id } };
+          if (!c.readers.includes(cb.key)) return { text: c.title, sub: tw || `no ${L.codebaseName(cb)} annotation cites any of its spec requirements`, state: tw ? "none" : c.mine && unreadIn(ps, cb) ? "bad" : "old", open: { kind: "component", id: c.id } };
           const rs = c.rules.map(id => L.get(links, "rule", id)).filter(r => r.inReport.includes(cb.key));
           const cited = rs.filter(r => r.code[cb.key] || r.exceptions[cb.key]).length;
           const ran = rs.filter(r => r.tests.some(id => { const t = L.get(links, "test", id); return t.kind === "local" ? (r.local[cb.key] || []).length : (t.results[x.lang] || {}).ran; })).length;
           const t = testedWords(cb, rs, ran, links);
-          return { text: c.title, sub: `annotations cite ${cited} of ${plural(rs.length, "rule")} · ${t.words}`, state: c.mine && cited === rs.length && t.all ? "ok" : "info",
+          return { text: c.title, sub: `annotations cite ${cited} of ${plural(rs.length, "spec requirement")} · ${t.words}`, state: c.mine && cited === rs.length && t.all ? "ok" : "info",
             open: { kind: "component", id: c.id } };
         }), ...unnamed];
       } },
@@ -1388,7 +1388,7 @@ const KINDS = [
           if (mine[0] !== p) return null;
           const it = testItem(t, links), quotes = [...new Set(mine.map(o => o.fields.quote).filter(Boolean))];
           // A test that cites no rule quotes text that is no rule: its own part says so, with the text.
-          const first = p.kind === "no-rule" ? [`quotes “${andList(quotes)}”, which is no rule`, "quotesOnly"] : [`cites ${andList(quotes)}`, "quote"];
+          const first = p.kind === "no-rule" ? [`quotes “${andList(quotes)}”, which is no spec requirement`, "quotesOnly"] : [`cites ${andList(quotes)}`, "quote"];
           const keep = it.parts.map((w, k) => [w, it.keys[k]]).filter(([, k]) => k !== first[1]);
           const parts = [first[0], ...keep.map(([w]) => w)];
           return { ...it, parts, keys: [first[1], ...keep.map(([, k]) => k)], sub: parts.join(" · ") };
@@ -1430,24 +1430,24 @@ const KINDS = [
       { id: "each", name: "Tests", fold: "all", items: (x, links) => testList(x.tests, links) },
     ] },
   // A list of rules: the rules the change's tests or code cite ("change"), or every rule of a spec ("component|<spec>").
-  { id: "rules", name: "Rules",
+  { id: "rules", name: "Spec requirements",
     find: (links, id) => { const at = String(id).indexOf("|"), how = at < 0 ? id : id.slice(0, at), c = at < 0 ? "" : id.slice(at + 1);
       const comp = how === "component" && (L.get(links, "component", c) || L.get(links, "component", L.specOf(c)));
       const rules = how === "change" ? links.rules.filter(r => r.touched) : comp ? comp.rules.map(r => L.get(links, "rule", r)).filter(Boolean) : null;
       return rules && { id, how, component: comp || null, rules }; },
     short: x => x.how === "change" ? "the change cites" : "",
-    title: x => x.how === "change" ? `Every rule the change's tests or code cite: ${x.rules.length}` : `Every rule of ${x.component.title}: ${x.rules.length}`,
+    title: x => x.how === "change" ? `Every spec requirement the change's tests or code cite: ${x.rules.length}` : `Every spec requirement of ${x.component.title}: ${x.rules.length}`,
     within: () => false,
     relations: [
       { id: "component", name: "Spec", when: x => !!x.component, items: x => [{ text: `${x.component.title}: the spec file ${x.component.id}`, state: "info", open: { kind: "component", id: x.component.id } }] },
-      { id: "rules", name: "Rules", fold: "all", items: (x, links, ps) => {
+      { id: "rules", name: "Spec requirements", fold: "all", items: (x, links, ps) => {
         const by = new Map();
         for (const r of x.rules) (by.get(r.section) || by.set(r.section, []).get(r.section)).push(r);
         // A section is named by its heading, not its slug.
         // Under its section's heading, a rule row says neither the section's name nor its slug again.
         const inSection = r => { const i = ruleItem(r, ps, links), slug = `${r.spec.split("/").pop()}#${r.section}`;
           return { ...i, text: quote(r), sub: String(i.sub || "").split(" · ").filter(w => w && w !== slug).join(" · ") }; };
-        return by.size === 1 ? x.rules.map(r => ruleItem(r, ps, links)) : [...by].map(([sec, rs]) => ({ text: sectionName(rs[0]), sub: plural(rs.length, "rule"), state: "info", folder: true, expand: true, children: rs.map(inSection) }));
+        return by.size === 1 ? x.rules.map(r => ruleItem(r, ps, links)) : [...by].map(([sec, rs]) => ({ text: sectionName(rs[0]), sub: plural(rs.length, "spec requirement"), state: "info", folder: true, expand: true, children: rs.map(inSection) }));
       } },
     ] },
   { id: "unmeasured", name: "Not measured", list: "unmeasured",
@@ -1651,7 +1651,7 @@ function changeOf(links, problems) {
   // The change's tests and rules, each a tab of its own, at the top.
   const added = links.tests.filter(t => t.added).length, cited = links.rules.filter(r => r.touched).length;
   const top = [added && { text: plural(added, "new test"), state: "info", open: { kind: "tests", id: "change" } },
-    cited && { text: plural(cited, "rule"), state: "info", open: { kind: "rules", id: "change" } }].filter(Boolean);
+    cited && { text: plural(cited, "spec requirement"), state: "info", open: { kind: "rules", id: "change" } }].filter(Boolean);
   return { verdict: P.verdictOf(problems, links), top, groups, old, folds };
 }
 

@@ -51,7 +51,7 @@ const PAGES = {
   ],
   "stateful": [
     "The stateful cache tests send waves of calls to one cache on a server, at the same time.",
-    "A checker then finds an order of the calls, one at a time, that a model of the spec rules accepts.",
+    "A checker then finds an order of the calls, one at a time, that a model of the spec requirements accepts.",
     "<b>Coverage map</b>: how many times each rule matched a call. <b>never reached</b> means no run tested it.",
     "<b>Timeline</b> and <b>Step through</b>: one run's calls, the order found, and the model's state after each call.",
     "<b>Input space</b>: a cell is what the model says about one key, like \"entry in grace period, not in flight\", and one kind of call on it. Each cell has a fixed test, and the grid shows which cells the random runs reached.",
@@ -105,7 +105,7 @@ const PAGES = {
     "Pick a library and a language to see every check for that code.",
     "The tree shows each folder and file, with a column per check.",
     "Click a file to read it. Each line has a mark per check that touches it.",
-    "Click a line to see every test, mutant and duvet rule on it.",
+    "Click a line to see every test, mutant and spec requirement on it.",
     "On a PR, you see only the files the PR changes. Coverage counts only the changed lines.",
   ],
 };

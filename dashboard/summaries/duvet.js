@@ -189,15 +189,15 @@ function reachCell(col, pr) {
   // names each rule of the change that no code annotation cites, so it leaves nothing unknown here.
   const none = ((col.reach.skipped || {})["no implementation annotation"]) || 0;
   const whole = col.reach.mode === "changed" && !col.reach.skippedNamed;
-  const noCode = none && !(pr && whole) ? `${C.fmt(none)} cite a rule no code annotates` : "";
+  const noCode = none && !(pr && whole) ? `${C.fmt(none)} cite a spec requirement no code annotates` : "";
   const title = [`${C.fmt(ok)} of ${C.plural(ok + bad, "checked test annotation")} run their code`,
     cant ? `${C.plural(cant, "test annotation")} can't be checked: ${col.reach.blind}` : "",
-    none ? `${C.plural(none, "test annotation")}${whole ? " of every test, not only this change's," : ""} cite a rule that no ${col.label || "code"} annotation cites, so there is no code to check` : ""].filter(Boolean).join("\n");
+    none ? `${C.plural(none, "test annotation")}${whole ? " of every test, not only this change's," : ""} cite a spec requirement that no ${col.label || "code"} annotation cites, so there is no code to check` : ""].filter(Boolean).join("\n");
   const sub = [cant && `${C.fmt(cant)} can't check`, noCode].filter(Boolean).join(" · ");
   // Short, to fit the cell: the row is Duvet test reach, so "reached" says they run their code. The title says it in full.
   const ran = `${C.fmt(ok)} reached`;
   // A second line that is one count says what it counts.
-  const kinds = { [`${C.fmt(cant)} can't check`]: "can't check", [noCode]: "cite a rule no code annotates", [ran]: "reached" };
+  const kinds = { [`${C.fmt(cant)} can't check`]: "can't check", [noCode]: "cite a spec requirement no code annotates", [ran]: "reached" };
   const kinded = cell => kinds[cell.sub] ? C.subKind(cell, kinds[cell.sub]) : cell;
   if (!pr) return kinded(ok + bad ? { ...C.shareCell(ok, ok + bad, title), sub } : cant ? C.valued({ state: "cant", text: `${C.fmt(cant)} can't check`, sub: noCode, title }, cant, "can't check") : C.shareCell(0, 0, title));
   if (bad) return kinded(C.valued({ state: "fail", text: `${C.fmt(bad)} miss their code`, sub, title }, bad, "miss their code"));

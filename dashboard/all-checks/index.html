@@ -206,7 +206,7 @@ function drawPage() {
   for (const d of $("body").querySelectorAll ? $("body").querySelectorAll("details[data-fold]") : []) if (folds.has(d.dataset.fold)) d.open = true;
   $("side").innerHTML = thing && change && change.links
     ? ChangeView.thingHtml(ChangeThings.viewOf(change.links, change.problems, thing[0], thing[1]), { back: thing[2] })
-    : change ? `<p class="dim side-hint">Click a problem, a rule, a test or a file to see everything about it here.</p>`
+    : change ? `<p class="dim side-hint">Click a problem, a spec requirement, a test or a file to see everything about it here.</p>`
     : Side.html({ source: ui.source, lang: ui.lang, impls: grid().impls, datas, mains, parent, components: sums, onRead: later });
 }
 // Whether the page is in Kiro: the dashboard's top page, past its frames, says so with ?ct-kiro=1.

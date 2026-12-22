@@ -123,7 +123,7 @@ test("on a PR, an open requirement shows the change's view of its rule first, an
   const els = await open(AT.replace("?run=", PR) + q, COLUMNS, {}, change);
   await settle();
   assert.match(els.detail.innerHTML, /<div class="change-panel"><div class="dim change-panel-head">In the change aws\/aws-crypto-tools-rust#7<\/div><div class="thing">/);
-  assert.match(els.detail.innerHTML, /MUST rule in framework\/aws-kms\/aws-kms-keyring\.md#ondecrypt/);
+  assert.match(els.detail.innerHTML, /MUST spec requirement in framework\/aws-kms\/aws-kms-keyring\.md#ondecrypt/);
   const main = await open(AT + q, COLUMNS, {}, change);
   assert.doesNotMatch(main.detail.innerHTML, /change-panel/);
 });

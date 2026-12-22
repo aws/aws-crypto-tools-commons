@@ -165,8 +165,8 @@ function emptyHtml() {
 }
 
 const ruleLinkHtml = (lib, rule) => rule.target
-  ? `<a href="#" data-duvet="${escHtml(lib)}" data-spec="${escHtml(rule.target)}" data-quote="${escHtml(rule.quote.split("\n")[0])}" title="Open this rule on the Duvet page">${escHtml(rule.target.replace(/^spec\//, ""))} ↗</a>`
-  : `<span class="none">no spec rule says this</span>`;
+  ? `<a href="#" data-duvet="${escHtml(lib)}" data-spec="${escHtml(rule.target)}" data-quote="${escHtml(rule.quote.split("\n")[0])}" title="Open this spec requirement on the Duvet page">${escHtml(rule.target.replace(/^spec\//, ""))} ↗</a>`
+  : `<span class="none">no spec requirement says this</span>`;
 
 // ---------- Coverage map ----------
 function coverageHtml(runs) {

@@ -102,7 +102,7 @@ test("a PR's side column waits for a click, and its grid shows only the code the
   });
   await settle();
   // The change view above the grid says what fails; the column beside it stays empty until a thing is clicked.
-  assert.strictEqual(els.side.innerHTML, '<p class="dim side-hint">Click a problem, a rule, a test or a file to see everything about it here.</p>');
+  assert.strictEqual(els.side.innerHTML, '<p class="dim side-hint">Click a problem, a spec requirement, a test or a file to see everything about it here.</p>');
   // The PR changes only mpl/, so only the MPL's rust code shows, though java has a cell too.
   assert.deepStrictEqual([...els.body.innerHTML.matchAll(/data-pick-lang="[^"]*"[^>]*>([^<]+)<\/th>/g)].map(m => m[1]), ["rust"]);
   assert.match(els.from.innerHTML, /aws-crypto-tools-rust#7<\/a>/);

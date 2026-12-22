@@ -167,7 +167,7 @@ test("on one server, the tests show problems first, a chip each, and a known bug
   const pane = els.pane.innerHTML;
   // The title, the feature's one cell, which a click does nothing on, and the tests.
   assert.match(pane, /<h3>aws-kms-keyring on rust<\/h3><table class="grid"><tbody><tr><td ><span class="cell v-warn"[^>]*>1 passed<small>1 known bug<\/small>/);
-  assert.match(pane, /<div class="sect"><span>Not tied to a spec rule<\/span><span class="warn">2 tests with a known bug<\/span><\/div>/);
+  assert.match(pane, /<div class="sect"><span>Not tied to a spec requirement<\/span><span class="warn">2 tests with a known bug<\/span><\/div>/);
   assert.deepStrictEqual([...pane.matchAll(/title="C · (\w+)">\w+<\/span><span class="pill st-(\w+)">/g)].map(m => m[1] + " " + m[2]), ["s1 bug", "s2 bug", "m2 pass"]);
   // No language squares, no runs list, no folds of other servers' columns.
   assert.doesNotMatch(pane, /langhead|runsHead|Every server|Feature combinations|Runs once|Required per server|feature-gate/);

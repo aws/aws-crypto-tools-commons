@@ -167,35 +167,35 @@ const KINDS = [
       thing: list => list[0].thing } },
   { id: "no-run", group: "new", severity: "bad", ask: "test-server-plugin", steps: "Make the test run in at least one language: fix the known bug or serve its feature in a test server.",
     text: f => `${f.test} runs in no language: ${f.how}`, short: f => `runs in no language: ${f.how}` },
-  { id: "no-rule", group: "new", severity: "warn", ask: "duvet-annotation-patterns", steps: "Add a duvet test annotation that cites the rule each test checks, or say why it checks no rule.",
+  { id: "no-rule", group: "new", severity: "warn", ask: "duvet-annotation-patterns", steps: "Add a duvet test annotation that cites the spec requirement each test checks, or say why it checks no spec requirement.",
     // quote: the one text its annotation quotes that is no rule of the spec.
-    text: f => f.quote ? `${f.test}: it quotes “${f.quote}”, which is no spec rule` : `${f.test} cites no spec rule`,
-    short: f => f.quote ? `it quotes “${f.quote}”, which is no spec rule` : "cites no spec rule",
+    text: f => f.quote ? `${f.test}: it quotes “${f.quote}”, which is no spec requirement` : `${f.test} cites no spec requirement`,
+    short: f => f.quote ? `it quotes “${f.quote}”, which is no spec requirement` : "cites no spec requirement",
     // The keys of a test row's parts that its merged line's title says (things.js hoisted).
     says: ["noRule"],
     merge: { by: () => "no-rule", words: list => list.length === 1 ? KIND["no-rule"].text(list[0].fields)
-      : `${list.reduce((n, p) => n + p.fields.methods, 0)} new tests cite no spec rule` } },
-  { id: "rule-no-test", group: "new", severity: "bad", ask: "test-server-tests", steps: "Write a test that checks the rule, with its duvet test annotation.",
+      : `${list.reduce((n, p) => n + p.fields.methods, 0)} new tests cite no spec requirement` } },
+  { id: "rule-no-test", group: "new", severity: "bad", ask: "test-server-tests", steps: "Write a test that checks the spec requirement, with its duvet test annotation.",
     text: f => `${f.quote}: no test cites it`, short: () => "No test cites it" },
-  { id: "rule-no-run", group: "new", severity: "bad", ask: "test-server-tests", steps: "Make a test of the rule run in at least one language.",
+  { id: "rule-no-run", group: "new", severity: "bad", ask: "test-server-tests", steps: "Make a test of the spec requirement run in at least one language.",
     text: f => `${f.quote}: no test runs it in any language`, short: () => "No test runs it in any language" },
   { id: "rule-unsupported", group: "by code", severity: "warn", ask: "test-server-plugin", steps: "Serve the new tests' feature in these test servers, so the tests run there.",
     text: f => `${f.quote}: the ${f.where} test servers don't support its new tests`, short: f => `The ${f.where} test servers don't support its new tests`, old: f => `whose new tests the ${f.where} test servers don't support`,
     merge: { by: p => `${p.fields.component}|${p.codebase}`, words: list => list.length === 1 ? KIND["rule-unsupported"].text(list[0].fields)
-      : `${list[0].fields.title}: the ${list[0].fields.where} test servers don't support the new tests of ${list.length} rules` } },
-  { id: "rule-not-run-here", group: "by code", severity: "bad", ask: "test-server-tests", steps: "Make a test of the rule run in this language.",
+      : `${list[0].fields.title}: the ${list[0].fields.where} test servers don't support the new tests of ${list.length} spec requirements` } },
+  { id: "rule-not-run-here", group: "by code", severity: "bad", ask: "test-server-tests", steps: "Make a test of the spec requirement run in this language.",
     text: f => `${f.quote}: no ${f.where} test runs it`, short: f => `No ${f.where} test runs it`, old: f => `no ${f.where} test runs`,
     merge: { by: p => `${p.fields.component}|${p.codebase}`, words: list => list.length === 1 ? KIND["rule-not-run-here"].text(list[0].fields)
-      : `${list[0].fields.title}: no ${list[0].fields.where} test runs ${list.length} of its rules` } },
+      : `${list[0].fields.title}: no ${list[0].fields.where} test runs ${list.length} of its spec requirements` } },
   // The rule's own tab says it on the language's row, so its Problems don't repeat it.
-  { id: "rule-no-cite", group: "by code", severity: "bad", ownSection: "rule", ask: "duvet-annotation-patterns", steps: "Find the code that does what the rule says and give it the rule's duvet annotation, or write the code.",
+  { id: "rule-no-cite", group: "by code", severity: "bad", ownSection: "rule", ask: "duvet-annotation-patterns", steps: "Find the code that does what the spec requirement says and give it the spec requirement's duvet annotation, or write the code.",
     text: f => `${f.quote}: no ${f.where} annotation cites it`, short: f => `No ${f.where} annotation cites it`, old: f => `no ${f.where} annotation cites`,
     merge: { by: p => `${p.fields.component}|${p.codebase}`, words: list => list.length === 1 ? KIND["rule-no-cite"].text(list[0].fields)
-      : `${list[0].fields.title}: no ${list[0].fields.where} annotation cites ${list.length} of its rules` } },
+      : `${list[0].fields.title}: no ${list[0].fields.where} annotation cites ${list.length} of its spec requirements` } },
   { id: "component-unread", group: "new", severity: "bad", ask: "duvet-annotation-patterns",
-    steps: "Find the code in these files that does a rule of the change's components, and give it the rule's duvet annotation. A file that no rule is about needs none.",
-    text: f => `${f.pr}: no ${f.where} annotation cites a rule of ${f.titles.length === 1 ? f.titles[0] : plural(f.titles.length, "component")}; the files it edits with none: ${andList(f.files.length > 3 ? [...f.files.slice(0, 3), `${f.files.length - 3} more`] : f.files)}` },
-  { id: "component-unread-old", group: "old", severity: "info", steps: "Nothing to fix in this change.", whole: true, text: f => `${f.title}: no ${f.where} annotation cites any of its rules`, old: f => `no ${f.where} annotation cites any of its rules` },
+    steps: "Find the code in these files that does a spec requirement of the change's components, and give it the spec requirement's duvet annotation. A file that no spec requirement is about needs none.",
+    text: f => `${f.pr}: no ${f.where} annotation cites a spec requirement of ${f.titles.length === 1 ? f.titles[0] : plural(f.titles.length, "component")}; the files it edits with none: ${andList(f.files.length > 3 ? [...f.files.slice(0, 3), `${f.files.length - 3} more`] : f.files)}` },
+  { id: "component-unread-old", group: "old", severity: "info", steps: "Nothing to fix in this change.", whole: true, text: f => `${f.title}: no ${f.where} annotation cites any of its spec requirements`, old: f => `no ${f.where} annotation cites any of its spec requirements` },
   { id: "untested", group: "new", severity: "bad", ask: "test-server-tests", steps: "Write a test that runs these lines and checks what they do.",
     // inPr names the PR when the change has more than one PR in its repository, like rust#179 and rust#180.
     text: f => { const also = f.also ? `, and its ${plural(f.also, "mutant")} can't be caught` : "", pr = f.inPr ? `, in ${f.inPr}` : "";
@@ -216,15 +216,15 @@ const KINDS = [
   { id: "no-reason", group: "by language", severity: "bad", ask: "test-server-mutation-reasons",
     steps: "Write a test that catches each mutant, or give it a reason in the component's mutation reasons file.",
     text: f => `${f.title}: ${f.all && f.all > f.n ? `${f.n} of the ${f.all} ${f.lang} mutants` : plural(f.n, `${f.lang} mutant`)} that no test catches ${f.n === 1 ? "has" : "have"} no reason` },
-  { id: "reach", group: "new", severity: "bad", ask: "test-server-tests", steps: "Make the test run the code under the rule's annotation, or move the annotation to the code the rule is about.",
+  { id: "reach", group: "new", severity: "bad", ask: "test-server-tests", steps: "Make the test run the code under the spec requirement's annotation, or move the annotation to the code the spec requirement is about.",
     text: f => `${f.test} never runs the ${f.where} code of ${f.quote}` },
   // A test annotation whose code the language's coverage counts no line of: nobody knows whether the test runs it.
-  { id: "reach-cant", group: "unmeasured", severity: "warn", ownSection: "test", ask: "test-server-tests", steps: "Make the language's line coverage count the code under the rule's annotation, so test reach can check it.",
+  { id: "reach-cant", group: "unmeasured", severity: "warn", ownSection: "test", ask: "test-server-tests", steps: "Make the language's line coverage count the code under the spec requirement's annotation, so test reach can check it.",
     cause: "why", text: f => `${f.where}: ${f.n === 1 ? "1 test annotation can't" : `${f.n} test annotations can't`} be checked${because(f.why)}`,
-    short: f => `${f.where}: can't check whether it runs its rule's code${because(f.why)}`,
+    short: f => `${f.where}: can't check whether it runs its spec requirement's code${because(f.why)}`,
     merge: { by: p => p.codebase, words: list => KIND["reach-cant"].text({ ...list[0].fields, n: list.length }) } },
-  { id: "spec-changed", group: "spec", severity: "bad", ask: "duvet-annotation-patterns", steps: "Add code and a test for the changed rule, with their duvet annotations.",
-    text: f => `The changed rule ${f.quote} has ${andList(f.none)} yet` },
+  { id: "spec-changed", group: "spec", severity: "bad", ask: "duvet-annotation-patterns", steps: "Add code and a test for the changed spec requirement, with their duvet annotations.",
+    text: f => `The changed spec requirement ${f.quote} has ${andList(f.none)} yet` },
   { id: "spec-old", group: "spec", severity: "bad", ask: "duvet-annotation-patterns", steps: "Make the code's and the tests' duvet quotes match the spec's new text.",
     text: f => `${f.where} still quote the old text ${f.quote}` },
   { id: "review-api", group: "review", severity: "warn", ask: "api-signature-proposals", steps: "Review what callers write with this API, and propose a better signature if there is one.",
@@ -237,7 +237,7 @@ const KINDS = [
   { id: "review-smithy", group: "review", severity: "warn", ask: "smithy-codegen-rust", steps: "Read the documented difference from the Smithy model, and say whether its reason holds.",
     text: f => `${f.shape} differs from the Smithy model: ${lowerFirst(noStop(f.what))}${f.reason ? ` (${lowerFirst(noStop(f.reason))})` : ""}` },
   { id: "declared", group: "decided", severity: "info", steps: "Nothing to fix: the change marks this feature unsupported on purpose. Check that it should.",
-    text: f => `${f.pr} marks the \`${f.feature}\` feature unsupported in the ${f.where} test servers, so ${plural(f.n, "rule")} ${f.n === 1 ? "isn't" : "aren't"} tested there` },
+    text: f => `${f.pr} marks the \`${f.feature}\` feature unsupported in the ${f.where} test servers, so ${plural(f.n, "spec requirement")} ${f.n === 1 ? "isn't" : "aren't"} tested there` },
   { id: "checked", group: "checked", severity: "ok", steps: "Nothing to fix.", text: f => `${f.pr}'s own CI: ${andList(f.parts)}` },
   // The languages of one library whose test servers wrote no per-test coverage are one line.
   // A PR's own CI whose coverage counts none of its changed lines says so from its counts, with the cause (blind).
@@ -351,8 +351,8 @@ function problemsOf(links) {
   if (lost.length) add({ kind: "unmeasured", thing: change, where: "unknown-rules", lib: lost[0].lib,
     // One test is named; more are listed in the line's facts.
     // One annotation says what it quotes, so the reader sees why it is no rule.
-    fields: { words: nLost === 1 && (lost[0].unknownQuotes || [])[0] ? `${testName(lost[0])}: it quotes “${cut(quoteOf(lost[0].unknownQuotes[0]), 90)}”, which is no rule of the spec, so it checks no rule`
-      : `${lost.length === 1 ? `${testName(lost[0])}: ${plural(nLost, "test annotation")}` : `${plural(nLost, "test annotation")} of ${lost.length} of the change's tests`} ${nLost === 1 ? "quotes" : "quote"} text that is no rule of the spec, so ${nLost === 1 ? "it checks" : "they check"} no rule` },
+    fields: { words: nLost === 1 && (lost[0].unknownQuotes || [])[0] ? `${testName(lost[0])}: it quotes “${cut(quoteOf(lost[0].unknownQuotes[0]), 90)}”, which is no spec requirement, so it checks no spec requirement`
+      : `${lost.length === 1 ? `${testName(lost[0])}: ${plural(nLost, "test annotation")}` : `${plural(nLost, "test annotation")} of ${lost.length} of the change's tests`} ${nLost === 1 ? "quotes" : "quote"} text that is no spec requirement, so ${nLost === 1 ? "it checks" : "they check"} no spec requirement` },
     facts: [["Tests", lost.map(t => `${testName(t)}: ${t.unknownRules.join(", ")}`)]] });
 
   // A test the change adds that runs in no language, and one that cites no rule.
@@ -413,7 +413,7 @@ function problemsOf(links) {
   const byDecision = new Map();
   for (const d of decided) { const k = `${d.pr}|${d.feature}|${d.codebase}`; (byDecision.get(k) || byDecision.set(k, { ...d, rules: new Set() }).get(k)).rules.add(d.rule); }
   for (const d of byDecision.values()) add({ kind: "declared", thing: { kind: "pr", id: d.pr }, pr: d.pr, where: `${d.feature}|${d.codebase}`, url: (get("pr", d.pr) || {}).url || "",
-    codebase: d.codebase, fields: { pr: L.short(d.pr), feature: d.feature, where: d.where, n: d.rules.size }, facts: [["Rules", [...d.rules].map(id => quoted(get("rule", id)))]] });
+    codebase: d.codebase, fields: { pr: L.short(d.pr), feature: d.feature, where: d.where, n: d.rules.size }, facts: [["Spec requirements", [...d.rules].map(id => quoted(get("rule", id)))]] });
 
   // A language whose annotations cite no rule of a component of the change. When they cite no rule of any of the
   // change's components and a PR edits that language's code, the new code cites no spec rule: one line per PR,
@@ -429,7 +429,7 @@ function problemsOf(links) {
     // the component's row says they match by section, so this isn't said here too.
     const bySection = c => Object.keys(cb.sections || {}).some(spec => L.specOf(spec) === c.id);
     for (const c of ours.filter(c => !c.readers.includes(cb.key) && textless(c) && !bySection(c))) add({ kind: "unmeasured", thing: { kind: "component", id: c.id }, where: `textless|${cb.key}|${c.id}`,
-      codebase: cb.key, langs: cb.langs, lib: cb.lib, fields: { words: `${L.codebaseName(cb)}'s duvet report has no text for ${c.id.split("/").pop()}, so the ${plural(textless(c)[1], "annotation")} of ${c.title} it reads, in code and tests, match its sections, not its rules` } });
+      codebase: cb.key, langs: cb.langs, lib: cb.lib, fields: { words: `${L.codebaseName(cb)}'s duvet report has no text for ${c.id.split("/").pop()}, so the ${plural(textless(c)[1], "annotation")} of ${c.title} it reads, in code and tests, match its sections, not its spec requirements` } });
     const unread = ours.filter(c => !c.readers.includes(cb.key) && !textless(c));
     if (!unread.length) continue;
     const annotated = new Set(links.rules.flatMap(r => [...(r.code[cb.key] || []), ...(r.local[cb.key] || []), ...(r.exceptions[cb.key] || [])].map(a => a.path)));
@@ -497,7 +497,7 @@ function problemsOf(links) {
     const thing = t ? { kind: "test", id: t.id } : { kind: "code", id: L.lineId(x.repo, x.path, x.line) };
     const name = t ? testName(t) : `${fileName(x.path)} line ${x.line}`;
     if (x.verdict === "cant-check") add({ kind: "reach-cant", thing, where: key, codebase: x.codebase, langs: x.langs, lib: x.lib, file: x.path, line: x.line,
-      fields: { test: name, where, quote: quoted(x), why: x.why, n: 1 }, facts: [["Rule", quoted(x)], ["Code", (x.regions || []).map(r => `${r.path} lines ${(r.region || [r.line]).join("–")}`)]] });
+      fields: { test: name, where, quote: quoted(x), why: x.why, n: 1 }, facts: [["Spec requirement", quoted(x)], ["Code", (x.regions || []).map(r => `${r.path} lines ${(r.region || [r.line]).join("–")}`)]] });
     else add({ kind: "reach", thing, where: key, codebase: x.codebase, langs: x.langs, lib: x.lib,
       file: x.path, line: x.line, fields: { test: name, where, quote: quoted(x) } });
   }
@@ -765,8 +765,8 @@ function oldGapsOf(links, problems = []) {
     for (const p of mine) { const cb = L.get(links, "codebase", p.codebase); if (!cb) continue;
       const words = KIND[p.kind].old({ where: L.codebaseName(cb) });
       if (KIND[p.kind].whole) { if (!whole.includes(words)) whole.push(words); } else count(cb, words, 1); }
-    const parts = [noTest && `${plural(noTest, "old rule")} no test cites`];
-    for (const m of byCodebase.values()) for (const [words, n] of m) parts.push(`${plural(n, "rule")} ${words}`);
+    const parts = [noTest && `${plural(noTest, "old spec requirement")} no test cites`];
+    for (const m of byCodebase.values()) for (const [words, n] of m) parts.push(`${plural(n, "spec requirement")} ${words}`);
     parts.push(...whole);
     if (parts.filter(Boolean).length) out.push({ id: `old|${c.id}`, text: `${c.title}: ${parts.filter(Boolean).join(", ")}`, thing: { kind: "component", id: c.id }, component: c.id, old: true });
   }

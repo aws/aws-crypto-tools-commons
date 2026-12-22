@@ -857,7 +857,7 @@ function renderTree(cases, keyPrefix) {
     const problems = [[n("fail"), "failed"], [n("bug"), "known bug"], [n("skip"), "skipped"]].filter(([k]) => k)
       .map(([k, w]) => w === "known bug" ? `${plural(k, "test")} with a known bug` : `${fmt(k)} ${w}`).join(" · ");
     const name = cite ? esc(sectionWords(cite)) + (specs.size > 1 ? ` <small>${esc(specName(cite))}</small>` : "")
-      : groups.size > 1 ? "Not tied to a spec rule" : cites.error ? "Tests" : "Not tied to a spec rule";
+      : groups.size > 1 ? "Not tied to a spec requirement" : cites.error ? "Tests" : "Not tied to a spec requirement";
     h += `<div class="sect"><span>${name}</span><span class="${n("fail") ? "bad" : problems ? "warn" : ""}">${problems || plural(rs.length, "test")}</span></div>`;
     h += listHtml(keyPrefix + "|" + cite, rs.map(r => ({ c: r.c, key: "t" + r.c.id, result: s ? chipOf(r.st) : squares(r.c),
       lines: rowLines(r.c, s ? [s] : undefined), labels: s ? [s] : null })));
