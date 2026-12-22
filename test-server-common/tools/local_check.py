@@ -20,7 +20,8 @@ The steps, each only where it applies:
   conformance  scripts/smithy-conformance/conform.py of each crate the branch changes (CI: Smithy conformance).
   dry-run      a test server dry run of each language whose server is in this repository, from --commons,
                then duvet_test_annotations.py on its feature-gate log (CI: test server duvet). In commons,
-               a dry run of each product whose tests the branch changes, and the dashboard's unit tests.
+               a dry run of each product whose tests or config the branch changes, and the unit tests of the
+               dashboard and of these tools where the branch changes them.
   mutation     mutate.py --changed-since the merge base, with --mutation-args (CI: Mutation testing). It
                needs a built server and per-test coverage, so it runs only when given its arguments.
   reach        duvet_test_reach.py --changed-since the merge base, with --reach-args (CI: duvet test reach).
@@ -200,13 +201,16 @@ def plan(ctx):
             and any(c.startswith(p + "/") and c.endswith(".rs") for c in changed)]
     for p in rust:
         lcov = out / f"local-coverage-{p}" / f"{p}.lcov"
-        cmd = (f"mkdir -p {shlex.quote(str(lcov.parent))} && cd {shlex.quote(p)} && cargo llvm-cov{pf.feature_flags(p)} --workspace "
+        # --branch needs a nightly compiler, as in CI. Inside an #[async_trait] body rustc counts only
+        # branches, so --fill-branch-lines gives those lines a count, as CI does; else they read as not run.
+        cmd = (f"mkdir -p {shlex.quote(str(lcov.parent))} && cd {shlex.quote(p)} && cargo +nightly llvm-cov{pf.feature_flags(p)} --workspace "
                f"--branch --lcov --skip-functions --remap-path-prefix --output-path {shlex.quote(str(lcov))} "
-               f"&& sed -i 's|^SF:|SF:{p}/|' {shlex.quote(str(lcov))}")
+               f"&& sed -i 's|^SF:|SF:{p}/|' {shlex.quote(str(lcov))} "
+               f"&& {shlex.quote(sys.executable)} {shlex.quote(str(TOOLS / 'coverage_report.py'))} --fill-branch-lines {shlex.quote(str(lcov))}")
         steps.append(("coverage", f"Patch coverage ({p})", cmd, None))
         steps.append(("branches", f"Patch coverage ({p}) branches",
-                      [sys.executable, TOOLS / "branch_gate.py", "--base", ctx["merge_base"],
-                       "--exclude", "*/test-server/*", "--exclude", "*/test-server-control/*", lcov], None))
+                      [sys.executable, TOOLS / "branch_gate.py", "--base", ctx["merge_base"], "--exclude", "*/test-server/*",
+                       "--exclude", "*/test-server-control/*", "--exclude", "test-server-control/*", lcov], None))
     conform = root / "scripts" / "smithy-conformance" / "conform.py"
     if conform.is_file():
         try:
@@ -220,12 +224,15 @@ def plan(ctx):
                           [sys.executable, conform, "--crate", crate, "--out", folder], None))
     commons = ctx["commons"]
     if ctx["repo"] == pf.COMMONS:
-        for product in sorted({c.split("/")[0] for c in changed if re.match(r"[^/]+/test-server/tests/", c)}):
+        for product in sorted({c.split("/")[0] for c in changed if re.match(r"[^/]+/test-server/(tests|config)/", c)}):
             steps.append(("dry-run", f"Test server dry run ({product})",
                           'make orchestrate ORCHESTRATE_ARGS="dryRun=true"', None, root / product / "test-server"))
         if any(c.startswith("dashboard/") for c in changed):
             tests = " ".join(shlex.quote(t[len("dashboard/"):]) for t in git(root, "ls-files", "dashboard/*.test.js").split())
             steps.append(("dry-run", "Dashboard tests", f"node --test {tests}", None, root / "dashboard"))
+        if any(c.startswith("test-server-common/tools/") for c in changed):
+            steps.append(("dry-run", "Test server tools tests",
+                          [sys.executable, "-m", "unittest", "discover", "-s", "test-server-common/tools"], None, root))
     elif commons:
         for product, lang, config in servers_in(commons, ctx["repo"]):
             name = ctx["repo"].split("/")[1]
@@ -322,7 +329,8 @@ def main(argv=None):
     red = [f for f in data["findings"] if f["level"] == "block"]
     print(f"{args.out}: {pf.plural(len(data['findings']), 'finding')}, {len(red)} red", file=sys.stderr)
     for f in red:
-        print(f"  red: {f['file'] or ''}{':' + str(f['line']) if f['line'] else ''} {f['title']}: {f['what']}", file=sys.stderr)
+        where = f"{f['file']}:{f['line']} " if f["file"] and f["line"] else f"{f['file']} " if f["file"] else ""
+        print(f"  red: {where}{f['title']}: {f['what']}", file=sys.stderr)
     for m in data["missing"]:
         print(f"  not checked: {m}", file=sys.stderr)
     return 1 if red else 0

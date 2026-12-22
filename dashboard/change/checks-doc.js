@@ -2,7 +2,7 @@
 // dashboard/change/checks-doc.js: the checks file that agents read, from problems.js KINDS.
 // Run with: node dashboard/change/checks-doc.js <CryptoToolsAISkills>/context/crypto-tools-checks.md
 // With no file it prints the Markdown. The crypto-dev agent reads the file as context, and the skills that write
-// code, specs and test server tests point at it, so an agent knows every check before Lucas sees it red.
+// code, specs and test server tests point at it, so an agent knows every check before a reviewer sees it red.
 // CryptoToolsAISkills's ct-dashboard tests run this against the commons checkout and fail when the file differs.
 "use strict";
 require("./things.js");
@@ -30,7 +30,7 @@ function doc() {
     "The change page of the Crypto Tools dashboard and the ct-dashboard Kiro extension show every problem a change has,",
     "from CI's results. Each problem is one of the kinds below.",
     "",
-    "- Red: must be fixed. You are not done while your change has a red problem, and nothing red should reach Lucas.",
+    "- Red: must be fixed. You are not done while your change has a red problem, and nothing red should reach a reviewer.",
     "  A red problem that only a person can fix, like a review or a merge, is the one exception: say so plainly.",
     "- Yellow: fine and expected. A reviewer reads it. Don't change code only to make a yellow problem go away.",
     "",
@@ -42,11 +42,12 @@ function doc() {
     `${LOCAL_CHECK} --out findings.json`,
     "```",
     "",
-    "It runs on your branch's changed lines (commits, uncommitted edits and new files, against `origin/main`;",
-    "`--base` changes that) what CI runs: line and branch coverage, Smithy conformance, the test server dry run and the",
-    "test annotations each language gets credit for, and, when given their arguments, mutation testing",
-    "(`--mutation-args`) and duvet test reach (`--reach-args`). It writes the same findings.json the PR findings job",
-    "writes, prints each red finding, and exits 1 while one is left. `--list` prints the steps without running them.",
+    "It runs what CI runs, on the lines your branch changes: its commits, uncommitted edits and new files, against",
+    "`origin/main`. For a PR stacked on another branch, pass `--base origin/<base branch>`. The steps are line and",
+    "branch coverage, Smithy conformance, the test server dry run and the test annotations each language gets credit",
+    "for, and, when given their arguments, mutation testing (`--mutation-args`) and duvet test reach (`--reach-args`).",
+    "It writes the same findings.json the PR findings job writes, prints each red finding, and exits 1 while one is",
+    "left. `--list` prints the steps without running them.",
     "A step it couldn't run is under \"missing\" in findings.json: CI still runs it, so say it wasn't checked.",
     "",
     `## Red (${red.length})`,

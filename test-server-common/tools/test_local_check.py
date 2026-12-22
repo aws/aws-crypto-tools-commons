@@ -4,7 +4,7 @@ import json
 import subprocess
 import tempfile
 import unittest
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 import local_check
@@ -63,6 +63,15 @@ class LocalCheckTest(unittest.TestCase):
         code, data, _ = self.check()
         self.assertEqual(code, 0)
         self.assertEqual([f for f in data["findings"] if f["level"] == "block"], [])
+
+    def test_rust_coverage_fills_the_lines_that_have_only_branch_counts_as_ci_does(self):
+        (self.root / "lib" / "Cargo.toml").write_text("[package]\n")
+        (self.root / "lib" / "c.rs").write_text("fn h() {}\n")
+        with redirect_stdout(io.StringIO()) as out:
+            local_check.main(["--repo", str(self.root), "--repository", "aws/x", "--base", "main",
+                              "--results", str(self.results), "--only", "coverage", "--list"])
+        self.assertIn("cargo +nightly llvm-cov", out.getvalue())
+        self.assertIn("--fill-branch-lines", out.getvalue())
 
 
 if __name__ == "__main__":

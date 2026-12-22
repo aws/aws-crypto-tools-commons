@@ -1020,6 +1020,21 @@ async function artifactFor(repo, name, source) {
   if (!pr) return null;
   return (await artifactsOnCommit(repo, pr.pr.head.sha)).find(a => a.name === name) || null;
 }
+// The names of the artifacts CI uploads: on a PR, its head's; on main, the newest 100 of any branch, since PR
+// runs crowd out main's. A name main has no artifact of yet reads as none there (artifactOnMain).
+const artifactNames = (repo, source) => memo(`names:${repo}:${source || ""}`, async () => {
+  if (source) {
+    const pr = (await prsFor(source)).find(p => p.repo === repo);
+    return pr ? (await artifactsOnCommit(repo, pr.pr.head.sha)).map(a => a.name) : [];
+  }
+  return (await ghJson(`repos/${repo}/actions/artifacts?per_page=100`)).artifacts.filter(a => !a.expired).map(a => a.name);
+});
+// Adds to impl the artifacts of its repository's CI that it doesn't list yet (discoverArtifacts), before a
+// summary reads impl's list. A failed read adds none: the summary then reads only the listed ones.
+async function discoverFor(impl, source) {
+  if (!impl || !impl.repo) return;
+  try { discoverArtifacts(impl, await artifactNames(impl.repo, source)); } catch { /* the listed artifacts still load */ }
+}
 
 // ---------- summaries ----------
 // Each check's page and the All checks page read a library's results the same way, from one summary
@@ -1066,7 +1081,7 @@ const Checks = { REPO_RUST, REPO_ESDK, REPO_MPL, REPO_DBESDK, SPEC_REPORT, LIBRA
   ROWS, ROW, SUMMARIES, EXAMPLE_LIBRARIES, applies, rowsOf, cellOf, prCellOf, everyLine, prRowsOf, gridHtml, gridClicks, detailHeadHtml, commitHtml, runHtml,
   workflowUrl, unreadOf, unreadCell, unreadNoteHtml, readWhy, rateOf, readError, networkError, ghFetch, whyOf, retryHtml, unreadHtml,
   COMMONS_REPO, parsePR, sourceHtml, fromHtml, overridesOf, prsFor, staleOverridesFor, ciOf, ciLine, ciFor, CI_WORKFLOW, ciDone, ciWaitFor, whileCi,
-  defaultBranch, pages, artifactOnMain, artifactsOnCommit, artifactFor, summaries, followTheme };
+  defaultBranch, pages, artifactOnMain, artifactsOnCommit, artifactFor, discoverFor, summaries, followTheme };
 if (typeof module !== "undefined") module.exports = Checks;
 else window.Checks = Checks;
 })();
