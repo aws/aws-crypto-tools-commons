@@ -162,6 +162,9 @@ function reviewOf(links, problems, folders = {}, { thinks = "", reply = false, r
     return `“${P.cut(P.quoteOf(r.quote), 200)}” (${r.spec}#${r.section}): ${tests.join("; ")}`;
   });
   if (cited.length) facts.push(["Spec requirements the new tests cite, with their tests", capped(cited, 40)]);
+  // The new tests by name, so a note on one names it as listed here and the extension finds its page.
+  const added = links.tests.filter(t => t.added);
+  if (added.length) facts.push(["New tests", capped(added.map(t => P.testName(t)), 60)]);
   const steps = [`First read ${read.length ? read.join(", ") : `${READ_FIRST.join(", ")} from the crypto-dev agent's context`} in full. They say what the spec, duvet, the test servers, known bugs, coverage, mutation testing, fuzz runs and stateful runs are each for, and what each check means.`,
     "Read each changed file at its path, at the lines it lists.",
     "Read .kiro/steering/crypto-tools-change.md in a PR's folder for the tests, spec requirements and results.",
@@ -169,7 +172,7 @@ function reviewOf(links, problems, folders = {}, { thinks = "", reply = false, r
       "For each spec requirement the new tests cite: list every case its words name (each condition, both sides: succeeds and fails, empty, one and many, the limits, and not provided for a MAY), then match each case to a test and its line. Use the change's facts too: whether each test runs the requirement's code, its mutants caught, its branches taken, and whether the fuzz runs vary its inputs.",
       "Give each of those spec requirements one verdict: Covered (every case has a test, and the facts agree), Gaps (name each case no test checks), or Needs a person (you aren't sure; say why). Never say Covered when you aren't sure."] : []),
     "Write a short review: what each PR does in one line; what's wrong, worst first, each with its file and line; the spec requirements' verdicts, Needs a person first; and what I should look at myself.",
-    ...(cited.length && (thinks || reply) ? [`${reply ? "Then end the review with those verdicts as one ```json block" : `Then write those verdicts to ${thinks} as JSON, and write no other file`}: {"key": "${reviewKey(links)}", "verdicts": [{"rule": "<spec>#<section> as listed above", "quote": "<the spec requirement's words as listed above>", "verdict": "Covered", "Gaps" or "Needs a person", "why": "<one plain sentence; for Gaps, the cases no test checks>"}]}.`] : []),
+    ...((cited.length || added.length) && (thinks || reply) ? [`${reply ? "Then end the review with those verdicts as one ```json block" : `Then write those verdicts to ${thinks} as JSON, and write no other file`}: {"key": "${reviewKey(links)}", "verdicts": [{"rule": "<spec>#<section> as listed above", "quote": "<the spec requirement's words as listed above>", "verdict": "Covered", "Gaps" or "Needs a person", "why": "<one plain sentence; for Gaps, the cases no test checks>", "tests": ["<each test you looked at, by its name as listed above>"]}], "notes": [{"test": "<a new test's name as listed above>", "note": "<one plain sentence on what it misses or gets wrong>"}]}. Give a note only for a new test you have something to say about.`] : []),
     "Then stop, and wait for my questions."];
   return { title: P.cut(`Review ${links.source}`, 80), prompt: promptOf(`Review the change ${links.source}, then wait for my questions.`, facts, steps, ["library-pr-review", "test-server-tests"]) };
 }
@@ -186,6 +189,33 @@ function thinksOf(json, links, ruleByText) {
       const rule = ruleByText ? ruleByText(links, spec, section, v.quote) : null;
       return { verdict: v.verdict, says: THINKS[v.verdict], quote: P.cut(P.quoteOf(v.quote), 200), why: String(v.why || "").slice(0, 400), rule: rule ? rule.id : "" }; })
     .sort((a, b) => (a.verdict === "Needs a person" ? 0 : 1) - (b.verdict === "Needs a person" ? 0 : 1));
+}
+// Kiro's whole review JSON (reviewOf's), for the review page: every verdict worst first (Needs a person, then Gaps,
+// then Covered), each with an id of its own, its spec requirement's id when one matches, and the ids of the tests it
+// names; and notes, Kiro's words on single tests, by test id. null when the JSON is of another change or heads.
+const RANK = { "Needs a person": 0, Gaps: 1, Covered: 2 };
+// A short id from text: the same spec requirement gets the same id in every review, so its acknowledgement stays.
+const idOf = text => { let h = 2166136261; for (const ch of String(text)) { h ^= ch.codePointAt(0); h = Math.imul(h, 16777619) >>> 0; } return h.toString(36); };
+function reviewModelOf(json, links, ruleByText) {
+  let j;
+  try { j = typeof json === "string" ? JSON.parse(json) : json; } catch { return null; }
+  if (!j || j.key !== reviewKey(links)) return null;
+  const tests = links.tests.filter(t => t.added);
+  // A test as Kiro names it: its name as the prompt listed it, else the one new test whose name ends with it.
+  const testOf = name => { const n = String(name || "").trim(); if (!n) return null;
+    const exact = tests.find(t => P.testName(t) === n); if (exact) return exact;
+    const ends = tests.filter(t => P.testName(t).endsWith(n) || String(t.name) === n); return ends.length === 1 ? ends[0] : null; };
+  const verdicts = (Array.isArray(j.verdicts) ? j.verdicts : []).filter(v => v && typeof v.quote === "string" && v.verdict in RANK).map(v => {
+    const [spec, section] = String(v.rule || "").split("#");
+    const rule = ruleByText ? ruleByText(links, spec, section, v.quote) : null;
+    const named = (Array.isArray(v.tests) ? v.tests : []).map(testOf).filter(Boolean);
+    return { id: idOf(`${v.rule || ""}|${v.quote}`), verdict: v.verdict, says: THINKS[v.verdict] || "is covered", spec: spec || "", section: section || "",
+      quote: P.cut(P.quoteOf(v.quote), 200), why: String(v.why || "").slice(0, 400), rule: rule ? rule.id : "",
+      tests: [...new Set(named.map(t => t.id))] };
+  }).filter((v, i, all) => all.findIndex(x => x.id === v.id) === i).sort((a, b) => RANK[a.verdict] - RANK[b.verdict]);
+  const notes = (Array.isArray(j.notes) ? j.notes : []).map(n => n && { test: testOf(n.test), note: String(n.note || "").slice(0, 400) })
+    .filter(n => n && n.test && n.note).map(n => ({ test: n.test.id, note: n.note }));
+  return { verdicts, notes };
 }
 // Which change and heads a review on load was for: a new one runs only for another change or a moved head.
 const reviewKey = links => `${links.source}|${links.prs.map(p => `${p.repo}#${p.n}@${p.sha}`).sort().join(",")}`;
@@ -239,7 +269,7 @@ function steeringOf(links, problems, folders = {}, tools = []) {
   return text.join("\n").replace(TOKEN, "[token removed]") + "\n";
 }
 
-const api = { askFor, askOf, whatOf, promptOf, placesOf, reviewOf, reviewKey, READ_FIRST, thinksOf, skillLine, steeringOf, MAX_STEERING, LAST, NO_SEARCH, TOKEN };
+const api = { askFor, askOf, whatOf, promptOf, placesOf, reviewOf, reviewKey, reviewModelOf, READ_FIRST, thinksOf, skillLine, steeringOf, MAX_STEERING, LAST, NO_SEARCH, TOKEN };
 if (node) module.exports = api;
 else window.ChangeAsk = api;
 })();
