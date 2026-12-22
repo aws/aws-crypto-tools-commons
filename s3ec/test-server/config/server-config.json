@@ -2,10 +2,12 @@
   "_comment": [
     "S3EC TestServer commons server-config.json: product + one Configuration_Entry",
     "per Language_Server. The Java and Go servers live in their library",
-    "repositories under test-server/server/: amazon-s3-encryption-client-java (java on",
-    "main, and java-transition, the v3 transition server, on main-3.x) and",
-    "amazon-s3-encryption-client-go (main). The other S3EC Language_Servers live in",
-    "amazon-s3-encryption-client-python under test-server/<lang>-v<major>-server/.",
+    "repositories: amazon-s3-encryption-client-java under test-server/server/ (java on",
+    "main, java-transition on main-3.x), and amazon-s3-encryption-client-go on main",
+    "(go in test-server/server/, go-transition in test-server/v3-transition-server/).",
+    "java-transition and go-transition are the v3 transition servers. The other S3EC",
+    "Language_Servers live in amazon-s3-encryption-client-python under",
+    "test-server/<lang>-v<major>-server/.",
     "Each entry's libraryRepository names the repository of the S3EC library",
     "that server wraps. configPath names the directory, in the server's repository,",
     "that holds the server's server-config.json, feature-config.json, and",
@@ -84,6 +86,24 @@
         "url": "https://github.com/aws/amazon-s3-encryption-client-go",
         "ref": "main",
         "path": "test-server/server"
+      }
+    },
+    {
+      "language": "go-transition",
+      "majorVersion": 3,
+      "port": 8095,
+      "configPath": "test-server/v3-transition-server",
+      "libraryRepository": {
+        "name": "amazon-s3-encryption-client-go",
+        "url": "https://github.com/aws/amazon-s3-encryption-client-go",
+        "branch": "main",
+        "path": "v3"
+      },
+      "serverLocation": {
+        "repository": "amazon-s3-encryption-client-go",
+        "url": "https://github.com/aws/amazon-s3-encryption-client-go",
+        "ref": "main",
+        "path": "test-server/v3-transition-server"
       }
     }
   ]

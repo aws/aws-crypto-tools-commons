@@ -304,9 +304,10 @@ public final class TestServerOrchestratorMain {
      * The per-language subprocess launch plans, each with its own work
      * directory under {@code <build>/launch/<language>}. rust-dafny reuses
      * RustLaunchPlan: its server is the same cargo build/launch shape,
-     * delegating to the Dafny-generated aws-esdk crate. java-transition reuses
-     * JavaLaunchPlan: it runs an older major version of the same library (the
-     * S3EC v3 transition server) next to java, so it needs its own name.
+     * delegating to the Dafny-generated aws-esdk crate. java-transition and
+     * go-transition reuse the Java and Go plans: each runs an older major
+     * version of the same library (an S3EC v3 transition server) next to java
+     * or go, so it needs its own name.
      */
     static LauncherFactory launchers(Path orchestratorBuildDir, Path modelDir, String product) {
         return LauncherFactory.fromMap(Map.ofEntries(
@@ -329,7 +330,9 @@ public final class TestServerOrchestratorMain {
             Map.entry("rust-dafny", new RustLaunchPlan(
                 orchestratorBuildDir.resolve("launch/rust-dafny"), product)),
             Map.entry("go", new GoLaunchPlan(
-                orchestratorBuildDir.resolve("launch/go"), product))));
+                orchestratorBuildDir.resolve("launch/go"), product)),
+            Map.entry("go-transition", new GoLaunchPlan(
+                orchestratorBuildDir.resolve("launch/go-transition"), product))));
     }
 
     // ------------------------------------------------------------------

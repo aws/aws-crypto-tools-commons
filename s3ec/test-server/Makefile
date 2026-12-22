@@ -94,8 +94,8 @@ GO_OVERLAY := $(if $(wildcard $(S3EC_GO_REPO)),workingTreeOverlay.amazon-s3-encr
 # except java-transition, which clones main-3.x, so a sibling Java checkout on
 # main never stands in for the 3.x server. To run a main-3.x checkout as
 # java-transition, pass S3EC_JAVA_REPO=<that checkout> and
-# S3EC_OVERLAY_LANGUAGES=java-transition,python,go.
-S3EC_OVERLAY_LANGUAGES ?= java,python,go
+# S3EC_OVERLAY_LANGUAGES=java-transition,python,go,go-transition.
+S3EC_OVERLAY_LANGUAGES ?= java,python,go,go-transition
 OVERLAY_LANGUAGES := $(if $(strip $(PYTHON_OVERLAY)$(JAVA_OVERLAY)$(GO_OVERLAY)),workingTreeLanguages=$(S3EC_OVERLAY_LANGUAGES))
 # Combined orchestrator program args (the orchestrator's default reference
 # implementation, java, is configured). TESTS scopes the JUnit run when set.

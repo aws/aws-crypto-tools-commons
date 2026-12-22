@@ -5,7 +5,8 @@
 # Tests over the server pairs, and fails on any failed Test. The Java and Go
 # servers live in their library repositories: amazon-s3-encryption-client-java
 # (test-server/server/: java on main, java-transition on main-3.x) and
-# amazon-s3-encryption-client-go (test-server/server/ on main). The Python
+# amazon-s3-encryption-client-go (on main: go in test-server/server/,
+# go-transition in test-server/v3-transition-server/). The Python
 # server lives in amazon-s3-encryption-client-python
 # (test-server/python-v4-server/). Each builds on its own library. There are
 # only Java, Python, and Go servers so far, and all of them build within the
