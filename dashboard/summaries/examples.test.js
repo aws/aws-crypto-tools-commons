@@ -70,6 +70,8 @@ test("on main, a language's cell counts the keyrings that have an example", asyn
   assert.strictEqual(data.state, "done");
   const cell = E.cells(data, "rust").examples;
   assert.deepStrictEqual([cell.state, cell.text], ["part", "2 of 13"]);
+  // The share, so Kiro's All checks fills "2 of 13" like 15%.
+  assert.deepStrictEqual(cell.facts.share, { n: 2, of: 13 });
   assert.deepStrictEqual(data.cols.rust.found["raw-aes"], ["esdk/examples/raw_aes_keyring.rs"]);
   assert.deepStrictEqual([E.cells(data, "java-native").examples.state, E.cells(data, "java-native").examples.text], ["zero", "0 of 13"]);
 });

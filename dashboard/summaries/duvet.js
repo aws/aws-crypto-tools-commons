@@ -201,8 +201,9 @@ function reachCell(col, pr) {
   const kinded = cell => kinds[cell.sub] ? C.subKind(cell, kinds[cell.sub]) : cell;
   if (!pr) return kinded(ok + bad ? { ...C.shareCell(ok, ok + bad, title), sub } : cant ? C.valued({ state: "cant", text: `${C.fmt(cant)} can't check`, sub: noCode, title }, cant, "can't check") : C.shareCell(0, 0, title));
   if (bad) return kinded(C.valued({ state: "fail", text: `${C.fmt(bad)} miss their code`, sub, title }, bad, "miss their code"));
-  if (cant) return kinded(C.valued({ state: "cant", text: `${C.fmt(cant)} can't check`, sub: [ok && ran, noCode].filter(Boolean).join(" · "), title }, cant, "can't check"));
-  if (ok) return kinded(C.valued({ state: "pass", text: ran, sub: noCode, title }, ok, "reached"));
+  // Some reached and none missed: that passes, and the ones nobody can check are its second line.
+  if (ok) return kinded(C.valued({ state: "pass", text: ran, sub, title }, ok, "reached"));
+  if (cant) return kinded(C.valued({ state: "cant", text: `${C.fmt(cant)} can't check`, sub: noCode, title }, cant, "can't check"));
   return { state: "zero", text: "no changes", title };
 }
 

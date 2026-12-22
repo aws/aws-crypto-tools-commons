@@ -62,9 +62,12 @@ test("reach on main: the share of checked test annotations that run their code",
 test("reach on a PR: how many changed test annotations don't run their code", () => {
   const pr = r => D.cells(data("ESDK", { rust: { ...done([]), reach: reach(r) } }, "#89"), "rust").reach;
   assert.deepStrictEqual([pr(["ok", "never-reaches", "no-region"]).state, pr(["ok", "never-reaches", "no-region"]).text, pr(["ok", "never-reaches", "no-region"]).sub], ["fail", "1 miss their code", "1 can't check"]);
-  // Only findings whose code the coverage can't see: grey, never "not reached".
-  const cant = pr([...Array(8).fill("ok"), ...Array(13).fill("no-region")]);
-  assert.deepStrictEqual([cant.state, cant.text, cant.sub], ["cant", "13 can't check", "8 reached"]);
+  // Some reached and the rest can't be checked: it passes, with the rest as its second line, never "not reached".
+  const some = pr([...Array(8).fill("ok"), ...Array(13).fill("no-region")]);
+  assert.deepStrictEqual([some.state, some.text, some.sub], ["pass", "8 reached", "13 can't check"]);
+  // Only findings whose code the coverage can't see: grey.
+  const cant = pr(Array(13).fill("no-region"));
+  assert.deepStrictEqual([cant.state, cant.text, cant.sub], ["cant", "13 can't check", ""]);
   assert.deepStrictEqual([pr(["ok", "not-run"]).state, pr(["ok", "not-run"]).text], ["pass", "1 reached"]);
   assert.deepStrictEqual([pr(["not-run"]).state, pr([]).text], ["zero", "no changes"]);
   // Test annotations whose rule no code annotates are said under the count that run their code, not hidden by it.

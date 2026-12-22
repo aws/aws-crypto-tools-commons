@@ -27,7 +27,7 @@ function readStatus(source) {
     try {
       return { ref, pr, status: JSON.parse(await ghRaw(C.REPO_RUST, FILE, ref)) };
     } catch (e) {
-      if (/GitHub 404/.test(e.message || "")) return { ref, pr, status: null };
+      if (C.notFound(e)) return { ref, pr, status: null };
       throw e;
     }
   })());

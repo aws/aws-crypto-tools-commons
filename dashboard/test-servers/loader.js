@@ -94,8 +94,10 @@ async function latestGreenRun(product) {
   const [green, newest] = await Promise.all([ghJson(runs + "&status=success"), ghJson(runs + "&status=completed")]);
   const run = green.workflow_runs[0] && runInfo(COMMONS, green.workflow_runs[0]);
   const last = newest.workflow_runs[0];
-  if (run && last && last.id !== run.databaseId)
+  if (run && last && last.id !== run.databaseId) {
     run.note = `newest main run: ${last.conclusion} (${last.head_sha.slice(0, 7)}), so this is the last passing one`;
+    run.newer = { url: last.html_url, conclusion: last.conclusion, sha: last.head_sha.slice(0, 7) };
+  }
   return run;
 }
 

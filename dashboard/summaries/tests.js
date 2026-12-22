@@ -306,7 +306,11 @@ C.summaries.tests = {
   // IMPLEMENTATIONS does not list it; a language with code but no server in the run gets stripes.
   cells(data, lang) {
     const x = data && data.servers && data.servers[lang];
-    if (x) return { tests: casesCell(x, lang, data.lib) };
+    // When main's newest run failed, the cell is the last passing run's, and says so: its tooltip, and facts.newer
+    // for Kiro's All checks, which says it once over the table.
+    const newer = data && data.run && data.run.newer;
+    if (x) { const c = casesCell(x, lang, data.lib);
+      return { tests: newer ? { ...c, title: `${c.title}\n${data.run.note}`, facts: { ...c.facts, newer } } : c }; }
     if (!data || !C.implementationOf(data.lib, lang)) return { tests: { state: "empty" } };
     if (data.state === "load") return { tests: { state: "load", text: "", title: data.step || "loading" } };
     if (data.state === "err") return { tests: { state: "err", text: "couldn't read", title: data.error, error: data.error } };

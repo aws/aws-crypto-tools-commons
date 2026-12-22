@@ -44,6 +44,15 @@ test("all passed, and none ran", () => {
   assert.deepStrictEqual([T.cells(data, "net").tests.state, T.cells(data, "net").tests.text], ["zero", "none ran"]);
 });
 
+test("when main's newest run failed, a cell says it is the last passing run's, in its tooltip and facts", () => {
+  const newer = { url: "https://github.com/r/1", conclusion: "failure", sha: "6e86a41" };
+  const data = { ...done({ go: { t: [4, 0, 0, 0, 0], bugRuns: 0, bugs: [] } }),
+    run: { note: "newest main run: failure (6e86a41), so this is the last passing one", newer } };
+  const go = T.cells(data, "go").tests;
+  assert.match(go.title, /\nnewest main run: failure \(6e86a41\), so this is the last passing one$/);
+  assert.deepStrictEqual(go.facts.newer, newer);
+});
+
 test("a language with code but no server in the run is not in this run; one without code is empty", () => {
   const data = done({});
   assert.deepStrictEqual(T.cells(data, "c").tests, { state: "none", text: "", title: "not in this run" });

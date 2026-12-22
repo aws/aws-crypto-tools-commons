@@ -99,3 +99,17 @@ test("loading and a failed load", () => {
   assert.deepStrictEqual(P.cells(data("ESDK", { status: null, error: "GitHub 500" }), "rust").proofs,
     { state: "err", text: "couldn't read", title: "GitHub 500", error: "GitHub 500" });
 });
+
+test("a status file GitHub doesn't have is no proofs, not a failed read", async () => {
+  global.ghJson = async path => {
+    if (path === "repos/aws/aws-crypto-tools-rust") return { default_branch: "main" };
+    throw new Error("unexpected " + path);
+  };
+  // readError's error for a 404: its words are readWhy's, with no "GitHub 404" in them.
+  global.ghRaw = async () => { throw Object.assign(new Error("not found on GitHub"), { status: 404 }); };
+  try {
+    const d = await P.load("Primitives", "");
+    assert.strictEqual(d.error, null);
+    assert.strictEqual(P.cells(d, "rust").proofs.state, "none");
+  } finally { delete global.ghJson; delete global.ghRaw; }
+});

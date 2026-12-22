@@ -139,6 +139,22 @@ test("the page is in the tab style: no range box or picker on top, the scale's C
   assert.ok(!/<select|class="top"/.test(page));
   assert.match(page, /<script src="\.\.\/severity\.js"><\/script>/);
   assert.match(page, /\$\("severity"\)\.textContent = Severity\.CSS/);
-  assert.match(page, /<details><summary>Pick libraries and languages<\/summary><div id="picker"><\/div><\/details>/);
+  assert.match(page, /<details id="pick"><summary>Pick libraries and languages<\/summary><div id="picker"><\/div><\/details>/);
   assert.match(page, /<h2 title="\$\{escHtml\(s\.about\)\}">/);
+});
+
+test("with no history file on GitHub, the page says there is no history yet, and hides the range links and the picker", async () => {
+  const page = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  const script = page.match(/<script>\n"use strict";([\s\S]*?)<\/script>/)[1];
+  const els = {}, el = id => (els[id] ??= { id, innerHTML: "", textContent: "", hidden: false, addEventListener() {}, querySelectorAll: () => [] });
+  const Checks = require("../checks.js");
+  // readError's error for a 404: its words are "not found on GitHub", with no number in them.
+  const ghRaw = async () => { throw Object.assign(new Error("not found on GitHub"), { status: 404 }); };
+  const run = new Function("document", "window", "sessionStorage", "ghRaw", "COMMONS", "Health", "Checks", "Severity", "escHtml", script);
+  run({ getElementById: el, querySelectorAll: () => [] }, { addEventListener() {} }, { getItem: () => null, setItem() {} }, ghRaw, "aws/aws-crypto-tools-commons",
+    H, Checks, require("../severity.js"), s => String(s));
+  await new Promise(r => setImmediate(r));
+  assert.match(els.graphs.innerHTML, /^<p>➖ No history yet\. The <a /);
+  assert.deepStrictEqual([els.range.hidden, els.pick.hidden], [true, true]);
+  assert.ok(!/Couldn't read/.test(els.from.innerHTML + els.graphs.innerHTML));
 });

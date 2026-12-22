@@ -100,7 +100,7 @@ async function ghAll(path, key) {
 // Newest first. A repository without the fuzz workflow answers 404, which means it has no fuzz runs.
 async function fuzzRuns(repo, query) {
   try { return (await ghJson(`repos/${repo}/actions/workflows/${FUZZ_WORKFLOW}/runs?${query}&per_page=30`)).workflow_runs; }
-  catch (err) { if (/^GitHub 404/.test(err.message)) return []; throw err; }
+  catch (err) { if (Checks.notFound(err)) return []; throw err; }
 }
 
 // Turns a PR box value that is not a pull request into a fuzz run:

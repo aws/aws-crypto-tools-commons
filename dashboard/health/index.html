@@ -49,11 +49,11 @@
 </head>
 <body>
 <div class="page">
-  <p class="kind"><span id="from">Health · main · reading the history…</span> · <span id="range"><a data-days="90" class="on">90 days</a> · <a data-days="30">30 days</a> · <a data-days="14">14 days</a></span></p>
+  <p class="kind"><span id="from">Health · main · reading the history…</span><span id="range"> · <a data-days="90" class="on">90 days</a> · <a data-days="30">30 days</a> · <a data-days="14">14 days</a></span></p>
   <h1>Health over time</h1>
   <div id="today"></div>
   <div id="newest"></div>
-  <details><summary>Pick libraries and languages</summary><div id="picker"></div></details>
+  <details id="pick"><summary>Pick libraries and languages</summary><div id="picker"></div></details>
   <div id="graphs"></div>
   <div id="day"></div>
 </div>
@@ -132,6 +132,13 @@ $("range").addEventListener("click", e => {
   for (const x of $("range").querySelectorAll("[data-days]")) x.classList.toggle("on", x === a);
   draw();
 });
+// With no history, the page says why, and shows no range links or picker, which would have nothing to act on.
+function noHistory(words) {
+  $("range").hidden = true;
+  $("pick").hidden = true;
+  $("from").innerHTML = "Health · main";
+  $("graphs").innerHTML = `<p>➖ ${words}</p>`;
+}
 let resized = null;
 window.addEventListener("resize", () => { clearTimeout(resized); resized = setTimeout(() => ix && draw(), 150); });
 
@@ -139,9 +146,10 @@ window.addEventListener("resize", () => { clearTimeout(resized); resized = setTi
   try {
     history = JSON.parse(await ghRaw(COMMONS, Health.FILE, Health.BRANCH));
   } catch (e) {
-    $("from").innerHTML = /404/.test(e.message)
+    // GitHub has no history file when the history workflow never ran: that is no history yet, not a failed read.
+    noHistory(Checks.notFound(e)
       ? `No history yet. The <a href="${Health.WORKFLOW}" target="_blank">Dashboard history</a> workflow saves it once a day; run it with backfill-days 90 to add the past days.`
-      : `Couldn't read the history: ${escHtml(Checks.whyOf ? Checks.whyOf(e.message) || e.message : e.message)}`;
+      : `Couldn't read the history: ${escHtml(Checks.whyOf ? Checks.whyOf(e.message) || e.message : e.message)}`);
     return;
   }
   ix = Health.indexOf(history);
@@ -149,9 +157,9 @@ window.addEventListener("resize", () => { clearTimeout(resized); resized = setTi
   picked = new Set(saved ? saved.filter(k => ix.pairs.has(k)) : ix.pairs);
   if (!picked.size) picked = new Set(ix.pairs);
   const last = ix.dates[ix.dates.length - 1];
-  $("from").innerHTML = last ? `Health · <a href="${Health.WORKFLOW}" target="_blank">daily history</a> of main · ${ix.dates.length} days, the newest ${escHtml(Health.shortDay(last))}`
-    : "Health · the history has no days yet";
-  if (last) draw();
+  if (!last) return noHistory("No history yet: the history has no days.");
+  $("from").innerHTML = `Health · <a href="${Health.WORKFLOW}" target="_blank">daily history</a> of main · ${ix.dates.length} days, the newest ${escHtml(Health.shortDay(last))}`;
+  draw();
 })();
 </script>
 </body>

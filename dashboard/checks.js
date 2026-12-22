@@ -335,6 +335,9 @@ function readWhy({ status = 0, headers = null, message = "", network = false } =
   if (status >= 500) return `GitHub had an error (${status}); try again`;
   return `GitHub answered ${status}${message ? `: ${message}` : ""}`;
 }
+// Whether a read failed because GitHub has no such file or path (404). readError keeps the status; loader.js's
+// own error, off a page, says "GitHub 404" in its words.
+const notFound = e => !!e && (e.status === 404 || /\bGitHub 404\b/.test(String(e.message || "")));
 // The Error for GitHub's answer res to a read of path: its message is readWhy's words. It keeps status, reset
 // (ms, for a rate limit), and raw: GitHub's own answer, for a tooltip. rate and resetAt are for older readers.
 async function readError(res, path = "") {
@@ -1079,7 +1082,7 @@ const Checks = { REPO_RUST, REPO_ESDK, REPO_MPL, REPO_DBESDK, SPEC_REPORT, LIBRA
   implementationOf, ownsFile, readLibrary, writeLibrary, libraryBox, readAll, writeAll, allToggleHtml, pickAll, LANGUAGES, readLanguage, writeLanguage, languageBox, gridOf,
   addedLines, addedCode, codeLines, blindWhy, runFrom, prFiles: prFileList, prChanges, isLibraryCode, scopeFor, prScope, parentOf, labelOf, matters, versusMain, openCheck, dragWidth, STATE_NAMES, shortName, cellHtml, legendHtml, pctText, shareCell, valued, subKind, fmt, plural, countsText,
   ROWS, ROW, SUMMARIES, EXAMPLE_LIBRARIES, applies, rowsOf, cellOf, prCellOf, everyLine, prRowsOf, gridHtml, gridClicks, detailHeadHtml, commitHtml, runHtml,
-  workflowUrl, unreadOf, unreadCell, unreadNoteHtml, readWhy, rateOf, readError, networkError, ghFetch, whyOf, retryHtml, unreadHtml,
+  workflowUrl, unreadOf, unreadCell, unreadNoteHtml, readWhy, rateOf, readError, networkError, ghFetch, whyOf, retryHtml, unreadHtml, notFound,
   COMMONS_REPO, parsePR, sourceHtml, fromHtml, overridesOf, prsFor, staleOverridesFor, ciOf, ciLine, ciFor, CI_WORKFLOW, ciDone, ciWaitFor, whileCi,
   defaultBranch, pages, artifactOnMain, artifactsOnCommit, artifactFor, discoverFor, summaries, followTheme };
 if (typeof module !== "undefined") module.exports = Checks;
