@@ -68,7 +68,7 @@ function textlessOf(html, folders) {
 // What a language's duvet test reach reports say, joined: {findings, mode, skipped, skippedNamed}.
 // Newer reports name the test annotations they skip, and in changed mode count only the changed ones;
 // skippedNamed holds only when every report does.
-const reachOfReports = reports => ({ findings: reports.flatMap(r => r.findings || []), mode: reports[0].mode, skipped: skippedOf(reports),
+const reachOfReports = reports => ({ findings: reports.flatMap(r => r.findings || []), errors: reports.flatMap(r => r.errors || []), mode: reports[0].mode, skipped: skippedOf(reports),
   skippedNamed: reports.every(r => Array.isArray(r.skipped_annotations)) });
 // The code annotations of those specs, by section: {spec: {section: [[kind, file, line]]}}, kind C, I or E as
 // parseReport's. With no text, an annotation can't be matched to a rule, but its section is known.
@@ -181,7 +181,9 @@ function reachCell(col, pr) {
   if (!col.reach) return cell.na();
   const waiting = notLoaded(col.reach);
   if (waiting) return waiting;
-  const n = reachCounts(col.reach.findings), ok = n.reached, bad = n["not-reached"], cant = n["cant-check"];
+  // A report's errors are test annotations no test can run, like one inside a /* */ comment: they miss their code too.
+  const errors = col.reach.errors || [];
+  const n = reachCounts(col.reach.findings), ok = n.reached, bad = n["not-reached"] + errors.length, cant = n["cant-check"];
   // A test annotation whose code the coverage can't see is neither reached nor not reached: it is counted apart.
   // Test annotations whose rule no code annotation of this language cites have no code to check, so they are
   // said, not counted as not reached. An older report counts them over every test, not only the ones it checked
@@ -191,6 +193,7 @@ function reachCell(col, pr) {
   const whole = col.reach.mode === "changed" && !col.reach.skippedNamed;
   const noCode = none && !(pr && whole) ? `${C.fmt(none)} cite a spec requirement no code annotates` : "";
   const title = [`${C.fmt(ok)} of ${C.plural(ok + bad, "checked test annotation")} run their code`,
+    errors.length ? `${C.plural(errors.length, "test annotation")} no test runs, like ${errors[0]}` : "",
     cant ? `${C.plural(cant, "test annotation")} can't be checked: ${col.reach.blind}` : "",
     none ? `${C.plural(none, "test annotation")}${whole ? " of every test, not only this change's," : ""} cite a spec requirement that no ${col.label || "code"} annotation cites, so there is no code to check` : ""].filter(Boolean).join("\n");
   const sub = [cant && `${C.fmt(cant)} can't check`, noCode].filter(Boolean).join(" · ");

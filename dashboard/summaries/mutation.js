@@ -126,6 +126,10 @@ async function noneWhy(impl, source) {
   return source ? "no run yet" : "not set up";
 }
 
+// A component's name from its mutation artifact's, like "raw AES keyring" from mutation-results-mpl-java-raw-aes-keyring.
+const componentOf = (name, impl) => name.replace(/^mutation-results-[^-]+-/, "").replace(new RegExp(`^${impl.lang}-`), "")
+  .split("-").map(w => /^(aes|rsa|kms|ecdh|hmac|cmm)$/.test(w) ? w.toUpperCase() : w).join(" ");
+
 function load(lib, source, onUpdate = () => {}) {
   const key = lib + "|" + source;
   if (loads.has(key)) return loads.get(key);
@@ -137,14 +141,19 @@ function load(lib, source, onUpdate = () => {}) {
       try {
         await C.discoverFor(impl, source);
         const read = names => Promise.all(names.map(name => C.artifactFor(impl.repo, name, source)));
-        let arts = (await read(impl.mutation)).filter(Boolean);
+        let arts = (await read(impl.mutation)).filter(Boolean), only = [];
         // A run of the whole library mutates every component too, so the components' runs count only without one.
-        if (!arts.length) arts = (await read(impl.componentMutation || [])).filter(Boolean);
+        // Then the cell says which components it counts, so one keyring's score isn't read as the library's.
+        if (!arts.length) {
+          const names = impl.componentMutation || [], found = await read(names);
+          only = names.filter((n, k) => found[k]).map(n => componentOf(n, impl));
+          arts = found.filter(Boolean);
+        }
         const parts = await withReasons((await Promise.all(arts.map(async art => ({ art, results: await readResults(impl.repo, art) }))))
           .filter(p => p.results), source);
         data.langs[impl.lang] = parts.length
           ? { status: "done", repo: impl.repo, parts, counts: tally(parts),
-            scope: parts.some(p => scopeOf(p.results.summary || {}) === "changed") ? "changed" : "full" }
+            scope: parts.some(p => scopeOf(p.results.summary || {}) === "changed") ? "changed" : "full", ...(only.length ? { only } : {}) }
           : { status: "none", why: await noneWhy(impl, source) };
       } catch (e) {
         data.langs[impl.lang] = { status: "err", error: e.message || String(e) };
@@ -170,7 +179,8 @@ function cells(data, lang) {
   if (r.status === "none") return { mutants: { state: "none", text: "", title: r.why || "not set up" } };
   const n = r.counts;
   const killed = (n.killed || 0) + (n.timed_out || 0), survived = n.survived || 0, uncovered = n.not_covered || 0;
-  const title = `${C.fmt(killed)} caught, ${C.fmt(survived)} survive, ${C.fmt(uncovered)} not covered`;
+  const counted = r.only ? `Only the ${r.only.join(" and ")}'s mutants: there is no run of the whole library yet. ` : "";
+  const title = `${counted}${C.fmt(killed)} caught, ${C.fmt(survived)} survive, ${C.fmt(uncovered)} not covered`;
   const facts = { caught: killed, notCaught: survived, notCovered: uncovered, reasons: [] };
   if (r.scope === "changed") {
     if (survived + uncovered) return { mutants: C.valued({ state: "fail", text: `${C.fmt(survived + uncovered)} survive`, title, facts }, survived + uncovered, "survive") };
@@ -214,6 +224,6 @@ function byReason(results, sort = "count") {
 }
 
 const summary = { load, cells, tally, scopeOf, wholeRun, word, byReason, NO_REASON, reasonsFile, joinReasons, withReasons };
-if (typeof module !== "undefined") module.exports = summary;
+if (typeof module !== "undefined") module.exports = Object.assign(summary, { componentOf });
 else Checks.summaries.mutation = summary;
 })();

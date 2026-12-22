@@ -341,8 +341,9 @@ const LABELS = {
   "untested": list => { const f = list[0].fields, lo = Math.min(...list.map(p => p.line)), hi = Math.max(...list.map(p => p.end || p.line));
     const conds = list.filter(p => p.fields.condition || p.fields.what).length, runs = list.filter(p => !p.fields.condition && !p.fields.what && !p.fields.mutants).reduce((k, p) => k + (p.end || p.line) - p.line + 1, 0);
     const mutants = list.reduce((k, p) => k + (p.fields.also || p.fields.mutants || 0), 0);
-    const parts = [runs && `${plural(runs, "line")} no test runs`, conds && `${plural(conds, "condition")} no test makes go both ways`, mutants && `${plural(mutants, "mutant")} can't be caught`].filter(Boolean);
-    return { what: upperFirst(parts.join("; ")), where: `${f.file} ${lo === hi ? `line ${lo}` : `lines ${lo}–${hi}`}${f.inPr ? ` · ${f.inPr}` : ""}` }; },
+    // Short, to fit the side bar: "Untested: 21 lines, 3 conditions". The tooltip has the full words.
+    const parts = [runs && plural(runs, "line"), conds && plural(conds, "condition"), mutants && plural(mutants, "mutant")].filter(Boolean);
+    return { what: `Untested: ${parts.join(", ")}`, where: `${f.file} ${lo === hi ? `line ${lo}` : `lines ${lo}–${hi}`}${f.inPr ? ` · ${f.inPr}` : ""}` }; },
   "mutant": list => ({ what: "A mutant no test catches", where: `${list[0].fields.file} line ${list[0].fields.line}` }),
   "no-reason": list => { const f = list[0].fields; return { what: `${plural(f.n, "mutant")} ${f.n === 1 ? "has" : "have"} no reason`, where: `${f.lang} · ${f.title}` }; },
   "reach": list => ({ what: "Never runs its spec requirement's code", where: `${list[0].fields.where} · ${list[0].fields.test}` }),
@@ -353,7 +354,7 @@ const LABELS = {
   // fields.files names at most 3; the facts have them all.
   "merge-overlap": list => { const f = list[0].fields, n = ((list[0].facts || []).find(x => x[0] === "Files both edit") || [, f.files])[1].length;
     return { what: n === 1 ? "Two PRs edit the same file" : `Two PRs edit the same ${n} files`, where: `${f.prs} · ${andList(f.files)}` }; },
-  "merge-override": list => { const f = list[0].fields; return { what: `Override line names ${plural(f.n, f.merged ? "merged PR" : "merged or closed PR")}`, where: `${f.pr} · ${andList(f.names)}` }; },
+  "merge-override": list => { const f = list[0].fields; return { what: "Old override line", where: `${f.pr} · names ${f.merged ? "merged" : "merged or closed"} ${andList(f.names)}` }; },
 };
 function labelOf(list, text) {
   const own = LABELS[list[0].kind];

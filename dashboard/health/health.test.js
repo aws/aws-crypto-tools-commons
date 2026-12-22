@@ -154,7 +154,7 @@ test("with no history file on GitHub, the page says there is no history yet, and
   run({ getElementById: el, querySelectorAll: () => [] }, { addEventListener() {} }, { getItem: () => null, setItem() {} }, ghRaw, "aws/aws-crypto-tools-commons",
     H, Checks, require("../severity.js"), s => String(s));
   await new Promise(r => setImmediate(r));
-  assert.match(els.graphs.innerHTML, /^<p>➖ No history yet\. The <a /);
+  assert.match(els.graphs.innerHTML, /^<p>➖ <span title="[^"]*backfill-days 90[^"]*">No history yet: the workflow that saves it isn't on main yet\.<\/span>/);
   assert.deepStrictEqual([els.range.hidden, els.pick.hidden], [true, true]);
   assert.ok(!/Couldn't read/.test(els.from.innerHTML + els.graphs.innerHTML));
 });

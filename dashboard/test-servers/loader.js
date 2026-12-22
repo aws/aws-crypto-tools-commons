@@ -27,8 +27,8 @@ async function ghError(res, path) {
   if (typeof window !== "undefined" && window.Checks && window.Checks.readError) return window.Checks.readError(res, path);
   const head = name => res.headers && res.headers.get ? res.headers.get(name) : null;
   if ((res.status === 403 || res.status === 429) && head("x-ratelimit-remaining") === "0")
-    return Object.assign(new Error(`GitHub's rate limit ran out (GitHub ${res.status} for ${path})`), { rate: true, resetAt: +(head("x-ratelimit-reset") || 0) * 1000 });
-  return new Error(`GitHub ${res.status} for ${path}: ${(await res.text()).slice(0, 200)}`);
+    return Object.assign(new Error(`GitHub's rate limit ran out (GitHub ${res.status} for ${path})`), { status: res.status, rate: true, resetAt: +(head("x-ratelimit-reset") || 0) * 1000 });
+  return Object.assign(new Error(`GitHub ${res.status} for ${path}: ${(await res.text()).slice(0, 200)}`), { status: res.status });
 }
 async function gh(path, accept = "application/vnd.github+json") {
   const key = `gh1:${accept} ${path}`, zip = /\/zip$/.test(path);

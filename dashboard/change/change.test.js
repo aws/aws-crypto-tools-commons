@@ -3532,13 +3532,13 @@ test("a line's side bar words are what and how many, with where in the grey word
   assert.deepStrictEqual(P.labelOf([p("bug", { bug: "kms-alias", name: "Alias ARNs fail", what: "2 tests", langs: "Go" }), p("bug", { bug: "kms-alias", what: "2 tests", langs: "Java" })], ""),
     { what: "kms-alias", where: "skips 2 tests · Go and Java" });
   assert.deepStrictEqual(P.labelOf([p("untested", { file: "a.rs" }, { line: 3, end: 5 }), p("untested", { file: "a.rs", condition: "x > 1" }, { line: 9 })], ""),
-    { what: "3 lines no test runs; 1 condition no test makes go both ways", where: "a.rs lines 3–9" });
+    { what: "Untested: 3 lines, 1 condition", where: "a.rs lines 3–9" });
   // A kind with no words of its own is split at its first ": ", where first.
   assert.deepStrictEqual(P.labelOf([p("spec-old", {})], "rust#1: a reviewer asked for changes"), { what: "A reviewer asked for changes", where: "rust#1" });
   assert.deepStrictEqual(P.labelOf([p("spec-old", {})], "No colon here"), { what: "No colon here", where: "" });
   // A line whose words are a list says what and how many; the list is its grey words.
   assert.deepStrictEqual(P.labelOf([p("merge-override", { pr: "commons#101", n: 2, merged: true, names: ["ESDK#982", "ESDK-C#841"] })], ""),
-    { what: "Override line names 2 merged PRs", where: "commons#101 · ESDK#982 and ESDK-C#841" });
+    { what: "Old override line", where: "commons#101 · names merged ESDK#982 and ESDK-C#841" });
   assert.deepStrictEqual(P.labelOf([{ ...p("merge-overlap", { prs: "rust#211 and rust#179", files: ["a.rs", "b.rs", "c.rs", "2 more files"] }), facts: [["Files both edit", ["a", "b", "c", "d", "e"]]] }], "").what,
     "Two PRs edit the same 5 files");
 });

@@ -148,7 +148,7 @@ window.addEventListener("resize", () => { clearTimeout(resized); resized = setTi
   } catch (e) {
     // GitHub has no history file when the history workflow never ran: that is no history yet, not a failed read.
     noHistory(Checks.notFound(e)
-      ? `No history yet. The <a href="${Health.WORKFLOW}" target="_blank">Dashboard history</a> workflow saves it once a day; run it with backfill-days 90 to add the past days.`
+      ? `<span title="The Dashboard history workflow (.github/workflows/dashboard-history.yml) saves it once a day after it merges to main. Run it with backfill-days 90 to add the past days.">No history yet: the workflow that saves it isn't on main yet.</span>`
       : `Couldn't read the history: ${escHtml(Checks.whyOf ? Checks.whyOf(e.message) || e.message : e.message)}`);
     return;
   }

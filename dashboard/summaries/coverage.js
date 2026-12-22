@@ -250,7 +250,11 @@ async function loadLibrary(data, onUpdate) {
       c.files = mergeFiles(c, c.libPath, not);
       c.changedFiles = changedIn(c) && mergeFiles(c, c.libPath, not, changedIn(c));
       data.covs.push(c);
-    } catch (err) { data.localOnlyError = String(err.message || err); }
+    } catch (err) {
+      // The language's cell says the read failed and why, not that there is no artifact.
+      data.localOnlyError = String(err.message || err);
+      (data.localOnlyErrors ??= {})[impl.lang] = data.localOnlyError;
+    }
   }
   data.phase = "done";
   onUpdate(data);
@@ -311,6 +315,8 @@ function cells(data, lang) {
   if (data.serverPhase === "norun") return both({ state: "none", text: "", title: "no run yet: " + data.error });
   if (server) return both({ state: "none", text: "", title: "not set up: this server wrote no coverage in this run" });
   if (!impl.coverage.length) return both({ state: "none", text: "", title: "not set up" });
+  const failed = (data.localOnlyErrors || {})[lang];
+  if (failed) return both({ state: "err", text: "couldn't read", title: failed, error: failed });
   return both({ state: "none", text: "", title: data.source
     ? `not set up: no local test coverage for this PR. Paste a PR in ${impl.repo} to see it.`
     : `not set up: no ${impl.coverage.join(" or ")} artifact on ${impl.repo} main yet` });

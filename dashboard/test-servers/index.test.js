@@ -292,6 +292,16 @@ test("gh asks again with the kept answer's ETag and keeps it on a 304, and asks 
   assert.deepStrictEqual(sent, [["repos/a/b/pulls/1", ""], ["repos/a/b/pulls/1", 'W/"1"'], [`repos/a/b/contents/f.json?ref=${sha}`, ""]]);
 });
 
+test("a read GitHub answers 404 off a page is not found by its status, not by its words", async () => {
+  const fetch = async () => new Response("Not Found", { status: 404 });
+  const indexedDB = { open() { const req = {}; setTimeout(() => { req.error = new Error("no db"); req.onerror && req.onerror(); }, 0); return req; } };
+  const L = new Function("fetch", "indexedDB", "localStorage", read("loader.js") + "\nreturn { ghJson };")(fetch, indexedDB, { getItem: () => "t" });
+  const e = await L.ghJson("repos/a/b/contents/x.json").then(() => null, x => x);
+  assert.strictEqual(e.status, 404);
+  assert.ok(require("../checks.js").notFound(e));
+  assert.ok(!require("../checks.js").notFound(new Error("GitHub 404 for x")), "words alone aren't a 404");
+});
+
 test("a contract exception's skip message is kept whole, in either spelling", () => {
   const { reasonOf } = new Function("fetch", "indexedDB", "localStorage", read("loader.js") + "\nreturn { reasonOf };")(null, null, { getItem: () => "" });
   const why = "the multi keyring's children already include a plaintext data key, so the shared test's materials can't be built: " + "x".repeat(120);

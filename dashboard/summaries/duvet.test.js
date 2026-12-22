@@ -59,6 +59,15 @@ test("reach on main: the share of checked test annotations that run their code",
     "3 of 4 checked test annotations run their code\n1 test annotation can't be checked: the coverage counts no line of their code"]);
 });
 
+test("reach counts a report's errors, like a test annotation in a /* */ comment, as missing their code", () => {
+  const errors = ["esdk/tests/a.rs:28: test annotation is in a /* */ comment, so no test runs it"];
+  const c = D.cells(data("ESDK", { rust: { ...done([]), reach: { ...reach(["ok", "ok", "ok"]), errors } } }), "rust").reach;
+  assert.deepStrictEqual([c.text, c.title.split("\n")[1]], ["75%", `1 test annotation no test runs, like ${errors[0]}`]);
+  const pr = D.cells(data("ESDK", { rust: { ...done([]), reach: { ...reach(["ok"]), errors } } }, "#89"), "rust").reach;
+  assert.deepStrictEqual([pr.state, pr.text], ["fail", "1 miss their code"]);
+  assert.deepStrictEqual(D.reachOfReports([{ errors: ["a"] }, { errors: ["b"] }]).errors, ["a", "b"]);
+});
+
 test("reach on a PR: how many changed test annotations don't run their code", () => {
   const pr = r => D.cells(data("ESDK", { rust: { ...done([]), reach: reach(r) } }, "#89"), "rust").reach;
   assert.deepStrictEqual([pr(["ok", "never-reaches", "no-region"]).state, pr(["ok", "never-reaches", "no-region"]).text, pr(["ok", "never-reaches", "no-region"]).sub], ["fail", "1 miss their code", "1 can't check"]);

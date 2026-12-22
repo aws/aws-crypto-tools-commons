@@ -1,7 +1,7 @@
 // dashboard/severity.js: how far a value is below its bar, as a cell's background fill. All checks in Kiro
 // (the extension's html.js) and the Health page both draw their fills from here, so a share reads the same
-// everywhere. A share fills red, stronger the lower it is; a known bug skip, or a count that is short of its
-// total like "7 of 15" examples, fills a light amber; a failing check fills the strongest red.
+// everywhere. A share fills red, stronger the lower it is, a count of a total like "7 of 15" examples too; a known
+// bug skip, or a check that couldn't be read, fills a light amber; a failing check fills the strongest red.
 // The colors are the theme's chart colors mixed with transparent, so they read in light and dark themes; the
 // web page, which has no Kiro theme, falls back to checks.css's own red and amber.
 (() => {
@@ -22,7 +22,7 @@ const CSS = RED.slice(1).map((n, i) => `.sev.r${i + 1} { background: ${mix(red, 
 // The scale, once, small: each red level with the shares it covers, then amber.
 function legendHtml() {
   const reds = STEPS.map(([under, level], i) => `<span class="sev r${level}">${i ? `${STEPS[i - 1][0]} to ${under - 1}%` : `under ${under}%`}</span>`);
-  return `<p class="scale">${reds.join("")}<span>${STEPS[STEPS.length - 1][0]}% and up</span> · <span class="sev r4">fails</span><span class="sev a">known bug, or short of its total</span></p>`;
+  return `<p class="scale">${reds.join("")}<span>${STEPS[STEPS.length - 1][0]}% and up</span> · <span class="sev r4">fails</span><span class="sev a">known bug skip, or couldn't read</span></p>`;
 }
 const Severity = { STEPS, levelOf, classOf, CSS, legendHtml };
 if (typeof module !== "undefined") module.exports = Severity;

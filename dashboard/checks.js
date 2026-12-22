@@ -336,8 +336,8 @@ function readWhy({ status = 0, headers = null, message = "", network = false } =
   return `GitHub answered ${status}${message ? `: ${message}` : ""}`;
 }
 // Whether a read failed because GitHub has no such file or path (404). readError keeps the status; loader.js's
-// own error, off a page, says "GitHub 404" in its words.
-const notFound = e => !!e && (e.status === 404 || /\bGitHub 404\b/.test(String(e.message || "")));
+// own error, off a page, keeps it too.
+const notFound = e => !!e && e.status === 404;
 // The Error for GitHub's answer res to a read of path: its message is readWhy's words. It keeps status, reset
 // (ms, for a rate limit), and raw: GitHub's own answer, for a tooltip. rate and resetAt are for older readers.
 async function readError(res, path = "") {

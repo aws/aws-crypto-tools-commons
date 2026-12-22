@@ -179,3 +179,11 @@ test("the MPL's components' runs count until there is a whole-library run", asyn
   });
   assert.deepStrictEqual(data.langs.go.counts, { killed: 1, survived: 1 });
 });
+
+test("a cell that counts only components' runs says which, so one keyring's score isn't read as the library's", async () => {
+  const data = await loadWith({ "mutation-results-mpl-java-raw-aes-keyring": results(["killed", "survived"]) });
+  const M = require("./mutation.js");
+  assert.match(M.cells(data, "java").mutants.title, /^Only the raw AES keyring's mutants: there is no run of the whole library yet\. 1 caught/);
+  const whole = await loadWith({ "mutation-results-mpl-java-whole-library": results(["killed"]) });
+  assert.doesNotMatch(require("./mutation.js").cells(whole, "java").mutants.title, /Only/);
+});

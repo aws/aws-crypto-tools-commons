@@ -84,6 +84,12 @@ test("cells while loading, after a failed load, with no run, and with no code", 
   assert.strictEqual(S.cells(data([]), "rust-cpp").lines.title, "not set up: this server wrote no coverage in this run");
 });
 
+test("a language whose local coverage couldn't be read says why, not that it has no artifact", () => {
+  const got = S.cells(data([], { lib: "MPL", servers: [], localOnlyErrors: { "java-native": "GitHub 502 for the artifact" } }), "java-native");
+  assert.deepStrictEqual([got.lines.state, got.lines.title], ["err", "GitHub 502 for the artifact"]);
+  assert.match(S.cells(data([], { lib: "MPL", servers: [] }), "java-native").lines.title, /no local-coverage-mpl artifact/);
+});
+
 test("a run that covered none of the library's files is not set up", () => {
   const c = cov({ server: lines({ "other/x.rs": { 1: 1 } }), local: null });
   const got = S.cells(data([c]), "rust");

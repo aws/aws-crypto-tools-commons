@@ -14,5 +14,5 @@ test("the fills are the theme's chart colors mixed with transparent, and the sca
   assert.match(S.CSS, /\.sev\.r4 \{ background: color-mix\(in srgb, var\(--vscode-charts-red, var\(--red, #d1242f\)\) 60%, transparent\); \}/);
   assert.match(S.CSS, /\.sev\.a \{ background: color-mix\(in srgb, var\(--vscode-charts-yellow/);
   const legend = S.legendHtml().replace(/<[^>]+>/g, "|").split("|").filter(x => x.trim());
-  assert.deepStrictEqual(legend, ["under 25%", "25 to 49%", "50 to 74%", "75 to 89%", "90% and up", " · ", "fails", "known bug, or short of its total"]);
+  assert.deepStrictEqual(legend, ["under 25%", "25 to 49%", "50 to 74%", "75 to 89%", "90% and up", " · ", "fails", "known bug skip, or couldn't read"]);
 });

@@ -58,8 +58,8 @@ const MPL_SERVERS = { entries: [{ language: "rust", configPath: "mpl/test-server
 const cfg = features => JSON.stringify({ supportedFeatures: features });
 // replies: API path -> JSON; raws: "repo|path|ref" -> text. Any other read is a 404.
 function github(replies, raws) {
-  global.ghJson = async p => { if (!(p in replies)) throw new Error(`GitHub 404 for ${p}`); return structuredClone(replies[p]); };
-  global.ghRaw = async (repo, p, ref) => { const k = `${repo}|${p}|${ref}`; if (!(k in raws)) throw new Error(`GitHub 404 for ${k}`); return raws[k]; };
+  global.ghJson = async p => { if (!(p in replies)) throw Object.assign(new Error(`GitHub 404 for ${p}`), { status: 404 }); return structuredClone(replies[p]); };
+  global.ghRaw = async (repo, p, ref) => { const k = `${repo}|${p}|${ref}`; if (!(k in raws)) throw Object.assign(new Error(`GitHub 404 for ${k}`), { status: 404 }); return raws[k]; };
 }
 // Every repository's default branch is main, and only esdk/examples in aws-crypto-tools-rust has files.
 const mainRepos = Object.fromEntries([...new Set(Object.values(CATALOG.places).map(p => p.repo))].map(r => [`repos/${r}`, { default_branch: "main" }]));
