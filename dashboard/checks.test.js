@@ -49,7 +49,8 @@ test("each file a PR changes maps to its changed lines, or to null when GitHub l
 test("a library's code is its source files, not its tests, test servers, examples, benchmarks or build files", () => {
   const code = ["mpl/src/aws_kms/aws_kms_keyring.rs", "src/main/java/A.java", "dafny/src/Index.dfy", "modules/kms/src/index.ts"];
   const notCode = ["mpl/tests/t.rs", "esdk/test-server/src/keyring.rs", "test-server/mpl/go-v1-server/wire.go", "esdk/examples/a.rs",
-    "esdk/Makefile", "src/test/java/ATest.java", "go/a_test.go", "TestVectors/x.dfy", "esdk/benches/b.rs", "mpl/.duvet/config.toml"];
+    "esdk/Makefile", "src/test/java/ATest.java", "go/a_test.go", "TestVectors/x.dfy", "esdk/benches/b.rs", "mpl/.duvet/config.toml",
+    ".github/scripts/coverage_lcov.py", "dashboard/checks.js", "scripts/smithy-conformance/check.py"];
   assert.deepStrictEqual(code.filter(C.isLibraryCode), code);
   assert.deepStrictEqual(notCode.filter(C.isLibraryCode), []);
 });
@@ -89,10 +90,23 @@ test("a PR's result is faded when main has the same, and says what main had when
   assert.strictEqual(C.versusMain(pass, { ...pass }, C.ROW.tests).sub, "same as main");
   assert.ok(C.versusMain(pass, { ...pass }, C.ROW.tests).same);
   assert.strictEqual(C.versusMain({ ...pass, sub: "2 known bugs" }, pass, C.ROW.tests).sub, "+2 known bugs");
+  // The change in a second line's count says what it counts, as data.
+  assert.deepStrictEqual(C.versusMain({ ...pass, sub: "2 known bugs" }, pass, C.ROW.tests).facts.subKind, { sub: "+2 known bugs", kind: "known bugs" });
   assert.strictEqual(C.versusMain(pass, { ...pass, sub: "1 known bug" }, C.ROW.tests).sub, "−1 known bug");
   assert.strictEqual(C.versusMain({ ...pass, sub: "3 known bugs" }, { ...pass, sub: "1 known bug" }, C.ROW.tests).sub, "+2 known bugs");
   assert.strictEqual(C.versusMain({ state: "fail", text: "1 failed" }, { state: "pass", text: "9 passed" }, C.ROW.tests).sub,
     `main: ${C.STATE_NAMES.pass}`);
+  // Its facts carry the change since main of what the first line counts, as a number; none for another count.
+  const n = (cell, main) => C.versusMain(cell, main, C.ROW.tests).facts.versus.n;
+  assert.deepStrictEqual([n({ state: "pass", text: "1,331 passed" }, { state: "pass", text: "1,211 passed" }), n({ state: "pass", text: "1,200 passed" }, { state: "pass", text: "1,211 passed" }),
+    n({ state: "pass", text: "5 known bugs", sub: "" }, { state: "pass", text: "5 known bugs", sub: "2 known bugs" }), n({ ...pass, sub: "2 known bugs" }, pass)], [120, -11, -2, null]);
+  assert.strictEqual(n({ state: "warn", text: "3 known bugs", sub: "3 known bugs" }, { state: "warn", text: "3 known bugs", sub: "1 known bug" }), 2);
+  // With both cells' numbers in their facts, the change is of those, whatever the words say.
+  assert.strictEqual(n(C.valued({ state: "pass", text: "1,331 runs pass" }, 1331, "passed"), C.valued({ state: "pass", text: "1,211 passed" }, 1211, "passed")), 120);
+  assert.strictEqual(n(C.valued({ state: "pass", text: "1,331 passed" }, 1331, "passed"), C.valued({ state: "pass", text: "1,211 passed" }, 1211, "skipped")), null);
+  // Both lines differ, and the second line says the change in known bugs: n isn't the first line's change.
+  const both = C.versusMain({ state: "pass", text: "1,331 passed", sub: "2 known bugs" }, { state: "pass", text: "1,211 passed" }, C.ROW.tests);
+  assert.deepStrictEqual([both.sub, both.facts.versus.n], ["+2 known bugs", null]);
   // Coverage counts only the PR's changed lines, so main's number is not the same thing.
   assert.strictEqual(C.versusMain(pass, { state: "fail", text: "1%" }, C.ROW.lines), pass);
   // Nothing to compare while either is loading.
@@ -167,7 +181,7 @@ test("a PR's parent is main for a PR into the default branch, the PR whose head 
     [`repos/${RUST}/pulls?head=aws:gone&state=open&per_page=5`]: [],
   });
   assert.deepStrictEqual(await C.parentOf(`${RUST}#20`), { source: "", label: "main" });
-  assert.deepStrictEqual(await C.parentOf(`${RUST}#21`), { source: `${RUST}#179`, label: "#179" });
+  assert.deepStrictEqual(await C.parentOf(`${RUST}#21`), { source: `${RUST}#179`, label: "rust#179" });
   const fell = await C.parentOf(`${RUST}#22`);
   assert.deepStrictEqual([fell.source, fell.label, fell.fallback], ["", "main", true]);
   assert.match(fell.title, /base branch gone has no open PR/);
@@ -345,8 +359,8 @@ test("a test server cell whose count of tests changed differs from its parent's,
   const was = { state: "pass", text: "1,211 passed" };
   const now = C.versusMain({ state: "pass", text: "1,331 passed" }, was, C.ROW.tests);
   assert.ok(!now.same);
-  assert.strictEqual(now.sub, "+120 passed");
-  assert.strictEqual(C.versusMain({ state: "pass", text: "1,200 passed" }, was, C.ROW.tests).sub, "−11 passed");
+  assert.strictEqual(now.sub, "120 more than main");
+  assert.strictEqual(C.versusMain({ state: "pass", text: "1,200 passed" }, was, C.ROW.tests).sub, "11 fewer than main");
   // A fuzz family's count of values is not compared.
   assert.ok(C.versusMain({ state: "pass", text: "12 passed" }, { state: "pass", text: "10 passed" }, C.ROW.fuzz).same);
 });
@@ -366,4 +380,122 @@ test("a block named after a component has no library pick", () => {
   const h = C.gridHtml({ langs: ["go"], blocks: [{ lib: "AWS KMS keyring", pick: false, rows: [] }, { lib: "MPL", rows: [] }] });
   assert.match(h, /<th class="group" colspan="2">AWS KMS keyring<\/th>/);
   assert.match(h, /<th class="group" colspan="2" data-pick-lib="MPL" title="Show only MPL">MPL<\/th>/);
+});
+
+test("addedCode: a line that starts with * is code outside a block comment, and a line inside one is a comment", () => {
+  const patch = ["@@ -1,1 +1,8 @@", " let x = a", "+        * self.factor;", "+/* a block", "+ * inside", "+   still inside */", "+let y = 1; // after", "+// only a comment", "+"].join("\n");
+  assert.deepStrictEqual([...C.addedCode(patch)], [2, 6]);
+  // A hunk that starts inside a block it doesn't show: a */ closes before any /* opens.
+  assert.deepStrictEqual([...C.addedCode(["@@ -5,1 +5,3 @@", "+ * the rest of a doc", "+ */", "+fn a() {}"].join("\n"))], [7]);
+});
+
+test("addedCode: a /* inside a string opens no block", () => {
+  assert.deepStrictEqual([...C.addedCode(["@@ -1,0 +1,3 @@", '+let g = "src/**/*.rs";', '+let u = "http://x/*";', "+let a = 1;"].join("\n"))], [1, 2, 3]);
+});
+
+test("addedCode: in a .rs file, use, const, attributes, struct bodies, impl heads and closers aren't code", () => {
+  const patch = ["@@ -1,0 +1,16 @@", "+use std::{", "+    a,", "+};", "+const N: usize = 2;", "+pub(crate) const M: u8 =", "+    3;",
+    "+pub struct S {", "+    x: Option<u8>,", "+}", "+#[derive(Clone)]", "+impl Cmm for S {", "+    fn f(&self) -> u8 {", "+        self.x.unwrap_or(1)", "+    }", "+}", "+let b = 2;"].join("\n");
+  assert.deepStrictEqual([...C.addedCode(patch, "src/a.rs")], [12, 13, 16]);
+  // An enum body with a variant's own braces ends at its last closing brace, not its first.
+  const en = ["@@ -1,0 +1,5 @@", "+enum E {", "+    A { x: u8 },", "+    B,", "+}", "+let c = 3;"].join("\n");
+  assert.deepStrictEqual([...C.addedCode(en, "a.rs")], [5]);
+  // In any other file the same lines count as code, except lines of only brackets.
+  assert.strictEqual(C.addedCode(patch, "A.java").size, 12);
+});
+
+test("addedCode and codeLines: a const fn's body and an inline mod's body are code; a const line and \"&[\" aren't", () => {
+  const lines = ["const X: u8 = 1;", "pub const fn id(&self) -> u16 {", "    match self { _ => 1 }", "}", "mod h {", "    pub fn f() { g() }", "}",
+    "use a::b;", "fn z() {", "    x(&[", "        1,", "    ]);", "}"];
+  assert.deepStrictEqual([...C.codeLines(lines.join("\n"), "a.rs")], [2, 3, 6, 9, 10, 11]);
+  assert.deepStrictEqual([...C.addedCode(["@@ -1,0 +1,13 @@", ...lines.map(l => "+" + l)].join("\n"), "a.rs")], [2, 3, 6, 9, 10, 11]);
+});
+
+test("codeLines: an annotation like @Test, a one-line block comment and a comment that opens at a line's end", () => {
+  const java = ["@Test", "void a() {", "  /* one line */", "  x();", "  y(); /* opens", "  still a comment */", "  z();", "}"];
+  assert.deepStrictEqual([...C.codeLines(java.join("\n"), "A.java")], [2, 4, 5, 7]);
+});
+
+test("runFrom names the PR a run built a language from, only for that language, repository and an unbuilt note", () => {
+  const R = "aws/aws-crypto-tools-rust", J = "aws/aws-crypto-tools-java";
+  const links = (u, built = { rust: { pr: `${R}#179` } }) => ({ runs: { MPL: { built, from: { rust: "rust#179", java: "java#1" } } }, unmeasured: [u] });
+  const note = { kind: "unbuilt", pr: `${R}#180`, lang: "rust", langs: ["rust"] };
+  assert.strictEqual(C.runFrom(links(note), "MPL", "rust"), "rust#179");
+  assert.strictEqual(C.runFrom(links(note, { rust: { pr: `${R}#179` }, java: { pr: `${R}#179` } }), "MPL", "java"), "");
+  assert.strictEqual(C.runFrom(links({ ...note, pr: `${J}#2` }), "MPL", "rust"), "");
+  assert.strictEqual(C.runFrom(links({ ...note, kind: "read" }), "MPL", "rust"), "");
+});
+
+test("the rust implementation names its CI's test server run", () => {
+  for (const lib of ["ESDK", "MPL"]) assert.strictEqual(C.IMPLEMENTATIONS.find(i => i.lib === lib && i.lang === "rust").testServerRun, "ci.yml", lib);
+});
+
+test("a check page takes the dashboard page's theme, and follows it when it changes", () => {
+  const attr = () => { const a = {}; return { getAttribute: k => a[k] ?? null, setAttribute: (k, v) => { a[k] = v; } }; };
+  const top = { document: { documentElement: attr() } }, doc = { documentElement: attr() };
+  top.document.documentElement.setAttribute("data-theme", "light");
+  const watched = [];
+  global.MutationObserver = class { constructor(f) { this.f = f; watched.push(this); } observe() {} };
+  assert.strictEqual(C.followTheme(doc, top), true);
+  assert.strictEqual(doc.documentElement.getAttribute("data-theme"), "light");
+  top.document.documentElement.setAttribute("data-theme", "dark");
+  watched[0].f();
+  assert.strictEqual(doc.documentElement.getAttribute("data-theme"), "dark");
+  delete global.MutationObserver;
+  // A page that isn't a frame, or a frame of another site, keeps its own.
+  assert.strictEqual(C.followTheme(doc, null), false);
+  assert.strictEqual(C.followTheme(doc, { get document() { throw new Error("cross-origin"); } }), false);
+});
+
+test("a test server of a language no entry names yet, and an artifact of a library's folder no entry lists, show under their raw names", () => {
+  const n = C.IMPLEMENTATIONS.length;
+  const entries = [{ language: "rust", serverLocation: { url: "https://github.com/aws/aws-crypto-tools-rust.git" } },
+    { language: "kotlin", serverLocation: { url: "https://github.com/aws/aws-crypto-tools-kotlin.git" } }];
+  try {
+    assert.deepStrictEqual(C.discoverLanguages("MPL", entries), ["kotlin"]);
+    assert.deepStrictEqual(C.implementationOf("MPL", "kotlin"), { lib: "MPL", lang: "kotlin", repo: "aws/aws-crypto-tools-kotlin", coverage: [], mutation: [], reach: [], discovered: true });
+    assert.ok(C.LANGUAGES.includes("kotlin"));
+    assert.deepStrictEqual(C.discoverLanguages("MPL", entries), [], "found once");
+    const prim = C.implementationOf("Primitives", "rust");
+    // A component's mutation run, like the MPL's AWS KMS keyring's, is not the library's.
+    assert.deepStrictEqual(C.discoverArtifacts(prim, ["mutation-results-prim", "duvet-test-reach-prim-rust", "mutation-results-mpl-aws-kms-keyring", "local-coverage-prim-extra"]),
+      ["duvet-test-reach-prim-rust"]);
+    assert.ok(prim.reach.includes("duvet-test-reach-prim-rust"));
+  } finally {
+    C.IMPLEMENTATIONS.splice(C.IMPLEMENTATIONS.findIndex(i => i.lang === "kotlin"), 1);
+    C.LANGUAGES.splice(C.LANGUAGES.indexOf("kotlin"), 1);
+    const prim = C.implementationOf("Primitives", "rust");
+    prim.reach.splice(prim.reach.indexOf("duvet-test-reach-prim-rust"), 1);
+    delete prim.discoveredArtifacts;
+    assert.strictEqual(C.IMPLEMENTATIONS.length, n);
+  }
+});
+
+test("before a summary reads an implementation's artifacts, it takes in the ones CI uploaded that the list lacks", async () => {
+  const repo = "aws/discover-test";
+  REPLIES[`repos/${repo}/actions/artifacts?per_page=100`] = { artifacts: [artifact("mutation-results-mpl"),
+    { ...artifact("smithy-conformance-mpl"), expired: true }] };
+  const impl = { lib: "MPL", lang: "rust", repo, dirs: ["mpl/"], mutation: [], reach: [], conformance: [] };
+  await C.discoverFor(impl, "");
+  assert.deepStrictEqual([impl.mutation, impl.reach, impl.conformance], [["mutation-results-mpl"], [], []]);
+  // A repository whose artifacts can't be read keeps its lists.
+  const unread = { ...impl, repo: "aws/unread", mutation: [] };
+  await C.discoverFor(unread, "");
+  assert.deepStrictEqual(unread.mutation, []);
+});
+
+test("on main, each language's name in the grid says how many of its checks pass, of the cells that pass or need a look", () => {
+  const cell = state => ({ cell: { state, text: state } });
+  const blocks = [{ lib: "MPL", rows: [{ label: "Line coverage", cells: [cell("pass"), cell("fail")] }, { heading: "x" }, { label: "Mutation", cells: [cell("part"), cell("load")] }] },
+    { lib: "ESDK", rows: [{ label: "Duvet", cells: [cell("gen"), cell("none")] }] }];
+  const h = C.gridHtml({ langs: ["java", "rust"], blocks, scores: true });
+  assert.match(h, /<th data-pick-lang="java" title="Show only java">java<span class="score">2 of 3 pass<\/span><\/th>/);
+  assert.match(h, /<th data-pick-lang="rust" title="Show only rust">rust<span class="score">0 of 1 pass<\/span><\/th>/);
+  assert.ok(!C.gridHtml({ langs: ["java", "rust"], blocks }).includes('class="score"'));
+});
+
+test("each spec repository is listed once, from the libraries that keep their spec in one", () => {
+  const C = require("./checks.js");
+  assert.deepStrictEqual(C.SPEC_REPOS, ["awslabs/aws-encryption-sdk-specification"]);
+  assert.strictEqual(C.LIBRARY["DB-ESDK"].specRepo, undefined);
 });

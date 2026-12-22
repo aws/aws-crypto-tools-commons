@@ -13,7 +13,7 @@
 (() => {
 "use strict";
 const node = typeof module !== "undefined";
-const C = node ? require("../checks.js") : window.Checks;
+const C = node ? require("../checks.js") : window.Checks, Checks0 = C;
 
 // The columns, in order, and the check page each one opens.
 const COLUMNS = [
@@ -77,9 +77,10 @@ function scopeOf(impl, mutation) {
 
 // ---------- cells ----------
 function testsCell(comp, impl, tests) {
-  if (impl.noTestServer) return { state: "none", title: impl.noTestServer };
+  // A language with no test server for this library can never have this check: "–", not a check to set up.
+  if (impl.noTestServer) return { state: "cant", text: "–", title: impl.noTestServer };
   if (!tests || tests.state === "load") return { state: "load", text: "" };
-  if (tests.state === "err") return { state: "err", text: "couldn't read", title: tests.error };
+  if (tests.state === "err") return { state: "err", text: "couldn't read", title: tests.error, error: tests.error };
   if (tests.state !== "done" || !tests.servers[impl.lang]) return { state: "none", title: tests.reason || `${impl.lang} is not in this run` };
   const S = C.summaries.tests;
   const cases = S.featuresOf(tests.decl, tests.results).byFeature[comp.feature] || [];
@@ -108,7 +109,7 @@ function coverageCells(impl, cov, scope, coverage) {
   const branches = st.branches
     ? C.shareCell(st.taken, st.branches, `${C.fmt(st.taken)} of ${C.fmt(st.branches)} branch sides ran\n${where}`)
     : NO_BRANCHES[impl.lang]
-      ? { state: "none", title: NO_BRANCHES[impl.lang] }
+      ? { state: "cant", text: "–", title: NO_BRANCHES[impl.lang] }
       : { state: "zero", text: "no branches", title: `${where}\nThe coverage reports have no branch records for this code.` };
   return { lines, branches };
 }
@@ -119,7 +120,7 @@ function mutationCell(impl, mutation) {
     return { state: "none", title: `No mutation testing of this code in ${impl.lang} yet` };
   }
   if (!mutation || mutation.status === "load") return { state: "load", text: "" };
-  if (mutation.status === "err") return { state: "err", text: "couldn't read", title: mutation.error };
+  if (mutation.status === "err") return { state: "err", text: "couldn't read", title: mutation.error, error: mutation.error };
   if (mutation.status === "none") return { state: "none", title: mutation.why };
   const n = mutation.counts;
   const caught = (n.killed || 0) + (n.timed_out || 0), notCaught = (n.survived || 0) + (n.not_covered || 0);
@@ -131,7 +132,7 @@ function mutationCell(impl, mutation) {
   const cell = C.shareCell(caught, caught + notCaught,
     `${C.fmt(caught)} caught, ${C.fmt(notCaught)} not caught` + (byReason ? `\nNot caught, by reason:\n${byReason}` : "")
     + (mutation.changed ? "\nOnly the lines this PR changes were mutated." : ""));
-  return { ...cell, sub: `${C.fmt(notCaught)} not caught` };
+  return C.subKind({ ...cell, sub: `${C.fmt(notCaught)} not caught`, facts: { ...cell.facts, caught, notCaught, notCovered: 0, reasons: [...reasons].sort((a, b) => b[1] - a[1]) } }, "not caught");
 }
 
 // The not caught mutants of every implementation, by the reason that no test catches them: {impls, rows}.
@@ -261,6 +262,48 @@ async function componentsOf(config, source) {
   }));
 }
 
+// The spec files that a PR's added duvet annotations cite, under each of the spec's folder names.
+function specsOf(files) {
+  const out = new Set();
+  for (const f of files || []) for (const l of String(f.patch || "").split("\n")) {
+    const m = l.match(/^\+.*\/\/=\s*(?:spec|specification|aws-encryption-sdk-specification)\/([\w./-]+\.md)(?:#|\s*$)/);
+    if (m) out.add(m[1]);
+  }
+  return [...out].sort();
+}
+// A spec file's name in title case, like "Multi-Keyring", until its duvet reports give its title.
+const specTitle = spec => String(spec).split("/").pop().replace(/\.md$/, "").split("-").map(w => w && w[0].toUpperCase() + w.slice(1)).join("-");
+// The components of a change, which every view reads: [comp]. On main, every component of components.json.
+// On a PR, the spec files that its added duvet annotations cite, and those of the open commons PR that its
+// Test-Server-Override line names; the components whose tests or reasons that commons PR changes
+// (componentsOf); and for a language PR, those whose code it changes in its own repository. A spec with an
+// entry in components.json takes that entry. Any other is {id, name, spec, implementations: [], fromSpec: true}.
+// gh reads GitHub's JSON: loader.js's ghJson by default. Checks and about (componentsOf) can be replaced too.
+async function componentsForChange(config, source, { gh = path => ghJson(path), Checks: C = Checks0, about = componentsOf } = {}) {
+  if (!source) return config.components;
+  const p = C.parsePR(source);
+  if (!p) return [];
+  const isCommons = p.repo === C.COMMONS_REPO;
+  let commons = isCommons ? source : "";
+  // A language PR whose description can't be read is still about its own code.
+  if (!isCommons) commons = await (async () => {
+    const named = C.overridesOf((await gh(`repos/${p.repo}/pulls/${p.n}`)).body).find(o => o.repo === C.COMMONS_REPO);
+    const j = named && await gh(`repos/${named.repo}/pulls/${named.n}`);
+    return j && !j.merged_at && j.state !== "closed" ? `#${named.n}` : "";
+  })().catch(() => "");
+  const named = commons ? await about(config, commons) : [];
+  const commonsFiles = commons ? await C.prFiles(C.parsePR(commons)) : [];
+  const ownFiles = isCommons ? [] : await C.prFiles(p);
+  const specs = specsOf([...commonsFiles, ...ownFiles]);
+  const files = ownFiles.map(f => f.filename), repo = p.repo.toLowerCase();
+  // An implementation's files are paths, or folders that end in "/".
+  const changes = c => !isCommons && c.implementations.some(i => String((C.implementationOf(i.lib, i.lang) || {}).repo).toLowerCase() === repo
+    && (i.files || []).some(f => files.some(x => x === f || (f.endsWith("/") && x.startsWith(f)))));
+  const listed = config.components.filter(c => changes(c) || named.some(n => n.id === c.id) || specs.includes(c.spec));
+  const bare = specs.filter(s => !listed.some(c => c.spec === s)).map(spec => ({ id: spec, name: specTitle(spec), spec, implementations: [], fromSpec: true }));
+  return [...listed, ...bare.sort((x, y) => x.name.localeCompare(y.name))];
+}
+
 // The component's tests on one server: the tests summary's featureTotals, or null when the run has no
 // such server or isn't read.
 function featureOn(comp, impl, tests) {
@@ -269,20 +312,27 @@ function featureOn(comp, impl, tests) {
   return S.featureTotals(tests.results, S.featuresOf(tests.decl, tests.results).byFeature[comp.feature] || [], comp.feature, impl.lang);
 }
 const signed = (n, words) => `${n > 0 ? "+" : "−"}${C.fmt(Math.abs(n))} ${words}`;
+// How many more or fewer runs pass than on the parent, like "14 more than main".
+const moreThan = (n, label) => `${C.fmt(Math.abs(n))} ${n > 0 ? "more" : "fewer"} than ${label}`;
 const bugWords = n => Math.abs(n) === 1 ? "known bug" : "known bugs";
+// What moreThan counts, without the number: "more than main".
+const moreKind = (n, label) => `${n > 0 ? "more" : "fewer"} than ${label}`;
 
 // The component's tests on one server, against the parent's. When the parent ran none of them, the whole
-// count is new, like "+114 passed". Otherwise the second line says what changed, or "same as main".
+// count is new, like "114 new runs pass". Otherwise the second line says what changed, or "same as main".
 // Known bugs go on the second line. A cell that failed or has nothing to show is testsCell's.
 function testsChange(comp, impl, tests, parentTests, label = "main") {
   const cell = testsCell(comp, impl, tests);
-  if (!["pass", "warn"].includes(cell.state) || !parentTests || parentTests.state !== "done") return cell;
+  // A cell where the feature is off has no runs to compare.
+  if (!["pass", "warn"].includes(cell.state) || cell.off || !parentTests || parentTests.state !== "done") return cell;
   const now = featureOn(comp, impl, tests), was = featureOn(comp, impl, parentTests) || { t: [0, 0], bugs: [] };
   const [p] = now.t, [wp, wf] = was.t, bugs = now.bugs.length - was.bugs.length;
   const title = `${cell.title}\n${label}: ${C.countsText([[wp, "passed"], [wf, "failed"]]) || "none ran"}`;
-  if (!wp && !wf) return { ...cell, text: `+${C.fmt(p)} passed`, sub: now.bugs.length ? signed(now.bugs.length, bugWords(now.bugs.length)) : "", title };
+  // The count is of runs, since a pair test runs once per pair of languages; its known bugs skip some of them.
+  if (!wp && !wf) return C.subKind(C.valued({ ...cell, text: `${C.fmt(p)} new ${p === 1 ? "run passes" : "runs pass"}`, sub: now.bugs.length ? `${C.fmt(now.bugs.length)} ${bugWords(now.bugs.length)} ${now.bugs.length === 1 ? "skips" : "skip"} some runs` : "",
+    title: `${title}\n${C.fmt(p)} new: runs of the component's tests that pass here and that ${label} doesn't have. A pair test runs once for each pair of languages.` }, p, p === 1 ? "new run passes" : "new runs pass", false, true), "known bugs skip some runs");
   if (p === wp && !bugs) return { ...cell, same: true, sub: `same as ${label}`, title };
-  return { ...cell, sub: p !== wp ? signed(p - wp, "passed") : signed(bugs, bugWords(bugs)), title };
+  return C.subKind({ ...cell, sub: p !== wp ? moreThan(p - wp, label) : signed(bugs, bugWords(bugs)), title }, p !== wp ? moreKind(p - wp, label) : "known bugs");
 }
 
 // A server's other tests: its totals without the component's own tests. null when either isn't read.
@@ -297,10 +347,11 @@ function otherCell(comp, impl, tests, parentTests, label = "main") {
   if (!now || !was) return null;
   const title = `${impl.lang}: the tests that aren't the ${comp.name}'s\nthis PR: ${C.countsText([[now.p, "passed"], [now.f, "failed"]])}`
     + `\n${label}: ${C.countsText([[was.p, "passed"], [was.f, "failed"]])}`;
-  const sub = now.p !== was.p ? signed(now.p - was.p, "passed") : now.bugs !== was.bugs ? signed(now.bugs - was.bugs, bugWords(now.bugs - was.bugs)) : `same as ${label}`;
-  if (now.f) return { state: "fail", text: `${C.fmt(now.f)} failed`, sub, title, n: now.p };
+  const sub = now.p !== was.p ? moreThan(now.p - was.p, label) : now.bugs !== was.bugs ? signed(now.bugs - was.bugs, bugWords(now.bugs - was.bugs)) : `same as ${label}`;
+  const kind = now.p !== was.p ? moreKind(now.p - was.p, label) : now.bugs !== was.bugs ? "known bugs" : "";
+  if (now.f) return C.subKind(C.valued({ state: "fail", text: `${C.fmt(now.f)} failed`, sub, title, n: now.p }, now.f, "failed"), kind);
   const same = now.p === was.p && now.f === was.f && now.bugs === was.bugs;
-  return { state: now.bugs ? "warn" : "pass", text: `${C.fmt(now.p)} passed`, sub, same, title, n: now.p };
+  return C.subKind(C.valued({ state: now.bugs ? "warn" : "pass", text: `${C.fmt(now.p)} passed`, sub, same, title, n: now.p }, now.p, "passed"), kind);
 }
 
 // The not caught mutants that no reason in the component's reasons file explains.
@@ -312,8 +363,10 @@ function noReasonCell(mutation) {
     const known = new Set(((p.results.reasons || {}).list || []).map(x => x.title));
     for (const m of p.results.mutants || []) if (NOT_CAUGHT.has(m.status)) { all++; if (!known.has(m.reason)) n++; }
   }
-  if (n) return { state: "fail", text: C.fmt(n), title: `${C.fmt(n)} of the ${C.fmt(all)} mutants that no test catches have no reason yet`, n };
-  return { state: "pass", text: "0", title: all ? `Each of the ${C.fmt(all)} mutants that no test catches has a reason` : "Every mutant is caught", n };
+  // A mutant with no reason yet is a reason to write, not a failing test: a light amber, with its unit in the words.
+  // Mutants with no reason are a thing to fix, as the change's list says (❌): the cell fails.
+  if (n) return C.valued({ state: "fail", text: `${C.fmt(n)} no reason`, title: `${C.fmt(n)} of the ${C.fmt(all)} mutants that no test catches have no reason yet`, n, facts: { noReason: n, notCaught: all } }, n);
+  return C.valued({ state: "pass", text: "0", title: all ? `Each of the ${C.fmt(all)} mutants that no test catches has a reason` : "Every mutant is caught", n }, 0);
 }
 
 // The rows of a PR's component block, in order. page is the check page that a cell opens, and params
@@ -321,10 +374,11 @@ function noReasonCell(mutation) {
 const SUMMARY_ROWS = [
   { id: "tests", label: "Test servers", page: "test-servers", lines: 2 },
   { id: "other", label: "Other tests", page: "test-servers", depth: 1, lines: 2 },
-  { id: "mutants", label: "Mutation testing", page: "mutation" },
+  // run: the row's numbers come from the commons test server run, so a cell says whose run when it isn't the PR's.
+  { id: "mutants", label: "Mutation testing", page: "mutation", run: true },
   { id: "noReason", label: "No reason yet", page: "mutation", depth: 1, params: { reason: "No reason yet" } },
-  { id: "lines", label: "Line coverage", page: "line-coverage" },
-  { id: "branches", label: "Branch coverage", page: "branch-coverage" },
+  { id: "lines", label: "Line coverage", page: "line-coverage", run: true },
+  { id: "branches", label: "Branch coverage", page: "branch-coverage", run: true },
 ];
 // A cell with nothing to show: no check, no code, not read, or a coverage report with no line of the code.
 const NOTHING = new Set(["none", "na", "empty", "unread"]);
@@ -432,7 +486,7 @@ function load(comp, source, onUpdate = () => {}, { testsOnly = false, mutationOn
 }
 
 const api = { COLUMNS, NO_BRANCHES, inFiles, scopeStats, scopeOf, forComponent, testsCell, coverageCells, mutationCell, reasonRows,
-  rowMutants, reasonTable, duvetCell, rowCells, load, addedText, componentsOf, featureOn, testsChange, otherCell, noReasonCell, SUMMARY_ROWS, summaryOf,
+  rowMutants, reasonTable, duvetCell, rowCells, load, addedText, componentsOf, componentsForChange, specsOf, featureOn, testsChange, otherCell, noReasonCell, SUMMARY_ROWS, summaryOf,
   sameTestsWords };
 if (node) module.exports = api;
 else window.Compare = api;

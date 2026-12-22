@@ -218,7 +218,7 @@ const token = () => localStorage.getItem("github-dashboard-token") || "";
 async function gh(path) {
   const res = await fetch("https://api.github.com/" + path, {
     headers: { Accept: "application/vnd.github+json", Authorization: "Bearer " + token() } });
-  if (!res.ok) throw new Error(`GitHub ${res.status} for ${path}`);
+  if (!res.ok) throw await Checks.readError(res, path);
   return res;
 }
 

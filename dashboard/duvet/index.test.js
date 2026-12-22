@@ -6,6 +6,10 @@ const test = require("node:test");
 const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
+const { settled } = require("../testing.js");
+// The page open() opened last, which settle() waits on.
+let last = {};
+const settle = () => settled(last);
 const Checks = require("../checks.js");
 
 const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
@@ -48,7 +52,8 @@ test("a spec with no report on main is not faded", () => {
 // query is the page's URL query. Returns the elements, for what the page drew in them.
 // columns, when given, are the Duvet summary's columns for every library, in place of what it reads.
 // files, when given, maps a part of a GitHub API URL to the text it returns.
-async function open(query, columns = null, files = {}) {
+// change, when given, is what read.js reads for a PR's change; else the read never ends.
+async function open(query, columns = null, files = {}, change = null) {
   const read = f => fs.readFileSync(path.join(__dirname, f), "utf8");
   const inline = html.split("<script>")[1].split("</script>")[0];
   const fetch = async url => {
@@ -62,13 +67,18 @@ async function open(query, columns = null, files = {}) {
   const storage = () => { const m = new Map([["github-dashboard-token", "t"]]); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: k => m.delete(k) }; };
   const doc = { getElementById: id => els[id] || (els[id] = node()), body: node(), querySelector: () => node() };
   els.body = doc.body;
+  last = els;
   const stub = columns ? `Checks.summaries.duvet.load = (lib, source, tell) => tell({ lib, source, loading: false, error: null, prs: [], columns: ${JSON.stringify(columns)} });` : "";
   const code = read("../test-servers/loader.js") + "\n" + read("../checks.js") + "\nconst Checks = window.Checks;\n"
-    + read("../summaries/duvet.js") + "\n" + read("../summaries/tests.js") + "\n" + read("../code/tree.js") + "\n" + stub + "\n" + inline;
+    + read("../summaries/duvet.js") + "\n" + read("../summaries/tests.js") + "\n" + read("../summaries/fuzz.js") + "\n" + read("../code/tree.js") + "\n"
+    + ["links", "read", "kinds", "problems", "things", "ask", "view", "panel"].map(f => read(`../change/${f}.js`)).join("\n")
+    // change.test.js tests read.js on a stand-in GitHub; here it answers change, or never.
+    + `\nwindow.ChangeRead = { ...window.ChangeRead, read: async () => (${change ? JSON.stringify(change) : "new Promise(() => {})"}) };`
+    + "\nconst { ChangePanel } = window;\n" + stub + "\n" + inline;
   new Function("window", "document", "fetch", "location", "localStorage", "sessionStorage", "history", "requestAnimationFrame", code)(
     { parent: { postMessage() {} }, postMessage() {} }, doc, fetch, { search: query, origin: "http://x" },
     storage(), storage(), { replaceState() {} }, f => setTimeout(f, 0));
-  await new Promise(r => setTimeout(r, 50));
+  await settle();
   return els;
 }
 const PR = "?run=" + encodeURIComponent("aws/aws-crypto-tools-rust#7");
@@ -101,6 +111,21 @@ test("?spec= with a quote opens the spec and the requirement, and marks it", asy
   // A click anywhere drops the mark.
   els.body.on.click.forEach(f => f({ target: { closest: () => null } }));
   assert.doesNotMatch(els.detail.innerHTML, /hit/);
+});
+
+test("on a PR, an open requirement shows the change's view of its rule first, and on main it doesn't", async () => {
+  const pr = { repo: "aws/aws-crypto-tools-rust", n: 7, title: "t", url: "u", state: "open", draft: false, mergeableState: "clean", base: "main", head: "h", sha: "s",
+    defaultBranch: "main", waitsOn: null, findings: [], ci: { failed: [], running: 0, total: 1 }, wait: { done: true, waiting: 0, never: "" },
+    files: [{ path: "mpl/src/k.rs", status: "modified", patch: "@@ -3,1 +3,1 @@\n-a\n+b" }] };
+  const change = { source: "aws/aws-crypto-tools-rust#7", prs: [pr], stale: [], runs: {}, sources: [], fuzz: {}, coverage: {},
+    codebases: [{ ...COLUMNS[0], key: "MPL|rust", lib: "MPL", from: "pr" }] };
+  const q = "&quote=" + encodeURIComponent("The keyring MUST fail.");
+  const els = await open(AT.replace("?run=", PR) + q, COLUMNS, {}, change);
+  await settle();
+  assert.match(els.detail.innerHTML, /<div class="change-panel"><div class="dim change-panel-head">In the change aws\/aws-crypto-tools-rust#7<\/div><div class="thing">/);
+  assert.match(els.detail.innerHTML, /MUST spec requirement in framework\/aws-kms\/aws-kms-keyring\.md#ondecrypt/);
+  const main = await open(AT + q, COLUMNS, {}, change);
+  assert.doesNotMatch(main.detail.innerHTML, /change-panel/);
 });
 
 test("?spec= without a quote marks the section's row", async () => {
@@ -158,7 +183,7 @@ test("an open requirement shows its code once, with the lines to reach marked, t
   const { els, first, click } = await openFirst(reachFiles());
   // While the files are read, each snippet is one loading line.
   assert.strictEqual(first.match(/snip-wait one/g).length, 3);
-  await new Promise(r => setTimeout(r, 100));
+  await settle();
   const h = els.lists.innerHTML;
   assert.match(h, /<tr class="rreq opened"/);
   // Both tests cite the same implementation annotation, so its code shows once, before the tests.
@@ -181,8 +206,8 @@ test("an open requirement shows its code once, with the lines to reach marked, t
 
 test("a snippet whose file can't be read is its link and the error, in one line", async () => {
   const { els } = await openFirst({});
-  await new Promise(r => setTimeout(r, 100));
-  assert.match(els.lists.innerHTML, /<div class="msg bad"><a data-code="mpl\/src\/k.rs" data-repo="aws\/aws-crypto-tools-rust" data-sha="r1" data-line="3" data-end="3"><code>k.rs:3<\/code><\/a> couldn't be read: GitHub 404/);
+  await settle();
+  assert.match(els.lists.innerHTML, /<div class="msg bad"><a data-code="mpl\/src\/k.rs" data-repo="aws\/aws-crypto-tools-rust" data-sha="r1" data-line="3" data-end="3"><code>k.rs:3<\/code><\/a> couldn't be read: not found on GitHub/);
 });
 
 // The page's "code snippets" section on its own, with the page's own plain and letterOnly.
@@ -253,7 +278,6 @@ const TWO = [{ ...COLUMNS[0], specs: { [SPEC]: { title: "AWS KMS Keyring", reqs:
   specs: { [SPEC]: { title: "AWS KMS Keyring", reqs: [{ sec: "ondecrypt", lvl: "MUST", q: "The keyring MUST fail.", ann: [] }] } } }];
 const FILE = { "repos/aws/aws-crypto-tools-rust/contents/mpl/src/k.rs?ref=r": RUST.join("\n") };
 const QUOTE = "&quote=" + encodeURIComponent("The keyring MUST fail.");
-const settle = () => new Promise(r => setTimeout(r, 50));
 
 test("an open requirement shows each annotation's code, with a code pane link and a GitHub link", async () => {
   const els = await open(AT + QUOTE, TWO, FILE);
@@ -283,7 +307,7 @@ test("with the Language box empty, every language with a report shows, and one w
 test("a file that can't be read says so under its annotation", async () => {
   const els = await open(AT + QUOTE, TWO);
   await settle();
-  assert.match(els.detail.innerHTML, /<span class="kind k-C">code<\/span><code class="dim" title="src\/k.rs">k.rs:3<\/code><\/div><div class="msg bad">Couldn't read it: GitHub 404/);
+  assert.match(els.detail.innerHTML, /<span class="kind k-C">code<\/span><code class="dim" title="src\/k.rs">k.rs:3<\/code><\/div><div class="msg bad">Couldn&#39;t read it: not found on GitHub /);
 });
 
 // The page's "Duvet test reach: an open requirement" pure part, with the snippet section it uses.

@@ -41,7 +41,18 @@ test("all passed, and none ran", () => {
   assert.strictEqual(T.cells(data, "go").tests.state, "pass");
   assert.ok(!("sub" in T.cells(data, "go").tests));
   assert.strictEqual(T.cells(data, "go").tests.text, "4 passed");
-  assert.deepStrictEqual([T.cells(data, "net").tests.state, T.cells(data, "net").tests.text], ["zero", "none ran"]);
+  assert.deepStrictEqual([T.cells(data, "net").tests.state, T.cells(data, "net").tests.text], ["warn", "off"]);
+  const none = done({ net: { t: [0, 0, 2, 0, 3], bugRuns: 0, bugs: [] } });
+  assert.deepStrictEqual([T.cells(none, "net").tests.state, T.cells(none, "net").tests.text], ["zero", "none ran"]);
+});
+
+test("when main's newest run failed, a cell says it is the last passing run's, in its tooltip and facts", () => {
+  const newer = { url: "https://github.com/r/1", conclusion: "failure", sha: "6e86a41" };
+  const data = { ...done({ go: { t: [4, 0, 0, 0, 0], bugRuns: 0, bugs: [] } }),
+    run: { note: "newest main run: failure (6e86a41), so this is the last passing one", newer } };
+  const go = T.cells(data, "go").tests;
+  assert.match(go.title, /\nnewest main run: failure \(6e86a41\), so this is the last passing one$/);
+  assert.deepStrictEqual(go.facts.newer, newer);
 });
 
 test("a language with code but no server in the run is not in this run; one without code is empty", () => {
@@ -57,7 +68,7 @@ test("a server in the run that IMPLEMENTATIONS does not list still gets its cell
 
 test("loading, failed and missing runs", () => {
   assert.strictEqual(T.cells({ lib: "ESDK", state: "load" }, "c").tests.state, "load");
-  assert.deepStrictEqual(T.cells({ lib: "ESDK", state: "err", error: "boom" }, "c").tests, { state: "err", text: "couldn't read", title: "boom" });
+  assert.deepStrictEqual(T.cells({ lib: "ESDK", state: "err", error: "boom" }, "c").tests, { state: "err", text: "couldn't read", title: "boom", error: "boom" });
   assert.deepStrictEqual(T.cells({ lib: "MPL", state: "none", reason: "no run yet" }, "go").tests, { state: "none", text: "", title: "no run yet" });
   assert.deepStrictEqual(T.cells({ lib: "ESDK", state: "load" }, "java-native").tests, { state: "empty" });
 });
@@ -92,6 +103,8 @@ test("a feature's cell counts only the known bugs whose skips fall in it, never 
   assert.deepStrictEqual(kms, { t: [0, 0, 0, 0, 3], bugRuns: 3, bugs: ["b1"] });
   const aes = T.casesCell(T.featureTotals(fresults, byFeature["raw-aes-keyring"], "raw-aes-keyring", "java"), "java", "ESDK");
   assert.deepStrictEqual([aes.state, aes.text, aes.sub], ["pass", "2 passed", undefined]);
+  // Its counts as data, for Kiro's side bar.
+  assert.deepStrictEqual(T.casesCell(kms, "java", "ESDK").facts, { passed: 0, failed: 0, bugSkips: 3, bugs: ["b1"], unsupported: 0, other: 0 });
   const row = T.serversOf(fdecl, fresults).java;
   for (const f of Object.keys(byFeature))
     assert.ok(T.featureTotals(fresults, byFeature[f], f, "java").bugs.every(id => row.bugs.includes(id)));
@@ -197,4 +210,17 @@ test("citesOf gives a case the method whose display name fits it with the most f
     { id: 3, c: "OtherTest", n: "the KMS client must be provided" },
   ];
   assert.deepStrictEqual([...T.citesOf(cases, classes)], [[0, ["spec/framework/aws-kms/aws-kms-keyring.md#initialization"]]]);
+});
+
+test("a component whose every run a server doesn't support is off there, not none ran", () => {
+  const off = T.casesCell({ t: [0, 0, 34, 0, 0], bugRuns: 0, bugs: [] }, "go", "MPL");
+  // Off needs a look: none of the component's tests run there (commons #101's 5 languages looked all fine).
+  assert.deepStrictEqual([off.state, off.text], ["warn", "off"]);
+  assert.match(off.title, /34 not supported\nThis test server turns the feature off/);
+  // #101: 33 not supported and 1 skipped for another reason is still off; the tooltip names the other skip.
+  const most = T.casesCell({ t: [0, 0, 33, 0, 1], bugRuns: 0, bugs: [] }, "go", "MPL");
+  assert.deepStrictEqual([most.text, /1 skipped for another reason/.test(most.title)], ["off", true]);
+  // As many other skips as unsupported ones isn't the feature being off, and a known bug skip makes it the bug's.
+  assert.strictEqual(T.casesCell({ t: [0, 0, 1, 0, 1], bugRuns: 0, bugs: [] }, "go", "MPL").text, "none ran");
+  assert.notStrictEqual(T.casesCell({ t: [0, 0, 5, 0, 2], bugRuns: 2, bugs: ["b"] }, "go", "MPL").text, "off");
 });

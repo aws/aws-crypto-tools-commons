@@ -139,6 +139,18 @@
 <script src="../howto.js" data-page="duvet"></script>
 <script src="../summaries/duvet.js"></script>
 <script src="../summaries/tests.js"></script>
+<script src="../summaries/fuzz.js"></script>
+<script src="../summaries/coverage.js"></script>
+<script src="../summaries/mutation.js"></script>
+<script src="../components/compare.js"></script>
+<script src="../change/links.js"></script>
+<script src="../change/read.js"></script>
+<script src="../change/kinds.js"></script>
+<script src="../change/problems.js"></script>
+<script src="../change/things.js"></script>
+<script src="../change/ask.js"></script>
+<script src="../change/view.js"></script>
+<script src="../change/panel.js"></script>
 <script src="../code/tree.js"></script>
 <script src="../code/pane.js"></script>
 <script src="../code/lines.js"></script>
@@ -193,6 +205,8 @@ async function loadAll() {
   render();
   if (!token()) return;
   if (ui.source && !Checks.parsePR(ui.source)) return render();
+  // With a PR, the side pane shows the picked requirement's rule as the change sees it, above its reports.
+  if (VIEW === "duvet") changePanel.read(ui.source);
   if (ui.source) {
     // Without the PR's files, the grid shows all the code.
     try { scope = await Checks.prScope(ui.source); } catch (e) { scopeError = e.message || String(e); scope = null; }
@@ -577,7 +591,7 @@ function snipHtml(c, k, r, i) {
   const path = sn.state === "done" ? sn.path : src, at = sn.state === "done" ? sn.start : line;
   let body;
   if (sn.state === "load") body = `<div class="snip-wait"><i class="spin"></i>reading…</div>`;
-  else if (sn.state === "err") body = `<div class="msg bad">Couldn't read it: ${esc(sn.why)}</div>`;
+  else if (sn.state === "err") body = `<div class="msg bad">${Checks.unreadHtml("Couldn't read it", sn.why)}</div>`;
   else body = snipCodeHtml(sn);
   return `<div class="snip"><div class="snip-head"><span class="kind k-${kind}">${chip}</span><code class="dim" title="${esc(path)}">${esc(path.split("/").pop())}:${at}</code>`
     + `${why ? `<span class="why">${esc(why)}</span>` : ""}</div>${body}</div>`;
@@ -743,10 +757,13 @@ function renderDetail() {
   const open = VIEW === "duvet" && !!ui.lib && !!(ui.sel || ui.search || ui.req);
   document.querySelector("main").classList.toggle("open", open);
   if (!open) { $("detail").innerHTML = ""; return; }
-  let h = `<button class="close" data-close>×</button>`;
+  // The requirement open on its own or in its spec's rows: the change's view of its rule shows first.
+  const picked = ui.req || ui.open, ps = picked ? picked.split("|")[0] : "";
+  const pr = picked && (reqsOf(ps).find(x => rkey(ps, x) === picked) || cols().map(c => index(c).get(picked)).find(Boolean));
+  if (pr) changePanel.pickRule(ps, pr.sec, pr.q); else changePanel.pick(null);
+  let h = `<button class="close" data-close>×</button>` + changePanel.html();
   if (ui.req) {
-    const s = ui.req.split("|")[0];
-    h += compareView(s, reqsOf(s).find(x => rkey(s, x) === ui.req) || cols().map(c => index(c).get(ui.req)).find(Boolean));
+    h += compareView(ps, pr);
   } else if (ui.search) {
     const q = ui.search.toLowerCase();
     const hits = specsAll().flatMap(s => reqsOf(s).filter(r => (r.q + " " + r.sec).toLowerCase().includes(q)).map(r => [s, r]));
@@ -755,6 +772,8 @@ function renderDetail() {
   } else h += specView(ui.sel.s);
   $("detail").innerHTML = h;
 }
+// The change's view of the picked rule, in the side pane (../change/panel.js). Its clicks are its own.
+const changePanel = ChangePanel.create($("detail"), () => renderDetail());
 
 function renderLists() {
   const C = cols().filter(hasSpecs);
@@ -862,7 +881,7 @@ function reachSnip(repo, sha, path, n, region) {
 // and the error.
 function reachSnipHtml(head, sn, link, mark) {
   const body = sn.state === "load" ? `<div class="snip-wait one"><i class="spin"></i>reading…</div>`
-    : sn.state === "err" ? `<div class="msg bad">${link} couldn't be read: ${esc(sn.why)}</div>`
+    : sn.state === "err" ? `<div class="msg bad">${link} couldn't be read: ${esc(Checks.whyOf(sn.why))} ${Checks.retryHtml()}</div>`
     : snipCodeHtml(sn, mark, false);
   return `<div class="snip"><div class="snip-head">${head}</div>${body}</div>`;
 }
@@ -943,7 +962,7 @@ function render() {
   const toggle = token() && Checks.parsePR(ui.source) ? Checks.allToggleHtml(ui.all, VIEW === "reach" ? "This PR's CI checked only its changed annotations" : "") : "";
   const missing = deep.missing ? `<div class="note">${esc(ui.lib)} has no duvet report of ${esc(deep.spec)}.</div>` : "";
   const unread = token() && ui.lib && ui.lang ? Checks.unreadNoteHtml(ui.lib, ui.lang, VIEW === "duvet" ? "duvet" : "reach") : "";
-  $("msg").innerHTML = missing + toggle + unread + (scopeError ? `<div class="errors">Couldn't read what the PR changes: ${esc(scopeError)}</div>` : "");
+  $("msg").innerHTML = missing + toggle + unread + (scopeError ? `<div class="errors">${Checks.unreadHtml("Couldn't read what the PR changes", scopeError)}</div>` : "");
   const only = html => { $("grid").innerHTML = html; $("head").innerHTML = $("lists").innerHTML = ""; renderDetail(); };
   if (!token()) return only(`<div class="note">Add a GitHub token on the dashboard's Settings page.</div>`);
   if (ui.source && !Checks.parsePR(ui.source)) return only(`<div class="note">That is not a pull request: use a URL, owner/repo#N, or #N for commons.</div>`);
@@ -990,6 +1009,7 @@ Checks.gridClicks($("grid"), {
 document.body.addEventListener("click", dropLink);
 document.body.addEventListener("change", dropLink);
 document.body.addEventListener("click", e => {
+  if (e.target.closest(".change-panel")) return;
   const t = e.target.closest('[data-toggle="all"]');
   if (t) { ui.all = Checks.pickAll(t); render(); return; }
   if (e.target.closest("[data-close]")) { ui.sel = ui.req = null; ui.search = ""; $("search").value = ""; render(); return; }

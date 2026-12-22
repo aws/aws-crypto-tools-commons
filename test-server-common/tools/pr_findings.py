@@ -26,9 +26,12 @@ The token comes from GH_TOKEN or GITHUB_TOKEN, or else from `gh auth token`.
 findings.json:
   {"schema": 1, "repository", "pr", "title", "head", "base_ref", "ci_commit", "runs": [<run id>],
    "dashboard": <the PR's page on the dashboard>, "read": {<check>: [<what was read>]},
-   "missing": [<what had no results>], "checked": {<check>: [<project folder>]}, "findings": [<finding>]}
+   "missing": [<what had no results>], "checked": {<check>: [<project folder>]},
+   "measured": {"lines": <n>, "branches": <n>, "mutants": <n>}, "findings": [<finding>]}
   checked lists, for each check that comments on lines, the project folders whose results the run read,
   and "" when the check covers the whole pull request.
+  measured counts what those results hold of the lines the PR adds to code: the lines a coverage tool counts,
+  the lines with branches, and the mutants. A check that read results with none of them checked nothing.
   A finding:
   {"key", "check", "kind", "level", "file", "line", "end_line", "side", "title", "what", "why": [<sentence>],
    "fix", "evidence": {...}, "patch": [<old line>, <new line>] or null, "rerun": [<shell command>],
@@ -704,13 +707,21 @@ class PR:
 
     def _load(self):
         self.merge_base = self._merge_base()
-        self._arts = []
+        self._arts = self._list_artifacts()
+        self._read_all()
+
+    def _list_artifacts(self):
+        """Every artifact of the runs, with the run and attempt that uploaded it. local_check.py lists folders instead."""
+        arts = []
         for r in self.runs:
             starts = self._attempt_starts(r)
             for a in self.gh.pages(f"repos/{self.repo}/actions/runs/{r['id']}/artifacts", "artifacts"):
                 if not a["expired"]:
                     attempt = sum(s <= a["created_at"] for s in starts)
-                    self._arts.append({**a, "run": r["id"], "attempt": attempt})
+                    arts.append({**a, "run": r["id"], "attempt": attempt})
+        return arts
+
+    def _read_all(self):
         for f in self.files:
             if CODE_FILE.search(f["file"]) and f["status"] != "removed" and self.text(f["file"]) is not None:
                 self.blocks[f["file"]] = annotations(self.texts[f["file"]])
@@ -1152,6 +1163,21 @@ def build_findings(pr, dashboard=DASHBOARD):
     return out
 
 
+def measured(pr):
+    """How many of the lines the PR adds to code the coverage counts, how many have branches, and how many
+    mutants are on them."""
+    lines = branches = mutants = 0
+    for f in pr.files:
+        file = f["file"]
+        if not CODE_FILE.search(file) or pr.excluded(file):
+            continue
+        added = set(pr.changed(file))
+        lines += sum(1 for n in added if pr.run_state(file, n) != "none")
+        branches += sum(1 for n in added if pr.branches.get(file, {}).get(n))
+        mutants += sum(len(ms) for n, ms in pr.mutants.get(file, {}).items() if n in added)
+    return {"lines": lines, "branches": branches, "mutants": mutants}
+
+
 def check_findings(pr):
     out = []
     for c in pr.checks:
@@ -1487,7 +1513,7 @@ def api_findings(pr):
         how = "pass its option" if n == 1 else f"pass its {n} options" if n else "use it"
         out.append(finding("api", "api-new", "warn", "New API", f"New API: {a['name']}.", file, line,
                            fix=f"Check how callers {how} on the dashboard's API types page.",
-                           evidence={"lib": a["lib"], "api": a["id"]}, rerun=rerun, key_parts=[a["lib"], a["id"]]))
+                           evidence={"lib": a["lib"], "api": a["id"], "name": a["name"]}, rerun=rerun, key_parts=[a["lib"], a["id"]]))
     for row in d["options_added"] + d["options_changed"]:
         a, o, was = row["api"], row["option"], row["was"]
         what = (f"`{o['name']}` on the {a['name']} took `{was.get('takes')}`, and now takes `{o.get('takes')}`."
@@ -1497,7 +1523,7 @@ def api_findings(pr):
                            "API option changed" if was else "New API option", what, file, line,
                            why=option_words(types, rules, a, o),
                            fix="Check how callers pass it on the dashboard's API types page.",
-                           evidence={"lib": a["lib"], "api": a["id"]},
+                           evidence={"lib": a["lib"], "api": a["id"], "name": a["name"], "option": o["name"]},
                            rerun=rerun, key_parts=[a["lib"], a["id"], o["name"], o.get("takes")]))
     for row in d["options_removed"]:
         a, o = row["api"], row["option"]
@@ -1600,18 +1626,23 @@ def example_findings(pr, catalog=None, servers=None):
 
 # ---------- writing ----------
 
+def findings_file(pr, dashboard=DASHBOARD):
+    """findings.json's object for pr. local_check.py writes the same object for a local branch."""
+    findings = build_findings(pr, dashboard)
+    order = {"block": 0, "warn": 1}
+    findings.sort(key=lambda f: (order[f["level"]], f["file"] is None, f["file"] or "", f["line"] or 0, f["kind"]))
+    return {"schema": 1, "repository": pr.repo, "pr": pr.n, "title": pr.pr["title"], "head": pr.head,
+            "base_ref": pr.base_ref, "ci_commit": pr.ci_commit, "runs": [r["id"] for r in pr.runs],
+            "dashboard": pr.dashboard(dashboard), "read": dict(pr.read), "missing": pr.missing,
+            "checked": {check: sorted(folders) for check, folders in pr.checked.items()},
+            "measured": measured(pr), "errors": pr.errors, "findings": findings}
+
+
 def build(args):
     gh = GitHub(token())
     repo, n = parse_pr(args.pr)
     pr = PR(gh, repo, n, runs=args.run, excludes=args.exclude, fuzz_count=args.fuzz_count)
-    findings = build_findings(pr, args.dashboard)
-    order = {"block": 0, "warn": 1}
-    findings.sort(key=lambda f: (order[f["level"]], f["file"] is None, f["file"] or "", f["line"] or 0, f["kind"]))
-    out = {"schema": 1, "repository": repo, "pr": n, "title": pr.pr["title"], "head": pr.head,
-           "base_ref": pr.base_ref, "ci_commit": pr.ci_commit, "runs": [r["id"] for r in pr.runs],
-           "dashboard": pr.dashboard(args.dashboard), "read": dict(pr.read), "missing": pr.missing,
-           "checked": {check: sorted(folders) for check, folders in pr.checked.items()},
-           "errors": pr.errors, "findings": findings}
+    out = findings_file(pr, args.dashboard)
     text = json.dumps(out, indent=1) + "\n"
     if args.out:
         Path(args.out).write_text(text)

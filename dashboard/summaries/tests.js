@@ -98,7 +98,7 @@ async function read(data, tell) {
       servers: serversOf(got.decl, got.results) });
   } catch (err) {
     const error = err.message || String(err);
-    return /^no (finished|successful) /.test(error) ? Object.assign(data, { state: "none", reason: "no run yet", error })
+    return err.none ? Object.assign(data, { state: "none", reason: "no run yet", error })
       : Object.assign(data, { state: "err", error });
   }
 }
@@ -111,10 +111,16 @@ function casesCell(x, lang, lib, what = `${lang} in ${lib}`) {
     [other, "skipped for another reason"], [gated, "not supported"]])}` + (x.bugs.length ? `\nKnown bugs: ${x.bugs.join(", ")}` : "");
   // A cell with known bugs says how many its server has.
   const sub = x.bugs.length ? { sub: C.plural(x.bugs.length, "known bug") } : {};
-  if (!p && !f) return { state: "zero", text: "none ran", title };
-  if (f) return { state: "fail", text: `${C.fmt(f)} failed`, ...sub, title };
-  if (x.bugs.length) return { state: "warn", text: `${C.fmt(p)} passed`, ...sub, title };
-  return { state: "pass", text: `${C.fmt(p)} passed`, ...sub, title };
+  // The same counts as data, which Kiro's side bar reads (checks.js cellHtml writes them on the cell).
+  const facts = { passed: p, failed: f, bugSkips: x.bugRuns, bugs: x.bugs, unsupported: gated, other };
+  // No run passed or failed, and most were skipped because the server doesn't support the feature: the feature is
+  // off there, as its feature-config.json says. It needs a look, since none of the component's tests run there. A
+  // known bug skip makes it a known bug's cell instead.
+  if (!p && !f && gated && !x.bugRuns && other < gated) return { state: "warn", text: "off", off: true, title: `${title}\nThis test server turns the feature off in its feature-config.json.`, facts };
+  if (!p && !f) return { state: "zero", text: "none ran", title, facts };
+  if (f) return C.subKind(C.valued({ state: "fail", text: `${C.fmt(f)} failed`, ...sub, title, facts }, f, "failed"), "known bugs");
+  if (x.bugs.length) return C.subKind(C.valued({ state: "warn", text: `${C.fmt(p)} passed`, ...sub, title, facts }, p, "passed"), "known bugs");
+  return C.valued({ state: "pass", text: `${C.fmt(p)} passed`, ...sub, title, facts }, p, "passed");
 }
 
 // ---------- what each server was built from ----------
@@ -304,10 +310,14 @@ C.summaries.tests = {
   // IMPLEMENTATIONS does not list it; a language with code but no server in the run gets stripes.
   cells(data, lang) {
     const x = data && data.servers && data.servers[lang];
-    if (x) return { tests: casesCell(x, lang, data.lib) };
+    // When main's newest run failed, the cell is the last passing run's, and says so: its tooltip, and facts.newer
+    // for Kiro's All checks, which says it once over the table.
+    const newer = data && data.run && data.run.newer;
+    if (x) { const c = casesCell(x, lang, data.lib);
+      return { tests: newer ? { ...c, title: `${c.title}\n${data.run.note}`, facts: { ...c.facts, newer } } : c }; }
     if (!data || !C.implementationOf(data.lib, lang)) return { tests: { state: "empty" } };
     if (data.state === "load") return { tests: { state: "load", text: "", title: data.step || "loading" } };
-    if (data.state === "err") return { tests: { state: "err", text: "couldn't read", title: data.error } };
+    if (data.state === "err") return { tests: { state: "err", text: "couldn't read", title: data.error, error: data.error } };
     if (data.state === "none") return { tests: { state: "none", text: "", title: data.reason } };
     return { tests: { state: "none", text: "", title: "not in this run" } };
   },

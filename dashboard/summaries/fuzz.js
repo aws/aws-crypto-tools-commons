@@ -100,7 +100,7 @@ async function ghAll(path, key) {
 // Newest first. A repository without the fuzz workflow answers 404, which means it has no fuzz runs.
 async function fuzzRuns(repo, query) {
   try { return (await ghJson(`repos/${repo}/actions/workflows/${FUZZ_WORKFLOW}/runs?${query}&per_page=30`)).workflow_runs; }
-  catch (err) { if (/^GitHub 404/.test(err.message)) return []; throw err; }
+  catch (err) { if (Checks.notFound(err)) return []; throw err; }
 }
 
 // Turns a PR box value that is not a pull request into a fuzz run:
@@ -293,10 +293,11 @@ function casesCell(cases, lang, where) {
     [unsupported, "not supported"], [k - bugRuns - unsupported, "skipped for another reason"]])}` + (bugs.length ? `\nKnown bugs: ${bugs.join(", ")}` : "");
   // A cell with known bugs says how many skipped its cases.
   const sub = bugs.length ? { sub: Checks.plural(bugs.length, "known bug") } : {};
-  if (!p && !f) return { state:"zero", text:"none ran", title };
-  if (f) return { state:"fail", text:`${Checks.fmt(f)} failed`, ...sub, title };
-  if (bugs.length) return { state:"warn", text:`${Checks.fmt(p)} passed`, ...sub, title };
-  return { state:"pass", text:`${Checks.fmt(p)} passed`, ...sub, title };
+  const facts = { passed: p, failed: f, bugSkips: bugRuns, bugs, unsupported, other: k - bugRuns - unsupported };
+  if (!p && !f) return { state:"zero", text:"none ran", title, facts };
+  if (f) return Checks.subKind(Checks.valued({ state:"fail", text:`${Checks.fmt(f)} failed`, ...sub, title, facts }, f, "failed"), "known bugs");
+  if (bugs.length) return Checks.subKind(Checks.valued({ state:"warn", text:`${Checks.fmt(p)} passed`, ...sub, title, facts }, p, "passed"), "known bugs");
+  return Checks.valued({ state:"pass", text:`${Checks.fmt(p)} passed`, ...sub, title, facts }, p, "passed");
 }
 
 // The fuzz cases one server took part in, as a grid cell.
@@ -308,7 +309,7 @@ function fuzzCell(data, lang) {
   // Fuzzing runs on the test servers, so a library without one has fuzz to set up too.
   if (data.reason === "no test server") return { state:"none", text:"", title:"not set up: no test server" };
   if (data.phase === "running") return { state:"ci", text:"", title:"The CI run that uploads fuzz results is still going." };
-  if (data.phase === "error") return { state:"err", text:"couldn't read", title:data.error };
+  if (data.phase === "error") return { state:"err", text:"couldn't read", title:data.error, error:data.error };
   if (data.phase !== "done") return { state:"none", text:"", title:data.reason || "not set up" };
   if (!data.fuzz.logged && !data.fuzz.cases.length) return { state:"none", text:"", title:"fuzzing was off" };
   if (!ran) return { state:"none", text:"", title:"not set up" };

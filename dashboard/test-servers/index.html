@@ -134,6 +134,19 @@
 <script src="../checks.js"></script>
 <script src="../howto.js" data-page="test-servers"></script>
 <script src="../summaries/tests.js"></script>
+<script src="../summaries/duvet.js"></script>
+<script src="../summaries/fuzz.js"></script>
+<script src="../summaries/coverage.js"></script>
+<script src="../summaries/mutation.js"></script>
+<script src="../components/compare.js"></script>
+<script src="../change/links.js"></script>
+<script src="../change/read.js"></script>
+<script src="../change/kinds.js"></script>
+<script src="../change/problems.js"></script>
+<script src="../change/things.js"></script>
+<script src="../change/ask.js"></script>
+<script src="../change/view.js"></script>
+<script src="../change/panel.js"></script>
 <script src="../code/pane.js"></script>
 <script>
 // The test servers' results: the grid All checks draws for its Test servers row, and with a library
@@ -244,6 +257,8 @@ async function load() {
   draw();
   if (!token()) return;
   if (ui.source && !Checks.parsePR(ui.source)) return draw();
+  // With a PR, the side pane shows an opened test as the change sees it, above its results here.
+  if (changeSource !== ui.source) { changeSource = ui.source; changePanel.read(ui.source); }
   if (ui.source) {
     // Without the PR's files, the grid shows all the code.
     try { scope = await Checks.prScope(ui.source); } catch (e) { scopeError = e.message || String(e); scope = null; }
@@ -390,7 +405,7 @@ function draw() {
   const toggle = ui.source ? Checks.allToggleHtml(ui.all) : "";
   if (scope === undefined) return note(`<i class="spin"></i>Reading what the PR changes…`, toggle);
   const missing = link.missing ? `<div class="note">The test “${esc(link.test)}” is not in this run.</div>` : "";
-  $("grid").innerHTML = missing + toggle + (scopeError ? `<div class="errors">Couldn't read what the PR changes: ${esc(scopeError)}</div>` : "") + gridHtml();
+  $("grid").innerHTML = missing + toggle + (scopeError ? `<div class="errors">${Checks.unreadHtml("Couldn't read what the PR changes", scopeError)}</div>` : "") + gridHtml();
   drawDetail();
   drawPane();
 }
@@ -570,7 +585,7 @@ function drawSkips() {
       for (const s of servers) {
         const n = runs(id, s);
         h += stale[id]?.has(s) ? Checks.cellHtml({ state: "blue", text: "fixed", title: `${s} declares it, but the bug no longer reproduces: remove it from bug-config.json` })
-          : n ? Checks.cellHtml({ state: "warn", text: plural(n, "run"), title: `${s}: ${plural(n, "run")} skipped for a known bug` }, `data-reason="KNOWN BUG ${esc(id)}" data-rs="${esc(s)}"`)
+          : n ? Checks.cellHtml({ state: "warn", text: plural(n, "run"), title: `${s}: ${plural(n, "run")} skipped for a known bug` }, `data-reason="KNOWN BUG ${esc(id)}" data-bug="${esc(id)}" data-rs="${esc(s)}"`)
           : S.src[s].bugs.includes(id) ? Checks.cellHtml({ state: "zero", text: "0 runs", title: `${s} declares it, but no test hit it in this run` })
           : Checks.cellHtml({ state: "na", title: `${s} doesn't have this bug` });
       }
@@ -684,7 +699,7 @@ const citeChip = c => {
 // What a list filtered by "Duvet annotation only" says while the test source is read, or when it couldn't
 // be; "" once it is read.
 const citedOnlyNote = () => cites === undefined ? `<div class="note"><i class="spin"></i>Reading the test source…</div>`
-  : cites.error ? `<div class="errors">Couldn't read the test source: ${esc(cites.error)}</div>` : "";
+  : cites.error ? `<div class="errors">${Checks.unreadHtml("Couldn't read the test source", cites.error)}</div>` : "";
 // A cited section in plain words: "spec/framework/aws-kms/aws-kms-keyring.md#ondecrypt" is "OnDecrypt",
 // "...#decrypt-data-key" is "Decrypt data key". specName is its spec's file name, "aws-kms-keyring".
 function sectionWords(cite) {
@@ -725,7 +740,7 @@ function ranOf(c, labels) {
 // there is more than one. A case with none gets nothing.
 function caseLinesHtml(c, labels) {
   if (ran === undefined) return `<span class="dim">Lines it runs: <i class="spin"></i>reading…</span>`;
-  if (ran.error) return `<span class="dim">Couldn't read the line data: ${esc(ran.error)}</span>`;
+  if (ran.error) return `<span class="dim">${Checks.unreadHtml("Couldn't read the line data", ran.error)}</span>`;
   const recs = ranOf(c, labels);
   return recs.map(r => linesLink(r, `Lines it runs${recs.length > 1 ? ` on ${esc(r.labels.join(" → "))}` : ""} ↗`)).filter(Boolean).join(" · ");
 }
@@ -834,7 +849,7 @@ function renderTree(cases, keyPrefix) {
   const order = [...groups].sort(([a, x], [b, y]) => (!a) - (!b) || worst(x) - worst(y) || y.length - x.length || a.localeCompare(b));
   // A section's spec is named only when the sections come from more than one spec.
   const specs = new Set([...groups.keys()].filter(Boolean).map(specName));
-  let h = cites.error ? `<div class="errors">Couldn't read the test source: ${esc(cites.error)}</div>` : "";
+  let h = cites.error ? `<div class="errors">${Checks.unreadHtml("Couldn't read the test source", cites.error)}</div>` : "";
   if (!s) h += langHeadHtml();
   for (const [cite, rs] of order) {
     rs.sort((a, b) => RANK[a.st] - RANK[b.st] || a.c.n.localeCompare(b.c.n));
@@ -842,7 +857,7 @@ function renderTree(cases, keyPrefix) {
     const problems = [[n("fail"), "failed"], [n("bug"), "known bug"], [n("skip"), "skipped"]].filter(([k]) => k)
       .map(([k, w]) => w === "known bug" ? `${plural(k, "test")} with a known bug` : `${fmt(k)} ${w}`).join(" · ");
     const name = cite ? esc(sectionWords(cite)) + (specs.size > 1 ? ` <small>${esc(specName(cite))}</small>` : "")
-      : groups.size > 1 ? "Not tied to a spec rule" : cites.error ? "Tests" : "Not tied to a spec rule";
+      : groups.size > 1 ? "Not tied to a spec requirement" : cites.error ? "Tests" : "Not tied to a spec requirement";
     h += `<div class="sect"><span>${name}</span><span class="${n("fail") ? "bad" : problems ? "warn" : ""}">${problems || plural(rs.length, "test")}</span></div>`;
     h += listHtml(keyPrefix + "|" + cite, rs.map(r => ({ c: r.c, key: "t" + r.c.id, result: s ? chipOf(r.st) : squares(r.c),
       lines: rowLines(r.c, s ? [s] : undefined), labels: s ? [s] : null })));
@@ -876,8 +891,14 @@ function closePane() { $("main").classList.remove("open"); $("pane").innerHTML =
 function drawPane() {
   if (!(S && ui.lib && (ui.sel || ui.search || ui.reason))) return closePane();
   $("main").classList.add("open");
-  $("pane").innerHTML = `<button class="close" data-close title="Close">×</button>` + paneHtml();
+  // The opened test's row key is "t" or "r" and its case's id.
+  const c = ui.openCase && S.cases.find(x => String(x.id) === ui.openCase.slice(1));
+  if (c) changePanel.pickTest(c.c, c.n); else changePanel.pick(null);
+  $("pane").innerHTML = `<button class="close" data-close title="Close">×</button>` + changePanel.html() + paneHtml();
 }
+// The change's view of the opened test, at the top of the side pane (../change/panel.js). Its clicks are its own.
+let changeSource = null;
+const changePanel = ChangePanel.create($("pane"), () => drawPane());
 
 // One cell on its own, as the pane's result under its title.
 const oneCell = cell => `<table class="grid"><tbody><tr>${Checks.cellHtml(cell)}</tr></tbody></table>`;
@@ -1000,6 +1021,10 @@ $("source").addEventListener("change", () => {
   load();
 });
 Checks.libraryBox($("lib"), lib => { dropLink(); ui.lib = lib; load(); });
+// A test server product on commons main that the page doesn't know yet, like s3ec's, joins the library box.
+if (typeof discoverProducts === "function") discoverProducts().then(found => {
+  for (const d of found) { const o = document.createElement("option"); o.textContent = d.toUpperCase(); $("lib").appendChild(o); }
+}).catch(() => {});
 Checks.languageBox($("lang"), lang => { dropLink(); ui.lang = lang; draw(); });
 $("onlyProblems").onchange = e => { dropLink(); ui.onlyProblems = e.target.checked; draw(); };
 $("onlyCited").onchange = e => { dropLink(); ui.onlyCited = e.target.checked; draw(); };
@@ -1020,6 +1045,7 @@ $("skips").addEventListener("click", e => {
 });
 $("skips").addEventListener("toggle", e => { if (e.target.id === "unsupFold") ui.unsupOpen = e.target.open; }, true);
 $("pane").addEventListener("click", e => {
+  if (e.target.closest(".change-panel")) return;
   if (e.target.closest("[data-close]")) { ui.sel = null; ui.search = ""; $("search").value = ""; resetPane(); closePane(); return; }
   // A "Lines it runs" link is the code pane's (below), also inside a run that opens in the tree.
   if (e.target.closest("[data-ran]")) return;

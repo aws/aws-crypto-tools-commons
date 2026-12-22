@@ -213,6 +213,8 @@ class Findings(unittest.TestCase):
         self.assertEqual((f["level"], f["line"]), ("warn", 1))
         self.assertEqual((f["what"], f["why"], f["fix"]),
                          ("New API: K keyring.", [], "Check how callers pass its option on the dashboard's API types page."))
+        # The dashboard's change view names the API from its evidence, not from the words.
+        self.assertEqual(f["evidence"]["name"], "K keyring")
 
     def test_every_finding_has_a_fix(self):
         self.assertEqual([f["kind"] for f in self.findings if not f["fix"]], [])
@@ -232,6 +234,15 @@ class Findings(unittest.TestCase):
 
     def test_nothing_is_missing_when_every_check_uploaded_results(self):
         self.assertEqual(self.pr.missing, [])
+
+    def test_measured_counts_only_what_the_results_hold_of_the_added_code_lines(self):
+        # k.rs adds 11 lines: the coverage counts 4, one has branches, and 2 mutants are on them.
+        self.assertEqual(pf.measured(self.pr), {"lines": 4, "branches": 1, "mutants": 2})
+        # With no coverage and no mutants read, every count is 0: nothing was checked.
+        empty = pf.PR.__new__(pf.PR)
+        empty.files, empty.rows, empty.excludes = self.pr.files, self.pr.rows, self.pr.excludes
+        empty.local, empty.server, empty.branches, empty.mutants = {}, {}, {}, {}
+        self.assertEqual(pf.measured(empty), {"lines": 0, "branches": 0, "mutants": 0})
 
 
 # Conformance findings as the tool writes them with `source` and `model`: one on a line the PR adds,
@@ -626,6 +637,8 @@ class Api(unittest.TestCase):
             "New option `key_id` on the K keyring, taking `&str`.",
             ["It takes text as is, but the rule says: Text is not a key."],
             "Check how callers pass it on the dashboard's API types page."))
+        # The change view merges the APIs that get one option into one line, by these fields.
+        self.assertEqual((f["evidence"]["name"], f["evidence"]["option"]), ("K keyring", "key_id"))
 
     def test_a_rule_the_option_breaks_is_named(self):
         rules = {"rules": {"mpl|k-keyring|keyId": {"refuse": ["text"], "why": "Text is not a key."}}}

@@ -178,7 +178,7 @@ test("every tab draws words for a passing run, a failed run and its shrunk run",
   assert.match(cov, /never reached/);
   assert.match(cov, /The CMC MUST create a new cache entry/);
   assert.match(cov, /data-spec="spec\/framework\/cryptographic-materials-cache.md#put-cache-entry"/);
-  assert.match(cov, /no spec rule says this/);
+  assert.match(cov, /no spec requirement says this/);
   p.ui.run = runs[0].key; p.ui.step = 1;
   const step = p.stepHtml(runs[0]);
   assert.match(step, /Step 2 of 3/);

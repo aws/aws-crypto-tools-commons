@@ -179,7 +179,7 @@ final class KeyringTestExtension implements TestTemplateInvocationContextProvide
         public void beforeEach(ExtensionContext context) {
             ContractException exception = testMethod.getAnnotation(ContractException.class);
             if (exception != null) {
-                String message = "keyring contract exception: " + exception.reason();
+                String message = "CONTRACT EXCEPTION: " + exception.reason();
                 if (languageServer instanceof TargetPair pair) {
                     FeatureGate.skip(message, features, pair);
                 } else {

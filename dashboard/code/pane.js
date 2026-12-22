@@ -216,7 +216,7 @@ function attach(root, pane, ctx) {
     try {
       [lines, got] = await Promise.all([dir !== undefined ? null : again ? shown.get(w).lines : (generatedText(want) !== undefined ? Promise.resolve(generatedText(want)) : ghRaw(want.repo, want.file, want.sha)).then(t => t.split("\n")), ctx(want)]);
     } catch (err) {
-      if (w.dataset.ask === ask) w.innerHTML = head(esc(want.file || `${dir}/`), `<span class="errors">Couldn't read it: ${esc(err.message || err)}</span>`);
+      if (w.dataset.ask === ask) w.innerHTML = head(esc(want.file || `${dir}/`), `<span class="errors">${C.unreadHtml("Couldn't read it", err)}</span>`);
       return;
     }
     if (!w.isConnected || w.dataset.ask !== ask) return;

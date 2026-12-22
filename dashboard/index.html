@@ -9,7 +9,9 @@
     <script>
         // Apply saved theme immediately to prevent flash
         (function() {
-            var theme = localStorage.getItem('dashboard-theme') || 'dark';
+            // In Kiro, the page takes Kiro's theme (ct-theme), not the one it saved.
+            var kiro = new URLSearchParams(location.search).get('ct-theme');
+            var theme = kiro === 'light' || kiro === 'dark' ? kiro : localStorage.getItem('dashboard-theme') || 'dark';
             document.documentElement.setAttribute('data-theme', theme);
         })();
     </script>
@@ -78,6 +80,15 @@
                                     <path d="M15.54 8.46l4.24-4.24"/>
                                 </svg>
                                 Daily CI
+                            </button>
+                        </li>
+                        <li>
+                            <button class="nav-item" data-section="health">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                    <polyline points="3 17 9 11 13 15 21 7"/>
+                                    <line x1="3" y1="21" x2="21" y2="21"/>
+                                </svg>
+                                Health over time
                             </button>
                         </li>
                     </ul>
@@ -623,6 +634,10 @@
 
                 <div class="section" id="apiTypesSection" style="display: none;">
                     <iframe id="apiTypesFrame" class="check-frame" title="API types"></iframe>
+                </div>
+
+                <div class="section" id="healthSection" style="display: none;">
+                    <iframe id="healthFrame" class="check-frame" title="Health over time"></iframe>
                 </div>
 
                 <div class="section" id="settingsSection" style="display: none;">

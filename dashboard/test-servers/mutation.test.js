@@ -10,7 +10,10 @@ const path = require("node:path");
 
 const read = f => fs.readFileSync(path.join(__dirname, f), "utf8");
 const inline = read("mutation.html").split("<script>")[1].split("</script>")[0];
-const wait = () => new Promise(r => setTimeout(r, 50));
+const { settled } = require("../testing.js");
+// The page open() opened last, which wait() waits on.
+let last = {};
+const wait = () => settled(last);
 
 // The PR rust#7 changes line 3 of mpl/src/k.rs. Its run of the MPL's rust code has a mutant that
 // survives on line 3 and one on line 9, and mutated the scope given.
@@ -37,6 +40,7 @@ const stubs = (scope, more = "{}") => `
 const CONFIG = { components: [{ id: "k", name: "K keyring", implementations: ["go", "net", "java"].map(lang => ({ lib: "MPL", lang, mutation: ["m"] })) }] };
 async function open(scope, query, more, across = "") {
   const els = {};
+  last = els;
   const el = id => els[id] || (els[id] = { innerHTML: "", value: "", dataset: {}, on: {},
     addEventListener(type, f) { (this.on[type] ??= []).push(f); } });
   const storage = () => { const m = new Map([["github-dashboard-token", "t"]]); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: k => m.delete(k) }; };

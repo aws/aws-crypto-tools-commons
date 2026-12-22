@@ -236,7 +236,8 @@ const statusCell = f => ({ ...(STATUS_CELL[f.status] || STATUS_CELL.open), title
 function groupCell(findings) {
   const worst = ["open", "proposed", "deferred"].find(s => findings.some(f => f.status === s));
   if (!worst) return { ...STATUS_CELL.accepted, text: findings.length > 1 ? "all accepted" : "accepted" };
-  return { ...STATUS_CELL[worst], text: `${C.fmt(findings.filter(f => f.status === worst).length)} ${worst}` };
+  const n = findings.filter(f => f.status === worst).length;
+  return C.valued({ ...STATUS_CELL[worst], text: `${C.fmt(n)} ${worst}` }, n, worst);
 }
 
 // The line that says what the check is for one crate, like "Compares the mpl crate's public Rust API with the
@@ -264,6 +265,7 @@ function load(lib, source, onUpdate = () => {}) {
   const done = (async () => {
     await Promise.all(impls.map(async impl => {
       try {
+        await C.discoverFor(impl, source);
         const arts = (await Promise.all(impl.conformance.map(name => C.artifactFor(impl.repo, name, source)))).filter(Boolean);
         data.crates[impl.lang] = await Promise.all(arts.map(async art => ({ crate: art.name.replace(/^smithy-conformance-/, ""),
           ...await readReport(impl.repo, art), run: runUrl(impl.repo, art), at: art.created_at,
@@ -305,12 +307,12 @@ function cells(data, lang) {
     return { conformance: impl && impl.dafny ? GENERATED : NO_CHECK };
   }
   if (crates === null) return { conformance: { state: "load", text: "" } };
-  if (!crates.length) return { conformance: data.error ? { state: "err", text: "couldn't read", title: data.error } : { state: "none", text: "", title: "not set up" } };
+  if (!crates.length) return { conformance: data.error ? { state: "err", text: "couldn't read", title: data.error, error: data.error } : { state: "none", text: "", title: "not set up" } };
   const failed = crates.filter(c => resultOf(c) === "fail").length;
   const unread = crates.filter(c => resultOf(c) === "couldn't read").length;
   const title = crates.map(crateTitle).join("\n");
-  if (failed) return { conformance: { state: "fail", text: `${failed} of ${crates.length} fail`, title } };
-  if (unread) return { conformance: { state: "err", text: "couldn't read", title } };
+  if (failed) return { conformance: C.valued({ state: "fail", text: `${failed} of ${crates.length} fail`, title }, failed, `of ${crates.length} fail`) };
+  if (unread) return { conformance: { state: "err", text: "couldn't read", title: title, error: title } };
   return { conformance: { state: "pass", text: "pass", title } };
 }
 
@@ -343,9 +345,9 @@ function vsParent(cell, prData, parentData, lang, label = "main") {
   const docs = newlyDocumentedIn(prData, parentData, lang);
   if (!docs || !docs.length || cell.state === "fail") return plain();
   const n = docs.length;
-  return { state: "review", text: `${C.fmt(n)} to review`, sub: `not in ${name}`,
+  return C.valued({ state: "review", text: `${C.fmt(n)} to review`, sub: `not in ${name}`,
     title: `This PR documents ${C.plural(n, "new difference")} from the Smithy model. Read each reason.\nCompared with ${name}.`
-      + (typeof label !== "string" && label.title ? `\n${label.title}` : "") };
+      + (typeof label !== "string" && label.title ? `\n${label.title}` : "") }, n, "to review");
 }
 
 // The libraries and languages the Smithy conformance page's grid shows: Checks.gridOf's, less the libraries

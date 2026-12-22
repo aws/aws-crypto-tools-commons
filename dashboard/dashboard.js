@@ -17,6 +17,7 @@ const CHECK_FRAMES = {
     'examples': ['examplesFrame', 'examples/index.html'],
     'components': ['componentsFrame', 'components/index.html'],
     'api-types': ['apiTypesFrame', 'api-examples/types.html'],
+    'health': ['healthFrame', 'health/index.html'],
 };
 // Links made before the pages were renamed or split.
 const RENAMED_SECTIONS = { 'verification': 'proofs', 'api-examples': 'api-types', 'coverage': 'line-coverage', 'pr-review': 'all-checks' };

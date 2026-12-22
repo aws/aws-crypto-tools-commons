@@ -15,6 +15,9 @@ test("main: the share of caught mutants, leaving out unviable and not sampled", 
   const c = cell("ESDK", "rust", done("full", ["killed", "killed", "timed_out", "survived", "not_covered", "unviable", "not_sampled"]));
   assert.deepStrictEqual([c.state, c.text], ["part", "60%"]);
   assert.strictEqual(c.title, "3 caught, 1 survive, 1 not covered");
+  // The same counts as data, which the grid writes on the cell for Kiro's side bar.
+  assert.deepStrictEqual(c.facts, { share: { n: 3, of: 5 }, value: { n: 60, unit: "", pct: true }, caught: 3, notCaught: 1, notCovered: 1, reasons: [] });
+  assert.match(require("../checks.js").cellHtml(c), /data-facts="\{&quot;share&quot;:\{&quot;n&quot;:3,&quot;of&quot;:5\},&quot;value&quot;:\{&quot;n&quot;:60,&quot;unit&quot;:&quot;&quot;,&quot;pct&quot;:true\},&quot;caught&quot;:3,&quot;notCaught&quot;:1,&quot;notCovered&quot;:1,&quot;reasons&quot;:\[\]\}"/);
 });
 
 test("main: every mutant caught is solid green", () => {
@@ -44,7 +47,7 @@ test("no results, loading, errors, and code without mutation testing", () => {
   assert.strictEqual(cell("ESDK", "java", { status: "none", why: "not set up" }).text, "");
   assert.strictEqual(cell("ESDK", "rust", null, true).state, "load");
   assert.strictEqual(cell("ESDK", "rust", null, false).state, "none");
-  assert.deepStrictEqual(cell("ESDK", "rust", { status: "err", error: "boom" }), { state: "err", text: "couldn't read", title: "boom" });
+  assert.deepStrictEqual(cell("ESDK", "rust", { status: "err", error: "boom" }), { state: "err", text: "couldn't read", title: "boom", error: "boom" });
   assert.strictEqual(cell("ESDK", "go", null).state, "none");
   assert.strictEqual(cell("ESDK", "java-native", null).state, "empty");
   assert.strictEqual(cell("S3EC", "rust", null).state, "empty");
@@ -175,4 +178,22 @@ test("the MPL's components' runs count until there is a whole-library run", asyn
     "mutation-results-mpl-go-raw-aes-keyring": results(["survived"]),
   });
   assert.deepStrictEqual(data.langs.go.counts, { killed: 1, survived: 1 });
+});
+
+test("a cell that counts only components' runs says which, so one keyring's score isn't read as the library's", async () => {
+  const data = await loadWith({ "mutation-results-mpl-java-raw-aes-keyring": results(["killed", "survived"]) });
+  const M = require("./mutation.js");
+  assert.match(M.cells(data, "java").mutants.title, /^Only the raw AES keyring's mutants: there is no run of the whole library yet\. 1 caught/);
+  const whole = await loadWith({ "mutation-results-mpl-java-whole-library": results(["killed"]) });
+  assert.doesNotMatch(require("./mutation.js").cells(whole, "java").mutants.title, /Only/);
+});
+
+test("a cell of two components' runs names both, with AWS in capitals, and keeps the words as a fact of their own", async () => {
+  const data = await loadWith({
+    "mutation-results-mpl-go-aws-kms-keyring": results(["killed"]),
+    "mutation-results-mpl-go-raw-aes-keyring": results(["survived"]),
+  });
+  const cell = require("./mutation.js").cells(data, "go").mutants;
+  assert.strictEqual(cell.facts.only, "Only these components' mutants: AWS KMS keyring, raw AES keyring. There is no run of the whole library yet.");
+  assert.ok(cell.title.startsWith(cell.facts.only));
 });
