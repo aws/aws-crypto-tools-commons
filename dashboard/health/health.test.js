@@ -119,3 +119,26 @@ test("the dashboard's menu lists the page, so Kiro's side bar does too", () => {
   assert.match(html, /id="healthSection"[\s\S]*?id="healthFrame"/);
   assert.match(js, /'health': \['healthFrame', 'health\/index.html'\]/);
 });
+
+test("the newest numbers: a table per library, each share filled by how far it is under its bar, as All checks fills it", () => {
+  const h = H.newestHtml(ix, all);
+  const mpl = h.split("<h3>MPL</h3>")[1].split("<h3>")[0];
+  // MPL's java has lines, mutants and spec numbers from Dec 1; rust has only spec numbers, so its other cells are "–".
+  assert.match(mpl, /<th>java<\/th><th>rust<\/th>/);
+  assert.match(mpl, /<td class="sev r2" title="50 of 100 on Dec 1 in java">50%<\/td><td class="muted">–<\/td>/);
+  assert.match(mpl, /<td class="sev r1" title="3 of 4 on Dec 1 in java">75%<\/td>/);
+  assert.match(mpl, /<td class="sev r3" title="9 of 20 on Dec 1 in rust">45%<\/td>/);
+  // No branch numbers at all: no Branch coverage row.
+  assert.ok(!mpl.includes("Branch coverage"));
+  // The scale shows once.
+  assert.strictEqual((h.match(/<p class="scale">/g) || []).length, 1);
+});
+
+test("the page is in the tab style: no range box or picker on top, the scale's CSS from severity.js, and each section's words in its tooltip", () => {
+  const page = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  assert.ok(!/<select|class="top"/.test(page));
+  assert.match(page, /<script src="\.\.\/severity\.js"><\/script>/);
+  assert.match(page, /\$\("severity"\)\.textContent = Severity\.CSS/);
+  assert.match(page, /<details><summary>Pick libraries and languages<\/summary><div id="picker"><\/div><\/details>/);
+  assert.match(page, /<h2 title="\$\{escHtml\(s\.about\)\}">/);
+});
