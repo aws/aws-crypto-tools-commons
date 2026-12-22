@@ -361,7 +361,8 @@ function noReasonCell(mutation) {
     const known = new Set(((p.results.reasons || {}).list || []).map(x => x.title));
     for (const m of p.results.mutants || []) if (NOT_CAUGHT.has(m.status)) { all++; if (!known.has(m.reason)) n++; }
   }
-  if (n) return C.valued({ state: "fail", text: C.fmt(n), title: `${C.fmt(n)} of the ${C.fmt(all)} mutants that no test catches have no reason yet`, n, facts: { noReason: n, notCaught: all } }, n);
+  // A mutant with no reason yet is a reason to write, not a failing test: a light amber, with its unit in the words.
+  if (n) return C.valued({ state: "warn", text: `${C.fmt(n)} no reason`, title: `${C.fmt(n)} of the ${C.fmt(all)} mutants that no test catches have no reason yet`, n, facts: { noReason: n, notCaught: all } }, n);
   return C.valued({ state: "pass", text: "0", title: all ? `Each of the ${C.fmt(all)} mutants that no test catches has a reason` : "Every mutant is caught", n }, 0);
 }
 

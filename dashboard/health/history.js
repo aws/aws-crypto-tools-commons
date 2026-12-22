@@ -284,9 +284,43 @@ function todayHtml(ix, picked) {
 const Severity = typeof module !== "undefined" ? require("../severity.js") : window.Severity;
 const SHARES = [["Line coverage", "lines run", r => r.lines && [r.lines.ran, r.lines.of]], ["Branch coverage", "branch sides run", r => r.branches && [r.branches.ran, r.branches.of]],
   ["Mutation testing", "mutants caught", r => r.mutants && [r.mutants.caught, r.mutants.of]], ["Spec requirements", "spec requirements covered", r => r.spec && [r.spec.covered, r.spec.of]]];
-function newestHtml(ix, picked) {
+// The counts one check's cell carries (checks.js cellHtml's facts), as a history row keeps them, or null when it
+// has none. row is the check: lines, branches, mutants or duvet.
+function countsOf(row, cell) {
+  const f = cell && cell.facts;
+  if (!f || cell.state === "load" || cell.state === "err") return null;
+  if (row === "lines" || row === "branches") return f.ran !== undefined ? { ran: f.ran, of: f.of } : null;
+  if (row === "mutants") return f.caught !== undefined ? { caught: f.caught, of: f.caught + f.notCaught + f.notCovered } : null;
+  if (row === "duvet") return f.share ? { covered: f.share.n, of: f.share.of } : null;
+  return null;
+}
+// One library's shares on main now, one row per language with a share, read with the summaries All checks reads:
+// [{date, library, language, lines, branches, mutants, spec}]. The daily history job keeps these rows, and the page
+// draws them when there is no history yet. C is the dashboard's Checks, with its summaries loaded.
+async function shareRows(C, lib, date, log = () => {}) {
+  const byLang = {};
+  for (const [id, checks] of [["coverage", ["lines", "branches"]], ["mutation", ["mutants"]], ["duvet", ["duvet"]]]) {
+    if (!(C.summaries || {})[id]) continue;
+    let data = null;
+    try {
+      const got = await C.summaries[id].load(lib, "", d => { data = d; });
+      if (got && typeof got === "object") data = got;
+    } catch (e) { log(`${lib} ${id}: ${e.message}`); continue; }
+    for (const impl of C.implementationsOf(lib)) {
+      const cells = C.summaries[id].cells(data, impl.lang) || {};
+      for (const row of checks) {
+        const n = countsOf(row, cells[row]);
+        if (n) (byLang[impl.lang] ??= { date, library: lib, language: impl.lang })[row === "duvet" ? "spec" : row] = n;
+      }
+    }
+  }
+  return Object.values(byLang);
+}
+
+// title is the section's heading: "Newest numbers" over a history, "Today's numbers" when they were just read.
+function newestHtml(ix, picked, { title = "Newest numbers" } = {}) {
   const newest = (lib, l, f) => { for (let i = ix.dates.length - 1; i >= 0; i--) { const r = ix.row(ix.dates[i], lib, l), v = r && f(r); if (v && v[1]) return { d: ix.dates[i], n: v[0], of: v[1] }; } return null; };
-  let h = "", scale = false;
+  let h = "", scale = false, filled = false;
   for (const lib of libsOf(ix, picked)) {
     const langs = langsOf(ix, picked, lib);
     const rows = SHARES.map(([name, unit, f]) => ({ name, unit, cells: langs.map(l => newest(lib, l, f)) })).filter(r => r.cells.some(Boolean));
@@ -294,16 +328,18 @@ function newestHtml(ix, picked) {
     const used = langs.filter((l, k) => rows.some(r => r.cells[k]));
     const cell = (x, l) => { if (!x) return `<td class="muted">–</td>`;
       const p = Math.floor(100 * x.n / x.of), cls = Severity.classOf({ level: Severity.levelOf(p) });
+      if (cls) filled = true;
       return `<td${cls ? ` class="${cls}"` : ""} title="${esc(`${fmtNum(x.n)} of ${fmtNum(x.of)} on ${shortDay(x.d)} in ${l}`)}">${p}%</td>`; };
     h += `<h3>${esc(lib)}</h3><table class="checks"><thead><tr><th>Check</th>${used.map(l => `<th>${esc(l)}</th>`).join("")}</tr></thead><tbody>`
       + rows.map(r => `<tr><td title="${esc(r.unit)}">${esc(r.name)}</td>${used.map(l => cell(r.cells[langs.indexOf(l)], l)).join("")}</tr>`).join("") + "</tbody></table>";
-    if (!scale) { h += Severity.legendHtml(); scale = true; }
+    // The scale shows once, under the first table with a filled cell, as on All checks.
+    if (!scale && filled) { h += Severity.legendHtml(); scale = true; }
   }
-  return h ? `<h2>Newest numbers</h2>${h}` : "";
+  return h ? `<h2>${esc(title)}</h2>${h}` : "";
 }
 
 const Health = { BRANCH, FILE, WORKFLOW, indexOf, daysOf, toggle, only, libKeys, langKeys, pickerHtml, sections, bugLives, livesHtml, chartSvg,
-  dayAt, xOf, tipHtml, legendHtml, dayHtml, todayHtml, newestHtml, styleOf, key, shortDay };
+  dayAt, xOf, tipHtml, legendHtml, dayHtml, todayHtml, newestHtml, countsOf, shareRows, styleOf, key, shortDay };
 if (typeof module !== "undefined") module.exports = Health;
 else window.Health = Health;
 })();

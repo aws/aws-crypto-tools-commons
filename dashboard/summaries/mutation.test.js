@@ -187,3 +187,13 @@ test("a cell that counts only components' runs says which, so one keyring's scor
   const whole = await loadWith({ "mutation-results-mpl-java-whole-library": results(["killed"]) });
   assert.doesNotMatch(require("./mutation.js").cells(whole, "java").mutants.title, /Only/);
 });
+
+test("a cell of two components' runs names both, with AWS in capitals, and keeps the words as a fact of their own", async () => {
+  const data = await loadWith({
+    "mutation-results-mpl-go-aws-kms-keyring": results(["killed"]),
+    "mutation-results-mpl-go-raw-aes-keyring": results(["survived"]),
+  });
+  const cell = require("./mutation.js").cells(data, "go").mutants;
+  assert.strictEqual(cell.facts.only, "Only these components' mutants: AWS KMS keyring, raw AES keyring. There is no run of the whole library yet.");
+  assert.ok(cell.title.startsWith(cell.facts.only));
+});

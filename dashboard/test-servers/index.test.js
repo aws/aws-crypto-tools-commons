@@ -308,3 +308,15 @@ test("a contract exception's skip message is kept whole, in either spelling", ()
   assert.strictEqual(reasonOf(`keyring contract exception: ${why}`), `keyring contract exception: ${why}`);
   assert.strictEqual(reasonOf(`CONTRACT EXCEPTION: ${why}`), `CONTRACT EXCEPTION: ${why}`);
 });
+
+test("when main's newest finished run failed, the last passing run says so, with a link to the one that failed", async () => {
+  const run = (id, conclusion, sha) => ({ id, conclusion, head_sha: sha, html_url: `https://github.com/r/${id}`, created_at: "", head_branch: "main", name: "n" });
+  const indexedDB = { open() { const req = {}; setTimeout(() => { req.error = new Error("no db"); req.onerror && req.onerror(); }, 0); return req; } };
+  const L = (green, newest) => new Function("fetch", "indexedDB", "localStorage", read("loader.js") + "\nreturn { latestGreenRun };")(
+    async url => new Response(JSON.stringify({ workflow_runs: [/status=success/.test(url) ? green : newest] }), { status: 200, headers: { "content-type": "application/json" } }),
+    indexedDB, { getItem: () => "t" });
+  const older = await L(run(1, "success", "a".repeat(40)), run(2, "failure", "b".repeat(40))).latestGreenRun("mpl");
+  assert.deepStrictEqual(older.newer, { url: "https://github.com/r/2", conclusion: "failure", sha: "bbbbbbb" });
+  const same = await L(run(1, "success", "a".repeat(40)), run(1, "success", "a".repeat(40))).latestGreenRun("mpl");
+  assert.strictEqual(same.newer, undefined);
+});

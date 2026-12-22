@@ -493,3 +493,9 @@ test("on main, each language's name in the grid says how many of its checks pass
   assert.match(h, /<th data-pick-lang="rust" title="Show only rust">rust<span class="score">0 of 1 pass<\/span><\/th>/);
   assert.ok(!C.gridHtml({ langs: ["java", "rust"], blocks }).includes('class="score"'));
 });
+
+test("each spec repository is listed once, from the libraries that keep their spec in one", () => {
+  const C = require("./checks.js");
+  assert.deepStrictEqual(C.SPEC_REPOS, ["awslabs/aws-encryption-sdk-specification"]);
+  assert.strictEqual(C.LIBRARY["DB-ESDK"].specRepo, undefined);
+});

@@ -158,3 +158,28 @@ test("with no history file on GitHub, the page says there is no history yet, and
   assert.deepStrictEqual([els.range.hidden, els.pick.hidden], [true, true]);
   assert.ok(!/Couldn't read/.test(els.from.innerHTML + els.graphs.innerHTML));
 });
+
+test("with no history file, the page reads today's numbers and fills them as All checks does", async () => {
+  const page = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  const script = page.match(/<script>\n"use strict";([\s\S]*?)<\/script>/)[1];
+  const els = {}, el = id => (els[id] ??= { id, innerHTML: "", textContent: "", hidden: false, addEventListener() {}, querySelectorAll: () => [] });
+  const real = require("../checks.js");
+  // A stand-in for the coverage summary: ESDK's Rust (Dafny) runs 18 of 100 lines.
+  const coverage = { load: async () => ({}), cells: (d, lang) => lang === "dafny-rust" ? { lines: { state: "part", facts: { ran: 18, of: 100 } } } : {} };
+  const Checks = { ...real, LIBRARIES: [{ name: "ESDK" }], implementationsOf: () => [{ lang: "dafny-rust" }], summaries: { coverage } };
+  const ghRaw = async () => { throw Object.assign(new Error("not found on GitHub"), { status: 404 }); };
+  const run = new Function("document", "window", "sessionStorage", "ghRaw", "COMMONS", "Health", "Checks", "Severity", "escHtml", script);
+  run({ getElementById: el, querySelectorAll: () => [] }, { addEventListener() {} }, { getItem: () => null, setItem() {} }, ghRaw, "aws/aws-crypto-tools-commons",
+    H, Checks, require("../severity.js"), s => String(s));
+  for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r));
+  assert.match(els.newest.innerHTML, /^<h2>Today&#39;s numbers<\/h2><h3>ESDK<\/h3>/);
+  assert.match(els.newest.innerHTML, /<td class="sev r4" title="18 of 100 on [^"]* in dafny-rust">18%<\/td>/);
+  assert.match(els.newest.innerHTML, /class="scale"/);
+});
+
+test("the newest numbers show the scale only when a cell has a fill", () => {
+  const ix = H.indexOf({ rows: [{ date: "2026-12-22", library: "MPL", language: "go", lines: { ran: 95, of: 100 } }] });
+  const h = H.newestHtml(ix, ix.pairs);
+  assert.match(h, />95%</);
+  assert.doesNotMatch(h, /class="scale"/);
+});

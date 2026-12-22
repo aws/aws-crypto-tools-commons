@@ -27,20 +27,23 @@ const REPO_DBESDK = "aws/aws-database-encryption-sdk-dynamodb";
 const SPEC_REPORT = "specification_compliance_report";
 
 // The libraries, in the order every page shows them. product names the library's test server in
-// commons; S3EC has none. specs are the spec folders the library's duvet reports cover. about says what
+// commons; S3EC has none. specs are the spec folders the library's duvet reports cover, and specRepo the
+// repository they live in, when it is a repository of specs alone (DB-ESDK keeps its spec in its own). about says what
 // the library is for, and uses names the libraries it calls, so a change to one of them can break it.
 const LIBRARIES = [
-  { name: "ESDK", product: "esdk", specs: ["client-apis", "data-format"], uses: ["MPL", "Primitives"],
+  { name: "ESDK", product: "esdk", specs: ["client-apis", "data-format"], specRepo: "awslabs/aws-encryption-sdk-specification", uses: ["MPL", "Primitives"],
     about: "Encrypts and decrypts data in the AWS Encryption SDK message format." },
-  { name: "MPL", product: "mpl", specs: ["framework"], uses: ["Primitives"],
+  { name: "MPL", product: "mpl", specs: ["framework"], specRepo: "awslabs/aws-encryption-sdk-specification", uses: ["Primitives"],
     about: "The keyrings and cryptographic materials managers (CMMs) that make and protect data keys." },
   { name: "DB-ESDK", product: "dbesdk", specs: ["dynamodb-encryption-client", "searchable-encryption", "structured-encryption"],
     uses: ["MPL", "Primitives"], about: "Encrypts and signs DynamoDB items, and makes searchable encryption beacons." },
   { name: "Primitives", product: "primitives", specs: [], uses: [],
     about: "The AES, HMAC, signing and key derivation calls the other libraries make." },
-  { name: "S3EC", product: null, specs: ["s3-encryption"], uses: [], about: "Encrypts and decrypts S3 objects on the client." },
+  { name: "S3EC", product: null, specs: ["s3-encryption"], specRepo: "awslabs/aws-encryption-sdk-specification", uses: [], about: "Encrypts and decrypts S3 objects on the client." },
 ];
 const LIBRARY = Object.fromEntries(LIBRARIES.map(l => [l.name, l]));
+// Every repository of specs, once.
+const SPEC_REPOS = [...new Set(LIBRARIES.map(l => l.specRepo).filter(Boolean))];
 
 // Each language's code for each library. lang is the language's name on the test servers.
 //   dafny        built from the library's Dafny code, so its duvet report is the Dafny code's report
@@ -1078,7 +1081,7 @@ const summaries = new Proxy({}, {
   },
 });
 
-const Checks = { REPO_RUST, REPO_ESDK, REPO_MPL, REPO_DBESDK, SPEC_REPORT, LIBRARIES, LIBRARY, IMPLEMENTATIONS, implementationsOf, discoverLanguages, discoverArtifacts,
+const Checks = { REPO_RUST, REPO_ESDK, REPO_MPL, REPO_DBESDK, SPEC_REPORT, LIBRARIES, LIBRARY, SPEC_REPOS, IMPLEMENTATIONS, implementationsOf, discoverLanguages, discoverArtifacts,
   implementationOf, ownsFile, readLibrary, writeLibrary, libraryBox, readAll, writeAll, allToggleHtml, pickAll, LANGUAGES, readLanguage, writeLanguage, languageBox, gridOf,
   addedLines, addedCode, codeLines, blindWhy, runFrom, prFiles: prFileList, prChanges, isLibraryCode, scopeFor, prScope, parentOf, labelOf, matters, versusMain, openCheck, dragWidth, STATE_NAMES, shortName, cellHtml, legendHtml, pctText, shareCell, valued, subKind, fmt, plural, countsText,
   ROWS, ROW, SUMMARIES, EXAMPLE_LIBRARIES, applies, rowsOf, cellOf, prCellOf, everyLine, prRowsOf, gridHtml, gridClicks, detailHeadHtml, commitHtml, runHtml,

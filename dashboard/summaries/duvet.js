@@ -177,6 +177,8 @@ function duvetCell(col, keep, only) {
 
 // The Duvet test reach cell of one entry. On main, the share of checked test annotations that run their
 // code. A PR's report checks only the annotations the PR changed, so it says how many don't.
+// A report's error, as duvet_test_reach.py writes it: [side, file, line, end, why], said as "file:line: why".
+const errorWords = e => Array.isArray(e) ? `${e[1]}:${e[2]}: ${e[4]}` : String(e);
 function reachCell(col, pr) {
   if (!col.reach) return cell.na();
   const waiting = notLoaded(col.reach);
@@ -193,16 +195,19 @@ function reachCell(col, pr) {
   const whole = col.reach.mode === "changed" && !col.reach.skippedNamed;
   const noCode = none && !(pr && whole) ? `${C.fmt(none)} cite a spec requirement no code annotates` : "";
   const title = [`${C.fmt(ok)} of ${C.plural(ok + bad, "checked test annotation")} run their code`,
-    errors.length ? `${C.plural(errors.length, "test annotation")} no test runs, like ${errors[0]}` : "",
+    errors.length ? `${C.plural(errors.length, "test annotation")} no test runs, like ${errorWords(errors[0])}` : "",
     cant ? `${C.plural(cant, "test annotation")} can't be checked: ${col.reach.blind}` : "",
     none ? `${C.plural(none, "test annotation")}${whole ? " of every test, not only this change's," : ""} cite a spec requirement that no ${col.label || "code"} annotation cites, so there is no code to check` : ""].filter(Boolean).join("\n");
   const sub = [cant && `${C.fmt(cant)} can't check`, noCode].filter(Boolean).join(" · ");
   // Short, to fit the cell: the row is Duvet test reach, so "reached" says they run their code. The title says it in full.
-  const ran = `${C.fmt(ok)} reached`;
+  // On a PR, the count of what it checked goes with it, "8 of 21 reached", so "8" isn't read alone.
+  const ran = pr && cant ? `${C.fmt(ok)} of ${C.fmt(ok + cant)} reached` : `${C.fmt(ok)} reached`;
   // A second line that is one count says what it counts.
   const kinds = { [`${C.fmt(cant)} can't check`]: "can't check", [noCode]: "cite a spec requirement no code annotates", [ran]: "reached" };
   const kinded = cell => kinds[cell.sub] ? C.subKind(cell, kinds[cell.sub]) : cell;
-  if (!pr) return kinded(ok + bad ? { ...C.shareCell(ok, ok + bad, title), sub } : cant ? C.valued({ state: "cant", text: `${C.fmt(cant)} can't check`, sub: noCode, title }, cant, "can't check") : C.shareCell(0, 0, title));
+  // Test annotations with no code to check, and nothing else, are what the check found: a light amber, not "–".
+  const orphans = () => C.valued({ state: "warn", text: `${C.fmt(none)} no code`, title }, none, "no code");
+  if (!pr) return kinded(ok + bad ? { ...C.shareCell(ok, ok + bad, title), sub } : cant ? C.valued({ state: "cant", text: `${C.fmt(cant)} can't check`, sub: noCode, title }, cant, "can't check") : none ? orphans() : C.shareCell(0, 0, title));
   if (bad) return kinded(C.valued({ state: "fail", text: `${C.fmt(bad)} miss their code`, sub, title }, bad, "miss their code"));
   // Some reached and none missed: that passes, and the ones nobody can check are its second line.
   if (ok) return kinded(C.valued({ state: "pass", text: ran, sub, title }, ok, "reached"));

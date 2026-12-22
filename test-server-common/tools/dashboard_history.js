@@ -161,15 +161,10 @@ function mergeInto(history, rows, merges = []) {
 // The library's "all" row on the newest day before date.
 const dayBefore = (history, lib, date) => (history.rows || []).filter(r => r.library === lib && r.language === "all" && r.date < date).pop();
 
-// The counts one check's cell carries (checks.js cellHtml's facts), or null when it has none.
-function cellCounts(row, cell) {
-  const f = cell && cell.facts;
-  if (!f || cell.state === "load" || cell.state === "err") return null;
-  if (row === "lines" || row === "branches") return f.ran !== undefined ? { ran: f.ran, of: f.of } : null;
-  if (row === "mutants") return f.caught !== undefined ? { caught: f.caught, of: f.caught + f.notCaught + f.notCovered } : null;
-  if (row === "duvet") return f.share ? { covered: f.share.n, of: f.share.of } : null;
-  return null;
-}
+// The counts one check's cell carries: the Health page's own (dashboard/health/history.js), so a saved day and
+// the page's "Today's numbers" count the same way.
+const Health = require(path.join(DASHBOARD, "health", "history.js"));
+const cellCounts = Health.countsOf;
 
 // ---------- reading GitHub ----------
 // A run's jobs, with their steps' times. Each run is read once.
@@ -311,20 +306,7 @@ async function today(D, token, history, date) {
         }
       } catch (e) { console.error(`${lib.name} tests: ${e.message}`); }
     }
-    for (const [id, rowIds] of [["coverage", ["lines", "branches"]], ["mutation", ["mutants"]], ["duvet", ["duvet"]]]) {
-      let data = null;
-      try {
-        const got = await C.summaries[id].load(lib.name, "", d => { data = d; });
-        if (got && typeof got === "object") data = got;
-      } catch (e) { console.error(`${lib.name} ${id}: ${e.message}`); continue; }
-      for (const impl of C.implementationsOf(lib.name)) {
-        const cells = C.summaries[id].cells(data, impl.lang) || {};
-        for (const row of rowIds) {
-          const n = cellCounts(row, cells[row]);
-          if (n) at(impl.lang)[row === "duvet" ? "spec" : row] = n;
-        }
-      }
-    }
+    for (const r of await Health.shareRows(C, lib.name, date, m => console.error(m))) Object.assign(at(r.language), r);
     rows.push(...Object.values(byLang));
   }
   return rows;

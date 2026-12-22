@@ -198,7 +198,9 @@ test("a component's block shows only rows with something to show, and says what 
   // java-native has no K keyring, and no row of coverage has anything to show.
   assert.deepStrictEqual(s.impls.map(i => i.lang), ["go", "rust"]);
   assert.deepStrictEqual(s.rows.map(r => [r.id, r.cells.map(c => c.text || "")]),
-    [["tests", ["114 new runs pass", "114 new runs pass"]], ["mutants", ["33%", ""]], ["noReason", ["1", ""]]]);
+    [["tests", ["114 new runs pass", "114 new runs pass"]], ["mutants", ["33%", ""]], ["noReason", ["1 no reason", ""]]]);
+  // No reason yet is a light amber, not the red of a failing check.
+  assert.strictEqual(s.rows.find(r => r.id === "noReason").cells[0].state, "warn");
   assert.deepStrictEqual(s.added.map(a => [a.impl.lang, a.n]), [["go", 114], ["rust", 114]]);
   assert.deepStrictEqual(s.noReason.map(a => [a.impl.lang, a.n]), [["go", 1]]);
   assert.deepStrictEqual(Compare.sameTestsWords(s.others), ["the 1,211 other MPL tests on every server"]);

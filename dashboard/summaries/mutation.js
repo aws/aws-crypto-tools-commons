@@ -127,8 +127,9 @@ async function noneWhy(impl, source) {
 }
 
 // A component's name from its mutation artifact's, like "raw AES keyring" from mutation-results-mpl-java-raw-aes-keyring.
-const componentOf = (name, impl) => name.replace(/^mutation-results-[^-]+-/, "").replace(new RegExp(`^${impl.lang}-`), "")
-  .split("-").map(w => /^(aes|rsa|kms|ecdh|hmac|cmm)$/.test(w) ? w.toUpperCase() : w).join(" ");
+const componentOf = (name, impl) => name.replace(/^mutation-results-[^-]+-/, "")
+  .replace(new RegExp(`^${impl.lang.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}-`), "")
+  .split("-").map(w => /^(aes|rsa|kms|ecdh|hmac|cmm|aws)$/.test(w) ? w.toUpperCase() : w).join(" ");
 
 function load(lib, source, onUpdate = () => {}) {
   const key = lib + "|" + source;
@@ -179,9 +180,11 @@ function cells(data, lang) {
   if (r.status === "none") return { mutants: { state: "none", text: "", title: r.why || "not set up" } };
   const n = r.counts;
   const killed = (n.killed || 0) + (n.timed_out || 0), survived = n.survived || 0, uncovered = n.not_covered || 0;
-  const counted = r.only ? `Only the ${r.only.join(" and ")}'s mutants: there is no run of the whole library yet. ` : "";
-  const title = `${counted}${C.fmt(killed)} caught, ${C.fmt(survived)} survive, ${C.fmt(uncovered)} not covered`;
-  const facts = { caught: killed, notCaught: survived, notCovered: uncovered, reasons: [] };
+  const only = !r.only ? "" : r.only.length === 1 ? `Only the ${r.only[0]}'s mutants: there is no run of the whole library yet.`
+    : `Only these components' mutants: ${r.only.join(", ")}. There is no run of the whole library yet.`;
+  const title = `${only ? `${only} ` : ""}${C.fmt(killed)} caught, ${C.fmt(survived)} survive, ${C.fmt(uncovered)} not covered`;
+  // only is a fact of its own too, so a page that draws the counts its own way still says what they count.
+  const facts = { caught: killed, notCaught: survived, notCovered: uncovered, reasons: [], ...(only ? { only } : {}) };
   if (r.scope === "changed") {
     if (survived + uncovered) return { mutants: C.valued({ state: "fail", text: `${C.fmt(survived + uncovered)} survive`, title, facts }, survived + uncovered, "survive") };
     if (killed) return { mutants: { state: "pass", text: "all caught", title, facts } };

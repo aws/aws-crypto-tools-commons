@@ -60,9 +60,10 @@ test("reach on main: the share of checked test annotations that run their code",
 });
 
 test("reach counts a report's errors, like a test annotation in a /* */ comment, as missing their code", () => {
-  const errors = ["esdk/tests/a.rs:28: test annotation is in a /* */ comment, so no test runs it"];
+  // duvet_test_reach.py writes each error as (side, file, line, end, why).
+  const errors = [["library", "esdk/tests/a.rs", 28, 30, "test annotation is in a /* */ comment, so no test runs it"]];
   const c = D.cells(data("ESDK", { rust: { ...done([]), reach: { ...reach(["ok", "ok", "ok"]), errors } } }), "rust").reach;
-  assert.deepStrictEqual([c.text, c.title.split("\n")[1]], ["75%", `1 test annotation no test runs, like ${errors[0]}`]);
+  assert.deepStrictEqual([c.text, c.title.split("\n")[1]], ["75%", "1 test annotation no test runs, like esdk/tests/a.rs:28: test annotation is in a /* */ comment, so no test runs it"]);
   const pr = D.cells(data("ESDK", { rust: { ...done([]), reach: { ...reach(["ok"]), errors } } }, "#89"), "rust").reach;
   assert.deepStrictEqual([pr.state, pr.text], ["fail", "1 miss their code"]);
   assert.deepStrictEqual(D.reachOfReports([{ errors: ["a"] }, { errors: ["b"] }]).errors, ["a", "b"]);
@@ -73,7 +74,7 @@ test("reach on a PR: how many changed test annotations don't run their code", ()
   assert.deepStrictEqual([pr(["ok", "never-reaches", "no-region"]).state, pr(["ok", "never-reaches", "no-region"]).text, pr(["ok", "never-reaches", "no-region"]).sub], ["fail", "1 miss their code", "1 can't check"]);
   // Some reached and the rest can't be checked: it passes, with the rest as its second line, never "not reached".
   const some = pr([...Array(8).fill("ok"), ...Array(13).fill("no-region")]);
-  assert.deepStrictEqual([some.state, some.text, some.sub], ["pass", "8 reached", "13 can't check"]);
+  assert.deepStrictEqual([some.state, some.text, some.sub], ["pass", "8 of 21 reached", "13 can't check"]);
   // Only findings whose code the coverage can't see: grey.
   const cant = pr(Array(13).fill("no-region"));
   assert.deepStrictEqual([cant.state, cant.text, cant.sub], ["cant", "13 can't check", ""]);
@@ -142,4 +143,12 @@ test("parseReport keeps only the entry's spec folders, under one spec name, with
 test("reach reports joined keep what they skipped, and whether they named it", () => {
   const j = D.reachOfReports([{ mode: "changed", findings: [], skipped: { "no implementation annotation": 2 } }, { mode: "changed", findings: [], skipped: { "no implementation annotation": 1 } }]);
   assert.deepStrictEqual([j.skipped, j.skippedNamed], [{ "no implementation annotation": 3 }, false]);
+});
+
+test("reach on main with only test annotations that cite a spec requirement no code cites says how many, not –", () => {
+  const c = D.cells(data("MPL", { rust: { ...done([]), reach: { ...reach([]), skipped: { "no implementation annotation": 5 } } } }), "rust").reach;
+  assert.deepStrictEqual([c.state, c.text], ["warn", "5 no code"]);
+  assert.match(c.title, /5 test annotations cite a spec requirement that no .* annotation cites/);
+  const empty = D.cells(data("MPL", { rust: { ...done([]), reach: reach([]) } }), "rust").reach;
+  assert.notStrictEqual(empty.state, "warn");
 });
