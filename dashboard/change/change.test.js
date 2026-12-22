@@ -1992,6 +1992,23 @@ test("read.js: a change is the same whichever of its PRs is picked, with every o
   } finally { restore(); }
 });
 
+test("read.js: a PR the extension opened for the change is in it at once, before GitHub's search finds it, until it merges", async () => {
+  const SPEC = "awslabs/aws-encryption-sdk-specification";
+  const commons = { repo: COMMONS, n: 9, pr: ghPr(COMMONS, 9, "```\nTest-Server-Override: aws/aws-crypto-tools-rust#1\n```") };
+  const one = { repo: RUST, n: 1, pr: ghPr(RUST, 1) };
+  const answers = { [`repos/${SPEC}/pulls/4`]: ghPr(SPEC, 4), [`repos/${COMMONS}/pulls/9`]: commons.pr, prsFor: { "#9": [commons, one] }, search: [] };
+  const restore = standIn(answers);
+  try {
+    const names = r => r.prs.map(p => `${p.repo}#${p.n}`);
+    assert.deepStrictEqual(names(await R.prsOf("#9")), [`${COMMONS}#9`, `${RUST}#1`]);
+    const r = await R.prsOf("#9", [{ repo: SPEC, n: 4 }]);
+    assert.deepStrictEqual(names(r), [`${COMMONS}#9`, `${RUST}#1`, `${SPEC}#4`]);
+    assert.strictEqual(r.prs[2].named, true);
+    answers[`repos/${SPEC}/pulls/4`] = { ...ghPr(SPEC, 4), state: "closed" };
+    assert.deepStrictEqual(names(await R.prsOf("#9", [{ repo: SPEC, n: 4 }])), [`${COMMONS}#9`, `${RUST}#1`]);
+  } finally { restore(); }
+});
+
 test("read.js: a PR that names the change but is stacked on one of its PRs is later work, not in the change, unless it is the PR picked", async () => {
   const commons = { repo: COMMONS, n: 9, pr: ghPr(COMMONS, 9, "```\nTest-Server-Override: aws/aws-crypto-tools-rust#1\n```") };
   const one = { repo: RUST, n: 1, pr: ghPr(RUST, 1) };

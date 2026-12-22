@@ -25,8 +25,10 @@ async function commonsOf(text) {
   return commons.state === "open" ? `#${named.n}` : "";
 }
 // The PRs of the change that the PR box value is in, commons PR first: [{repo, n, pr}], and the source that
-// the change's checks read with: the commons PR when there is one.
-async function prsOf(text) {
+// the change's checks read with: the commons PR when there is one. joined are PRs that the reader's tools opened
+// for the change, like a spec PR the extension opened on Push ([{repo, n}]): they are in the change at once, before
+// GitHub's search finds the Override line in their description. One that is merged or closed is left out.
+async function prsOf(text, joined = []) {
   const p = C.parsePR(text);
   if (!p) return { source: "", prs: [] };
   const commons = await commonsOf(text);
@@ -42,6 +44,11 @@ async function prsOf(text) {
     for (const q of naming) if (!has(q.repo, q.n)) prs.push(q);
   }
   if (!has(p.repo, p.n)) prs.push(...await C.prsFor(text));
+  for (const j of joined) {
+    if (has(j.repo, j.n)) { prs.find(x => x.repo.toLowerCase() === j.repo.toLowerCase() && x.n === j.n).named = true; continue; }
+    const pr = await ghJson(`repos/${j.repo}/pulls/${j.n}`).catch(e => { errors.push({ what: `${j.repo}#${j.n}`, why: plainError(e), raw: rawOf(e), feeds: "problems" }); return null; });
+    if (pr && pr.state === "open") prs.push({ repo: j.repo, n: j.n, pr, named: true });
+  }
   // A PR that names the change but isn't on its Override line, and is stacked on a PR of the change, is later work
   // built on top, like rust#180 on rust#179: it isn't in the change. The PR picked always is.
   const onTop = x => !x.named && x.repo !== C.COMMONS_REPO && !(x.repo === p.repo && x.n === p.n) && x.pr && x.pr.base
@@ -298,9 +305,9 @@ async function read(text, progress = () => {}, opts = {}) {
   const why = `GitHub's rate limit ran out: showing what was read at ${clock(last.at)}${resetAt ? `; it resets at ${clock(resetAt)}` : ""}`;
   return { ...last.inputs, readErrors: [...errorsOf(last.inputs), { what: "the change again", why, raw: String((err && err.message) || why), feeds: "problems", rate: true, at: last.at, resetAt }] };
 }
-async function readOnce(text, progress = () => {}, { components: given = [], componentsOf = null, Compare = null } = {}) {
+async function readOnce(text, progress = () => {}, { components: given = [], componentsOf = null, Compare = null, joined = [] } = {}) {
   progress("Finding the PRs of the change…");
-  const { source, prs: raw, errors = [], above = [] } = await prsOf(text);
+  const { source, prs: raw, errors = [], above = [] } = await prsOf(text, joined);
   if (!raw.length) return null;
   // Each read that fails is a "couldn't read" line, never a smaller change.
   // feeds says whether a problem kind reads the data ("problems") or only view 2 does ("views").
