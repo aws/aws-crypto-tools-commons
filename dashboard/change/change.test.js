@@ -1516,6 +1516,10 @@ test("the review on load names the first line, the view's lines, each PR and eac
   for (const p of links.prs) assert.ok(r.prompt.includes(`- ${p.name}: ${p.title}`));
   assert.match(r.prompt, /wait for my questions\.\n/);
   assert.ok(r.prompt.includes(A.NO_SEARCH));
+  // Each spec requirement the new tests cite gets a verdict, with its tests named; unsure is Needs a person.
+  const cited = links.rules.find(x => x.tests.some(id => (L.get(links, "test", id) || {}).added));
+  assert.ok(r.prompt.includes(`(${cited.spec}#${cited.section}): `), r.prompt);
+  assert.match(r.prompt, /Covered \(every case has a test, and the facts agree\), Gaps .*, or Needs a person/);
   // A moved head is a new review; the same heads are the same review.
   const moved = { ...links, prs: links.prs.map((p, i) => i ? p : { ...p, sha: "0".repeat(40) }) };
   assert.strictEqual(A.reviewKey(links), A.reviewKey({ ...links, prs: [...links.prs].reverse() }));

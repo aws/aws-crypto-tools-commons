@@ -145,11 +145,21 @@ function reviewOf(links, problems, folders = {}) {
   const facts = [["First line", P.verdictOf(problems, links).text], ["The change view", capped(lines, 40)],
     ["PRs", links.prs.map(p => `${p.name}: ${p.title} (${p.draft ? "draft" : p.state}, branch ${p.head}${folders[p.repo] ? `, folder ${folders[p.repo]}` : ""})`)],
     ["Changed files", capped(files, 80)]];
+  // Each spec requirement the change's new tests cite, with those tests, so the review can say whether they test it
+  // all the way: every case in its words, on both sides.
+  const cited = links.rules.filter(r => r.tests.some(id => (L.get(links, "test", id) || {}).added)).map(r => {
+    const tests = r.tests.map(id => L.get(links, "test", id)).filter(t => t && t.added).map(t => `${P.testName(t)} (${placesOf([{ open: { code: { repo: t.repo, path: t.path, line: t.bodyLine || t.line } } }], folders)[0]})`);
+    return `“${P.cut(P.quoteOf(r.quote), 200)}” (${r.spec}#${r.section}): ${tests.join("; ")}`;
+  });
+  if (cited.length) facts.push(["Spec requirements the new tests cite, with their tests", capped(cited, 40)]);
   const steps = ["Read each changed file at its path, at the lines it lists.",
     "Read .kiro/steering/crypto-tools-change.md in a PR's folder for the tests, spec requirements and results.",
-    "Write a short review: what each PR does in one line; what's wrong, worst first, each with its file and line; and what I should look at myself.",
+    ...(cited.length ? [
+      "For each spec requirement the new tests cite: list every case its words name (each condition, both sides: succeeds and fails, empty, one and many, the limits, and not provided for a MAY), then match each case to a test and its line. Use the change's facts too: whether each test runs the requirement's code, its mutants caught, its branches taken, and whether the fuzz runs vary its inputs.",
+      "Give each of those spec requirements one verdict: Covered (every case has a test, and the facts agree), Gaps (name each case no test checks), or Needs a person (you aren't sure; say why). Never say Covered when you aren't sure."] : []),
+    "Write a short review: what each PR does in one line; what's wrong, worst first, each with its file and line; the spec requirements' verdicts, Needs a person first; and what I should look at myself.",
     "Then stop, and wait for my questions."];
-  return { title: P.cut(`Review ${links.source}`, 80), prompt: promptOf(`Review the change ${links.source}, then wait for my questions.`, facts, steps, ["library-pr-review"]) };
+  return { title: P.cut(`Review ${links.source}`, 80), prompt: promptOf(`Review the change ${links.source}, then wait for my questions.`, facts, steps, ["library-pr-review", "test-server-tests"]) };
 }
 // Which change and heads a review on load was for: a new one runs only for another change or a moved head.
 const reviewKey = links => `${links.source}|${links.prs.map(p => `${p.repo}#${p.n}@${p.sha}`).sort().join(",")}`;
