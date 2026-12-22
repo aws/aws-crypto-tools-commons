@@ -84,3 +84,18 @@ test("a run that ran no test keeps its result and has no test counts, so a graph
   assert.deepStrictEqual(rows.map(r => [r.language, r.tests]), [["all", null], ["java", null]]);
   assert.strictEqual(rows[0].run.conclusion, "failure");
 });
+
+test("a server's known bugs are read at the commit the run built it from, else on the branch server-config.json named", async () => {
+  const entry = (language, ref) => ({ language, configPath: "test-server", serverLocation: { url: `https://github.com/aws/${language}`, ref } });
+  const files = { "aws/x:mpl/test-server/config/server-config.json@c0": { entries: [entry("java", "master"), entry("python", "dev"), entry("go", "gone")] },
+    "aws/java:test-server/bug-config.json@j1": ["b-java"], "aws/python:test-server/bug-config.json@p1": ["b-python"] };
+  const commits = { "aws/x:": [{ sha: "c0", commit: { committer: { date: "2026-12-01T00:00:00Z" } } }],
+    "aws/python:dev": [{ sha: "p1", commit: { committer: { date: "2026-12-01T00:00:00Z" } } }] };
+  const D = { COMMONS: "aws/x",
+    ghJson: async url => { const [, repo, ref] = url.match(/repos\/(.+?)\/commits\?.*?(?:&sha=([^&]*))?&per_page/);
+      const got = commits[`${repo}:${ref || ""}`]; if (!got) throw new Error("404"); return got; },
+    ghRaw: async (repo, file, ref) => { const f = files[`${repo}:${file}@${ref}`]; if (!f) throw new Error("404"); return JSON.stringify(f); } };
+  const got = await H.declaredOn(D, "mpl", "2026-12-02", [{ component: "server:java", commit: "j1" }]);
+  assert.deepStrictEqual(got, { java: { bugs: ["b-java"], unsupported: [] }, python: { bugs: ["b-python"], unsupported: [] },
+    go: { bugs: null, unsupported: null } });
+});
