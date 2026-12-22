@@ -154,6 +154,11 @@ const KINDS = [
     own: f => `Test-Server-Override line names ${plural(f.n, f.merged ? "merged PR" : "merged or closed PR")}` },
   { id: "fails", group: "by language", severity: "bad", ask: "test-server-tests", steps: "Read the failure, find whether the test or the code is wrong, and fix the one that is.",
     text: f => `${f.test} fails in ${f.lang}`, short: f => `fails in ${f.lang}` },
+  // a encrypts, b decrypts (links.js pairs are "a>b").
+  { id: "pair-fails", group: "by language", severity: "bad", ask: "test-server-tests",
+    steps: "Read the failure of the pair, find which language writes or reads the message wrong, and fix that language's code.",
+    text: f => `${f.test} fails when ${f.a} encrypts and ${f.b} decrypts${f.fail < f.runs ? ` (${f.fail} of ${plural(f.runs, "run")})` : ""}`,
+    short: f => `fails when ${f.a} encrypts and ${f.b} decrypts` },
   { id: "bug", group: "by language", severity: "warn", ask: "test-server-plugin", steps: "Fix the bug in the language's code, then take it out of the server's bug-config.json.",
     // The bug first, then what it skips, then its languages, which are often many.
     // name is the bug's description, which says what is wrong; its id is in its tab.
@@ -246,6 +251,70 @@ const KINDS = [
     merge: { by: p => p.fields.noLines || "", words: list => list.length === 1 ? list[0].fields.words
       : `${list[0].lib} ${andList(list.flatMap(p => p.langs))}: which lines each test runs is not measured: their test servers don't record it` } },
 ];
+// What each kind of problem means and how to see it on your own machine before CI does, for the checks file that agents read
+// (checks-doc.js writes it into CryptoToolsAISkills). Commands run from the repository the problem is in;
+// <commons> is a checkout of aws-crypto-tools-commons and LOCAL_CHECK is
+// `python3 <commons>/test-server-common/tools/local_check.py --commons <commons>`, which runs on the branch's
+// changed lines what CI runs and writes findings.json.
+const FOR_AGENTS = {
+  "merge-checks": { means: "A check that GitHub requires before the PR merges failed or was cancelled.",
+    local: "`gh pr checks <PR>` names the failed check, and `gh run view <run id> --log-failed` shows why. LOCAL_CHECK runs most of the same checks." },
+  "merge-overlap": { means: "Two PRs of the change edit the same files, and neither is stacked on the other, so the second to merge conflicts.",
+    local: "`gh pr diff <PR> --name-only` for each PR, and compare the lists." },
+  "merge-changes": { means: "A reviewer asked for changes on the PR.",
+    local: "`gh pr view <PR> --comments` shows what the reviewer asked for." },
+  "merge-conflicts": { means: "The PR has merge conflicts with its base branch.",
+    local: "`git fetch origin && git merge origin/<base branch>` on the PR's branch shows the conflicts." },
+  "merge-base-conflicts": { means: "A PR that this PR merges after, outside the change, has merge conflicts, so neither can merge.",
+    local: "`git fetch origin && git merge origin/<base branch>` on the branch of the PR with the conflicts." },
+  "merge-noci": { means: "CI never ran on the PR's head commit.",
+    local: "`gh pr checks <PR>` lists no checks; `gh run list --commit <head commit>` shows whether any workflow started." },
+  "merge-override": { means: "The commons PR's Test-Server-Override line names PRs that are merged or closed, so the test server builds old code.",
+    local: "Read the Test-Server-Override line of the commons PR's description, and `gh pr view <PR> --json state` for each PR it names." },
+  "fails": { means: "A test server test fails in a language.",
+    local: "In `<commons>/<product>/test-server`: `make orchestrate ORCHESTRATE_ARGS=\"languages=<language> tests=<TestClass>\"`." },
+  "pair-fails": { means: "A test server test passes in each language alone but fails when one language encrypts and another decrypts.",
+    local: "In `<commons>/<product>/test-server`: `make orchestrate ORCHESTRATE_ARGS=\"languages=<encrypting language>,<decrypting language> focus=<decrypting language> tests=<TestClass>\"`." },
+  "bug": { means: "A known bug in a language's test server skips some of the change's tests there. Expected while the bug is open.",
+    local: "The known bug's id is in the language server's bug-config.json; the test server report says which runs it skips." },
+  "no-run": { means: "A test the change adds runs in no language: every language skips it or doesn't support it.",
+    local: "LOCAL_CHECK's test server dry run: its feature-gate log names every test that runs in each language." },
+  "no-rule": { means: "A test the change adds cites no spec requirement, or quotes text that is no spec requirement.",
+    local: "Look for a `//= type=test` annotation in the test; LOCAL_CHECK's test annotations step lists what each language gets credit for." },
+  "rule-no-test": { means: "A spec requirement the change touches has no test that cites it.",
+    local: "Search `<commons>/<product>/test-server/tests` for the spec requirement's quote under a `//= type=test` line." },
+  "rule-no-run": { means: "A spec requirement the change touches has tests, but none of them runs in any language.",
+    local: "LOCAL_CHECK's test server dry run, for every language." },
+  "rule-unsupported": { means: "A language's test servers don't support the feature of a spec requirement's new tests. Fine when the language doesn't have the feature yet.",
+    local: "Compare the test's @KeyringFeature with supportedFeatures in the server's feature-config.json." },
+  "rule-not-run-here": { means: "A language whose code the change edits runs no test of a spec requirement.",
+    local: "LOCAL_CHECK's test server dry run for that language." },
+  "rule-no-cite": { means: "A language whose code the change edits has no duvet annotation that cites a spec requirement.",
+    local: "`make duvet` in the library repository, then read its report for the spec requirement." },
+  "component-unread": { means: "A PR edits a component's code in a language, and no annotation in that language cites any of the component's spec requirements.",
+    local: "`make duvet` in the library repository, then read its report for the component's spec file." },
+  "untested": { means: "Lines the PR changes that no test runs, or conditions no test makes go both ways.",
+    local: "LOCAL_CHECK's coverage step: findings.json lists line-not-run and branch-not-taken findings." },
+  "mutant": { means: "Mutation testing changed a line the PR changes, and no test failed.",
+    local: "LOCAL_CHECK with `--mutation-args`; findings.json lists the mutants no test catches." },
+  "no-reason": { means: "Mutants no test catches that have no reason in the component's mutation reasons file.",
+    local: "`python3 <commons>/test-server-common/tools/mutation/reasons.py <results.json> <reasons file> --check` lists the mutants with no reason." },
+  "reach": { means: "A test cites a spec requirement but never runs the code under that spec requirement's annotation.",
+    local: "LOCAL_CHECK with `--reach-args`; findings.json lists the test annotations whose test never runs their code." },
+  "reach-cant": { means: "The language's coverage counts no line of the code under an annotation, so nobody knows whether its test runs it.",
+    local: "LOCAL_CHECK with `--reach-args`: duvet_test_reach.py counts these as NO COVERAGE." },
+  "spec-changed": { means: "The spec changed a requirement, and the code or the tests don't cite the new one yet.",
+    local: "`make duvet` in the library repository after updating its spec, then read the report for the spec requirement." },
+  "spec-old": { means: "Duvet annotations still quote a spec requirement's old text.",
+    local: "`make duvet` in the library repository: annotations whose quote is no longer in the spec are reported." },
+  "review-api": { means: "The PR adds or changes a public API. A reviewer looks at what callers write.",
+    local: "`python3 <commons>/api-examples/types/rust_api.py --rust-repo <rust checkout>` writes the public API that the API types page compares." },
+  "review-smithy": { means: "A shape differs from the Smithy model, with a documented reason a reviewer checks.",
+    local: "LOCAL_CHECK's conformance step: `scripts/smithy-conformance/conform.py --crate <crate>`." },
+  "unmeasured": { means: "CI wrote no data for something, so the dashboard can't say whether it is fine.",
+    local: "Nothing to run locally: CI didn't upload this data. `gh run view <run id>` shows whether the job that writes it ran." },
+};
+for (const k of KINDS) Object.assign(k, FOR_AGENTS[k.id] || {});
 K.add({ problems: KINDS });
 const KIND = K.problem;
 const rankOf = id => K.problems.indexOf(K.problem[id]);
@@ -326,9 +395,34 @@ function problemsOf(links) {
       facts: [["PRs to take out", links.stale.map(s => `${s.repo}#${s.n}`)]] });
   }
 
+  // A pair test that fails only when one language encrypts and another decrypts: the two languages disagree.
+  // That failure is the pair's, so it is one line for the pair, and not a "fails in" line for each language.
+  const mine = (t, lang) => t.added || links.edited.has(L.libraryId(t.lib, lang));
+  const pairOnly = new Set();
+  for (const t of links.tests) {
+    const by = {};
+    for (const i of t.inputs || []) for (const [k, v] of Object.entries(i.pairs || {})) {
+      const [a, b] = k.split(">");
+      if (a === b || !v[1]) continue;
+      const x = by[k] ??= { a, b, fail: 0, runs: 0, inputs: [] };
+      x.fail += v[1]; x.runs += v.reduce((n, c) => n + (c || 0), 0); x.inputs.push(i.name);
+    }
+    for (const x of Object.values(by)) {
+      if (!mine(t, x.a) && !mine(t, x.b)) continue;
+      add({ kind: "pair-fails", thing: { kind: "test", id: t.id }, where: `${x.a}>${x.b}`, langs: [x.a, x.b], lib: t.lib, file: t.path, line: t.line,
+        fields: { test: testName(t), a: x.a, b: x.b, fail: x.fail, runs: x.runs },
+        facts: [["Inputs that fail", capped(x.inputs)], ["Failure", cut(((t.results[x.b] || {}).message || (t.results[x.a] || {}).message || ""), 400)]] });
+    }
+    // A language whose every failing input fails only with another language, never with itself.
+    for (const lang of Object.keys(t.results)) {
+      const failing = (t.inputs || []).filter(i => (i.results[lang] || {}).fail);
+      if (failing.length && failing.every(i => i.pairs && !(i.pairs[`${lang}>${lang}`] || [])[1]
+        && Object.entries(i.pairs).some(([k, v]) => v[1] && k.split(">").includes(lang)))) pairOnly.add(`${t.id}|${lang}`);
+    }
+  }
   // A test that fails in a language: a test the change adds or edits, or any test of a language whose code it edits.
   for (const t of links.tests) for (const [lang, r] of Object.entries(t.results)) {
-    if (r.state !== "fail" || lang === "commons" || !(t.added || links.edited.has(L.libraryId(t.lib, lang)))) continue;
+    if (r.state !== "fail" || lang === "commons" || !mine(t, lang) || pairOnly.has(`${t.id}|${lang}`)) continue;
     add({ kind: "fails", thing: { kind: "test", id: t.id }, where: lang, langs: [lang], lib: t.lib, file: t.path, line: t.line,
       fields: { test: testName(t), lang }, facts: [["Failure", cut(r.message || "", 400)]] });
   }
