@@ -3703,4 +3703,8 @@ test("Kiro's review is told to write for a reader who never saw the test code, a
   const [v] = A.reviewModelOf(json, links, T.ruleByText).verdicts;
   assert.deepStrictEqual([v.name, v.ask, v.why, v.missing, v.unclear], ["block until a slot is free", "Check: does a second get wait?", "",
     ["no test where the clock passes the grace interval"], ["key-appears", "stateful", "parallel runs", "storm-hit-waited"]]);
+  // Kiro is asked once to say those lines again, plainly; a review with none left out asks nothing.
+  const again = A.plainAgainOf({ verdicts: [v] });
+  assert.ok(again.startsWith("Some lines of your verdicts use names a reader doesn't know: key-appears, stateful, parallel runs and storm-hit-waited.") && again.includes(`- “${v.quote}”`), again);
+  assert.strictEqual(A.plainAgainOf({ verdicts: [{ ...v, unclear: [] }] }), "");
 });

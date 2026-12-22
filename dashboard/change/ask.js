@@ -244,6 +244,15 @@ function reviewModelOf(json, links, ruleByText) {
     .filter(n => n && n.test && n.note).map(n => ({ test: n.test.id, note: n.note }));
   return { verdicts, notes };
 }
+// The follow-up that asks Kiro to say again, plainly, the lines reviewModelOf left out for the test code's names: ""
+// when it left none out. Kiro answers with the whole JSON block again.
+function plainAgainOf(model) {
+  const bad = ((model || {}).verdicts || []).filter(v => (v.unclear || []).length);
+  if (!bad.length) return "";
+  return [`Some lines of your verdicts use names a reader doesn't know: ${and([...new Set(bad.flatMap(v => v.unclear))])}. ${PLAIN}`,
+    `Write the same \`\`\`json block again, with every line in plain words, for ${bad.length === 1 ? "this spec requirement" : "these spec requirements"} and the rest as they were:`,
+    ...bad.map(v => `- “${v.quote}”`)].join("\n");
+}
 // Which change and heads a review on load was for: a new one runs only for another change or a moved head.
 const reviewKey = links => `${links.source}|${links.prs.map(p => `${p.repo}#${p.n}@${p.sha}`).sort().join(",")}`;
 
@@ -296,7 +305,7 @@ function steeringOf(links, problems, folders = {}, tools = []) {
   return text.join("\n").replace(TOKEN, "[token removed]") + "\n";
 }
 
-const api = { internalOf, PLAIN, askFor, askOf, whatOf, promptOf, placesOf, reviewOf, reviewKey, reviewModelOf, READ_FIRST, skillLine, steeringOf, MAX_STEERING, LAST, NO_SEARCH, TOKEN };
+const api = { internalOf, PLAIN, plainAgainOf, askFor, askOf, whatOf, promptOf, placesOf, reviewOf, reviewKey, reviewModelOf, READ_FIRST, skillLine, steeringOf, MAX_STEERING, LAST, NO_SEARCH, TOKEN };
 if (node) module.exports = api;
 else window.ChangeAsk = api;
 })();
