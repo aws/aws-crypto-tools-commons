@@ -107,9 +107,10 @@ async function requiredOf(repo, n) {
   for (const c of checks) latest.set(`${c.suite}\u0000${c.name}`, c);
   return { review, checks: [...latest.values()], running };
 }
-// The names of the checks that a branch requires, as a Set: those its active rules require, page by page, and
-// those its classic branch protection requires, which the rules list leaves out. A ruleset that only evaluates
-// requires nothing, and GitHub's branch rules list leaves it out.
+// The checks a branch requires (checks, a Set), and whether it asks an approving review (review). Both come from its
+// active rules, page by page, and from its classic branch protection, which the rules list leaves out. A ruleset
+// that only evaluates requires nothing, and GitHub's branch rules list leaves it out. review is undefined when the
+// classic protection's review rule couldn't be read.
 async function landsOnRequired(repo, branch) {
   const b = encodeURIComponent(branch), rules = [];
   for (let page = 1; ; page++) {
@@ -117,11 +118,17 @@ async function landsOnRequired(repo, branch) {
     rules.push(...got);
     if (got.length < 100) break;
   }
-  const protection = ((await ghJson(`repos/${repo}/branches/${b}`)).protection || {}).required_status_checks || {};
+  const info = await ghJson(`repos/${repo}/branches/${b}`);
+  const protection = (info.protection || {}).required_status_checks || {};
   const checks = new Set([...rules.filter(r => r.type === "required_status_checks")
     .flatMap(r => ((r.parameters || {}).required_status_checks || []).map(c => c.context)), ...(protection.contexts || [])]);
-  // review says the branch's rules ask an approving review before a PR merges.
-  return { checks, review: rules.some(r => r.type === "pull_request" && ((r.parameters || {}).required_approving_review_count || 0) > 0) };
+  const asks = n => (n || 0) > 0;
+  if (rules.some(r => r.type === "pull_request" && asks((r.parameters || {}).required_approving_review_count))) return { checks, review: true };
+  if (!info.protected) return { checks, review: false };
+  // A 404 means the classic protection asks no review.
+  const review = await ghJson(`repos/${repo}/branches/${b}/protection/required_pull_request_reviews`)
+    .then(x => asks(x.required_approving_review_count), e => /\b404\b/.test(String(e && e.message)) ? false : undefined);
+  return { checks, review };
 }
 // A check's conclusion that means it failed. A cancelled run didn't fail, it was stopped, but GitHub still
 // blocks a merge on a required check that was cancelled (BLOCKING).
@@ -300,7 +307,7 @@ async function readOnce(text, progress = () => {}, { components: given = [], com
       ? await landsOnRequired(p.repo, branch).catch(failed(`which checks ${branch} of ${p.repo} requires`, { pr: `${p.repo}#${p.n}` })) : null;
     const checks = (req.checks || []).map(c => !c.required && later && later.checks.has(c.name) ? { ...c, required: true, on: branch } : c);
     return { repo: p.repo, n: p.n, title: p.pr.title, url: p.pr.html_url, state: p.pr.merged_at ? "merged" : p.pr.state,
-      named: !!p.named, draft: !!p.pr.draft, mergeableState: p.pr.mergeable_state || "", review: req.review || "", ...(later ? { reviewLater: later.review } : {}), base: p.pr.base.ref, head: p.pr.head.ref, sha: p.pr.head.sha,
+      named: !!p.named, author: (p.pr.user || {}).login || "", draft: !!p.pr.draft, mergeableState: p.pr.mergeable_state || "", review: req.review || "", ...(later ? { reviewLater: later.review } : {}), base: p.pr.base.ref, head: p.pr.head.ref, sha: p.pr.head.sha,
       defaultBranch: branch, waitsOn, files: files.map(f => ({ path: f.filename, status: f.status, patch: f.patch, additions: f.additions, deletions: f.deletions })),
       ci: req.error ? { error: req.error, failed: [], required: [], running: 0, total: 0 } : {
         failed: checks.filter(c => FAILED.has(c.conclusion)).map(c => ({ name: c.name, url: c.url, required: c.required, ...(c.on ? { on: c.on } : {}) })),

@@ -49,17 +49,30 @@ const foldHtml = f => `<ul class="its">${f.shown.map(itemHtml).join("")}</ul>`
 // One problem line: its words, what it opens, and Ask Kiro.
 const lineHtml = x => `<li class="pb ${esc(x.severity)}"><a${openAttrs(x.open)}${x.tip ? ` title="${esc(x.tip)}"` : ""}>${words(x.text)}</a>${askButton(x.ask)}</li>`;
 
+// The change's PRs as one table (things.js prListOf), as Kiro's PR list page draws them: a row per PR with its state,
+// checks, review, base and conflicts as pills, and its things to fix under its name.
+const pill = p => p ? `<span class="pill ${esc(p.tone)}">${esc(p.text)}</span>${p.why ? `<small class="why">${words(p.why)}</small>` : ""}` : "";
+function prListHtml(m) {
+  return `<p class="prsum">${esc(m.summary)}</p><table class="prs"><tr><th>Pull request</th><th>State</th><th>Checks</th><th>Review</th><th>Base</th><th>Conflicts</th></tr>`
+    + m.rows.map(r => `<tr><td><a data-thing="pr|${esc(r.id)}"><strong>${esc(r.name)}</strong></a><small class="why">${esc(r.title)}</small>`
+      + (r.fixes.filter(x => !x.said).length ? `<ul class="pbs">${r.fixes.filter(x => !x.said).map(x => `<li class="pb bad"><a${openAttrs(x.open)}>${words(x.text)}</a>${askButton(x.ask)}</li>`).join("")}</ul>` : "")
+      + `</td><td>${pill(r.state)}</td><td>${pill(r.checks)}</td><td>${pill(r.review)}</td>`
+      + `<td>${r.waits ? `<a data-thing="pr|${esc(r.waits.id)}">${esc(r.waits.name)}</a>${r.waits.conflicts ? `<small class="why">${esc(r.waits.conflicts)} has merge conflicts</small>` : ""}` : `<span class="dim">${esc(r.base || "main")}</span>`}</td>`
+      + `<td>${pill(r.conflicts)}</td></tr>`).join("") + `</table>`;
+}
+
 // ---------- view 1: the change ----------
 // m is things.js changeOf's model. grid is the checks grid's HTML, drawn by the page, which folds last. merge draws
 // Squash and merge all, which only Kiro can do: the web page reads GitHub and never writes to it.
-function changeHtml(m, { grid = "", merge = false, source = "" } = {}) {
+// prList is things.js prListOf's model: the PRs fold draws it as a table.
+function changeHtml(m, { grid = "", merge = false, source = "", prList = null } = {}) {
   const v = m.verdict;
   let h = `<section class="change-view"><div class="verdict ${v.ready ? "ready" : "not"}">${v.ready ? "✓" : "✗"} ${esc(v.text)}`
     + (v.note ? ` <small>${esc(v.note)}</small>` : "") + `${askButton(`change|${source}`)}</div>`;
   if ((m.top || []).length) h += `<p class="ctop">${m.top.map(i => `<a${openAttrs(i.open)}>${words(i.text)}</a>`).join(" · ")}</p>`;
   for (const g of m.groups) h += `<div class="pgroup ${g.counts ? "" : "dim"}"><h3>${esc(g.name)} <small>${g.lines.length}</small></h3><ul class="pbs">${g.lines.map(lineHtml).join("")}</ul></div>`;
   if (m.old.length) h += `<div class="pgroup old"><h3>Gaps from before this change</h3><ul class="pbs">${m.old.map(lineHtml).join("")}</ul></div>`;
-  for (const f of m.folds) h += `<details class="cfold" data-fold="${esc(f.id)}"><summary>${esc(f.label)}${f.badge ? ` <small class="bad">${esc(f.badge)}</small>` : ""}</summary>${foldHtml(f)}`
+  for (const f of m.folds) h += `<details class="cfold" data-fold="${esc(f.id)}"><summary>${esc(f.label)}${f.badge ? ` <small class="bad">${esc(f.badge)}</small>` : ""}</summary>${f.id === "prs" && prList ? prListHtml(prList) : foldHtml(f)}`
     + (f.actions ? `<div class="prbtns">${merge ? `<button class="btn" data-change-act="merge">Squash and merge all</button> ` : ""}<button class="btn" data-ask="change|${esc(source)}">✦ Ask Kiro to review all</button></div>` : "")
     + `</details>`;
   if (grid) h += `<details class="cfold" data-fold="grid"><summary>Checks, by language</summary>${grid}</details>`;
@@ -128,7 +141,7 @@ function toast(text) {
   setTimeout(() => el.remove(), 3000);
 }
 
-const api = { changeHtml, verdictHtml, thingHtml, itemHtml, foldHtml, attach };
+const api = { prListHtml, changeHtml, verdictHtml, thingHtml, itemHtml, foldHtml, attach };
 if (node) module.exports = api;
 else window.ChangeView = api;
 })();

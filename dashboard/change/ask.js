@@ -36,9 +36,14 @@ function promptOf(task, facts, steps, skills) {
   return lines.join("\n").replace(TOKEN, "[token removed]");
 }
 
-// The folder of a repository's clone at a PR's head sha, else of any clone of it. folders maps "repo@sha" and
-// "repo" to a folder: two PRs of one repository, like rust#179 and rust#180, each have their own clone.
-const dirOf = (folders, repo, sha) => (sha && folders[`${repo}@${sha}`]) || folders[repo] || "";
+// The folder of a repository's clone at sha. folders maps "repo@sha" and "repo" to a folder: two PRs of one
+// repository, like rust#179 and rust#180, each have their own clone. When the clones say their sha, a clone at another
+// commit may have other code at those lines, so code at a sha with no clone says it isn't cloned. A map with only
+// "repo" says nothing of shas: its clone is used for any.
+const dirOf = (folders, repo, sha) => {
+  const atSha = Object.keys(folders).some(k => k.startsWith(`${repo}@`));
+  return (sha && atSha ? folders[`${repo}@${sha}`] : folders[repo]) || "";
+};
 // The PRs a prompt names, each with its branch and the folder of its clone when Kiro has one open.
 const prFacts = (links, repos, folders) => links.prs.filter(p => !repos || repos.includes(p.repo)).map(p =>
   `${p.repo}#${p.n} (branch ${p.head})${dirOf(folders, p.repo, p.sha) ? `, folder ${dirOf(folders, p.repo, p.sha)}` : ""}`);

@@ -201,7 +201,7 @@ function drawPage() {
   // With a PR, the change comes first and the grid folds under it. In Kiro the change has its own tab, so the page
   // is the first line, a link to that tab, and the grid.
   const model = change && change.links ? ChangeThings.changeOf(change.links, change.problems) : null;
-  $("body").innerHTML = !change ? checks : model ? (IN_KIRO ? ChangeView.verdictHtml(model, change.links.source) + checks : ChangeView.changeHtml(model, { grid: checks, source: change.links.source }))
+  $("body").innerHTML = !change ? checks : model ? (IN_KIRO ? ChangeView.verdictHtml(model, change.links.source) + checks : ChangeView.changeHtml(model, { grid: checks, source: change.links.source, prList: (change.links.prs || []).length ? ChangeThings.prListOf(change.links, change.problems) : null }))
     : `<div class="note">${change.error ? Checks.unreadHtml("Couldn't read the change", change.error) : `<i class="spin"></i>${escHtml(change.step)}`}</div>` + checks;
   for (const d of $("body").querySelectorAll ? $("body").querySelectorAll("details[data-fold]") : []) if (folds.has(d.dataset.fold)) d.open = true;
   $("side").innerHTML = thing && change && change.links

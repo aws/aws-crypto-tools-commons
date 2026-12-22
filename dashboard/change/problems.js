@@ -29,6 +29,10 @@ const bugName = b => b.description ? cut(noStop(b.description), 80) : b.id;
 const quoted = r => `“${cut(quoteOf(r.quote), 80)}”`;
 const fileName = p => String(p).split("/").pop();
 const lines = (a, b) => b && b !== a ? `lines ${a}–${b}` : `line ${a}`;
+// How far below a PR the PR with merge conflicts is: "below", "2 PRs below".
+const below = f => f.depth || f.via ? `${f.depth || 2} PRs below` : "below";
+// A rule whose missing test or annotation is a gap: a MAY rule needs neither.
+const gapRule = r => r.level !== "MAY";
 const plural = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 const andList = xs => xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
 const lowerFirst = s => String(s).charAt(0).toLowerCase() + String(s).slice(1);
@@ -133,10 +137,9 @@ const KINDS = [
   // A PR the change's PR merges after, outside the change, whose conflicts keep both from landing.
   { id: "merge-base-conflicts", group: "merge", severity: "bad", steps: "Merge the base branch of the PR it merges after into that PR's branch, and fix the merge conflicts.",
     // via is the PR in between, when the conflicts are two PRs down. depth is how far down they are, when it is more.
-    text: f => f.depth ? `${f.on} has merge conflicts, ${f.depth} PRs below ${f.pr}`
-      : f.via ? `${f.on} has merge conflicts; ${f.pr} merges after ${f.via}, which merges after ${f.on}` : `${f.on}, which ${f.pr} merges after, has merge conflicts`,
-    own: f => f.depth ? `${f.on}, ${f.depth} PRs below, has merge conflicts`
-      : f.via ? `merges after ${f.via}, which merges after ${f.on}, which has merge conflicts` : `merges after ${f.on}, which has merge conflicts` },
+    // The PR rows say which PR each merges after, so these words say only where the conflicts are.
+    text: f => `${f.on}, ${below(f)} ${f.pr}, has merge conflicts`,
+    own: f => `${f.on}, ${below(f)}, has merge conflicts` },
   { id: "merge-waits", group: "state", severity: "info", steps: "Merge the PR it waits on first, or change this PR's base branch.", state: f => `merges after ${f.on}`,
     text: f => `${f.pr} merges after ${f.on}` },
   { id: "merge-noci", group: "merge", severity: "bad", steps: "Find why CI didn't run on the PR's head, and start it.", text: f => `${f.pr}: ${f.why}` },
@@ -365,7 +368,7 @@ function problemsOf(links) {
   // test that runs it.
   const decided = [];
   for (const r of links.rules) {
-    if (!r.touched || r.level === "MAY") continue;
+    if (!r.touched || !gapRule(r)) continue;
     const rule = { kind: "rule", id: r.id }, comp = get("component", r.component) || { title: r.component };
     const base = { quote: quoted(r), component: r.component, title: comp.title };
     // Which tests cite a rule is read from the test server run's sources, so it is known only once every run is done.
@@ -743,7 +746,7 @@ function oldGapsOf(links, problems = []) {
   const out = [];
   for (const c of links.components) {
     if (!c.mine) continue;
-    const old = c.rules.map(id => L.get(links, "rule", id)).filter(r => r && !r.touched && r.level !== "MAY");
+    const old = c.rules.map(id => L.get(links, "rule", id)).filter(r => r && !r.touched && gapRule(r));
     const noTest = old.filter(r => !r.tests.length && !Object.keys(r.exceptions).length).length;
     const mine = problems.filter(p => p.group === "old" && p.fields.component === c.id);
     // Each language's rules that no annotation cites, old or touched, then its other kinds of old gap.
@@ -766,8 +769,9 @@ function oldGapsOf(links, problems = []) {
 
 // The change's first line, from the lines the view shows: how many things there are to fix, or nothing to fix.
 // state is the PRs' state (stateOf), for the PR list page. note is which PRs CI is still running on. What isn't measured is in
-// its own group, never in the first line.
-function verdictOf(problems, links) {
+// its own group, never in the first line. words is the line without "Not ready: ", for the PR list page's title; fix
+// is how many things there are to fix.
+function wordsOf(problems, links) {
   const groups = groupsOf(problems);
   // Only a ❌ line is a thing to fix. A ⚠ line, like "8 new tests cite no rule", needs a look: it is listed with
   // the others, and the first line counts it apart.
@@ -786,16 +790,22 @@ function verdictOf(problems, links) {
   const note = running.length ? `CI is still running on ${andList(running)}` : "";
   // A rate limit that kept the last read: its counts are that read's, and the line says when it was.
   const kept = links.unmeasured.find(u => u.kind === "read" && u.rate);
-  if (kept) return { ready: false, text: fix ? `Not ready: ${plural(fix, "thing")} to fix when last read` : "Nothing to fix when last read", state, note: kept.why };
+  if (kept) return { ready: false, words: fix ? `${plural(fix, "thing")} to fix when last read` : "Nothing to fix when last read", fix, state, note: kept.why };
   // The read that failed, in words: "the MPL test sources, because GitHub had an error (502); try again".
   const failedRead = p => p.fields.what ? `${p.fields.what}${p.fields.why ? `, because ${p.fields.why}` : ""}` : p.text;
   const reads = !unread.length ? "" : `${plural(unread.length, "thing")} couldn't be read: ${unread.length > 1 ? "like " : ""}${failedRead(unread[0])}`;
-  if (fix) return { ready: false, text: `Not ready: ${plural(fix, "thing")} to fix${looks}${unread.length ? `; ${reads}` : ""}`, state, note };
-  if (unread.length) return { ready: false, text: `Nothing to fix in what was read; ${reads}`, state, note };
-  return { ready: true, running: running.length > 0, text: `${running.length ? "Nothing to fix so far" : "Nothing to fix"}${looks}`, state, note };
+  if (fix) return { ready: false, words: `${plural(fix, "thing")} to fix${looks}${unread.length ? `; ${reads}` : ""}`, fix, state, note };
+  if (unread.length) return { ready: false, words: `Nothing to fix in what was read; ${reads}`, state, note };
+  return { ready: true, running: running.length > 0, words: `${running.length ? "Nothing to fix so far" : "Nothing to fix"}${looks}`, state, note };
 }
 
-const api = { ranHere, hasComponent, editsComponent, bugSkips, skipsWords, skipsCount, declaredFor, runWords, unmeasuredWords, byContract, citesNoRule, quotesOnly, KINDS: K.problems, KIND, GROUPS, problemsOf, groupOf, groupsOf, stateOf, linesOf, oldGapsOf, verdictOf, shortOf, ownOf, mergeAdjacent, testName, resultWords, quoteOf, cut, plural, andList, STATE_WORDS };
+// The change's first line: "Not ready: " and the words, when there are things to fix.
+function verdictOf(problems, links) {
+  const { words, fix, ...v } = wordsOf(problems, links);
+  return { ...v, text: fix ? `Not ready: ${words}` : words };
+}
+
+const api = { ranHere, hasComponent, editsComponent, bugSkips, skipsWords, skipsCount, declaredFor, runWords, unmeasuredWords, byContract, citesNoRule, quotesOnly, KINDS: K.problems, KIND, GROUPS, problemsOf, groupOf, groupsOf, stateOf, linesOf, oldGapsOf, gapRule, wordsOf, verdictOf, shortOf, ownOf, mergeAdjacent, testName, resultWords, quoteOf, cut, plural, andList, STATE_WORDS };
 if (node) module.exports = api;
 else window.ChangeProblems = api;
 })();
