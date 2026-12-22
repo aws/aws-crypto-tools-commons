@@ -2432,20 +2432,18 @@ test("a test's sides are its own comments, and the sides with none are counted o
     ["generator keyring is unable to decrypt, first child keyring succeeds: succeeds", 2], ["generator and first child keyring are unable to decrypt: fails", 4]]);
 });
 
-test("a test's inputs are a grid by language, and the inputs that pass everywhere fold into one line", () => {
+test("a test's inputs are one grid by language, each input named past the words every input's name starts with", () => {
   const ok = { pass: 1 }, bug = { bug: 1, bugs: { "b-1": 1 } };
   const t = { inputs: [{ name: "[x] a", results: { go: ok, rust: ok } }, { name: "[x] b", results: { go: ok, rust: ok } }, { name: "[x] c", results: { go: bug, rust: { fail: 1, message: "boom" } } }] };
-  const [rest, fine] = T.inputItems(t, {});
+  const [all, more] = T.inputItems(t, {});
+  assert.strictEqual(more, undefined);
+  assert.deepStrictEqual([all.text, all.state], ["3 inputs", "bad"]);
   // A known bug is said in its cell, which opens it, and not again in the input's name.
-  assert.deepStrictEqual(rest.grid.rows.map(r => [r.name, r.cells.map(c => c.text)]), [["c", ["known bug", "✗"]]]);
-  assert.deepStrictEqual(rest.grid.rows[0].cells[0].open, { kind: "bug", id: "b-1" });
-  assert.strictEqual(rest.state, "bad");
-  // The inputs that pass everywhere are one line that names them, with no grid of ✓.
-  assert.deepStrictEqual([fine.text, fine.sub, fine.grid], ["2 inputs pass in every language", "a, b", undefined]);
-  assert.strictEqual(rest.text, "1 input that doesn't pass in every language");
+  assert.deepStrictEqual(all.grid.rows.map(r => [r.name, r.cells.map(c => c.text)]), [["a", ["✓", "✓"]], ["b", ["✓", "✓"]], ["c", ["known bug", "✗"]]]);
+  assert.deepStrictEqual(all.grid.rows[2].cells[0].open, { kind: "bug", id: "b-1" });
   // The words every input's name starts with are the test's, so they are cut.
   const named = { inputs: ["GenerateDataKey request with 1 key", "GenerateDataKey request with 2 keys"].map(n => ({ name: `[x] ${n}`, results: { go: ok } })) };
-  assert.deepStrictEqual(T.inputItems(named, {})[0].sub, "1 key, 2 keys");
+  assert.deepStrictEqual(T.inputItems(named, {})[0].grid.rows.map(r => r.name), ["1 key", "2 keys"]);
 });
 
 test("a test's tab counts the mutants the mutation results say it caught, and none it didn't", () => {
@@ -3482,6 +3480,11 @@ test("a line's side bar words are what and how many, with where in the grey word
   // A kind with no words of its own is split at its first ": ", where first.
   assert.deepStrictEqual(P.labelOf([p("spec-old", {})], "rust#1: a reviewer asked for changes"), { what: "A reviewer asked for changes", where: "rust#1" });
   assert.deepStrictEqual(P.labelOf([p("spec-old", {})], "No colon here"), { what: "No colon here", where: "" });
+  // A line whose words are a list says what and how many; the list is its grey words.
+  assert.deepStrictEqual(P.labelOf([p("merge-override", { pr: "commons#101", n: 2, merged: true, names: ["ESDK#982", "ESDK-C#841"] })], ""),
+    { what: "Override line names 2 merged PRs", where: "commons#101 · ESDK#982 and ESDK-C#841" });
+  assert.deepStrictEqual(P.labelOf([{ ...p("merge-overlap", { prs: "rust#211 and rust#179", files: ["a.rs", "b.rs", "c.rs", "2 more files"] }), facts: [["Files both edit", ["a", "b", "c", "d", "e"]]] }], "").what,
+    "Two PRs edit the same 5 files");
 });
 
 test("a PR's Summary rows act on themselves: a waited-on review has the review's actions, a branch behind has Update from base, merge conflicts have Fix with Kiro", () => {

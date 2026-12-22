@@ -472,13 +472,8 @@ function inputItems(t, links) {
   const rows = t.inputs.map((i, n) => { const cells = langs.map(l => cellOf(i.results[l], links));
     return { name: label(i), cells, open: { kind: "input", id: `${t.id}|${n}` },
     pairs: i.pairs ? (() => { const ps = Object.values(i.pairs); return `${ps.filter(p => p[0] && !p[1]).length} of ${plural(ps.length, "pair")} pass`; })() : "" }; });
-  const fine = rows.filter(r => r.cells.every(c => c.state === "ok")), rest = rows.filter(r => !fine.includes(r));
-  const items = [];
-  if (rest.length || fine.length < 2) items.push({ text: fine.length > 1 ? `${plural(rest.length, "input")} that ${rest.length === 1 ? "doesn't" : "don't"} pass in every language` : plural(rows.length, "input"), state: rest.some(r => r.cells.some(c => c.state === "bad")) ? "bad" : "info",
-    grid: { cols: langs, rows: (fine.length > 1 ? rest : rows) } });
-  // Inputs that pass everywhere are one line: a grid of ✓ says no more than its count.
-  if (fine.length > 1) items.push({ text: `${plural(fine.length, "input")} pass in every language`, state: "ok", sub: P.cut(fine.map(r => r.name).join(", "), 200),
-    children: fine.map(r => ({ text: r.name, state: "ok", open: r.open })) });
+  // One grid: the page says the inputs to look at first and folds the ones that pass everywhere (html.js gridHtml).
+  const items = [{ text: plural(rows.length, "input"), state: rows.some(r => r.cells.some(c => c.state === "bad")) ? "bad" : "info", grid: { cols: langs, rows } }];
   return items;
 }
 // Whether the test runs the code under each rule it cites, in each language. The language's duvet test reach report
