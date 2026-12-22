@@ -70,6 +70,11 @@ public final class Checker {
         default Cells<S, O, R> cells() {
             return null;
         }
+
+        /** The parts of the system this model stands for, the calls between them and their faults, or null. */
+        default Parts parts() {
+            return null;
+        }
     }
 
     /**
