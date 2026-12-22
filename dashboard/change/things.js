@@ -1722,6 +1722,31 @@ const UNMEASURED_TITLE = {
   read: () => "what couldn't be read",
   fuzz: u => `the ${u.lib} ${u.lang || ""} fuzz run`,
 };
+// One check of one library in one language, the cell of the checks grid: what needs a look first and open, then
+// the rest folded. id is "<check>|<library>|<language>", like "tests|MPL|rust" (checks.js ROWS ids). A test server
+// cell lists its tests: the failing ones, the ones a known bug skips, then the rest under one fold. Another check's
+// cell lists the change's problems that check found there.
+const CELL_PROBLEMS = { duvet: ["rule-no-test", "rule-no-run", "rule-unsupported", "rule-not-run-here", "rule-no-cite", "no-rule", "component-unread"],
+  reach: ["reach", "reach-cant"], lines: ["untested"], branches: ["untested"], mutants: ["mutant", "no-reason"], conformance: ["review-smithy"] };
+const cellTests = (x, links, pick) => links.tests.filter(t => t.lib === x.lib && t.results[x.lang] && pick(t.results[x.lang]))
+  .sort((a, b) => P.testName(a).localeCompare(P.testName(b)));
+const cellTest = (t, x, links, state, sub) => ({ text: P.testName(t), sub, state, open: { kind: "test", id: t.id } });
+KINDS.push({ id: "cell", name: "Check",
+  find: (links, id) => { const [row, lib, lang] = String(id).split("|"), r = C.ROW[row];
+    return r && lib && lang ? { id, row, lib, lang, name: r.name, page: r.page } : null; },
+  title: x => `${x.name}: ${x.lib} in ${C.langName(x.lang)}`, tab: x => `${x.name} · ${x.lib} ${C.langName(x.lang)}`,
+  kindName: () => "Check",
+  within: (p, x) => p.lib === x.lib && (p.langs || []).includes(x.lang) && (CELL_PROBLEMS[x.row] || []).includes(p.kind),
+  relations: [
+    { id: "failing", name: "Failing tests", open: true, fold: "all", when: x => x.row === "tests",
+      items: (x, links) => cellTests(x, links, r => r.fail).map(t => { const r = t.results[x.lang];
+        return { ...cellTest(t, x, links, "bad", P.runWords(r)), ...(r.message ? { code: String(r.message), wrap: true } : {}) }; }) },
+    { id: "bugs", name: "Skipped for known bugs", open: true, fold: "all", when: x => x.row === "tests",
+      items: (x, links) => cellTests(x, links, r => !r.fail && r.bugs.length).map(t => cellTest(t, x, links, "warn", `skips for ${andList(t.results[x.lang].bugs)}`)) },
+    { id: "rest", name: "The other tests", fold: "folded", when: x => x.row === "tests",
+      items: (x, links) => cellTests(x, links, r => !r.fail && !r.bugs.length).map(t => { const r = t.results[x.lang];
+        return cellTest(t, x, links, r.pass === r.runs ? "ok" : "info", P.runWords(r)); }) },
+  ] });
 for (const k of KINDS) K.add(k);
 const KIND = K.thing;
 // The components a thing is part of, from its kind's componentsOf.
@@ -1819,6 +1844,9 @@ const SHOW_ALL = 8, SHOW_FIRST = 3;
 // With mode "ordered" every item shows in the order given, like a test's sides, which follow its code.
 function foldOf(items, mode = "look") {
   if (mode === "ordered") return { shown: [...items], more: null };
+  // folded: every item under one fold, which says how many and whether every one is fine.
+  if (mode === "folded") return { shown: [], more: items.length ? { label: `All ${items.length.toLocaleString("en-US")}${items.every(i => i.state === "ok") ? ", every one fine" : ""}`,
+    mark: items.every(i => i.state === "ok") ? "✓" : "", items: [...items] } : null };
   const rank = { bad: 0, warn: 1, ci: 2, ok: 3, info: 4, none: 5, old: 6 };
   // An item with head, like a line that says a fold's shared words once, stays first.
   const sorted = [...items].sort((a, b) => (b.head ? 1 : 0) - (a.head ? 1 : 0) || rank[a.state] - rank[b.state]);

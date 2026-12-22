@@ -3737,3 +3737,18 @@ test("Kiro's review is told to write for a reader who never saw the test code, a
   assert.ok(again.startsWith("Some lines of your verdicts use names a reader doesn't know: key-appears, stateful, parallel runs and storm-hit-waited.") && again.includes(`- “${v.quote}”`), again);
   assert.strictEqual(A.plainAgainOf({ verdicts: [{ ...v, unclear: [] }] }), "");
 });
+
+test("a check's cell page lists a test server's failing tests, then its known bug skips, then the rest folded", () => {
+  const { links, ps } = all();
+  const view = lang => T.viewOf(links, ps, "cell", `tests|MPL|${lang}`);
+  const shape = v => v.sections.map(s => [s.name, s.shown.map(i => [i.state, i.text]), s.more && s.more.label]);
+  assert.strictEqual(view("java").title, "Test servers: MPL in Java");
+  assert.deepStrictEqual(shape(view("java")), [["Failing tests", [["bad", "MultiKeyringTest: fails when generator fails"]], null], ["The other tests", [], "All 2"]]);
+  assert.strictEqual(view("java").sections[0].shown[0].code, "expected a failure");
+  assert.deepStrictEqual(shape(view("go"))[0], ["Skipped for known bugs", [["warn", "MultiKeyringTest: fails when generator fails"]], null]);
+  assert.strictEqual(view("go").sections[0].shown[0].sub, "skips for go-bug");
+  assert.deepStrictEqual(shape(view("rust"))[1], ["The other tests", [], "All 2, every one fine"]);
+  // Its tests are its sections, so no problem line says them again.
+  assert.strictEqual(view("java").problems.length, 0);
+  assert.strictEqual(T.viewOf(links, ps, "cell", "nope|MPL|go"), null);
+});
