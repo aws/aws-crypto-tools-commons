@@ -141,7 +141,8 @@ const rangesOf = ns => {
 // lines the PR changes, so the chat reads files instead of running git.
 // thinks is a file in a PR's clone, or "": the review also writes its verdicts there as JSON, which the Kiro
 // extension reads for its side bar's "✦ Kiro thinks" row. key (reviewKey) says which change and heads they are of.
-function reviewOf(links, problems, folders = {}, { thinks = "" } = {}) {
+// reply: the review ends with that JSON as a ```json block instead, for a Kiro that can't write files.
+function reviewOf(links, problems, folders = {}, { thinks = "", reply = false } = {}) {
   const lines = P.groupsOf(problems).flatMap(g => P.linesOf(g.problems, links).map(l => `${g.name}: ${l.text}`));
   const files = links.prs.flatMap(p => links.files.filter(f => f.pr === p.id).map(f => {
     const at = placesOf([{ open: { code: { repo: f.repo, path: f.path } } }], folders)[0];
@@ -164,7 +165,7 @@ function reviewOf(links, problems, folders = {}, { thinks = "" } = {}) {
       "For each spec requirement the new tests cite: list every case its words name (each condition, both sides: succeeds and fails, empty, one and many, the limits, and not provided for a MAY), then match each case to a test and its line. Use the change's facts too: whether each test runs the requirement's code, its mutants caught, its branches taken, and whether the fuzz runs vary its inputs.",
       "Give each of those spec requirements one verdict: Covered (every case has a test, and the facts agree), Gaps (name each case no test checks), or Needs a person (you aren't sure; say why). Never say Covered when you aren't sure."] : []),
     "Write a short review: what each PR does in one line; what's wrong, worst first, each with its file and line; the spec requirements' verdicts, Needs a person first; and what I should look at myself.",
-    ...(cited.length && thinks ? [`Then write those verdicts to ${thinks} as JSON, and write no other file: {"key": "${reviewKey(links)}", "verdicts": [{"rule": "<spec>#<section> as listed above", "quote": "<the spec requirement's words as listed above>", "verdict": "Covered", "Gaps" or "Needs a person", "why": "<one plain sentence; for Gaps, the cases no test checks>"}]}.`] : []),
+    ...(cited.length && (thinks || reply) ? [`${reply ? "Then end the review with those verdicts as one ```json block" : `Then write those verdicts to ${thinks} as JSON, and write no other file`}: {"key": "${reviewKey(links)}", "verdicts": [{"rule": "<spec>#<section> as listed above", "quote": "<the spec requirement's words as listed above>", "verdict": "Covered", "Gaps" or "Needs a person", "why": "<one plain sentence; for Gaps, the cases no test checks>"}]}.`] : []),
     "Then stop, and wait for my questions."];
   return { title: P.cut(`Review ${links.source}`, 80), prompt: promptOf(`Review the change ${links.source}, then wait for my questions.`, facts, steps, ["library-pr-review", "test-server-tests"]) };
 }

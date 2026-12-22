@@ -3547,6 +3547,10 @@ test("the review on load can also write its verdicts to a file, which thinksOf r
   const r = A.reviewOf(links, ps, { [COMMONS]: "/w/commons" }, { thinks: file });
   assert.ok(r.prompt.includes(`Then write those verdicts to ${file} as JSON, and write no other file: {"key": "${A.reviewKey(links)}"`), r.prompt);
   assert.ok(!A.reviewOf(links, ps, { [COMMONS]: "/w/commons" }).prompt.includes("kiro-thinks"));
+  // A Kiro that can't write files ends the review with the same JSON instead.
+  const replied = A.reviewOf(links, ps, { [COMMONS]: "/w/commons" }, { reply: true }).prompt;
+  assert.ok(replied.includes(`Then end the review with those verdicts as one \`\`\`json block: {"key": "${A.reviewKey(links)}"`), replied);
+  assert.ok(!replied.includes("write no other file"));
   const cited = links.rules.find(x => x.tests.some(id => (L.get(links, "test", id) || {}).added));
   const json = { key: A.reviewKey(links), verdicts: [
     { rule: `${cited.spec}#${cited.section}`, quote: cited.quote, verdict: "Gaps", why: "No test passes an empty list." },
