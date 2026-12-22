@@ -67,6 +67,28 @@
   table.space td[data-open] > .cell:hover { outline:2px solid var(--blue); outline-offset:-2px; }
   table.space th.rule { max-width:340px; white-space:normal; font-weight:400; font-size:12px; }
   table.space.small th { font-size:11px; }
+  /* State machine: boxes and arrows in the theme's colors; an arrow's color is how the runs did. */
+  .mtab h2 { font-size:14px; margin:18px 0 6px; border-bottom:1px solid var(--line); padding-bottom:4px; }
+  .mtab svg { display:block; max-width:100%; height:auto; }
+  .mtab svg text { font:12px system-ui, sans-serif; fill:var(--text); }
+  .mtab svg rect { fill:var(--panel); stroke:var(--line); }
+  .mtab svg .start rect { stroke:var(--blue); }
+  .mtab svg .note, .mtab svg .loops { fill:var(--dim); font-size:11px; }
+  .mtab svg .fault { fill:var(--purple); font-size:11px; }
+  .mtab svg line, .mtab svg .arrow path { stroke:var(--dim); stroke-width:1.5; fill:none; }
+  .mtab svg .head { fill:var(--dim); }
+  .mtab svg .pcall text { fill:var(--green); }
+  .mtab svg .arrow.now path, .mtab svg .pcall.now line { stroke:var(--blue) !important; stroke-width:3.5; }
+  .mtab svg .arrow.pass path { stroke:var(--green); } .mtab svg .head.pass { fill:var(--green); }
+  .mtab svg .arrow.fail path { stroke:var(--red); } .mtab svg .head.fail { fill:var(--red); }
+  .mtab svg .arrow.none path { stroke:var(--faint); stroke-dasharray:4 3; } .mtab svg .head.none { fill:var(--faint); }
+  .mtab .lab { cursor:pointer; }
+  .mtab svg .arrow text, .mtab svg .pcall text { paint-order:stroke; stroke:var(--bg); stroke-width:4px; }
+  .mtab svg .lab.pass { fill:var(--green); } .mtab svg .lab.fail { fill:var(--red); } .mtab svg .lab.none { fill:var(--faint); }
+  .mtab svg .lab.picked, .mtab svg .lab.now { font-weight:700; text-decoration:underline; }
+  .mtab td.lab.picked, .mtab td.lab.now { outline:2px solid var(--blue); outline-offset:-2px; }
+  .mtab .stepbar input[type=range] { width:50%; vertical-align:middle; }
+  .mtab .mono { font-family:var(--mono, monospace); }
   .runs-list tr[data-open] { cursor:pointer; }
   .runs-list tr[data-open]:hover td { background:rgba(56,139,253,.08); }
 </style>
@@ -88,6 +110,8 @@
 <script src="loader.js"></script>
 <script src="../checks.js"></script>
 <script src="stateful.js"></script>
+<script src="states.js"></script>
+<script src="states-view.js"></script>
 <script src="../howto.js" data-page="stateful"></script>
 <script>
 // The stateful cache tests' runs, read from each library's test server report: a file per run (StatefulRunLog in
@@ -98,7 +122,7 @@
 const $ = id => document.getElementById(id);
 const S = window.Stateful;
 const LIBS = ["ESDK", "MPL"];
-const TABS = [["coverage", "Coverage map"], ["space", "Input space"], ["timeline", "Timeline"], ["step", "Step through"],
+const TABS = [["machine", "State machine"], ["coverage", "Coverage map"], ["space", "Input space"], ["timeline", "Timeline"], ["step", "Step through"],
   ["compare", "Compare languages"], ["smallest", "Smallest failure"]];
 const Q = new URLSearchParams(location.search);
 
@@ -107,8 +131,11 @@ const Q = new URLSearchParams(location.search);
 // runs are listed. cmp: the Compare tab's test, and diffOnly whether it shows only the calls that differ.
 // fail: the Smallest failure tab's failed run.
 const ui = { source:readSource(), lib:Checks.readLibrary(), lang:Checks.readLanguage(),
-  tab:TABS.some(t => t[0] === Q.get("tab")) ? Q.get("tab") : "coverage", run:Q.get("runKey") || "", step:+(Q.get("step") || 0),
-  view:null, cell:null, cmp:"", diffOnly:false, fail:"", component:"StormTrackingCmc", spaceLang:"" };
+  tab:TABS.some(t => t[0] === Q.get("tab")) ? Q.get("tab") : "machine", run:Q.get("runKey") || "", step:+(Q.get("step") || 0),
+  view:null, cell:null, cmp:"", diffOnly:false, fail:"", component:Q.get("component") || "StormTrackingCmc", spaceLang:"",
+  // The State machine tab: its cache, the language its results are in, the picked call, the run it plays and its
+  // step, the calls of Walk it yourself, and the test whose runs it plays, from a test page's link.
+  mComponent:Q.get("component") || "", mLang:"", mCell:"", mRun:"", mStep:0, picks:[], testClass:Q.get("testClass") || "", test:Q.get("test") || "" };
 // DATA: library -> {phase: "loading" | "done" | "error", run, runs, error, progress}. ci: whether CI on the PR is
 // still running, and how many of its workflows are not finished.
 const DATA = {};
@@ -135,7 +162,8 @@ function draw() {
   const runs = runsShown();
   if (!token()) { $("view").innerHTML = ""; return; }
   if (!runs.length) { $("view").innerHTML = emptyHtml(); return; }
-  $("view").innerHTML = ui.tab === "coverage" ? coverageHtml(runs)
+  $("view").innerHTML = ui.tab === "machine" ? machineHtml(runs)
+    : ui.tab === "coverage" ? coverageHtml(runs)
     : ui.tab === "space" ? spaceHtml(runs)
     : ui.tab === "timeline" ? (run => runPickerHtml(pickable(runs)) + timelineHtml(run, true) + callHtml(run))(pickedRun(pickable(runs)))
     : ui.tab === "step" ? (run => runPickerHtml(pickable(runs)) + stepHtml(run))(pickedRun(pickable(runs)))
@@ -223,6 +251,48 @@ function cellRunsHtml(cov) {
 // The runs the run picker lists: every random run, and a fixed test's run only once the Input space view opened it,
 // since each server has hundreds of fixed tests.
 const pickable = runs => runs.filter(r => r.mode !== "fixed" || r.key === ui.run);
+
+// ---------- State machine ----------
+// The parts graph and the state machine of one cache, from its saved map, with each call's result from the runs
+// (states.js, states-view.js). A test page's link opens it on that test's runs: ?testClass=&test=.
+function machineHtml(runs) {
+  const d = DATA.MPL;
+  if (!d || d.phase !== "done") return `<div class="note"><i class="spin"></i>Reading the MPL runs…</div>`;
+  loadSpace();
+  const mpl = runs.filter(r => r.lib === "MPL");
+  const own = ui.testClass ? States.runsOfTest(mpl, ui.testClass, ui.test) : [];
+  // A test's link opens the cache its runs are of.
+  if (!ui.mComponent) ui.mComponent = (own[0] && own[0].component) || "LocalCmc";
+  let h = `<div class="picker"><label>Cache <select id="mcomponent">${COMPONENTS.map(c => `<option${c === ui.mComponent ? " selected" : ""}>${c}</option>`).join("")}</select></label>`
+    + (ui.testClass ? `<span>Runs of ${escHtml(ui.testClass)}${ui.test ? ` · ${escHtml(ui.test)}` : ""}: ${own.length} · <a href="#" data-mall>every run</a></span>` : "") + `</div>`;
+  const map = MAPS[ui.mComponent];
+  if (!map) return h + `<div class="note"><i class="spin"></i>Reading the map of ${escHtml(ui.mComponent)}…</div>`;
+  if (map.error) return h + `<div class="errors">${Checks.unreadHtml(`Couldn't read the map of ${ui.mComponent}`, map.error)}</div>`;
+  const langs = [...new Set(mpl.map(r => r.lang))].sort();
+  return h + `<div class="mtab">${StatesView.tabHtml({ map, runs:mpl, lang:ui.mLang, langs, picked:ui.mCell, runKey:ui.mRun, step:ui.mStep,
+    picks:ui.picks, testClass:ui.testClass, test:ui.test })}</div>`;
+}
+document.addEventListener("click", e => {
+  const t = e.target.closest && e.target.closest("[data-mcell], [data-mlang], [data-wpick], [data-wback], [data-wreset], [data-mmove], [data-mall], [data-test-cls]");
+  if (!t) return;
+  e.preventDefault();
+  const d = t.dataset;
+  if (d.mcell) ui.mCell = d.mcell;
+  else if (d.mlang != null) ui.mLang = d.mlang;
+  else if (d.wpick) ui.picks = [...ui.picks, d.wpick];
+  else if (d.wback != null) ui.picks = ui.picks.slice(0, -1);
+  else if (d.wreset != null) ui.picks = [];
+  else if (d.mmove) ui.mStep = Math.max(0, ui.mStep + +d.mmove);
+  else if (d.mall != null) { ui.testClass = ""; ui.test = ""; }
+  // In Kiro, inject.js opens the test's own tab first. Here the test's first run opens on Step through.
+  else if (d.testCls) { const r = runsShown().find(x => x.testClass === d.testCls && x.test === d.testName); if (r) openRun(r.key, 0); return; }
+  draw();
+});
+document.addEventListener("change", e => {
+  if (e.target.id === "mcomponent") { ui.mComponent = e.target.value; ui.mCell = ""; ui.mRun = ""; ui.mStep = 0; ui.picks = []; draw(); }
+  if (e.target.id === "mrun") { ui.mRun = e.target.value; ui.mStep = 0; draw(); }
+});
+document.addEventListener("input", e => { if (e.target.id === "mslider") { ui.mStep = +e.target.value; draw(); $("mslider") && $("mslider").focus(); } });
 
 // ---------- Input space ----------
 // Each cache type's cells come from its saved transition map at the run's commit, and each run file says which cells
