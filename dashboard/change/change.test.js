@@ -444,6 +444,19 @@ test("a read that failed is a line under Not measured; one that problems read le
   assert.deepStrictEqual([v3.ready, v3.text], [false, "Nothing to fix in what was read; 1 thing couldn't be read: the MPL test sources, because GitHub had an error (502); try again"]);
 });
 
+test("while checks are still read, the first line says what it has so far and how many checks are left, never Ready", () => {
+  const i = inputs();
+  i.reading = { left: 9 };
+  const l = L.build(i), v = P.verdictOf(P.problemsOf(l), l);
+  assert.deepStrictEqual([v.ready, v.reading, v.head, v.text], [false, true, "Not ready so far: 1 to fix", "Not ready so far: 1 to fix · 2 things to look at · still reading 9 checks"]);
+  const j = inputs({ cases: CASES().slice(2) });
+  j.codebases = [];
+  j.reading = { left: 1 };
+  const l2 = L.build(j), v2 = P.verdictOf(P.problemsOf(l2), l2);
+  assert.deepStrictEqual([v2.ready, v2.text], [false, "Nothing to fix so far · still reading 1 check"]);
+  assert.match(V.verdictHtml(T.changeOf(l2, P.problemsOf(l2)), "#101"), /^<div class="verdict reading"><i class="spin"><\/i> Nothing to fix so far/);
+});
+
 test("drafts, reviews and stacked PRs are the PRs' state: one grey line under Nothing to fix, never counted", () => {
   const j = inputs({ cases: CASES().slice(2) });
   j.codebases = [];
@@ -2307,6 +2320,30 @@ test("read.js: every read that fails is recorded: a test source, pr-findings, pe
     global.resolveRun = async () => { throw Object.assign(new Error("x"), { none: true, ended: { words: "failed to start", url: "u" } }); };
     const again = (await R.read("#9")).readErrors.find(e => e.what === "rust#2's own test server run");
     assert.deepStrictEqual([again.why, again.none, again.feeds], ["failed to start, so its per-test coverage isn't read", true, "views"]);
+  } finally { Object.assign(C.summaries, saved); restore(); }
+});
+
+test("read.js: partial gets the PRs at once and a library only once all its checks have ended, with how many are left", async () => {
+  const line = "```\nTest-Server-Override: aws/aws-crypto-tools-rust#2\n```";
+  const commons = { repo: COMMONS, n: 9, pr: ghPr(COMMONS, 9, line) }, two = { repo: RUST, n: 2, pr: ghPr(RUST, 2) };
+  const restore = standIn({ [`repos/${COMMONS}/pulls/9`]: commons.pr, prsFor: { "#9": [commons, two] }, search: [],
+    files: { [`${RUST}#2`]: [{ filename: "mpl/src/keyring/multi_keyring.rs", status: "modified", patch: "@@ -1,1 +1,1 @@\n-a\n+b" }] },
+    graphql: () => ({ data: { repository: { pullRequest: { reviewDecision: "", commits: { nodes: [] } } } } }) });
+  const saved = { tests: C.summaries.tests, fuzz: C.summaries.fuzz };
+  let release;
+  const held = new Promise(r => { release = r; });
+  C.summaries.tests = { load: async () => { await held; return { state: "none", reason: "no run yet" }; } };
+  C.summaries.fuzz = { load: async () => ({ phase: "none", reason: "no run" }) };
+  const seen = [];
+  try {
+    const done = R.read("#9", () => {}, { partial: i => seen.push({ left: i.reading.left, prs: i.prs.length, mpl: "MPL" in i.runs || "MPL" in i.fuzz }) });
+    await new Promise(r => setTimeout(r, 20));
+    // MPL's duvet reports and fuzz run have ended; its test server run hasn't, so none of MPL is in yet.
+    assert.deepStrictEqual(seen.at(-1), { left: 1, prs: 2, mpl: false });
+    assert.ok(seen[0].left === 3, JSON.stringify(seen));
+    release();
+    const inputs = await done;
+    assert.deepStrictEqual([inputs.reading, inputs.runs.MPL.state, inputs.fuzz.MPL.state], [undefined, "none", "none"]);
   } finally { Object.assign(C.summaries, saved); restore(); }
 });
 

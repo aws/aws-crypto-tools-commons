@@ -980,6 +980,13 @@ function wordsOf(problems, links) {
   const reads = !unread.length ? "" : `${plural(unread.length, "thing")} couldn't be read: ${unread.length > 1 ? "like " : ""}${failedRead(unread[0])}`;
   // also holds the parts after the first, so a page can lay them out without splitting text.
   const ackWord = acked ? `${acked} acknowledged` : "";
+  // While checks are still read, the line says what it has so far and how much is left, never that it is ready.
+  if (links.reading) {
+    const still = `still reading ${plural(links.reading.left, "check")}`;
+    const head = fix ? `${fix} to fix` : "Nothing to fix so far";
+    return { ready: false, reading: true, words: [head, lookWords, unread.length && reads, ackWord, still].filter(Boolean).join(" · "), fix, state, note, head,
+      also: [lookWords, unread.length && reads, ackWord, still].filter(Boolean) };
+  }
   if (fix) return { ready: false, words: `${plural(fix, "thing")} to fix${looks}${unread.length ? `; ${reads}` : ""}${ack}`, fix, state, note, also: [lookWords, reads, ackWord].filter(Boolean) };
   if (unread.length) return { ready: false, words: `Nothing to fix in what was read; ${reads}${ack}`, state, note, head: "Nothing to fix in what was read", also: [reads, ackWord].filter(Boolean) };
   return { ready: true, running: running.length > 0, words: `${running.length ? "Nothing to fix so far" : "Nothing to fix"}${looks}${ack}`, state, note,
@@ -990,7 +997,8 @@ function wordsOf(problems, links) {
 // also the rest, as wordsOf says them.
 function verdictOf(problems, links) {
   const { words, fix, head, also = [], ...v } = wordsOf(problems, links);
-  return { ...v, text: fix ? `Not ready: ${words}` : words, head: fix ? `Not ready: ${head || `${plural(fix, "thing")} to fix`}` : head || words, also };
+  const not = v.reading ? "Not ready so far" : "Not ready";
+  return { ...v, text: fix ? `${not}: ${words}` : words, head: fix ? `${not}: ${head || `${plural(fix, "thing")} to fix`}` : head || words, also };
 }
 
 const api = { labelOf, spaced, ackable, ackOf, acknowledge, fingerprintOf, ranHere, hasComponent, editsComponent, bugSkips, skipsWords, skipsCount, declaredFor, runWords, unmeasuredWords, byContract, citesNoRule, quotesOnly, KINDS: K.problems, KIND, GROUPS, problemsOf, groupOf, groupsOf, stateOf, linesOf, oldGapsOf, gapRule, wordsOf, verdictOf, shortOf, ownOf, mergeAdjacent, testName, resultWords, quoteOf, cut, plural, andList, STATE_WORDS };
