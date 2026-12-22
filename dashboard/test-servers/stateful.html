@@ -81,6 +81,7 @@
   .mtab svg .arrow.now path, .mtab svg .pcall.now line { stroke:var(--blue) !important; stroke-width:3.5; }
   .mtab svg .arrow.pass path { stroke:var(--green); } .mtab svg .head.pass { fill:var(--green); }
   .mtab svg .arrow.fail path { stroke:var(--red); } .mtab svg .head.fail { fill:var(--red); }
+  .mtab svg .arrow.skip path { stroke:var(--amber); stroke-dasharray:4 3; } .mtab svg .head.skip { fill:var(--amber); } .mtab svg .lab.skip, .mtab svg .pcall.skip text { fill:var(--amber); } .mtab td.lab.skip { color:var(--amber); }
   .mtab svg .arrow.none path { stroke:var(--faint); stroke-dasharray:4 3; } .mtab svg .head.none { fill:var(--faint); }
   .mtab .lab { cursor:pointer; }
   .mtab td.lab { font-size:12px; } .mtab td.lab.pass { color:var(--green); } .mtab td.lab.fail { color:var(--red); } .mtab td.lab.none { color:var(--faint); }
@@ -263,14 +264,14 @@ function machineHtml(runs) {
   const mpl = runs.filter(r => r.lib === "MPL");
   const own = ui.testClass ? States.runsOfTest(mpl, ui.testClass, ui.test) : [];
   // A test's link opens the cache its runs are of.
-  if (!ui.mComponent) ui.mComponent = (own[0] && own[0].component) || "LocalCmc";
+  if (!ui.mComponent) ui.mComponent = (own[0] && States.componentOf(own[0])) || "LocalCmc";
   let h = `<div class="picker"><label>Cache <select id="mcomponent">${COMPONENTS.map(c => `<option${c === ui.mComponent ? " selected" : ""}>${c}</option>`).join("")}</select></label>`
-    + (ui.testClass ? `<span>Runs of ${escHtml(ui.testClass)}${ui.test ? ` · ${escHtml(ui.test)}` : ""}: ${own.length} · <a href="#" data-mall>every run</a></span>` : "") + `</div>`;
+    + (ui.testClass ? `<span>${own.length ? `${own.length} runs of ${escHtml(ui.test ? StatesView.words(ui.test) : ui.testClass)}` : `No run file of ${escHtml(ui.test ? StatesView.words(ui.test) : ui.testClass)} in this CI run`} · <a href="#" data-mall>every run</a></span>` : "") + `</div>`;
   const map = MAPS[ui.mComponent];
   if (!map) return h + `<div class="note"><i class="spin"></i>Reading the map of ${escHtml(ui.mComponent)}…</div>`;
   if (map.error) return h + `<div class="errors">${Checks.unreadHtml(`Couldn't read the map of ${ui.mComponent}`, map.error)}</div>`;
   const langs = [...new Set(mpl.map(r => r.lang))].sort();
-  return h + `<div class="mtab">${StatesView.tabHtml({ map, runs:mpl, lang:ui.mLang, langs, picked:ui.mCell, runKey:ui.mRun, step:ui.mStep,
+  return h + `<div class="mtab">${StatesView.tabHtml({ map, runs:mpl, skips:d.skips || [], lang:ui.mLang, langs, picked:ui.mCell, runKey:ui.mRun, step:ui.mStep,
     picks:ui.picks, testClass:ui.testClass, test:ui.test })}</div>`;
 }
 document.addEventListener("click", e => {
@@ -278,7 +279,7 @@ document.addEventListener("click", e => {
   if (!t) return;
   e.preventDefault();
   const d = t.dataset;
-  if (d.mcell) ui.mCell = d.mcell;
+  if (d.mcell) { ui.mCell = d.mcell; draw(); const x = $("mdetail"); if (x && x.scrollIntoView) x.scrollIntoView({ block:"nearest" }); return; }
   else if (d.mlang != null) ui.mLang = d.mlang;
   else if (d.wpick) ui.picks = [...ui.picks, d.wpick];
   else if (d.wback != null) ui.picks = ui.picks.slice(0, -1);
@@ -636,16 +637,19 @@ async function load() {
         for (const e of entries) {
           const m = e.name.match(S.RUN_FILE);
           if (m) out.push({ file:m[2], json:JSON.parse(await zipText(zip, e)) });
+          // The JUnit reports say which tests a known bug skipped.
+          else if (/(?:^|\/)TEST-[^/]*\.xml$/.test(e.name)) out.push({ skips:States.skipsInJunit(await zipText(zip, e), S.langOf) });
         }
         return out;
-      }, "stateful1")));
+      }, "stateful2")));
       // The newest artifact comes first, so it wins when two hold the same run.
-      const seen = new Set(), runs = [];
+      const seen = new Set(), runs = [], skips = [];
       for (const part of parts) for (const f of part) {
+        if (f.skips) { skips.push(...f.skips); continue; }
         const r = S.parseRun(f.json, f.file, lib);
         if (r && !seen.has(r.key)) { seen.add(r.key); runs.push(r); }
       }
-      set({ phase:"done", run, runs });
+      set({ phase:"done", run, runs, skips });
     } catch (e) {
       set({ phase:"error", error:e.message || String(e) });
     }

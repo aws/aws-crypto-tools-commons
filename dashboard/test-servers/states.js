@@ -29,22 +29,53 @@ function machine(map) {
   return { start:states[0], states, arrows, loops, old, operations:map.operations || [] };
 }
 
-// What the runs say about each cell of a map: Map(cell id -> {pass: Set(lang), fail: Set(lang), runs}).
-// runs are stateful.js parseRun's of the map's component. A step of a run's order hit the cell it names, and
-// passed, since the order holds only calls that fit the model. A call the checker rejected failed, in the cell of
-// its key's state after the order. A fixed run (CmcTransitionTest) that failed failed its own cell.
-function results(map, runs, lang = "") {
-  const out = new Map(map.cells.map(c => [c.id, { pass:new Set(), fail:new Set(), runs:[] }]));
+// The cache a run file is of. A fixed run (CmcTransitionTest) is named after its cache, like
+// "SynchronizedLocalCmc.3", while its file names the model it was checked against ("LocalCmc"); the name wins.
+function componentOf(run) {
+  const m = run.mode === "fixed" && /^([A-Za-z]+)\.\d+$/.exec(String(run.test || ""));
+  return m ? m[1] : run.component;
+}
+
+// The tests a known bug skipped, from the JUnit reports next to the run files. A CmcTransitionTest case is named
+// "[cmc] <cache>, <state>: <call> <server>" and its skip message "KNOWN BUG <id> — declared for <server>".
+// -> [{component, cell, lang, bug}]
+function skipOfCase(name, message, langOf = l => l.replace(/-v\d+$/, "")) {
+  const bug = /KNOWN BUG (\S+)/.exec(String(message || ""));
+  const m = /^\[\w+\] ([A-Za-z]+), (.+): (.+) (\S+)$/.exec(String(name || ""));
+  return bug && m ? { component:m[1], cell:`${m[2]} | ${m[3]}`, lang:langOf(m[4]), bug:bug[1] } : null;
+}
+function skipsInJunit(xml, langOf) {
+  const out = [], re = /<testcase name="([^"]*)"[^>]*>\s*<skipped message="([^"]*)"/g;
+  const un = s => s.replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+  for (let m; (m = re.exec(xml));) { const s = skipOfCase(un(m[1]), un(m[2]), langOf); if (s) out.push(s); }
+  return out;
+}
+
+// What the runs say about each cell of a map: Map(cell id -> {pass: Set(lang), fail: Set(lang), skip: Map(lang ->
+// known bug id), runs}). runs are stateful.js parseRun's. A step of a run's order hit the cell it names, and passed,
+// since the order holds only calls that fit the model. A clock step's cell (clockCells) passed when its run did. A
+// call the checker rejected failed, in the cell of its key's state after the order. A fixed run (CmcTransitionTest)
+// that failed failed its own cell, unless a known bug skipped that test (skips, skipsInJunit's).
+function results(map, runs, lang = "", skips = []) {
+  const out = new Map(map.cells.map(c => [c.id, { pass:new Set(), fail:new Set(), skip:new Map(), runs:[] }]));
+  for (const s of skips) {
+    if (s.component !== map.component || (lang && s.lang !== lang) || !out.has(s.cell)) continue;
+    out.get(s.cell).skip.set(s.lang, s.bug);
+  }
+  const skipped = (cell, l) => out.has(cell) && out.get(cell).skip.has(l);
   const hit = (id, run, step, ok) => {
     const r = out.get(id);
     if (!r) return;
     (ok ? r.pass : r.fail).add(run.lang);
-    if (!r.runs.some(x => x.key === run.key)) r.runs.push({ key:run.key, step:Math.max(0, step), lang:run.lang, passed:ok, test:run.test, testClass:run.testClass });
+    if (!r.runs.some(x => x.key === run.key)) r.runs.push({ key:run.key, step:Math.max(0, step), lang:run.lang, passed:ok, test:run.test, testClass:run.testClass, fixedCell:run.fixedCell || null });
   };
   for (const run of runs) {
-    if (run.component !== map.component || (lang && run.lang !== lang)) continue;
+    if (componentOf(run) !== map.component || (lang && run.lang !== lang)) continue;
     const failedFixed = run.mode === "fixed" && !run.passed && run.fixedCell;
+    // A known bug skipped this test: its file says it failed, and JUnit says it was skipped.
+    if (failedFixed && skipped(run.fixedCell, run.lang)) continue;
     for (const s of run.steps) if (s.cell && !(failedFixed && s.cell === run.fixedCell)) hit(s.cell, run, s.index, true);
+    for (const c of run.clockCells || []) if (!(failedFixed && c === run.fixedCell)) hit(c, run, 0, !!run.passed || c !== run.fixedCell);
     if (failedFixed) hit(run.fixedCell, run, run.steps.length - 1, false);
     if (run.failure) {
       const at = keyStates(map, run.steps);
@@ -57,15 +88,20 @@ function results(map, runs, lang = "") {
   return out;
 }
 
-// One cell's result: "fail" when a run failed it, "pass" when runs passed it, "none" when no run sent it.
-const markOf = r => !r ? "none" : r.fail.size ? "fail" : r.pass.size ? "pass" : "none";
-const MARK = { pass:"✅", fail:"❌", none:"➖" };
-// A cell's result in words, like "passed in java and rust" or "no test ran it".
+// One cell's result: "fail" when a run failed it, "pass" when runs passed it, "skip" when only known bugs skipped
+// it, "none" when no run sent it.
+const markOf = r => !r ? "none" : r.fail.size ? "fail" : r.pass.size ? "pass" : r.skip && r.skip.size ? "skip" : "none";
+const MARK = { pass:"✅", fail:"❌", skip:"⚠", none:"➖" };
+// A cell's result in words, like "passed in java and rust, skipped in go for known bug x" or "no test ran it".
 function resultText(r) {
   const and = xs => xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
-  if (!r || (!r.fail.size && !r.pass.size)) return "no test ran it";
+  const skip = r && r.skip ? r.skip : new Map();
+  if (!r || (!r.fail.size && !r.pass.size && !skip.size)) return "no test ran it";
   const fail = [...r.fail].sort(), pass = [...r.pass].filter(l => !r.fail.has(l)).sort();
-  return [fail.length ? `failed in ${and(fail)}` : "", pass.length ? `passed in ${and(pass)}` : ""].filter(Boolean).join(", ");
+  const byBug = new Map();
+  for (const [l, bug] of [...skip].sort()) if (!r.fail.has(l) && !r.pass.has(l)) (byBug.get(bug) || byBug.set(bug, []).get(bug)).push(l);
+  return [fail.length ? `failed in ${and(fail)}` : "", pass.length ? `passed in ${and(pass)}` : "",
+    ...[...byBug].map(([bug, ls]) => `skipped in ${and(ls)} for known bug ${bug}`)].filter(Boolean).join(", ");
 }
 
 // Each key's state after steps, by the map: the state its next call found, or for its last call, the cell's state
@@ -175,11 +211,13 @@ function partsLayout(parts, { colW = 380, rowH = 90, boxW = 180, boxH = 46 } = {
 const callsOfStep = (parts, op) => parts.calls.filter(c => c.what.split(" · ").includes(op));
 
 // A run file's test, as the page's link from a test's page names it: its class and its test.
+// testClass may be the short name ("CmcStatefulTest") or the full one; test is the exact method name.
 function runsOfTest(runs, testClass, test) {
-  return runs.filter(r => (!testClass || r.testClass === testClass) && (!test || r.test === test || String(r.test).startsWith(test)));
+  const ofClass = c => !testClass || c === testClass || String(c).endsWith(`.${testClass}`);
+  return runs.filter(r => ofClass(r.testClass) && (!test || r.test === test));
 }
 
-const States = { opWord, keyOf, machine, results, markOf, MARK, resultText, keyStates, replay, choices, walk, layout, partsLayout, callsOfStep, runsOfTest };
+const States = { opWord, keyOf, componentOf, skipOfCase, skipsInJunit, machine, results, markOf, MARK, resultText, keyStates, replay, choices, walk, layout, partsLayout, callsOfStep, runsOfTest };
 if (typeof module !== "undefined" && module.exports) module.exports = States;
 else window.States = States;
 })();

@@ -19,7 +19,7 @@ const MAX_DRAWN = 8;
 function partsSvg(parts, lit = [], map = null, res = new Map()) {
   const l = St.partsLayout(parts), litSet = new Set(lit.map(c => `${c.from}|${c.to}`));
   const markOfCall = c => { const ops = c.what.split(" · "), marks = map ? map.cells.filter(x => ops.includes(x.operation)).map(x => St.markOf(res.get(x.id))) : [];
-    return marks.includes("fail") ? "fail" : marks.includes("pass") ? "pass" : "none"; };
+    return marks.includes("fail") ? "fail" : marks.includes("pass") ? "pass" : marks.includes("skip") ? "skip" : "none"; };
   let h = `<svg class="parts" width="${l.width}" height="${l.height + 30}" viewBox="0 0 ${l.width} ${l.height + 30}">`;
   h += `<defs><marker id="pa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker></defs>`;
   for (const c of parts.calls) {
@@ -60,7 +60,7 @@ function edge(box, tx, ty) {
 function machineSvg(m, res, { picked = "", now = "" } = {}) {
   const l = St.layout(m);
   let h = `<svg class="machine" width="${l.width}" height="${l.height}" viewBox="0 0 ${l.width} ${l.height}">`;
-  h += `<defs>${["pass", "fail", "none"].map(k => `<marker id="m-${k}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="head ${k}"/></marker>`).join("")}</defs>`;
+  h += `<defs>${["pass", "fail", "skip", "none"].map(k => `<marker id="m-${k}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="head ${k}"/></marker>`).join("")}</defs>`;
   const pairs = new Set(m.arrows.map(a => `${a.from}|${a.to}`));
   const byPair = new Map();
   for (const a of m.arrows) { const k = `${a.from}|${a.to}`; (byPair.get(k) || byPair.set(k, []).get(k)).push(a); }
@@ -73,7 +73,7 @@ function machineSvg(m, res, { picked = "", now = "" } = {}) {
     const qx = (ax + bx) / 2 + (by - ay) / len * len * bow, qy = (ay + by) / 2 - (bx - ax) / len * len * bow;
     const [x1, y1] = edge(a0, qx, qy), [x2, y2] = edge(b0, qx, qy);
     const marks = as.map(a => St.markOf(res.get(a.cell)));
-    const worst = marks.includes("fail") ? "fail" : marks.includes("none") ? "none" : "pass";
+    const worst = marks.includes("fail") ? "fail" : marks.includes("none") ? "none" : marks.includes("skip") ? "skip" : "pass";
     const on = as.some(a => a.cell === now) ? " now" : as.some(a => a.cell === picked) ? " picked" : "";
     h += `<g class="arrow ${worst}${on}"><path d="M${x1},${y1} Q${Math.round(qx)},${Math.round(qy)} ${x2},${y2}" marker-end="url(#m-${worst})"/>`;
     // The labels sit at the middle of the curve.
@@ -117,7 +117,13 @@ function machineTable(map, m, res, { picked = "", now = "" } = {}) {
   return h + `</tbody></table>`;
 }
 
+// A test's name in plain words: "multiThreadedCacheFollowsLocalCmcRules" -> "multi threaded cache follows local CMC rules".
+const words = t => String(t || "").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase().replace(/\bcmc\b/g, "CMC");
+// A run in a few words: a transition test by the call it checks, a random run by its test and how it ran.
+const runName = r => r.mode === "fixed" || r.fixedCell ? `the test of ${r.fixedCell || r.test}` : words(r.test);
+
 // What a click on an arrow shows: the call, the spec requirements it checks, how the runs did, and their tests.
+// The transition tests of the call fold into one line, since they are one case per server.
 function detailHtml(map, res, id) {
   const c = map.cells.find(x => x.id === id);
   if (!c) return `<p class="sub">Click an arrow or a call to see its test.</p>`;
@@ -127,11 +133,12 @@ function detailHtml(map, res, id) {
   h += `<p>${St.MARK[St.markOf(r)]} ${esc(St.resultText(r))}</p>`;
   if ((c.rules || []).length) h += `<p class="sub">It checks: ${c.rules.map(x => esc(x.text)).join(" · ")}</p>`;
   const tests = new Map();
-  for (const x of (r && r.runs) || []) { const k = `${x.testClass}|${x.test}`; (tests.get(k) || tests.set(k, []).get(k)).push(x); }
-  if (!tests.size) h += `<p class="sub">No run file sent this call. The transition test of this cell is <span class="mono">${esc(`${c.state}: ${c.operation}`)}</span>.</p>`;
-  else h += `<ul>${[...tests.values()].map(xs => `<li>${xs.some(x => !x.passed) ? "❌" : "✅"} <a href="#" data-test-cls="${esc(xs[0].testClass)}" data-test-name="${esc(xs[0].test)}">${esc(xs[0].testClass)}: ${esc(xs[0].test)}</a>`
-    + ` · ${xs.map(x => `<a href="#" data-open="${esc(x.key)}" data-step="${x.step}">${esc(x.lang)}</a>`).join(" · ")}</li>`).join("")}</ul>`;
-  return h;
+  for (const x of (r && r.runs) || []) { const k = x.fixedCell ? "fixed" : `${x.testClass}|${x.test}`; (tests.get(k) || tests.set(k, []).get(k)).push(x); }
+  if (!tests.size) return h + `<p class="sub">No run sent this call.</p>`;
+  const line = xs => { const bad = xs.filter(x => !x.passed).length;
+    return `${bad ? "❌" : "✅"} <a href="#" data-test-cls="${esc(xs[0].testClass)}" data-test-name="${esc(xs[0].test)}">${esc(runName(xs[0]))}</a>`
+      + ` · ${xs.length === 1 ? "" : `${xs.length} runs, ${bad ? `${bad} fail` : "all pass"} · `}${xs.map(x => `<a href="#" data-open="${esc(x.key)}" data-step="${x.step}">${esc(x.lang)}</a>`).join(" · ")}`; };
+  return h + `<ul>${[...tests.values()].map(xs => `<li>${line(xs)}</li>`).join("")}</ul>`;
 }
 
 // Play a run: the run box, the slider, and the step's call with every key's state after it.
@@ -139,7 +146,7 @@ function replayHtml(map, runs, runKey, step) {
   if (!runs.length) return `<p class="sub">No run of this cache to play.</p>`;
   const run = runs.find(r => r.key === runKey) || runs[0];
   const steps = St.replay(map, run), i = Math.max(0, Math.min(steps.length - 1, step || 0)), s = steps[i];
-  let h = `<p><select id="mrun">${runs.map(r => `<option value="${esc(r.key)}"${r === run ? " selected" : ""}>${esc(`${r.test} · ${r.lang} · ${r.mode}${r.passed ? "" : " · failed"}`)}</option>`).join("")}</select></p>`;
+  let h = `<p><select id="mrun">${runs.map(r => `<option value="${esc(r.key)}"${r === run ? " selected" : ""}>${esc(`${runName(r)} · ${r.lang} · ${r.mode === "fixed" ? "one call" : r.mode.replace(/-/g, " ")}${r.passed ? "" : " · failed"}`)}</option>`).join("")}</select></p>`;
   if (!s) return h + `<p class="sub">This run has no calls.</p>`;
   h += `<p class="stepbar"><button data-mmove="-1">◀</button> <input type="range" id="mslider" min="0" max="${steps.length - 1}" value="${i}"> <button data-mmove="1">▶</button> step ${i + 1} of ${steps.length}</p>`;
   h += `<p><strong>${esc(s.op)}${s.key ? ` ${esc(s.key)}` : ""}</strong>${s.from ? `: ${esc(s.from)} → ${esc(s.to || "?")}` : ""}${s.rule ? ` <span class="sub">· ${esc(s.rule)}</span>` : ""}</p>`;
@@ -158,30 +165,39 @@ function walkHtml(map, res, picks) {
   return h + `</p>`;
 }
 
-// The whole tab. o: {map, runs (of every component), lang, langs, picked, runKey, step, picks, testClass, test}.
+// The whole tab. o: {map, runs (of every component), skips (States.skipsInJunit's), lang, langs, picked, runKey,
+// step, picks, testClass, test, newer (where the view works, for a map with no states after)}.
 function tabHtml(o) {
   const { map } = o;
-  const runs = o.runs.filter(r => r.component === map.component);
-  const res = St.results(map, runs, o.lang), m = St.machine(map);
-  const tested = map.cells.filter(c => St.markOf(res.get(c.id)) !== "none").length, failed = map.cells.filter(c => St.markOf(res.get(c.id)) === "fail").length;
+  const runs = o.runs.filter(r => St.componentOf(r) === map.component);
+  const res = St.results(map, runs, o.lang, o.skips || []), m = St.machine(map);
+  const tested = map.cells.filter(c => ["pass", "fail"].includes(St.markOf(res.get(c.id)))).length, failed = map.cells.filter(c => St.markOf(res.get(c.id)) === "fail").length;
+  // A map saved before cells had their state after can't say where a call goes, so nothing is drawn from it.
+  if (m.old) return `<p>➖ This PR's runs are older than the state machine view, so it can't draw them.`
+    + (o.newer ? ` It works from ${o.newer} on.` : "") + `</p>`;
   let h = `<p>Results in: ${[["", "worst of every language"], ...o.langs.map(l => [l, l])].map(([l, t]) => l === o.lang ? `<strong>${esc(t)}</strong>` : `<a href="#" data-mlang="${esc(l)}">${esc(t)}</a>`).join(" · ")}</p>`;
   // The run being played, so its call shows on both graphs.
   const own = o.testClass ? St.runsOfTest(runs, o.testClass, o.test) : runs;
   const played = own.find(r => r.key === o.runKey) || own[0];
   const steps = played ? St.replay(map, played) : [];
   const now = steps[Math.max(0, Math.min(steps.length - 1, o.step || 0))];
-  if (map.parts) h += `<h2>Parts and calls</h2>` + partsSvg(map.parts, now ? St.callsOfStep(map.parts, now.op) : [], map, res);
+  if (map.parts) {
+    h += `<h2>Parts and calls</h2>` + partsSvg(map.parts, now ? St.callsOfStep(map.parts, now.op) : [], map, res);
+    const notYet = (map.parts.faults || []).filter(f => !f.modeled);
+    if (notYet.length) h += `<p>➖ No test makes ${esc([...new Set(notYet.map(f => f.part))].join(" or "))} fail or slow down yet. The tests only send the cache's own calls.</p>`;
+  }
   h += `<h2>${esc(map.component)} · ${tested} of ${plural(map.cells.length, "call")} tested${failed ? ` · ${failed} fail` : ""}</h2>`;
-  if (m.old) h += `<p>⚠ This map was saved before the maps had each call's state after, so it has no arrows. Write the maps again (TransitionMapTest).</p>`;
-  else h += m.states.length <= MAX_DRAWN ? machineSvg(m, res, { picked:o.picked, now:now && now.cell }) : machineTable(map, m, res, { picked:o.picked, now:now && now.cell });
-  h += `<p class="sub">✅ a run passed it · ❌ a run failed it · ➖ no test ran it · ↻ calls that leave the key in the same state</p>`;
+  h += m.states.length <= MAX_DRAWN ? machineSvg(m, res, { picked:o.picked, now:now && now.cell }) : machineTable(map, m, res, { picked:o.picked, now:now && now.cell });
+  h += `<p class="sub">✅ a run passed it · ❌ a run failed it · ⚠ a known bug skipped it · ➖ no test ran it · ↻ calls that leave the key in the same state</p>`;
   h += `<div id="mdetail">${detailHtml(map, res, o.picked)}</div>`;
-  h += `<h2>Play a run${o.testClass ? `: ${esc(o.testClass)}${o.test ? ` · ${esc(o.test)}` : ""}` : ""}</h2>` + replayHtml(map, own, played && played.key, o.step);
+  h += `<h2>Play a run${o.test ? `: ${esc(words(o.test))}` : ""}</h2>`;
+  if (o.testClass && !own.length) h += `<p class="sub">No run file of this test is of ${esc(map.component)}. Pick another cache above, or play every run.</p>` + replayHtml(map, runs, o.runKey, o.step);
+  else h += replayHtml(map, own, played && played.key, o.step);
   h += `<h2>Walk it yourself</h2>` + walkHtml(map, res, o.picks || []);
   return h;
 }
 
-const StatesView = { partsSvg, machineSvg, machineTable, detailHtml, replayHtml, walkHtml, tabHtml, MAX_DRAWN };
+const StatesView = { words, runName, partsSvg, machineSvg, machineTable, detailHtml, replayHtml, walkHtml, tabHtml, MAX_DRAWN };
 if (typeof module !== "undefined" && module.exports) module.exports = StatesView;
 else window.StatesView = StatesView;
 })();

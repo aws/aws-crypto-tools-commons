@@ -1026,8 +1026,8 @@ function fileLines(x, links) {
 function notMeasured(links, lib, l) {
   if (((links.unreadLines || {})[lib] || []).includes(l)) {
     const e = links.unmeasured.find(u => u.kind === "read" && u.lib === lib && String(u.lang).split(", ").includes(l));
-    const words = `the record of which lines each test runs couldn't be read${e && e.why ? `: ${e.why}` : ""}`;
-    return { key: "unread", one: `its ${words}`, many: `their ${words}` };
+    const why = e && e.why ? `: ${e.why}` : "";
+    return { key: "unread", one: `couldn't read which lines it runs${why}`, many: `couldn't read which lines they run${why}` };
   }
   return (links.measured[lib] || []).includes(l) ? null
     : { key: "none", one: "its test server doesn't record which lines each test runs", many: "their test servers don't record which lines each test runs" };
@@ -1147,12 +1147,15 @@ function testFileGrid(x, links) {
   const order = r => r ? links.rules.indexOf(r) : Infinity;
   const by = new Map();
   for (const t of x.tests) {
-    const r = t.rules.map(id => L.get(links, "rule", id)).find(Boolean), sec = r ? sectionName(r) : "Cites no spec requirement";
-    const g = by.get(sec) || by.set(sec, { tests: [], at: order(r) }).get(sec);
+    const r = t.rules.map(id => L.get(links, "rule", id)).find(Boolean), name = r ? sectionName(r) : "Cites no spec requirement";
+    // Two specs may name one section "PutCacheEntry" and "Put Cache Entry": one group, under the name with spaces.
+    const key = name.toLowerCase().replace(/[^a-z0-9]/g, "");
+    const g = by.get(key) || by.set(key, { tests: [], at: order(r), name }).get(key);
+    if (/\s/.test(name) && !/\s/.test(g.name)) g.name = name;
     g.tests.push(t); g.at = Math.min(g.at, order(r));
   }
   const nameOf = t => { const n = String(t.name).replace(/^\[[^\]]*\]\s*/, ""); return /\s/.test(n) ? n : spaced(n); };
-  const groups = [...by].map(([sec, g]) => {
+  const groups = [...by.values()].map(g => { const sec = g.name;
     const rows = g.tests.map(t => { const cells = langs.map(l => resultPill(t, l, links));
       const bugs = [...new Set(cells.filter(c => c.bug).map(c => c.bug))].map(id => (L.get(links, "bug", id) || {}).description || id);
       const why = [...new Set(cells.filter(c => c.text === "doesn't apply" && c.tip).map(c => c.tip))];
@@ -1848,6 +1851,10 @@ const badgeOf = items => { const { fix, look } = countLooks(items); return [fix 
 // url is the line's page, like the mutation page of mutants with no reason, which a tab of its thing links.
 // group is the name of the line's group, like "Not measured", when the first line doesn't count it.
 const UNCOUNTED = new Map(P.GROUPS.filter(g => !g.counts).map(g => [g.id, g.name]));
+// A failing test's line says why it fails: the first line of its failure, when CI kept one.
+const failureOf = x => { const ps = x.problems || []; if (ps.length !== 1 || ps[0].kind !== "fails") return "";
+  const f = (ps[0].facts || []).find(([k]) => k === "Failure"); const first = f ? String(f[1]).split("\n").find(l => l.trim()) || "" : "";
+  return first ? `Why: ${P.cut(first.trim(), 200)}` : ""; };
 const lineModel = x => ({ text: x.text, label: x.label || x.text, where: x.where || "", severity: x.severity, kind: x.kind, group: UNCOUNTED.get(((x.problems || [])[0] || {}).group) || "", open: x.url && (x.thing.kind === "change" || x.thing.kind === "unmeasured") ? { url: x.url } : x.thing, ask: x.id, url: x.url || "",
   tip: (x.langs || []).length ? `Languages: ${x.langs.join(", ")}` : "", langs: x.langs || [], pr: x.pr || ((x.problems || [])[0] || {}).pr || "",
   // Each problem's kind and the PR a fix changes, so a Kiro job started from another change that holds the same PR
@@ -1857,6 +1864,8 @@ const lineModel = x => ({ text: x.text, label: x.label || x.text, where: x.where
   // Whether the reader can acknowledge the line, whether it is acknowledged, and whether it came back because its
   // facts changed since (problems.js acknowledge).
   ackable: P.ackable(x.kind), acked: ((x.problems || [])[0] || {}).group === "acked", note: (x.problems || []).some(p => p.ackChanged) ? "changed since you acknowledged it" : "",
+  // Why a failing test fails, for the line on a page (the side bar keeps to what and where).
+  why: failureOf(x),
   // A known bug's own name, for a row that lists bugs under one "N known bugs" row and says only their names.
   name: x.kind === "bug" ? String((((x.problems || [])[0] || {}).fields || {}).name || "") : "",
   // Whether a PR of the change adds the bug's bug-config.json entry, rather than its tests hitting an older bug.

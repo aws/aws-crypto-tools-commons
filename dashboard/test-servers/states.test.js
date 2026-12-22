@@ -129,10 +129,44 @@ test("the played step lights its arrow and its call in the parts graph", () => {
   assert.match(h, /<g class="pcall pass now">/);
   // No run moved the clock, so the clock's call to the cache is not run.
   assert.match(h, /<g class="pcall none">.*clock step/);
-  assert.match(h, /Play a run: CmcStatefulTest · singleThreadedAsTimeMoves/);
+  assert.match(h, /Play a run: single threaded as time moves/);
 });
 
-test("an old map says it has no arrows", () => {
-  const h = V.tabHtml({ map:{ ...MAP, cells:MAP.cells.map(({ after, ...c }) => c) }, runs:[], lang:"", langs:[], step:0, picks:[] });
-  assert.match(h, /saved before the maps had each call's state after/);
+test("an old map draws no walk and no arrows, and says its runs are too old", () => {
+  const h = V.tabHtml({ map:{ ...MAP, cells:MAP.cells.map(({ after, ...c }) => c) }, runs:[runFile()], lang:"", langs:[], step:0, picks:[] });
+  assert.match(h, /runs are older than the state machine view/);
+  assert.doesNotMatch(h, /Walk it yourself|data-wpick|<svg/);
+});
+
+test("a test's runs match its method exactly, and its class by short or full name", () => {
+  const full = { ...runFile(), testClass:"aws.x.CmcStatefulTest" }, longer = { ...full, test:"singleThreadedAsTimeMovesFast" };
+  assert.deepStrictEqual(St.runsOfTest([full, longer], "CmcStatefulTest", "singleThreadedAsTimeMoves"), [full]);
+});
+
+test("a fixed run is of the cache its test names, not the model its file names", () => {
+  const r = { ...runFile({ mode:"fixed", fixedCell:"no entry | put" }), test:"SynchronizedLocalCmc.3" };
+  assert.strictEqual(St.componentOf(r), "SynchronizedLocalCmc");
+  assert.strictEqual(St.markOf(St.results({ ...MAP, component:"SynchronizedLocalCmc" }, [r]).get("no entry | put")), "pass");
+});
+
+test("a run's clock step cells pass with the run", () => {
+  const r = { ...runFile(), clockCells:["fresh entry | clock step"] };
+  assert.strictEqual(St.markOf(St.results(MAP, [r]).get("fresh entry | clock step")), "pass");
+});
+
+test("a fixed test a known bug skipped is a skip with its bug id, not a failure", () => {
+  const xml = `<testcase name="[cmc] LocalCmc, no entry: put rust-v1" classname="x"><skipped message="KNOWN BUG rust-bug &#8212; declared for rust-v1"/></testcase>`;
+  const skips = St.skipsInJunit(xml);
+  assert.deepStrictEqual(skips, [{ component:"LocalCmc", cell:"no entry | put", lang:"rust", bug:"rust-bug" }]);
+  const failed = { ...runFile({ lang:"rust-v1", mode:"fixed", fixedCell:"no entry | put", passed:false }), test:"LocalCmc.1", steps:[] };
+  const r = St.results(MAP, [failed], "", skips).get("no entry | put");
+  assert.strictEqual(St.markOf(r), "skip");
+  assert.strictEqual(St.resultText(r), "skipped in rust for known bug rust-bug");
+});
+
+test("a call's transition tests fold into one line with their servers", () => {
+  const runs = ["java-v1", "rust-v1"].map(lang => ({ ...runFile({ lang, mode:"fixed", fixedCell:"no entry | put" }), test:"LocalCmc.1", key:lang }));
+  const h = V.detailHtml(MAP, St.results(MAP, runs), "no entry | put");
+  assert.match(h, /the test of no entry \| put<\/a> · 2 runs, all pass · /);
+  assert.doesNotMatch(h.replace(/<[^>]*>/g, ""), /LocalCmc\.1/);
 });

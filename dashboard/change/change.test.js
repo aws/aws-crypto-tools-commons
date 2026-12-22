@@ -1369,10 +1369,10 @@ test("a line's tests: one from per-test coverage, grey where coverage couldn't b
   links = build({ coverage: { MPL: { rows: [], unread: ["rust"] } }, findings: [{ kind: "line-not-run", file: RS, line: 90, end_line: 91 }],
     readErrors: [{ what: "rust#211's rust per-test coverage", why: "GitHub had an error (502); try again", lib: "MPL", langs: ["rust"], feeds: "views" }] }); ps = P.problemsOf(links);
   // It says why, from the read's own error.
-  assert.deepStrictEqual(at(91), [["none", "rust: not measured", "its the record of which lines each test runs couldn't be read: GitHub had an error (502); try again"]]);
+  assert.deepStrictEqual(at(91), [["none", "rust: not measured", "couldn't read which lines it runs: GitHub had an error (502); try again"]]);
   // The test's own view says the same, not "this test ran no measured line".
   const lines = tests_(T.viewOf(links, ps, "test", testNamed(links, "failsWhenGeneratorFails").id)).lines;
-  assert.deepStrictEqual(lines.find(x => x[1].startsWith("rust")), ["none", "rust: its the record of which lines each test runs couldn't be read: GitHub had an error (502); try again", ""]);
+  assert.deepStrictEqual(lines.find(x => x[1].startsWith("rust")), ["none", "rust: couldn't read which lines it runs: GitHub had an error (502); try again", ""]);
 });
 
 test("a file of the change opens its view: the lines tests run, in runs, and the changed lines none records", () => {
@@ -1550,6 +1550,15 @@ test("Ask Kiro's prompt gives each file its full path and the test's code, so th
   const cut = A.askFor(line.thing, links, ps, {}).prompt;
   t.body = body;
   assert.ok(cut.includes("line70;") && !cut.includes("line150;"), "the code is cut at 80 lines");
+});
+
+test("a failing test's page says why it fails, from its first failure line", () => {
+  const { links, ps } = all();
+  const p = ps.find(x => x.kind === "fails" && x.thing.kind === "test");
+  assert.ok(p, "the fixture has a failing test");
+  p.facts = [["Failure", "\nexpected a miss but got a hit\n  at Foo.java:12"]];
+  const v = T.viewOf(links, ps, "test", p.thing.id);
+  assert.strictEqual(v.problems.find(l => l.kind === "fails").why, "Why: expected a miss but got a hit");
 });
 
 test("Ask Kiro's File fact is the problem's own repository's file, when two PRs change files of one path", () => {
@@ -2510,7 +2519,7 @@ test("a library view puts the change's components first, folds other components'
   const j = inputs({ coverage: { MPL: { rows: [], unread: ["rust"] } } });
   const l2 = L.build(j);
   const lines = T.viewOf(l2, P.problemsOf(l2), "code", `${RUST}|mpl/src/keyring/multi_keyring.rs`).sections.find(s => s.id === "lines").shown;
-  assert.deepStrictEqual(lines.map(x => [x.text, x.sub]), [["1 changed line: not measured", "rust: its the record of which lines each test runs couldn't be read"]]);
+  assert.deepStrictEqual(lines.map(x => [x.text, x.sub]), [["1 changed line: not measured", "rust: couldn't read which lines it runs"]]);
 });
 
 test("a test's sides are its own comments, and the sides with none are counted once", () => {
@@ -3393,6 +3402,19 @@ test("in a group of files, one with a thing to fix comes first and opens the gro
   assert.deepStrictEqual([g[0].text, g[0].expand, g[0].state, g[0].children.map(c => c.text)], ["Other files", true, "bad", ["deploy.yml", "ci.yml"]]);
 });
 
+test("a test file's tests whose sections differ only in spaces and case are one group, named with the spaces", () => {
+  const { links, ps } = all();
+  const id = `${COMMONS}|${TEST_FILE}`, mine = links.tests.filter(t => t.repo === COMMONS && t.path === TEST_FILE);
+  assert.ok(mine.length > 1);
+  // Two tests on two spec requirements, one in a section named "PutCacheEntry", one in "Put Cache Entry".
+  const r1 = { ...links.rules[0], id: "x|1", heading: "PutCacheEntry" }, r2 = { ...links.rules[0], id: "x|2", heading: "Put Cache Entry" };
+  links.rules.push(r1, r2);
+  mine[0].rules = [r1.id]; mine[1].rules = [r2.id];
+  const L2 = require("./links.js"); if (L2.index) L2.index(links);
+  const names = T.viewOf(links, ps, "testfile", id).sections.find(s => s.id === "grid").shown.filter(g => g.grid).map(g => g.text);
+  assert.ok(names.includes("Put Cache Entry") && !names.includes("PutCacheEntry"), names.join(" | "));
+});
+
 test("a test file's page is a grid of its tests by language, failures first, and names the spec requirements no test in it cites", () => {
   const { links, ps } = all();
   const id = `${COMMONS}|${TEST_FILE}`, mine = links.tests.filter(t => t.repo === COMMONS && t.path === TEST_FILE);
@@ -3658,20 +3680,27 @@ test("Kiro's whole review JSON gives every verdict worst first, each with an id,
   assert.ok(prompt.includes(`- ${name}`), prompt);
   assert.ok(prompt.includes('"notes": [{"test":'), prompt);
   // Kiro writes, per verdict, what the reader should decide or check, why it couldn't, and the cases no test checks.
-  for (const k of ['"ask": "<for Needs you: one plain line', '"why": "<one plain line: what you couldn\'t tell', '"missing": ["<for Missing a case']) assert.ok(prompt.includes(k), prompt);
+  for (const k of ['"ask": "<for Needs you: one short question or instruction', '"why": "<one short sentence: what you couldn\'t tell', '"name": "<the spec requirement in 3 to 6 plain words', '"missing": ["<for Missing a case']) assert.ok(prompt.includes(k), prompt);
   // Without reply, the review asks for no JSON.
   assert.ok(!A.reviewOf(links, ps, {}).prompt.includes("```json"));
   const cited = links.rules.find(x => x.tests.some(id => (L.get(links, "test", id) || {}).added));
   const json = { key: A.reviewKey(links), verdicts: [
     { rule: "x.md#y", quote: "Fine.", verdict: "Covered", why: "" },
     { rule: `${cited.spec}#${cited.section}`, quote: cited.quote, verdict: "Missing a case", why: "No test passes an empty list.", missing: ["Missing: no test where the list is empty", ""], tests: [name, "no such test"] },
-    { rule: "x.md#y", quote: "Something else MUST hold.", verdict: "Needs you", ask: "Decide: should Go run\nthe fail case?", why: "Why: Go skips it for known bug go-kms-client." },
+    { rule: "x.md#y", quote: "Something else MUST hold.", verdict: "Needs you", name: "Something else", ask: "Decide: should Go run\nthe fail case?", why: "Why: no test sends a null client." },
     { rule: "x.md#y", quote: "Odd.", verdict: "Maybe", why: "" }],
     notes: [{ test: name, note: "It never checks the error." }, { test: "nope", note: "x" }] };
   const m = A.reviewModelOf(json, links, T.ruleByText);
   assert.deepStrictEqual(m.verdicts.map(v => v.verdict), ["Needs you", "Missing a case", "Covered"]);
   // Kiro's lines come as one line each, without a label the page adds again.
-  assert.deepStrictEqual([m.verdicts[0].ask, m.verdicts[0].why, m.verdicts[1].missing], ["Decide: should Go run the fail case?", "Go skips it for known bug go-kms-client.", ["no test where the list is empty"]]);
+  assert.deepStrictEqual([m.verdicts[0].ask, m.verdicts[0].why, m.verdicts[1].missing], ["Decide: should Go run the fail case?", "no test sends a null client.", ["no test where the list is empty"]]);
+  assert.strictEqual(m.verdicts[0].name, "Something else");
+  // A Needs you about a known bug's skip is dropped, and a line in the tests' own names is dropped.
+  const more = A.reviewModelOf({ ...json, verdicts: [...json.verdicts, { rule: "x.md#z", quote: "Q2.", verdict: "Needs you", ask: "Decide: is it fine that Go never runs it until the known bug is fixed?" },
+    { rule: "x.md#w", quote: "Q3.", verdict: "Missing a case", why: "the key-appears case never runs", missing: ["no storm-hit-waited step"] }] }, links, T.ruleByText);
+  assert.ok(!more.verdicts.some(v => v.quote === "Q2."));
+  const q3 = more.verdicts.find(v => v.quote === "Q3.");
+  assert.deepStrictEqual([q3.why, q3.missing], ["", []]);
   // A review saved before the rename still reads, with the new names.
   const old = A.reviewModelOf({ ...json, verdicts: [{ quote: "Q.", verdict: "Needs a person", why: "w" }, { quote: "R.", verdict: "Gaps", why: "x" }] }, links, T.ruleByText);
   assert.deepStrictEqual(old.verdicts.map(v => v.verdict), ["Needs you", "Missing a case"]);
@@ -3682,4 +3711,11 @@ test("Kiro's whole review JSON gives every verdict worst first, each with an id,
   assert.strictEqual(A.reviewModelOf(json, links, T.ruleByText).verdicts[1].id, m.verdicts[1].id);
   assert.notStrictEqual(m.verdicts[0].id, m.verdicts[1].id);
   assert.strictEqual(A.reviewModelOf({ ...json, key: "other" }, links), null);
+});
+
+test("a line of Kiro's review reads cold: no hyphenated ids, rule ids or test plumbing names", () => {
+  const A = require("./ask.js");
+  for (const bad of ["the key-appears case isn't tested", "storm-hit-waited never happens", "the transition map has no arrow", "the stateful parallel runs skip it"]) assert.ok(!A.readsCold(bad), bad);
+  assert.ok(!A.readsCold("no test checks the hit after put", ["hit-after-put"]));
+  for (const good of ["no test sends a get after the clock passes the TTL", "Decide: should a one-at-a-time get wait for the in-flight put?"]) assert.ok(A.readsCold(good), good);
 });
