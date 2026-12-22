@@ -41,6 +41,8 @@ const C = node ? require("../checks.js") : window.Checks;
 const K = node ? require("./kinds.js") : window.ChangeKinds;
 
 const fileName = p => String(p).split("/").pop();
+// A test that checks a run of calls against a model (tests-support's Checker), so it writes run files.
+const statefulTest = t => t.kind !== "local" && /\bChecker\.(?:check|assert\w*)\(/.test(t.body || "");
 const { plural, andList } = P;
 const quote = r => `“${P.cut(P.quoteOf(r.quote), 110)}”`;
 // A rule's whole text, for its own view. A quote that stops at its keyword or a colon, like "This set of keys
@@ -1293,6 +1295,11 @@ const KINDS = [
     tab: t => { const n = String(t.name).replace(/^\[[^\]]*\]\s*/, ""); return /\s/.test(n) ? n : spaced(n); },
     componentsOf: (t, links) => t.rules.map(id => (L.get(links, "rule", id) || {}).component).filter(Boolean),
     relations: [
+      // A stateful test (one that checks its runs against a model with tests-support's Checker) links to its runs on
+      // the Stateful runs page's state machine, which plays them on the parts graph and the state machine.
+      { id: "flow", name: "Its flow", open: true, when: t => statefulTest(t), items: t => [{ text: "Play its runs on the state machine",
+        sub: "the path of each run through the parts and the cache's states, one at a time and in parallel", state: "info",
+        open: { page: "stateful-runs", params: { tab: "machine", testClass: t.cls, test: t.method || t.name } } }] },
       // A new test that cites no rule, or quotes only text that is no rule, says so once, under its Problems.
       { id: "rules", name: "Spec requirements", panel: 1, open: true, fold: "all", when: t => !P.citesNoRule(t) && !P.quotesOnly(t), items: (t, links, ps) => t.rules.length ? (unseen => t.rules.map(id => { const i = ruleItem(L.get(links, "rule", id), ps, links, ranIn(t, links));
         // A rule whose code reach didn't or can't check for this test is ➖, as What it runs says, and why is said there.
