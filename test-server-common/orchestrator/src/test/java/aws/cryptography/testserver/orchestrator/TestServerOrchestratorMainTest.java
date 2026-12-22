@@ -1,13 +1,22 @@
 package aws.cryptography.testserver.orchestrator;
 
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import aws.cryptography.testserver.orchestrator.launch.CLaunchPlan;
+import aws.cryptography.testserver.orchestrator.launch.CppShimLaunchPlan;
+import aws.cryptography.testserver.orchestrator.launch.DotnetLaunchPlan;
+import aws.cryptography.testserver.orchestrator.launch.GoLaunchPlan;
 import aws.cryptography.testserver.orchestrator.launch.JavaLaunchPlan;
+import aws.cryptography.testserver.orchestrator.launch.Launcher;
 import aws.cryptography.testserver.orchestrator.launch.LauncherFactory;
+import aws.cryptography.testserver.orchestrator.launch.NodeLaunchPlan;
+import aws.cryptography.testserver.orchestrator.launch.PythonLaunchPlan;
+import aws.cryptography.testserver.orchestrator.launch.RustLaunchPlan;
 import java.nio.file.Path;
-import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -23,21 +32,33 @@ class TestServerOrchestratorMainTest {
     }
 
     @Test
-    @DisplayName("every wired language has a launch plan, and an unknown one has none")
-    void everyWiredLanguageHasALaunchPlan(@TempDir Path buildDir) {
+    @DisplayName("each language gets the launch plan for its kind of server, and an unknown one gets none")
+    void eachLanguageGetsItsLaunchPlan(@TempDir Path buildDir) {
+        Map<String, Class<? extends Launcher>> expected = new LinkedHashMap<>();
+        expected.put("java", JavaLaunchPlan.class);
+        expected.put("java-transition", JavaLaunchPlan.class);
+        expected.put("python", PythonLaunchPlan.class);
+        expected.put("rust", RustLaunchPlan.class);
+        expected.put("rust-cpp", CppShimLaunchPlan.class);
+        expected.put("javascript", NodeLaunchPlan.class);
+        expected.put("c", CLaunchPlan.class);
+        expected.put("net", DotnetLaunchPlan.class);
+        expected.put("rust-dafny", RustLaunchPlan.class);
+        expected.put("go", GoLaunchPlan.class);
+
         LauncherFactory launchers = launchers(buildDir);
-        for (String language : List.of("java", "java-transition", "python", "rust", "rust-cpp",
-                "javascript", "c", "net", "rust-dafny", "go")) {
-            assertTrue(launchers.launcherFor(language).isPresent(), language + " has a launch plan");
-        }
+        expected.forEach((language, plan) -> {
+            Launcher launcher = launchers.launcherFor(language)
+                .orElseThrow(() -> new AssertionError(language + " has no launch plan"));
+            assertEquals(plan, launcher.getClass(), language + " uses " + plan.getSimpleName());
+        });
         assertTrue(launchers.launcherFor("cobol").isEmpty(), "an unknown language has no launch plan");
     }
 
     @Test
-    @DisplayName("java-transition uses its own Java launch plan")
-    void javaTransitionUsesItsOwnJavaPlan(@TempDir Path buildDir) {
+    @DisplayName("java-transition gets its own copy of the Java launch plan")
+    void javaTransitionGetsItsOwnJavaPlan(@TempDir Path buildDir) {
         LauncherFactory launchers = launchers(buildDir);
-        assertInstanceOf(JavaLaunchPlan.class, launchers.launcherFor("java-transition").orElseThrow());
         assertNotSame(launchers.launcherFor("java").orElseThrow(),
             launchers.launcherFor("java-transition").orElseThrow(),
             "java-transition builds in its own work directory");
