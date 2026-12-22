@@ -10,7 +10,6 @@ import aws.cryptography.testserver.orchestrator.launch.CppShimLaunchPlan;
 import aws.cryptography.testserver.orchestrator.launch.DotnetLaunchPlan;
 import aws.cryptography.testserver.orchestrator.launch.GoLaunchPlan;
 import aws.cryptography.testserver.orchestrator.launch.JavaLaunchPlan;
-import aws.cryptography.testserver.orchestrator.launch.Launcher;
 import aws.cryptography.testserver.orchestrator.launch.LauncherFactory;
 import aws.cryptography.testserver.orchestrator.launch.NodeLaunchPlan;
 import aws.cryptography.testserver.orchestrator.launch.PythonLaunchPlan;
@@ -311,7 +310,7 @@ public final class TestServerOrchestratorMain {
      */
     static LauncherFactory launchers(Path orchestratorBuildDir, Path modelDir, String product) {
         return LauncherFactory.fromMap(Map.ofEntries(
-            Map.entry("java", (Launcher) new JavaLaunchPlan(
+            Map.entry("java", new JavaLaunchPlan(
                 orchestratorBuildDir.resolve("launch/java"), modelDir)),
             Map.entry("java-transition", new JavaLaunchPlan(
                 orchestratorBuildDir.resolve("launch/java-transition"), modelDir)),
@@ -332,7 +331,12 @@ public final class TestServerOrchestratorMain {
             Map.entry("go", new GoLaunchPlan(
                 orchestratorBuildDir.resolve("launch/go"), product)),
             Map.entry("go-transition", new GoLaunchPlan(
-                orchestratorBuildDir.resolve("launch/go-transition"), product))));
+                orchestratorBuildDir.resolve("launch/go-transition"), product)),
+            // The native Java DB-ESDK server in aws-crypto-tools-java starts with the
+            // same `./gradlew runServer` as "java". It needs its own name because the
+            // DB-ESDK and MPL configs already use "java" for the Dafny-based server.
+            Map.entry("java-native", new JavaLaunchPlan(
+                orchestratorBuildDir.resolve("launch/java-native"), modelDir))));
     }
 
     // ------------------------------------------------------------------

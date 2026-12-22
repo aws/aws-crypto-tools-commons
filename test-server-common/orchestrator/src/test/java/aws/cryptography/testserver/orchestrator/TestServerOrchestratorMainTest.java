@@ -46,6 +46,7 @@ class TestServerOrchestratorMainTest {
         expected.put("rust-dafny", RustLaunchPlan.class);
         expected.put("go", GoLaunchPlan.class);
         expected.put("go-transition", GoLaunchPlan.class);
+        expected.put("java-native", JavaLaunchPlan.class);
 
         LauncherFactory launchers = launchers(buildDir);
         expected.forEach((language, plan) -> {
