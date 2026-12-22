@@ -12,7 +12,7 @@
 // checks.js and the check summaries (dashboard/summaries/) in Node, as the extension's sandbox.js does, so a
 // day's row holds what All checks showed that day. GITHUB_TOKEN reads GitHub.
 //
-// A back-filled day has what a test server run's report holds (tests, build and start times) and what git
+// A back-filled day has what a test server run's report and jobs hold (tests, build and start times) and what git
 // history holds (known bugs and unsupported features). Line, branch and mutation coverage and spec
 // requirements are only on the days the daily job ran, because GitHub keeps only the newest of those reports.
 "use strict";
@@ -51,7 +51,7 @@ function dashboardCode(token, root = DASHBOARD, fetchImpl = globalThis.fetch) {
   // Each script's top-level functions, like loadProduct, are names in one shared scope, as in a page.
   let code = "";
   for (const src of SCRIPTS) code += fs.readFileSync(path.join(root, src), "utf8") + "\n" + (src === "checks.js" ? "const Checks = window.Checks;\n" : "");
-  code += "return { Checks: window.Checks, loadProduct, PRODUCTS, ghJson, gh, ghRaw, reportArtifacts, zipEntries, zipText, COMMONS };";
+  code += "return { Checks: window.Checks, loadProduct, PRODUCTS, ghJson, ghRaw, COMMONS };";
   return new Function("window", "document", "fetch", "location", "localStorage", "sessionStorage", "history", "indexedDB", "module", code)(
     win, document, fetchImpl, { search: "", origin: "http://x", hash: "", pathname: "/index.html" },
     storage([["github-dashboard-token", token]]), storage([]), { replaceState() {} }, indexedDB, undefined);
@@ -102,20 +102,39 @@ function flakyOf(before, now) {
   return [...new Set([...a, ...b])].filter(t => a.has(t) !== b.has(t)).sort();
 }
 
-// Each server's build and start times in seconds, from launch-timings.json (LaunchTimings.writeJson) or from
-// its lines in a job's log ("[launch-timing] java | TOTAL build + launch | 12.3s"), which older runs only have.
-// build is the whole build and launch less the start.
-function timingsOf({ json = null, log = "" }) {
-  const steps = json ? json.timings || []
-    : [...log.matchAll(/\[launch-timing\] (\S+) \| (.+?) \| ([\d.]+)s/g)].map(m => ({ language: m[1], step: m[2], seconds: +m[3] }));
-  const out = {};
-  for (const t of steps) {
-    if (t.language === "all") continue;
-    const o = out[t.language] ??= {};
-    if (t.step === "TOTAL build + launch") o.total = t.seconds;
-    if (t.step.startsWith("server start")) o.start = t.seconds;
+// Each server's build and start times in seconds in one run. The step that runs the tests starts every
+// server, but most were built before it, so its own times are close to 0 for them. A server is built in one of:
+// - a "prebuild (<language>)" job, of this run or of an earlier one whose artifact this run fetched. Its time
+//   is that job's step "Build the <language> server and check it starts" (prebuilt: {language: seconds}),
+//   so a reused server shows the time of the build it came from.
+// - an earlier step of the test job, like ESDK's "Build the java, python, javascript, and c servers ...".
+// - the step that runs the tests, in runs from before the prebuild jobs.
+// The test job's log says how long each step took to build and start each server
+// ("2026-12-21T07:28:09Z [launch-timing] java | TOTAL build + launch | 11.1s"). Each line belongs to the step
+// of the test job (steps, from the jobs API) that was running at its time. The step that runs the tests is
+// the last one with such lines, and gives start. build is the time from the start of the build until the
+// server first answered, so it includes that first start.
+function timingsOf(steps, log, prebuilt = {}) {
+  const ran = steps.filter(s => s.conclusion !== "skipped" && s.started_at).map(s => Date.parse(s.started_at));
+  const byStep = new Map();
+  for (const m of log.matchAll(/^(\S+Z) \[launch-timing\] (\S+) \| (.+?) \| ([\d.]+)s\s*$/gm)) {
+    if (m[2] === "all") continue;
+    // Step times are whole seconds.
+    const at = Math.floor(Date.parse(m[1]) / 1000) * 1000;
+    const step = ran.reduce((got, s, i) => s <= at ? i : got, -1);
+    const o = ((byStep.get(step) || byStep.set(step, {}).get(step))[m[2]] ??= {});
+    if (m[3] === "TOTAL build + launch") o.total = +m[4];
+    if (m[3].startsWith("server start")) o.start = +m[4];
   }
-  for (const o of Object.values(out)) if (o.total !== undefined) o.build = +(o.total - (o.start || 0)).toFixed(1);
+  const order = [...byStep.keys()].sort((a, b) => a - b);
+  const test = byStep.get(order.pop()) || {};
+  const out = {};
+  for (const l of new Set([...Object.keys(test), ...Object.keys(prebuilt)])) {
+    const start = test[l] && test[l].start !== undefined ? test[l].start : null;
+    const earlier = order.map(i => byStep.get(i)[l]).filter(o => o && o.total !== undefined).pop();
+    const total = prebuilt[l] ?? (earlier || test[l] || {}).total;
+    out[l] = { build: total === undefined ? null : total, start };
+  }
   return out;
 }
 
@@ -153,25 +172,41 @@ function cellCounts(row, cell) {
 }
 
 // ---------- reading GitHub ----------
-// The jobs' logs of a run, joined, for runs from before launch-timings.json. "" when GitHub has none left.
-async function jobLogs(D, repo, runId, token, fetchImpl = globalThis.fetch) {
-  const jobs = (await D.ghJson(`repos/${repo}/actions/runs/${runId}/jobs?per_page=100`)).jobs || [];
-  let text = "";
-  for (const j of jobs.filter(j => /test/i.test(j.name))) {
-    const res = await fetchImpl(`https://api.github.com/repos/${repo}/actions/jobs/${j.id}/logs`, { headers: { Authorization: "Bearer " + token } });
-    if (res.ok) text += await res.text();
-  }
-  return text;
+// A run's jobs, with their steps' times. Each run is read once.
+const jobLists = new Map();
+function jobsOf(D, repo, runId) {
+  const key = `${repo}:${runId}`;
+  if (!jobLists.has(key)) jobLists.set(key, D.ghJson(`repos/${repo}/actions/runs/${runId}/jobs?per_page=100`).then(j => j.jobs || []));
+  return jobLists.get(key);
 }
 
-// A run's server timings, from its report's launch-timings.json, else from its jobs' logs.
-async function runTimings(D, run, product, token) {
-  for (const art of await D.reportArtifacts(run.repo, run.databaseId, product)) {
-    const zip = await (await D.gh(`repos/${run.repo}/actions/artifacts/${art.id}/zip`)).arrayBuffer();
-    const entry = D.zipEntries(zip).find(e => /(^|\/)launch-timings\.json$/.test(e.name));
-    if (entry) return timingsOf({ json: JSON.parse(await D.zipText(zip, entry)) });
+// The seconds of the step that built a prebuilt server: the "Build the <language> server" step of the
+// "prebuild (<language>)" job of the run that made the artifact. null when GitHub no longer has it.
+const builds = new Map();
+function prebuildSeconds(D, repo, artifact, language) {
+  const key = `${repo}:${artifact}`;
+  if (!builds.has(key)) builds.set(key, (async () => {
+    const art = await D.ghJson(`repos/${repo}/actions/artifacts/${artifact}`);
+    const job = (await jobsOf(D, repo, art.workflow_run.id)).find(j => j.name.endsWith(`prebuild (${language})`));
+    const step = job && job.steps.find(s => s.name.startsWith(`Build the ${language} server`) && s.conclusion === "success");
+    return step ? (Date.parse(step.completed_at) - Date.parse(step.started_at)) / 1000 : null;
+  })().catch(() => null));
+  return builds.get(key);
+}
+
+// A run's server timings (timingsOf), from its test job's steps and log, and from the prebuild jobs of the
+// servers it fetched ("rust: aws/aws-crypto-tools-commons artifact 123" in the log).
+async function runTimings(D, run, token, fetchImpl = globalThis.fetch) {
+  const job = (await jobsOf(D, run.repo, run.databaseId)).find(j => /every server/.test(j.name));
+  if (!job) return {};
+  const res = await fetchImpl(`https://api.github.com/repos/${run.repo}/actions/jobs/${job.id}/logs`, { headers: { Authorization: "Bearer " + token } });
+  const log = res.ok ? await res.text() : "";
+  const prebuilt = {};
+  for (const m of log.matchAll(/^\S+Z (\S+): (\S+\/\S+) artifact (\d+)\s*$/gm)) {
+    const s = await prebuildSeconds(D, m[2], m[3], m[1]);
+    if (s !== null) prebuilt[m[1]] = s;
   }
-  return timingsOf({ log: await jobLogs(D, run.repo, run.databaseId, token).catch(() => "") });
+  return timingsOf(job.steps || [], log, prebuilt);
 }
 
 // The newest finished run of a product's test server on commons main, with how it ended and how long it took.
@@ -268,7 +303,7 @@ async function today(D, token, history, date) {
             results = await D.loadProduct(lib.name, () => {}, String(last.id)).then(got => got.results, () => ({ cases: [], langs: [] }));
             timingsRun = { repo: D.COMMONS, databaseId: last.id };
           }
-          const timings = await runTimings(D, timingsRun, product, token).catch(() => ({}));
+          const timings = await runTimings(D, timingsRun, token).catch(() => ({}));
           for (const r of runRows(lib.name, date, last, results, timings, declared, dayBefore(history, lib.name, date))) {
             if (r.language === "all") rows.push(r);
             else Object.assign(at(r.language), r);
@@ -313,7 +348,7 @@ async function backfill(D, token, history, days, now = new Date()) {
     for (const [date, r] of lastOfDay) {
       try {
         const { results } = await D.loadProduct(lib, () => {}, String(r.id));
-        const timings = await runTimings(D, { repo: D.COMMONS, databaseId: r.id }, product, token).catch(() => ({}));
+        const timings = await runTimings(D, { repo: D.COMMONS, databaseId: r.id }, token).catch(() => ({}));
         const declared = await declaredOn(D, product, date, results.built || []);
         const got = runRows(lib, date, runOf(r), results, timings, declared, before || dayBefore(history, lib, date));
         before = got[0];
