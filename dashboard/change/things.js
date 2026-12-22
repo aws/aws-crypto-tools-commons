@@ -384,15 +384,16 @@ function reasonOf(links, id) {
   }
   return { id, comp: compId, compName: m.comp.name || compId, title, why: row.why, mutants, file };
 }
-// A mutant's page id: its component, library, language, file and line, and its change.
-const mutantId = (compId, impl, m) => [compId, impl.lib, impl.lang, `${m.file}:${m.line}`, encodeURIComponent(m.description || m.kind || "")].join("|");
+// A mutant's page id: its component, library, language, file and line, and its change, then its column, as one line
+// can have two mutants of the same change, like two `!` deleted.
+const mutantId = (compId, impl, m) => [compId, impl.lib, impl.lang, `${m.file}:${m.line}`, encodeURIComponent(m.description || m.kind || ""), ...(m.column != null ? [m.column] : [])].join("|");
 // The JUnit id in a mutant's killed_by, like "[class:a.b.AwsKmsKeyringTest]/[test-template:kmsKeyIdMustBeValid(...)]",
 // as the change's test it names, or null.
 const killerOf = (links, k) => { const j = String(k).match(/\[class:(?:[\w$]+\.)*([\w$]+)\]\/\[[\w-]+:([\w$]+)/);
   return j ? links.tests.find(t => t.cls === j[1] && String(t.method).split(", ").includes(j[2])) || null : null; };
 // One mutant, by mutantId: the entry its run wrote, with where it is and which run and artifact it came from.
 function mutantOf(links, id) {
-  const [compId, lib, lang, at, desc] = String(id).split("|");
+  const [compId, lib, lang, at, desc, col] = String(id).split("|");
   const m = mutationOf(links, compId), r = m && m.data.mutation[`${lib}|${lang}`];
   if (!r || r.status !== "done" || !at) return null;
   const file = at.slice(0, at.lastIndexOf(":")), line = +at.slice(at.lastIndexOf(":") + 1), description = decodeURIComponent(desc || "");
@@ -402,7 +403,7 @@ function mutantOf(links, id) {
   const reasonsFile = ((C.summaries || {}).mutation || {}).reasonsFile || (() => null);
   for (const part of r.parts || []) {
     const whys = new Map(((part.results.reasons || {}).list || []).map(x => [x.title, x.why]));
-    const x = (part.results.mutants || []).find(y => y.file === file && y.line === line && (y.description || y.kind || "") === description);
+    const x = (part.results.mutants || []).find(y => y.file === file && y.line === line && (y.description || y.kind || "") === description && (col === undefined || String(y.column) === col));
     if (!x) continue;
     const art = part.art || {}, run = (art.workflow_run || {}).id;
     const sha = (part.results.summary || {}).commit || (art.workflow_run || {}).head_sha || "";
@@ -684,9 +685,9 @@ const WAYS_OF_TESTS = {
   cant: { words: n => `${runWords(n)}; coverage can't see its code`, state: "info", why: "coverage can't see its code" },
   // The tests ran, but on a PR the run records each test's lines only for the rules the change edits, so whether
   // they reach its code is unknown. The test's tab says the same.
-  unrecorded: { words: n => `${runWords(n)}; ${UNRECORDED}`, state: "none", why: UNRECORDED, one: `runs; ${UNRECORDED}` },
+  unrecorded: { words: n => `${runWords(n)}; ${UNRECORDED}`, state: "none", why: UNRECORDED, one: `runs {in}; ${UNRECORDED}` },
   // An implication's code is right by how it is built: it has no lines for a test to run.
-  implied: { words: n => `${runWords(n)}; an implication has no code to run`, state: "ok", one: "runs; an implication has no code to run" },
+  implied: { words: n => `${runWords(n)}; an implication has no code to run`, state: "ok", one: "runs {in}; an implication has no code to run" },
   misses: { words: n => n === 1 ? "its test never runs its code" : "its tests never run its code", state: "bad", one: "never runs its code" },
 };
 // One report's row for a rule: whether its annotations cite the rule, and how the rule's tests do in its languages.
@@ -728,11 +729,12 @@ function ruleRow(r, cb, links) {
   const decl = P.declaredFor(links, tests, cb);
   const wordsOf = k => { const [w, n, b] = k.split(":"); return `${WAYS_OF_TESTS[w].words(+n, decl && L.short(decl.pr))}${skipWords(b, +n)}`; };
   const entries = Object.entries(by);
-  // A rule one test cites says "its test" once: "its test skips for a known bug in go, and runs in java".
+  // A rule one test cites says "its test" once: "its test skips for a known bug in go, and runs in java". A way
+  // with more words after it, like an implication's, puts its languages at {in}.
   const oneOf = k => k.split(":")[2] === "0" && WAYS_OF_TESTS[k.split(":")[0]].one;
   const one = tests.length === 1 && entries.length > 1 && entries.every(([w]) => oneOf(w));
   const testWords = entries.length === 1 ? wordsOf(entries[0][0])
-    : one ? `its test ${entries.map(([w, ls]) => `${oneOf(w)} in ${andList(ls)}`).join(", and ")}`
+    : one ? `its test ${entries.map(([w, ls]) => oneOf(w).includes("{in}") ? oneOf(w).replace("{in}", `in ${andList(ls)}`) : `${oneOf(w)} in ${andList(ls)}`).join(", and ")}`
     : entries.map(([w, ls]) => `${wordsOf(w)} in ${andList(ls)}`).join("; ");
   const states = entries.map(([w]) => w.split(":")[2] !== "0" ? "warn" : WAYS_OF_TESTS[w.split(":")[0]].state);
   // A missing annotation in code the change doesn't edit is an old gap, grey.
@@ -1430,8 +1432,9 @@ const KINDS = [
         { text: x.why || (x.title === NO_REASON ? "Nobody wrote a reason for these yet. Each needs a test that catches it, or a reason in the component's mutation reasons file." : "This reason has no why sentence."), state: x.why ? "info" : "warn",
           edit: x.why && x.file ? { value: x.why, file: { repo: C.COMMONS_REPO, sha: "", path: x.file }, how: "json", key: "why" } : undefined },
         { text: `${x.compName}: its component page`, state: "info", open: { kind: "component", id: x.comp } }] },
-      { id: "mutants", name: "Mutants", open: true, fold: "all", items: (x, links) => x.mutants.map(m => ({
-        text: `${m.lang}: \`${m.description || m.kind || "a change"}\` at ${fileName(m.file)}:${m.line}`,
+      // Two mutants of the same change on one line are told apart by their column, like AwsKmsUtils.go:203:12.
+      { id: "mutants", name: "Mutants", open: true, fold: "all", items: (x, links) => x.mutants.map((m, k, all) => ({
+        text: `${m.lang}: \`${m.description || m.kind || "a change"}\` at ${fileName(m.file)}:${m.line}${m.column != null && all.some(o => o !== m && o.lang === m.lang && o.file === m.file && o.line === m.line && o.description === m.description) ? `:${m.column}` : ""}`,
         sub: m.status === "not_covered" ? "no test runs this line" : "tests run this line, and none fails with the change",
         state: "warn", code: aroundOf(links, m), open: { kind: "mutant", id: m.page } })) },
     ] },

@@ -249,6 +249,10 @@ test("a test that passed in rust with no line in its per-test coverage says why:
   assert.match(T.ruleRow(ruleOf(links, Q1), links.codebases[0], links).text, /^rust: implication at multi_keyring\.rs line 10/);
   // Its rule row says an implication has no code to run, not that the run missed its lines.
   assert.deepStrictEqual((r => [r.state, r.text.replace(/^.* · /, "")])(T.ruleRow(ruleOf(links, Q1), links.codebases[0], links)), ["ok", "1 test that cites it runs; an implication has no code to run"]);
+  // With a known bug in another language, the languages it runs in come before the implication's words.
+  t.results.go = { runs: 1, bug: 1, bugs: ["b"], bugRuns: { b: 1 }, state: "bug", ran: false };
+  assert.match(T.ruleRow(ruleOf(links, Q1), { ...links.codebases[0], langs: ["go", "rust"] }, links).text, / · its test skips for a known bug in go, and runs in rust; an implication has no code to run$/);
+  delete t.results.go;
   assert.deepStrictEqual(rust(), ["none", "rust: each spec requirement it cites is an implication here, with no code to run", ""]);
   // A language where the test didn't run has no row there: its result already says so.
   const notRan = [...links.runs.MPL.langs].filter(l => !P.ranHere(t.results[l]));
@@ -2327,6 +2331,12 @@ test("each mutation reason has its own page, from its component's: what it says,
     const id = [...all.shown, ...(all.more ? all.more.items : [])][0].open.id; return T.viewOf(links, ps, "mutant", id).sections.find(s => s.id === "result").shown.find(i => /^Reason/.test(i.text)); };
   assert.deepStrictEqual(reasonRow("Equivalent").edit, { value: "Equivalent", file: { repo: C.COMMONS_REPO, sha: "", path: "mpl/test-server/config/mutation-reasons/multi.json" }, how: "json", key: "title" });
   assert.strictEqual(reasonRow("No reason yet").edit, undefined);
+  // Two mutants of the same change on one line say their columns, and each opens its own page.
+  const parts = links.mutation[0].data.mutation["MPL|rust"].parts[0].results.mutants;
+  parts[0].column = 5; parts[1].column = 9;
+  const two = (m => [...m.shown, ...(m.more ? m.more.items : [])])(T.viewOf(links, ps, "reason", `${SPEC}|No reason yet`).sections.find(s => s.id === "mutants"));
+  assert.deepStrictEqual(two.map(m => m.text), ["rust: `x` at a.rs:1:5", "rust: `x` at a.rs:1:9"]);
+  assert.deepStrictEqual(two.map(m => T.viewOf(links, ps, "mutant", m.open.id).thing.column), [5, 9]);
 });
 
 test("loader.js: a test server product folder on commons main that the page doesn't name shows by its folder's name", async () => {
