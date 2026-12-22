@@ -48,6 +48,40 @@ test("a crate shared by two libraries splits by onlyIn, and local files from ano
   assert.deepStrictEqual(m.map(x => [x.f, x.total, x.l]), [["releases/rust/mpl/src/kms.rs", 2, 1]]);
 });
 
+// MPL Rust (Dafny) as loadLibrary merges it: its local tests' kms.rs is the server's, line for line, so it counts
+// with it. Their build of the generated file has more lines (its test modules), so only the server's counts. The
+// Primitives' parts and the AWS SDK clients' code are left out, and the Primitives count only their parts.
+test("mergeFor moves a local file that matches the server's, keeps a generated file that doesn't apart, and splits the crate", () => {
+  const C = require("../checks.js");
+  const R = "releases/rust/mpl", L = "AwsCryptographicMaterialProviders/runtimes/rust";
+  const server = () => lines({ [`${R}/src/kms.rs`]: { 1: 0, 2: 0 }, [`${R}/src/implementation_from_dafny.rs`]: { 1: 1, 2: 0 },
+    [`${R}/src/hmac.rs`]: { 1: 1 }, [`${R}/src/deps/aws_cryptography_primitives.rs`]: { 1: 0 }, [`${R}/src/deps/com_amazonaws_kms/client.rs`]: { 1: 1 },
+    [`${R}/src/deps/aws_cryptography_keyStore/a.rs`]: { 1: 1 } });
+  const local = () => ({ files: lines({ [`${L}/src/kms.rs`]: { 1: 3, 2: 0 }, [`${L}/src/implementation_from_dafny.rs`]: { 1: 0, 2: 5, 3: 5 } }),
+    branches: branches({ [`${L}/src/kms.rs`]: { 1: [1, 0] } }) });
+  const mpl = { server: server(), serverBranches: new Map(), local: local(), libPath: R };
+  S.mergeFor(mpl, C.implementationOf("MPL", "rust-dafny"));
+  assert.deepStrictEqual(mpl.files.map(x => [x.f, x.total, x.b]).sort(), [
+    [`${R}/src/deps/aws_cryptography_keyStore/a.rs`, 1, 1], [`${R}/src/implementation_from_dafny.rs`, 2, 1], [`${R}/src/kms.rs`, 2, 1]]);
+  assert.strictEqual(S.totals(mpl.files).bt, 2);
+  // A second merge, as each later read makes, doesn't move the files again.
+  S.mergeFor(mpl, C.implementationOf("MPL", "rust-dafny"));
+  assert.strictEqual(S.totals(mpl.files).b, 3);
+  const prim = { server: server(), serverBranches: new Map(), local: local(), libPath: R };
+  S.mergeFor(prim, C.implementationOf("Primitives", "rust-dafny"));
+  assert.deepStrictEqual(prim.files.map(x => x.f).sort(), [`${R}/src/deps/aws_cryptography_primitives.rs`, `${R}/src/hmac.rs`]);
+});
+
+test("ESDK and DB-ESDK Rust (Dafny) leave out the generated code of the libraries they use, in src/deps", () => {
+  const C = require("../checks.js");
+  for (const [lib, lang, R] of [["ESDK", "rust-dafny", "AwsEncryptionSDK/runtimes/rust"], ["DB-ESDK", "rust", "DynamoDbEncryption/runtimes/rust"]]) {
+    const c = { server: lines({ [`${R}/src/client.rs`]: { 1: 1, 2: 0 }, [`${R}/src/deps/aws_cryptography_materialProviders/k.rs`]: { 1: 0, 2: 0, 3: 0 } }),
+      serverBranches: new Map(), local: null, libPath: R };
+    S.mergeFor(c, C.implementationOf(lib, lang));
+    assert.deepStrictEqual(c.files.map(x => x.f), [`${R}/src/client.rs`], lib);
+  }
+});
+
 test("lines count the library lines either side ran, with the split in the title; the server's code is left out", () => {
   const c = S.cells(data([cov()]), "rust");
   assert.strictEqual(c.lines.state, "part");

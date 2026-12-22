@@ -160,15 +160,15 @@ const KINDS = [
     text: f => `${f.test} fails when ${f.a} encrypts and ${f.b} decrypts${f.fail < f.runs ? ` (${f.fail} of ${plural(f.runs, "run")})` : ""}`,
     short: f => `fails when ${f.a} encrypts and ${f.b} decrypts` },
   { id: "bug", group: "by language", severity: "warn", ask: "test-server-plugin", steps: "Fix the bug in the language's code, then take it out of the server's bug-config.json.",
-    // The bug first, then what it skips, then its languages, which are often many.
-    // name is the bug's description, which says what is wrong; its id is in its tab.
-    text: f => f.adds ? `Known bug "${f.name}": ${f.pr} declares it in ${f.langs}, and it skips none of the change's tests`
-      : `Known bug "${f.name}" skips ${f.what}, in ${f.langs}`,
+    // The bug's id first, as the side bar names it, then what it skips, then its languages, which are often many.
+    // Its description, which says what is wrong, is in the line's facts and its tab.
+    text: f => f.adds ? `Known bug ${f.bug}: ${f.pr} declares it in ${f.langs}, and it skips none of the change's tests`
+      : `Known bug ${f.bug} skips ${f.what}, in ${f.langs}`,
     short: f => f.adds ? `${f.pr} declares it in ${f.langs}, and it skips none of the change's tests` : `skips ${f.what}, in ${f.langs}`,
     // The test count is per language: "skips 1 test, in each of 3 languages". More than two languages are counted;
     // the line's tip names them.
     merge: { by: p => `${p.thing.id}|${p.fields.adds ? "adds" : p.fields.what}|${p.fields.pr || ""}`,
-      words: list => KIND.bug.text({ ...list[0].fields, name: cut(list[0].fields.name, 60), langs: list.length > 2 ? `each of ${list.length} languages` : list.length === 2 ? andList(list.map(p => p.fields.langs)) : list[0].fields.langs }),
+      words: list => KIND.bug.text({ ...list[0].fields, langs: list.length > 2 ? `each of ${list.length} languages` : list.length === 2 ? andList(list.map(p => p.fields.langs)) : list[0].fields.langs }),
       thing: list => list[0].thing } },
   { id: "no-run", group: "new", severity: "bad", ask: "test-server-plugin", steps: "Make the test run in at least one language: fix the known bug or serve its feature in a test server.",
     text: f => `${f.test} runs in no language: ${f.how}`, short: f => `runs in no language: ${f.how}` },

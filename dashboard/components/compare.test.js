@@ -178,6 +178,10 @@ test("a component's tests on a server are new when the parent ran none of them, 
   const same = Compare.testsChange(kms, go, now, now);
   assert.deepStrictEqual([same.text, same.sub, same.same], ["114 passed", "same as main", true]);
   assert.strictEqual(Compare.testsChange(kms, go, now, run(100, 1211, "bug-1"), "#179").sub, "14 more than #179");
+  // A server that turns the feature off runs none of the component's tests: off, not "0 new runs pass".
+  const off = run(0, 1211);
+  off.results.cases[0].r[0] = [0, 0, 1, 0, 0];
+  assert.deepStrictEqual((c => [c.state, c.text])(Compare.testsChange(kms, go, off, run(0, 1211))), ["warn", "off"]);
   // Until the parent's run is read, the cell is the PR's own.
   assert.strictEqual(Compare.testsChange(kms, go, now, { state: "load" }).text, "114 passed");
 });
@@ -250,6 +254,21 @@ test("a language PR's components are its override line's commons PR's, and the s
     // A description that can't be read leaves the PR its own code.
     const unread = await Compare.componentsForChange(config, "aws/aws-crypto-tools-rust#2", { gh: async () => { throw new Error("404"); } });
     assert.deepStrictEqual(unread.map(c => c.id), ["framework/made-up-thing.md"]);
+  } finally {
+    Object.assign(Checks, { prsFor, prFiles });
+  }
+});
+
+// commons #101 adds Multi-Keyring tests that 5 of the MPL's servers skip. Its block needs a column for each
+// MPL language, or All checks shows only Rust's pass.
+test("a commons PR that adds multi keyring tests gets the Multi-Keyring in every MPL language", async () => {
+  const { prsFor, prFiles } = Checks;
+  Checks.prsFor = async () => [{ repo: Checks.COMMONS_REPO, n: 101 }];
+  Checks.prFiles = async () => [{ filename: "mpl/test-server/tests/src/test/java/MultiKeyringTest.java", patch: '+  @KeyringTest(feature = "multi")' }];
+  try {
+    const [comp] = await Compare.componentsForChange(config, "#101", { gh: async () => ({}) });
+    assert.strictEqual(comp.id, "multi-keyring");
+    assert.deepStrictEqual(comp.implementations.map(i => i.lang), ["rust", "java-native", "go", "java", "net", "python", "rust-dafny"]);
   } finally {
     Object.assign(Checks, { prsFor, prFiles });
   }

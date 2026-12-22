@@ -113,9 +113,10 @@ function casesCell(x, lang, lib, what = `${lang} in ${lib}`) {
   const sub = x.bugs.length ? { sub: C.plural(x.bugs.length, "known bug") } : {};
   // The same counts as data, which Kiro's side bar reads (checks.js cellHtml writes them on the cell).
   const facts = { passed: p, failed: f, bugSkips: x.bugRuns, bugs: x.bugs, unsupported: gated, other };
-  // Every run skipped because the server doesn't support the feature: the feature is off there, as its
-  // feature-config.json says, not a test that failed to run.
-  if (!p && !f && gated && !x.bugRuns && !other) return { state: "cant", text: "off", title: `${title}\nThis test server turns the feature off in its feature-config.json.`, facts };
+  // No run passed or failed, and most were skipped because the server doesn't support the feature: the feature is
+  // off there, as its feature-config.json says. It needs a look, since none of the component's tests run there. A
+  // known bug skip makes it a known bug's cell instead.
+  if (!p && !f && gated && !x.bugRuns && other < gated) return { state: "warn", text: "off", off: true, title: `${title}\nThis test server turns the feature off in its feature-config.json.`, facts };
   if (!p && !f) return { state: "zero", text: "none ran", title, facts };
   if (f) return C.subKind(C.valued({ state: "fail", text: `${C.fmt(f)} failed`, ...sub, title, facts }, f, "failed"), "known bugs");
   if (x.bugs.length) return C.subKind(C.valued({ state: "warn", text: `${C.fmt(p)} passed`, ...sub, title, facts }, p, "passed"), "known bugs");

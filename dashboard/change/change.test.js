@@ -510,6 +510,10 @@ test("a PR the change merges after, outside the change, with merge conflicts is 
   j.prs.pop();
   j.prs[1].waitsOn = { repo: RUST, n: 180, conflicted: { repo: RUST, n: 178 } };
   assert.deepStrictEqual(ps.find(p => p.kind === "merge-base-conflicts").fixes, { id: `${RUST}#178`, repo: RUST, n: 178, name: "rust#178" });
+  // The page's line carries what a Kiro job's key is made of: the problem's id, kind, PR and the PR it fixes.
+  const mb = ps.find(p => p.kind === "merge-base-conflicts");
+  const line = T.changeOf(l, ps).groups.flatMap(g => g.lines).find(x => (x.problems || []).some(p => p.kind === "merge-base-conflicts"));
+  assert.deepStrictEqual(line.problems.find(p => p.kind === "merge-base-conflicts"), { id: mb.id, kind: "merge-base-conflicts", pr: mb.pr, fixes: { id: `${RUST}#178` } });
   // A stack of two PRs of the change over a PR outside it with conflicts: only the lower PR's line says it, so
   // one conflict is one thing to fix.
   j.prs.push(pr(RUST, 180, { waitsOn: { repo: RUST, n: 178, conflicted: { repo: RUST, n: 178 } } }));
@@ -710,9 +714,9 @@ test("a test that fails or skips for a known bug in a language the change doesn'
   const { links, ps } = all();
   const lines = texts(links, ps);
   assert.ok(lines.includes("existing: MultiKeyringTest: fails when generator fails fails in java"), lines.join("\n"));
-  assert.ok(lines.includes("existing: Known bug \"Go does it wrong\" skips 1 test, in go"), lines.join("\n"));
+  assert.ok(lines.includes("existing: Known bug go-bug skips 1 test, in go"), lines.join("\n"));
   // A test that skips for a bug in some runs only, in rust, which the change edits: in the new code, with its counts.
-  assert.ok(lines.includes("new: Known bug \"Go does it wrong\" skips 1 of 4 runs of 1 test, in rust"), lines.join("\n"));
+  assert.ok(lines.includes("new: Known bug go-bug skips 1 of 4 runs of 1 test, in rust"), lines.join("\n"));
   // Tests are counted on view 1's line; the bug's tab names each.
   const t = name => ({ cls: "K", name });
   assert.strictEqual(P.skipsCount([{ test: t("a"), k: 2, n: 5 }, { test: t("b"), k: 2, n: 5 }]), "4 runs of 2 new tests");
@@ -1128,8 +1132,15 @@ test("a spec requirement's row for each language says what cites it and how its 
   const comp = T.viewOf(links, P.problemsOf(links), "component", ruleOf(links, Q2).component).sections.find(s => s.id === "langs");
   const rust = [...comp.shown, ...(comp.more ? comp.more.items : [])].find(i => /^rust/.test(i.text));
   // Reach checked one of its 4 rules, so it says nothing of the other 3.
-  assert.match(rust.text, /annotations cite 4 of 4 spec requirements · tests that run cite 2 · a test runs the code of 0 of the 1 checked, and coverage can.t see the code of 1$/);
-  assert.strictEqual(rust.state, "info");
+  // The line says the one count to look at; the tooltip has every count.
+  assert.strictEqual(rust.text, "rust: 2 of 4 spec requirements have no test that runs");
+  assert.match(rust.tip, /annotations cite 4 of 4 spec requirements · tests that run cite 2 · a test runs the code of 0 of the 1 checked, and coverage can.t see the code of 1$/);
+  assert.strictEqual(rust.state, "warn");
+  // A spec requirement's one mark is its item's on the component's list, which the spec page shows too.
+  const ps = P.problemsOf(links), listed = T.viewOf(links, ps, "component", ruleOf(links, Q2).component).sections.find(s => s.id === "rules");
+  const onList = [...listed.shown, ...(listed.more ? listed.more.items : [])].find(i => i.open.id === ruleOf(links, Q2).id);
+  assert.strictEqual(T.ruleMark(links, ps, ruleOf(links, Q2).id), onList.state);
+  assert.strictEqual(T.ruleMark(links, ps, "no such"), "");
 });
 
 test("a fold's mark is ✓ only when every item under it is fine, and – when one isn't measured", () => {
@@ -2645,7 +2656,7 @@ test("a spec requirement's item is a tick only when every language's row of its 
   const cb = links.codebases.find(c => c.langs.includes("rust"));
   links.reach = [{ codebase: cb.key, rule: "another spec requirement", verdict: "reached", langs: ["rust"], lib: "MPL", path: "x", line: 1 }];
   const rows = T.viewOf(links, ps, "component", SPEC).sections.find(s => s.id === "langs");
-  assert.match([...rows.shown, ...(rows.more ? rows.more.items : [])].find(i => /^rust/.test(i.text)).text, /· tests that run cite \d+$/);
+  assert.match([...rows.shown, ...(rows.more ? rows.more.items : [])].find(i => /^rust/.test(i.text)).tip, /· tests that run cite \d+$/);
   // A library lists the change's components, not every component its report holds.
   links.components.push({ id: "framework/other.md", title: "Other", mine: false, codebases: [cb.key], readers: [cb.key], rules: [] });
   const lib = T.viewOf(links, ps, "library", "MPL|rust").sections.find(s => s.id === "components");
@@ -2948,10 +2959,10 @@ test("a report with no text for a spec, that names its sections, says it once: o
   assert.ok(!comp.problems.some(l => /has no text for/.test(l.text)));
 });
 
-test("a known bug's view 1 line counts more than two languages and cuts a long name", () => {
-  const p = lang => ({ fields: { name: "AWS KMS keyring OnDecrypt skips an aws-kms encrypted data key whose provider info is an alias ARN", langs: lang, what: "1 test" } });
+test("a known bug's view 1 line names the bug by its id and counts more than two languages", () => {
+  const p = lang => ({ fields: { bug: "aws-kms-keyring-skips-alias-arn-provider-info", name: "AWS KMS keyring OnDecrypt skips an aws-kms encrypted data key whose provider info is an alias ARN", langs: lang, what: "1 test" } });
   const words = P.KIND.bug.merge.words;
-  assert.strictEqual(words(["go", "java", "net"].map(p)), "Known bug \"AWS KMS keyring OnDecrypt skips an aws-kms encrypted data…\" skips 1 test, in each of 3 languages");
+  assert.strictEqual(words(["go", "java", "net"].map(p)), "Known bug aws-kms-keyring-skips-alias-arn-provider-info skips 1 test, in each of 3 languages");
   assert.strictEqual(words(["go", "java"].map(p)).endsWith(", in go and java"), true);
 });
 
@@ -3158,10 +3169,10 @@ test("a pair test's result is a pass only when it passed some runs, none hit a k
 
 test("a report's tested words count the spec requirements out of the same total, and say all when it is all", () => {
   const cb = { key: "K" }, rs = [{ id: "a" }, { id: "b" }];
-  assert.deepStrictEqual(T.testedWords(cb, rs, 2, { reach: [] }), { words: "tests that run cite all 2", all: true });
-  assert.deepStrictEqual(T.testedWords(cb, rs, 1, { reach: [] }), { words: "tests that run cite 1", all: false });
+  assert.deepStrictEqual(T.testedWords(cb, rs, 2, { reach: [] }), { words: "tests that run cite all 2", all: true, missed: 0, cant: 0 });
+  assert.deepStrictEqual(T.testedWords(cb, rs, 1, { reach: [] }), { words: "tests that run cite 1", all: false, missed: 0, cant: 0 });
   const reach = rs.map(r => ({ codebase: "K", rule: r.id, verdict: "reached" }));
-  assert.deepStrictEqual(T.testedWords(cb, rs, 2, { reach }), { words: "tests that run cite all 2 · a test runs the code of 2 of them", all: true });
+  assert.deepStrictEqual(T.testedWords(cb, rs, 2, { reach }), { words: "tests that run cite all 2 · a test runs the code of 2 of them", all: true, missed: 0, cant: 0 });
   assert.strictEqual(T.testedWords(cb, rs, 2, { reach: reach.slice(1) }).words, "tests that run cite all 2 · a test runs the code of 1 of the 1 checked");
   // A rule reach didn't check because its annotation is an implication says why.
   const imp = [{ id: "a" }, { id: "b", code: { K: [{ implied: true }] } }];

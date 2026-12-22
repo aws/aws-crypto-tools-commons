@@ -87,8 +87,13 @@ const dafnyLangs = (lib, repo, prefix, langs, more = {}) => langs.map(lang => ({
 // The Primitives' Rust (Dafny) code is built into the MPL's crate, releases/rust/mpl. These are its parts
 // there: its generated module and the hand-written code it calls. The Primitives count only these, and the
 // MPL leaves them out (onlyIn and notIn, inside the server's library folder).
-const PRIMITIVES_IN_MPL_RUST = ["src/deps/aws_cryptography_primitives",
+const PRIMITIVES_IN_MPL_RUST = ["src/deps/aws_cryptography_primitives", "src/deps/aws_cryptography_primitives.rs",
   ...["aes_gcm", "aes_kdf_ctr", "digest", "ecdh", "ecdsa", "hmac", "random", "rsa"].map(f => `src/${f}.rs`)];
+// A Dafny library's Rust crate carries the generated code of every library it uses (the MPL, the Primitives,
+// the AWS SDK clients) in src/deps. That code is theirs, so the library's coverage leaves it out.
+const RUST_DEPS = ["src/deps"];
+// The MPL's crate keeps its own key store in src/deps too, so it leaves out only the AWS SDK clients there.
+const AWS_CLIENTS_IN_RUST = ["com_amazonaws_dynamodb", "com_amazonaws_kms"].flatMap(d => [`src/deps/${d}`, `src/deps/${d}.rs`]);
 const IMPLEMENTATIONS = [
   { lib: "ESDK", lang: "c", repo: "aws/aws-encryption-sdk-c", coverage: ["local-coverage-c"], mutation: [], reach: [],
     duvetCi: "codebuild.yml", proofsCi: "proof_ci.yml" },
@@ -104,7 +109,8 @@ const IMPLEMENTATIONS = [
   { lib: "ESDK", lang: "rust-cpp", repo: REPO_RUST, dirs: ["esdk/shims/aws-esdk-cpp/"], coverage: ["local-coverage-cpp-shim"], mutation: [],
     duvet: "aws-esdk-cpp-duvet-report", duvetDir: "esdk/shims/aws-esdk-cpp", duvetSpecs: ["shim"], reach: [],
     conformance: ["smithy-conformance-esdk-shims-aws-esdk-cpp"], linesCi: "library_cpp_coverage_report.yml" },
-  ...dafnyLangs("ESDK", REPO_ESDK, "esdk", ["go", "net", "rust-dafny"], { proofsCi: "daily_ci.yml", proofsJob: "verification \\(AwsEncryptionSDK," }),
+  ...dafnyLangs("ESDK", REPO_ESDK, "esdk", ["go", "net", "rust-dafny"], { proofsCi: "daily_ci.yml", proofsJob: "verification \\(AwsEncryptionSDK," })
+    .map(i => i.lang === "rust-dafny" ? { ...i, notIn: RUST_DEPS } : i),
   { lib: "MPL", lang: "java-native", repo: "aws/aws-crypto-tools-java", dirs: ["mpl/"], coverage: ["local-coverage-mpl"],
     mutation: ["mutation-results-mpl"], duvet: "mpl-duvet-report", duvetDir: "mpl", reach: ["duvet-test-reach-mpl-java"],
     perTest: ["per-test-coverage-mpl"], conformance: ["smithy-conformance-mpl"] },
@@ -118,8 +124,9 @@ const IMPLEMENTATIONS = [
     .map(i => ["java", "rust-dafny", "go", "python", "net"].includes(i.lang)
       ? { ...i, mutation: [`mutation-results-mpl-${i.lang}-whole-library`],
         componentMutation: ["aws-kms-keyring", "raw-aes-keyring"].map(c => `mutation-results-mpl-${i.lang}-${c}`) } : i)
-    .map(i => i.lang === "rust-dafny" ? { ...i, localFrom: "AwsCryptographicMaterialProviders/runtimes/rust", notIn: PRIMITIVES_IN_MPL_RUST } : i),
-  ...dafnyLangs("DB-ESDK", REPO_DBESDK, "dbesdk", ["java", "net", "rust"], { proofsCi: "push.yml", proofsJob: "-ci-verification / verification \\(" }),
+    .map(i => i.lang === "rust-dafny" ? { ...i, localFrom: "AwsCryptographicMaterialProviders/runtimes/rust", notIn: [...PRIMITIVES_IN_MPL_RUST, ...AWS_CLIENTS_IN_RUST] } : i),
+  ...dafnyLangs("DB-ESDK", REPO_DBESDK, "dbesdk", ["java", "net", "rust"], { proofsCi: "push.yml", proofsJob: "-ci-verification / verification \\(" })
+    .map(i => i.lang === "rust" ? { ...i, notIn: RUST_DEPS } : i),
   { lib: "Primitives", lang: "rust", repo: REPO_RUST, dirs: ["prim/"], coverage: ["local-coverage-prim"], mutation: ["mutation-results-prim"],
     reach: [], conformance: ["smithy-conformance-prim"], proofs: "prim", linesCi: "library_rust_coverage_report.yml" },
   ...dafnyLangs("Primitives", REPO_MPL, "primitives", ["go", "java", "net", "python", "rust-dafny"],

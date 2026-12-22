@@ -194,14 +194,28 @@ async function changesFor(source) {
   return pr.repo === C.COMMONS_REPO ? null : { repo: pr.repo, lines: await C.prChanges(pr) };
 }
 
-// The library's own tests can build the same generated code from another folder than the test server does,
-// like the MPL's Rust (Dafny): its tests build AwsCryptographicMaterialProviders/runtimes/rust and its server
-// builds releases/rust/mpl. Renaming the local files from that folder (from) to the server's (to) lets both
-// count the same lines.
-function moveLocal(got, from, to) {
-  const move = m => new Map([...m].map(([f, v]) => [f.startsWith(from + "/") ? to + f.slice(from.length) : f, v]));
-  got.files = move(got.files);
-  got.branches = move(got.branches);
+// The library's own tests can build the same code from another folder than the test server does, like the
+// MPL's Rust (Dafny): its tests build AwsCryptographicMaterialProviders/runtimes/rust and its server builds
+// releases/rust/mpl. Renaming a local file from that folder (from) to the server's (to) lets both count the
+// same lines, but only when the server has no such file or its file has the same lines: the local build of
+// the generated implementation_from_dafny.rs holds the test modules too, so its line 500 isn't the server's
+// line 500. Such a file keeps its own name, which is outside the library's folder, so only the server's counts.
+// server is the test server's Map(file -> Map(line -> hits)).
+function moveLocal(got, from, to, server = new Map()) {
+  const same = (f, v) => { const s = server.get(f); return !s || (s.size === v.size && [...v.keys()].every(n => s.has(n))); };
+  const name = new Map([...got.files].map(([f, v]) => { const t = f.startsWith(from + "/") ? to + f.slice(from.length) : f; return [f, same(t, v) ? t : f]; }));
+  got.files = new Map([...got.files].map(([f, v]) => [name.get(f), v]));
+  got.branches = new Map([...got.branches].map(([f, v]) => [name.get(f) || f, v]));
+}
+// A language's files after its local coverage is read: c is a test server's coverage, impl its
+// Checks.IMPLEMENTATIONS entry, claimed the folders another server of the repository counts, changed the PR's
+// changed lines or null. The local tests' files move to the server's folder (localFrom), and the library's
+// folder keeps its onlyIn parts and drops its notIn parts. Sets c.files and c.changedFiles.
+function mergeFor(c, impl, claimed = [], changed = null) {
+  if (c.local && impl.localFrom && !c.localMoved) { moveLocal(c.local, impl.localFrom, c.libPath, c.server); c.localMoved = true; }
+  const not = [...claimed, ...(impl.notIn || []).map(p => c.libPath + "/" + p)];
+  c.files = mergeFiles(c, c.libPath, not, null, impl.onlyIn);
+  c.changedFiles = changed && mergeFiles(c, c.libPath, not, changed, impl.onlyIn);
 }
 
 // ---------- loading ----------
@@ -230,11 +244,8 @@ async function loadLibrary(data, onUpdate) {
         .filter(o => o !== e && repoOf(o) === repoOf(e)).map(libraryPath)
         .filter(p => p && p !== libraryPath(e) && (!libraryPath(e) || p.startsWith(libraryPath(e) + "/")))]));
       const remerge = c => {
-        const impl = C.implementationOf(lib, c.language) || {};
         c.libPath = libPath[c.language] || "";
-        const not = [...(claimed[c.language] || []), ...(impl.notIn || []).map(p => c.libPath + "/" + p)];
-        c.files = mergeFiles(c, c.libPath, not, null, impl.onlyIn);
-        c.changedFiles = changedIn(c) && mergeFiles(c, c.libPath, not, changedIn(c), impl.onlyIn);
+        mergeFor(c, C.implementationOf(lib, c.language) || {}, claimed[c.language] || [], changedIn(c));
       };
       const list = await serverCoverage(product, data.run, note);
       data.covs = list.map(c => ({ ...c, local: undefined, pendingLocal: true }));
@@ -244,7 +255,6 @@ async function loadLibrary(data, onUpdate) {
         const impl = C.implementationOf(lib, c.language);
         const got = await localCoverageFor(c.repository, c.commit, data.run, impl && impl.coverage, note, impl)
           .catch(err => ({ files: null, missing: [], error: String(err.message || err) }));
-        if (got.files && impl && impl.localFrom) moveLocal(got, impl.localFrom, c.libPath);
         c.local = got.files ? got : null; c.localMissing = got.missing; c.localError = got.error; c.pendingLocal = false;
         remerge(c); onUpdate(data);
       }));
@@ -340,7 +350,7 @@ function cells(data, lang) {
     : `not set up: no ${impl.coverage.join(" or ")} artifact on ${impl.repo} main yet` });
 }
 
-const summary = { load, cells, covOf, mergeFiles, moveLocal, totals, pctText, noBranchTip, isServerCode, libraryPath,
+const summary = { load, cells, covOf, mergeFiles, moveLocal, mergeFor, totals, pctText, noBranchTip, isServerCode, libraryPath,
   serverCoverage, localArtifacts, localCoverageFor, localOnlyCommit };
 if (node) module.exports = summary;
 else C.summaries.coverage = summary;

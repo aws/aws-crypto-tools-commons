@@ -15,8 +15,9 @@ const STEPS = [[25, 4], [50, 3], [75, 2], [90, 1]];
 // How much of the red each level mixes in.
 const RED = [0, 12, 24, 40, 60], AMBER = 14;
 const levelOf = pct => { for (const [under, level] of STEPS) if (pct < under) return level; return 0; };
-// The level of a count of a total: as its share's, at most 3.
-const countLevelOf = pct => Math.min(3, levelOf(pct));
+// The strongest level a count of a total can have, and its level: as its share's, at most countCap.
+const countCap = 3;
+const countLevelOf = pct => Math.min(countCap, levelOf(pct));
 // The class of a cell: "sev r3" for a red of level 3, "sev a" for amber, "" for no fill.
 const classOf = ({ level = 0, amber = false } = {}) => level ? `sev r${level}` : amber ? "sev a" : "";
 const red = "var(--vscode-charts-red, var(--red, #d1242f))", yellow = "var(--vscode-charts-yellow, var(--amber, #bf8700))";
@@ -29,8 +30,9 @@ const AMBER_TIP = "A known bug skip, a check this PR's language lacks, a check t
 const COUNT_TIP = "A count of a total, like 2 of 15 examples, stops at this shade, even under 25%";
 // The scale, once, small: each red level with the shares it covers, then amber.
 function legendHtml() {
-  const top = countLevelOf(0);
-  const reds = STEPS.map(([under, level], i) => `<span class="sev r${level}"${level === top ? ` title="${COUNT_TIP}"` : ""}>${i ? `${STEPS[i - 1][0]} to ${under - 1}%` : `under ${under}%`}${level === top ? ", or a count under 50%" : ""}</span>`);
+  // A count's shade covers every share under its step's top, like "or a count under 50%".
+  const countUnder = (STEPS.find(([, level]) => level === countCap) || [0])[0];
+  const reds = STEPS.map(([under, level], i) => `<span class="sev r${level}"${level === countCap ? ` title="${COUNT_TIP}"` : ""}>${i ? `${STEPS[i - 1][0]} to ${under - 1}%` : `under ${under}%`}${level === countCap ? `, or a count under ${countUnder}%` : ""}</span>`);
   return `<p class="scale">${reds.join("")}<span>${STEPS[STEPS.length - 1][0]}% and up</span> · <span class="sev r4">fails</span><span class="sev a" title="${AMBER_TIP}">needs a look</span></p>`;
 }
 const Severity = { STEPS, levelOf, countLevelOf, classOf, CSS, legendHtml };

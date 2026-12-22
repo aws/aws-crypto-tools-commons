@@ -323,7 +323,8 @@ const moreKind = (n, label) => `${n > 0 ? "more" : "fewer"} than ${label}`;
 // Known bugs go on the second line. A cell that failed or has nothing to show is testsCell's.
 function testsChange(comp, impl, tests, parentTests, label = "main") {
   const cell = testsCell(comp, impl, tests);
-  if (!["pass", "warn"].includes(cell.state) || !parentTests || parentTests.state !== "done") return cell;
+  // A cell where the feature is off has no runs to compare.
+  if (!["pass", "warn"].includes(cell.state) || cell.off || !parentTests || parentTests.state !== "done") return cell;
   const now = featureOn(comp, impl, tests), was = featureOn(comp, impl, parentTests) || { t: [0, 0], bugs: [] };
   const [p] = now.t, [wp, wf] = was.t, bugs = now.bugs.length - was.bugs.length;
   const title = `${cell.title}\n${label}: ${C.countsText([[wp, "passed"], [wf, "failed"]]) || "none ran"}`;

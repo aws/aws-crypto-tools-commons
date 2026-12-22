@@ -41,7 +41,9 @@ test("all passed, and none ran", () => {
   assert.strictEqual(T.cells(data, "go").tests.state, "pass");
   assert.ok(!("sub" in T.cells(data, "go").tests));
   assert.strictEqual(T.cells(data, "go").tests.text, "4 passed");
-  assert.deepStrictEqual([T.cells(data, "net").tests.state, T.cells(data, "net").tests.text], ["zero", "none ran"]);
+  assert.deepStrictEqual([T.cells(data, "net").tests.state, T.cells(data, "net").tests.text], ["warn", "off"]);
+  const none = done({ net: { t: [0, 0, 2, 0, 3], bugRuns: 0, bugs: [] } });
+  assert.deepStrictEqual([T.cells(none, "net").tests.state, T.cells(none, "net").tests.text], ["zero", "none ran"]);
 });
 
 test("when main's newest run failed, a cell says it is the last passing run's, in its tooltip and facts", () => {
@@ -212,8 +214,13 @@ test("citesOf gives a case the method whose display name fits it with the most f
 
 test("a component whose every run a server doesn't support is off there, not none ran", () => {
   const off = T.casesCell({ t: [0, 0, 34, 0, 0], bugRuns: 0, bugs: [] }, "go", "MPL");
-  assert.deepStrictEqual([off.state, off.text], ["cant", "off"]);
+  // Off needs a look: none of the component's tests run there (commons #101's 5 languages looked all fine).
+  assert.deepStrictEqual([off.state, off.text], ["warn", "off"]);
   assert.match(off.title, /34 not supported\nThis test server turns the feature off/);
-  // One run that skipped for another reason isn't the feature being off.
-  assert.strictEqual(T.casesCell({ t: [0, 0, 34, 0, 1], bugRuns: 0, bugs: [] }, "go", "MPL").text, "none ran");
+  // #101: 33 not supported and 1 skipped for another reason is still off; the tooltip names the other skip.
+  const most = T.casesCell({ t: [0, 0, 33, 0, 1], bugRuns: 0, bugs: [] }, "go", "MPL");
+  assert.deepStrictEqual([most.text, /1 skipped for another reason/.test(most.title)], ["off", true]);
+  // As many other skips as unsupported ones isn't the feature being off, and a known bug skip makes it the bug's.
+  assert.strictEqual(T.casesCell({ t: [0, 0, 1, 0, 1], bugRuns: 0, bugs: [] }, "go", "MPL").text, "none ran");
+  assert.notStrictEqual(T.casesCell({ t: [0, 0, 5, 0, 2], bugRuns: 2, bugs: ["b"] }, "go", "MPL").text, "off");
 });

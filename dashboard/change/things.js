@@ -650,14 +650,24 @@ function testedWords(cb, rs, ran, links) {
   const seen = (links.reach || []).filter(x => x.codebase === cb.key), checked = rs.filter(r => seen.some(x => x.rule === r.id));
   // Both counts are of the same rules: "annotations cite 50 of 51 rules · tests that run cite all 51".
   const tested = `tests that run cite ${ran === rs.length && ran > 1 ? `all ${ran}` : ran}`;
-  if (!checked.length) return { words: tested, all: ran === rs.length };
+  if (!checked.length) return { words: tested, all: ran === rs.length, missed: 0, cant: 0 };
   const known = checked.filter(r => seen.some(x => x.rule === r.id && x.verdict === "reached")).length;
   const cant = checked.filter(r => !seen.some(x => x.rule === r.id && x.verdict === "reached") && seen.some(x => x.rule === r.id && x.verdict === "cant-check")).length;
   // Say so when every rule reach didn't check is an implication, which has no code to run.
   const notes = r => (r.code || {})[cb.key] || [];
   const implied = rs.filter(r => !checked.includes(r) && notes(r).length && notes(r).every(a => a.implied || a.kind === "I")).length;
   const why = implied && implied === rs.length - checked.length ? ` (${implied === 1 ? "the other is an implication" : `the other ${implied} are implications`}, with no code to run)` : "";
-  return { words: `${tested} · a test runs the code of ${known} ${checked.length === rs.length ? "of them" : `of the ${checked.length} checked${why}`}${cant ? `, and coverage can't see the code of ${cant}` : ""}`, all: ran === rs.length && known === rs.length };
+  return { words: `${tested} · a test runs the code of ${known} ${checked.length === rs.length ? "of them" : `of the ${checked.length} checked${why}`}${cant ? `, and coverage can't see the code of ${cant}` : ""}`, all: ran === rs.length && known === rs.length,
+    missed: checked.length - known - cant, cant };
+}
+// A component's line for one language: the one count that needs a look, the first of these, else that all are fine.
+// The full counts go in its tooltip (tip).
+function langLook(name, n, cited, ran, t) {
+  if (cited < n) return `${name}: ${n - cited} of ${plural(n, "spec requirement")} ${n - cited === 1 ? "has" : "have"} no annotation`;
+  if (ran < n) return `${name}: ${n - ran} of ${plural(n, "spec requirement")} ${n - ran === 1 ? "has" : "have"} no test that runs`;
+  if (t.missed) return `${name}: no test runs the code of ${plural(t.missed, "spec requirement")}`;
+  if (t.cant) return `${name}: coverage can't see the code of ${plural(t.cant, "spec requirement")}`;
+  return `${name}: all ${plural(n, "spec requirement")} cited and tested`;
 }
 // How a rule's tests do in one language, with the words and state of its row. A tick only when a test is known
 // to run the rule's code, or runs and reach can't say it misses. A test whose code coverage can't see is grey.
@@ -888,6 +898,9 @@ const ruleItem = (r, problems, links = null, keep = null) => {
   return { text: sameStart(r, links) ? `${sectionName(r)}: ${quote(r)}` : quote(r), sub: reason || `${r.spec.split("/").pop()}#${r.section}`, reason, why: because,
     state: mine.some(p => P.KIND[p.kind].severity === "bad") ? "bad" : mine.length ? "warn" : links ? (!r.touched && rowState === "warn" ? "info" : rowState) : r.touched ? "ok" : "info", open: { kind: "rule", id: r.id } };
 };
+// A spec requirement's one mark, the same on every page that lists it (the component's list, the spec page):
+// its list item's state.
+const ruleMark = (links, problems, id) => { const r = L.get(links, "rule", id); return r ? ruleItem(r, problems, links).state : ""; };
 const prUrl = (links, id) => (L.get(links, "pr", id) || {}).url || `https://github.com/${id.replace("#", "/pull/")}`;
 // A code line's id, "repo|path:line" -> {repo, path, line}; a file's id, "repo|path" -> line 0.
 function codeAt(id) {
@@ -1199,7 +1212,8 @@ const KINDS = [
         const cited = rs.filter(r => r.code[cb.key] || r.exceptions[cb.key]).length;
         const ran = rs.filter(r => r.tests.some(id => { const t = L.get(links, "test", id); return t.kind === "local" ? (r.local[cb.key] || []).length : cb.langs.some(l => P.ranHere(t.results[l])); })).length;
         const t = testedWords(cb, rs, ran, links);
-        return { text: `${name}: annotations cite ${cited} of ${plural(rs.length, "spec requirement")} · ${t.words}`, state: cited === rs.length && t.all ? "ok" : "info",
+        const ok = cited === rs.length && t.all;
+        return { text: langLook(name, rs.length, cited, ran, t), tip: `annotations cite ${cited} of ${plural(rs.length, "spec requirement")} · ${t.words}`, state: ok ? "ok" : "warn",
           open: { kind: "library", id: L.libraryId(cb.lib, cb.langs[0]) } };
       }) },
       { id: "rules", name: "Spec requirements", items: (c, links, ps) => c.rules.map(id => L.get(links, "rule", id)).filter(r => r.touched).map(r => ruleItem(r, ps, links)) },
@@ -1831,7 +1845,8 @@ const lineModel = x => ({ text: x.text, label: x.label || x.text, where: x.where
   tip: (x.langs || []).length ? `Languages: ${x.langs.join(", ")}` : "", pr: x.pr || ((x.problems || [])[0] || {}).pr || "",
   // Each problem's kind and the PR a fix changes, so a Kiro job started from another change that holds the same PR
   // shows on this line too (the extension's progress.js).
-  problems: (x.problems || []).map(p => ({ kind: p.kind, pr: p.pr || "", ...(p.fixes ? { fixes: { id: p.fixes.id } } : {}) })),
+  // Each problem's id, kind and PR: a Fix with Kiro job's key (the extension's fix.js keyOf) is made from these.
+  problems: (x.problems || []).map(p => ({ id: p.id, kind: p.kind, pr: p.pr || "", ...(p.fixes ? { fixes: { id: p.fixes.id } } : {}) })),
   // Whether the reader can acknowledge the line, whether it is acknowledged, and whether it came back because its
   // facts changed since (problems.js acknowledge).
   ackable: P.ackable(x.kind), acked: ((x.problems || [])[0] || {}).group === "acked", note: (x.problems || []).some(p => p.ackChanged) ? "changed since you acknowledged it" : "",
@@ -1961,7 +1976,7 @@ function prListOf(links, problems) {
   return { summary, rows };
 }
 
-const api = { docOf, fileGroupsOf, wordsApart, prListOf, badgeOf, saidOnce, hoisted, sectionName, changeWords, testedWords, scenarioItems, inputItems, pairWords, reachItems, KINDS: K.things, KIND, within, viewOf, changeOf, foldOf, findThing, ruleByText, testByRun, rulesAt, sectionRulesAt, reachEnd, codeAt, summaryOf, testItem, testList, filesOfPr, ruleRow, resultItems, RULE_REACH };
+const api = { ruleMark, docOf, fileGroupsOf, wordsApart, prListOf, badgeOf, saidOnce, hoisted, sectionName, changeWords, testedWords, scenarioItems, inputItems, pairWords, reachItems, KINDS: K.things, KIND, within, viewOf, changeOf, foldOf, findThing, ruleByText, testByRun, rulesAt, sectionRulesAt, reachEnd, codeAt, summaryOf, testItem, testList, filesOfPr, ruleRow, resultItems, RULE_REACH };
 if (node) module.exports = api;
 else window.ChangeThings = api;
 })();
