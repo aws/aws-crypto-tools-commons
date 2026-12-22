@@ -352,7 +352,7 @@ async function readOnce(text, progress = () => {}, { components: given = [], com
     const later = branch && p.pr.base.ref !== branch && !req.error
       ? await landsOnRequired(p.repo, branch).catch(failed(`which checks ${branch} of ${p.repo} requires`, { pr: `${p.repo}#${p.n}` })) : null;
     const checks = (req.checks || []).map(c => !c.required && later && later.checks.has(c.name) ? { ...c, required: true, on: branch } : c);
-    return { repo: p.repo, n: p.n, title: p.pr.title, url: p.pr.html_url, state: p.pr.merged_at ? "merged" : p.pr.state,
+    return { repo: p.repo, n: p.n, title: p.pr.title, body: p.pr.body || "", url: p.pr.html_url, state: p.pr.merged_at ? "merged" : p.pr.state,
       named: !!p.named, over: p.over || [], nodeId: p.pr.node_id || "", author: (p.pr.user || {}).login || "", draft: !!p.pr.draft, mergeableState: p.pr.mergeable_state || "", review: req.review || "", ...(later ? { reviewLater: later.review } : {}), base: p.pr.base.ref, head: p.pr.head.ref, sha: p.pr.head.sha,
       defaultBranch: branch, waitsOn, files: await viewed.then(v => files.map(f => ({ path: f.filename, status: f.status, patch: f.patch, additions: f.additions, deletions: f.deletions, viewed: v ? v.has(f.filename) : null }))),
       ci: req.error ? { error: req.error, failed: [], required: [], running: 0, total: 0 } : {

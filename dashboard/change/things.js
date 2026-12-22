@@ -25,6 +25,13 @@
 //              On the change, icon is the fold's icon in Kiro, and actions puts the change's buttons (Squash and
 //              merge all, Ask Kiro to review all) under the fold. panel, a number, puts the relation in Kiro's
 //              bottom panel, in that order, under the cursor's test or line.
+//   edit       on an item, a view or a title: where the item's text lives, so Kiro can edit it in place (the
+//              extension's edit.js reads it; the web page doesn't). value is the text as the file has it, which
+//              can differ from the words shown. A text in a file is {value, file: {repo, sha, path}, how, line,
+//              end, key}: how is "comment" (the comment lines line to end), "lines" (code, line to end),
+//              "contract" (a @ContractException reason in line to end), "json" (a "key": "value" string) or
+//              "rename" (every "value" string in files, and in commons' Java). A PR's title or description is
+//              {value, pr, field}. An item's codeEdit is the same for its code, and a view's titleEdit for its h1.
 (() => {
 "use strict";
 const node = typeof module !== "undefined";
@@ -307,8 +314,8 @@ function scenarioItems(t, links = null) {
     const rows = [];
     // A comment line goes on the row above only while that row's scenario hasn't reached its colon.
     for (const [l, k] of notes) { const w = commentOf(l).trim(), last = rows[rows.length - 1];
-      if (last && !last.text.includes(": ")) last.text += ` ${w}`; else rows.push({ text: w, k }); }
-    if (notes.length) out.push(...rows.map(r => ({ text: r.text, state: "info", open: open(r.k) })));
+      if (last && !last.text.includes(": ")) { last.text += ` ${w}`; last.end = k; } else rows.push({ text: w, k, end: k }); }
+    if (notes.length) out.push(...rows.map(r => ({ text: r.text, state: "info", open: open(r.k), edit: commentEdit(r.text, at, r.k, r.end) })));
     // Code before the first commented side sets the sides up and isn't a side. A later side with no comment is
     // counted, and said once below.
     else if (!override && firstSide >= 0 && firstSide < k) missing.push(stmt);
@@ -324,9 +331,19 @@ function scenarioItems(t, links = null) {
   if (useContract) out.unshift({ text: `From ${t.contract}'s ${t.method}`, state: "info", head: true, open: open(0) });
   // An empty body is a test that doesn't apply here, when a @ContractException says why.
   const why = String(t.body || "").match(/@ContractException\(\s*reason\s*=\s*((?:"(?:[^"\\]|\\.)*"\s*\+?\s*)+)/);
-  if (!out.length && why) return [{ text: `It doesn't apply here: ${L.dropSection([...why[1].matchAll(/"((?:[^"\\]|\\.)*)"/g)].map(m => m[1]).join(""))}`, state: "info", open: open(0) }];
+  if (!out.length && why) { const reason = [...why[1].matchAll(/"((?:[^"\\]|\\.)*)"/g)].map(m => m[1].replace(/\\(.)/g, "$1")).join("");
+    return [{ text: `It doesn't apply here: ${L.dropSection(reason)}`, state: "info", open: open(0),
+      edit: { value: reason, file: fileOf(t), how: "contract", line: t.bodyLine || t.line, end: (t.bodyLine || t.line) + own.length - 1 } }]; }
   return out.length ? out : [{ text: "Its body is empty", state: "warn", open: open(0) }];
 }
+// Where an item's text is, for editing it in place (KINDS' edit). at is {repo, sha, path, line}; the comment is the
+// lines from k to end under at.line.
+const fileOf = x => ({ repo: x.repo, sha: x.sha || "", path: x.path });
+const commentEdit = (value, at, k, end) => at && at.path ? { value, file: fileOf(at), how: "comment", line: at.line + k, end: at.line + end } : undefined;
+// A method's code, from its first line, as an edit of those lines.
+const linesEdit = (value, at) => at && at.path && value ? { value, file: fileOf(at), how: "lines", line: at.line, end: at.line + String(value).split("\n").length - 1 } : undefined;
+// A known bug's library's bug-list.json in commons, or null for a library with no test server.
+const bugList = b => { const product = ((C.LIBRARY || {})[b.lib] || {}).product; return product ? { repo: C.COMMONS_REPO, sha: "", path: `${product}/test-server/config/bug-list.json` } : null; };
 // ---------- mutation reasons ----------
 // In Node, compare.js reads the mutation summary from Checks.summaries, as a page's script tags give it.
 const cmpOf = () => {
@@ -351,16 +368,20 @@ function reasonOf(links, id) {
   const row = cmp && m && cmp.reasonRows(m.comp, m.data).rows.find(r => r.title === title);
   if (!row) return null;
   const mutants = [];
+  // The reasons file a run read, in commons, where the reason's title and why are written.
+  const reasonsFile = ((C.summaries || {}).mutation || {}).reasonsFile || (() => null);
+  let file = null;
   for (const impl of m.comp.implementations || []) {
     const r = m.data.mutation[`${impl.lib}|${impl.lang}`];
     if (!r || r.status !== "done") continue;
     const repo = (C.implementationOf(impl.lib, impl.lang) || {}).repo || "";
+    for (const part of r.parts || []) file ||= reasonsFile(part.results);
     for (const { part, mutants: ms } of cmp.rowMutants(r, title)) {
       const sha = (part.results.summary || {}).commit || ((part.art || {}).workflow_run || {}).head_sha || "";
       for (const x of ms) mutants.push({ ...x, lang: impl.lang, lib: impl.lib, repo, sha, page: mutantId(compId, impl, x) });
     }
   }
-  return { id, comp: compId, compName: m.comp.name || compId, title, why: row.why, mutants };
+  return { id, comp: compId, compName: m.comp.name || compId, title, why: row.why, mutants, file };
 }
 // A mutant's page id: its component, library, language, file and line, and its change.
 const mutantId = (compId, impl, m) => [compId, impl.lib, impl.lang, `${m.file}:${m.line}`, encodeURIComponent(m.description || m.kind || "")].join("|");
@@ -1044,17 +1065,21 @@ function unmeasuredLines(t, links) {
 
 // The comment above a test, like its /** … */ block, as one line of words: "" when it has none. links.files holds
 // the file's lines by number; the test's bodyLine is its annotation's first line.
-function docOf(t, links) {
+function docOf(t, links) { return (docLines(t, links) || { words: "" }).words; }
+// The comment above a test: its words and its lines, from, to; null when the change didn't read its file.
+function docLines(t, links) {
   const f = links.files.find(x => x.repo === t.repo && x.path === t.path), text = f && f.text;
-  if (!text || !t.bodyLine) return "";
+  if (!text || !t.bodyLine) return null;
   const out = [];
-  for (let n = t.bodyLine - 1; n > 0; n--) {
+  let n = t.bodyLine - 1;
+  for (; n > 0; n--) {
     const l = String(text[n] == null ? "" : text[n]).trim();
     if (!/^(\/\*\*?|\*\/?|\/\/)/.test(l) || /^\/\/[=#]/.test(l)) break;
     out.unshift(l.replace(/^(\/\*\*?|\*\/|\*|\/\/)\s?/, "").replace(/\*\/$/, "").trim());
   }
-  return out.filter(Boolean).join(" ");
+  return { words: out.filter(Boolean).join(" "), from: n + 1, to: t.bodyLine - 1 };
 }
+const docEdit = (t, links) => { const d = docLines(t, links); return d && d.words ? { value: d.words, file: fileOf(t), how: "comment", line: d.from, end: d.to } : undefined; };
 
 // ---------- a test file ----------
 // One test's result in one language as a cell: {text, state, tip, open}, the shape every grid's cells have
@@ -1268,14 +1293,14 @@ const KINDS = [
         : [{ text: "It cites no spec requirement", state: "info" }] },
       // The section is "What it does" when a row isn't from the test's comments, like the contract method it runs.
       // A test that cites no spec rule often says why in the comment above it: that comment, in its own words.
-      { id: "comment", name: "Comment", open: true, when: (t, links) => (P.citesNoRule(t) || P.quotesOnly(t)) && !!docOf(t, links), items: (t, links) => [{ text: docOf(t, links), state: "info" }] },
+      { id: "comment", name: "Comment", open: true, when: (t, links) => (P.citesNoRule(t) || P.quotesOnly(t)) && !!docOf(t, links), items: (t, links) => [{ text: docOf(t, links), state: "info", edit: docEdit(t, links) }] },
       { id: "scenarios", name: "Steps", open: true, fold: "all", ordered: true, when: t => !!t.body, items: (t, links) => scenarioItems(t, links) },
       { id: "source", name: "Code", open: true, items: t => t.path ? [
         { text: `${fileName(t.path)} line ${t.bodyLine || t.line}`, sub: "", state: "info", code: t.body || "", lang: "java",
-          open: code(t.repo, t.sha, t.path, t.bodyLine || t.line) },
+          open: code(t.repo, t.sha, t.path, t.bodyLine || t.line), codeEdit: linesEdit(t.body, { ...fileOf(t), line: t.bodyLine || t.line }) },
         { text: `Every test in ${fileName(t.path)}`, state: "info", open: { kind: "testfile", id: `${t.repo}|${t.path}` } },
         ...(t.contractAt ? [{ text: `The shared test it runs: ${fileName(t.contractAt.path)} line ${t.contractAt.line}`, state: "info", code: t.contractBody || "", lang: "java",
-          open: code(t.contractAt.repo, t.contractAt.sha, t.contractAt.path, t.contractAt.line) }] : []),
+          open: code(t.contractAt.repo, t.contractAt.sha, t.contractAt.path, t.contractAt.line), codeEdit: linesEdit(t.contractBody, t.contractAt) }] : []),
         ...(t.contract && !t.contractAt ? [{ text: `It is ${t.contract}'s shared test, run for ${t.cls}`, state: "info", open: code(t.repo, t.sha, t.path, t.line) }] : [])]
         : [{ text: "Its source wasn't found in commons", state: "none" }] },
       // A test of one input has nothing to show here that its results don't.
@@ -1398,10 +1423,13 @@ const KINDS = [
   { id: "reason", name: "Mutation reason",
     find: (links, id) => reasonOf(links, String(id)),
     title: x => `${x.title}: ${plural(x.mutants.length, "mutant")} no test catches`,
+    // Its title and why are strings of its reasons file, the same in every language's list.
+    titleEdit: x => x.file && x.title !== NO_REASON ? { value: x.title, file: { repo: C.COMMONS_REPO, sha: "", path: x.file }, how: "json", key: "title" } : undefined,
     within: () => false,
     relations: [
       { id: "why", name: "Why", open: true, items: x => [
-        { text: x.why || (x.title === NO_REASON ? "Nobody wrote a reason for these yet. Each needs a test that catches it, or a reason in the component's mutation reasons file." : "This reason has no why sentence."), state: x.why ? "info" : "warn" },
+        { text: x.why || (x.title === NO_REASON ? "Nobody wrote a reason for these yet. Each needs a test that catches it, or a reason in the component's mutation reasons file." : "This reason has no why sentence."), state: x.why ? "info" : "warn",
+          edit: x.why && x.file ? { value: x.why, file: { repo: C.COMMONS_REPO, sha: "", path: x.file }, how: "json", key: "why" } : undefined },
         { text: `${x.compName}: its component page`, state: "info", open: { kind: "component", id: x.comp } }] },
       { id: "mutants", name: "Mutants", open: true, fold: "all", items: (x, links) => x.mutants.map(m => ({
         text: `${m.lang}: \`${m.description || m.kind || "a change"}\` at ${fileName(m.file)}:${m.line}`,
@@ -1427,12 +1455,16 @@ const KINDS = [
   { id: "bug", name: "Known bug", list: "bugs",
     // Its title says what it does; its id, which bug-config.json names it by, comes after.
     title: b => b.description || b.id, short: b => b.description || b.id,
+    // Its description is in its library's bug-list.json in commons; its id is there, in each server's
+    // bug-config.json and in the tests that skip for it.
+    titleEdit: b => b.description && bugList(b) ? { value: b.description, file: bugList(b), how: "json", key: "description" } : undefined,
     // Its Languages rows say what view 1's lines about it say, one language each, so it lists no problems again.
     within: () => false,
     relations: [
       // Languages where it skips the same runs share one row, which opens the first one's library. Tests it skips
       // names each test, so a row counts them: "skips 4 of 10 runs of 2 tests". With one test, its row there says
       // only its name, as this row already says where it skips.
+      { id: "id", name: "Id", items: b => [{ text: b.id, state: "info", edit: { value: b.id, how: "rename", files: [bugList(b), ...b.configs.map(c => ({ repo: c.repo, sha: "", path: c.path }))].filter(Boolean), grep: C.COMMONS_REPO } }] },
       { id: "langs", name: "Languages", items: (b, links) => { const by = new Map();
         const count = skips => { const k = skips.reduce((n, x) => n + x.k, 0), n = skips.reduce((m, x) => m + x.n, 0);
           return k === n && n === skips.length ? `skips ${plural(n, "test")}` : `skips ${k === n ? `all ${plural(n, "run")}` : `${k} of ${plural(n, "run")}`} of ${plural(skips.length, "test")}`; };
@@ -1559,6 +1591,7 @@ const KINDS = [
     ] },
   { id: "pr", name: "PR", list: "prs",
     title: p => `${p.name}: ${p.title}`,
+    titleEdit: p => p.state === "open" ? { value: p.title, pr: p.id, field: "title" } : undefined,
     within: (q, p) => q.pr === p.id,
     relations: [
       // What the PR is now: draft or ready, its base, its review and whether it merges cleanly, then its diff.
@@ -1573,6 +1606,9 @@ const KINDS = [
           { text: "Open the diff", sub: `every file ${p.name} changes`, state: "info", open: { diff: { pr: p.id } } },
           { text: `Open ${p.name} on GitHub`, state: "info", open: { url: p.url } }];
       } },
+      // Its description, which GitHub shows on top of the PR. Only an open PR's can be edited here.
+      { id: "body", name: "Description", when: p => typeof p.body === "string", items: p => [{ text: p.body.trim() ? P.cut(p.body.trim().split("\n")[0], 120) : "It has no description", state: "info",
+        code: p.body, codeEdit: p.state === "open" ? { value: p.body, pr: p.id, field: "body" } : undefined }] },
       { id: "checks", name: "Checks", items: p => {
         const ci = p.ci || {};
         if (ci.error) return [{ text: `Couldn't read its checks: ${C.whyOf(ci.error)}`, state: "none", open: { url: `${p.url}/checks` } }];
@@ -1807,7 +1843,8 @@ function viewOf(links, problems, kind, id) {
     const items = saidOnce((r.items(x, links, problems) || []).filter(Boolean));
     return { id: r.id, name: typeof r.name === "function" ? r.name(x, links, items) : r.name, open: !!r.open, panel: r.panel || 0, badge: badgeOf(items), ...foldOf(items, r.ordered ? "ordered" : r.fold) };
   }).filter(s => s.shown.length || s.more);
-  return { kind, name: k.kindName ? k.kindName(x) : k.name, title: k.title(x, links), short: k.short ? k.short(x) : "", tab: k.tab ? k.tab(x) : "", quote: k.quote ? k.quote(x) : "", ask: `${kind}|${id}`, problems: lines, sections, thing: x };
+  return { kind, name: k.kindName ? k.kindName(x) : k.name, title: k.title(x, links), short: k.short ? k.short(x) : "", tab: k.tab ? k.tab(x) : "", quote: k.quote ? k.quote(x) : "", ask: `${kind}|${id}`, problems: lines, sections, thing: x,
+    ...(k.titleEdit && k.titleEdit(x, links) ? { titleEdit: k.titleEdit(x, links) } : {}) };
 }
 
 // View 1, the change: {verdict, top, groups, old, folds}. top are the links to its tests' and rules' tabs. groups are the problem groups that have lines, each
