@@ -3751,4 +3751,9 @@ test("a check's cell page lists a test server's failing tests, then its known bu
   // Its tests are its sections, so no problem line says them again.
   assert.strictEqual(view("java").problems.length, 0);
   assert.strictEqual(T.viewOf(links, ps, "cell", "nope|MPL|go"), null);
+  // Another check's page lists the change's problems that check counts there, or says there are none.
+  const duvet = T.viewOf(links, ps, "cell", "duvet|MPL|go");
+  assert.deepStrictEqual([duvet.problems.length, duvet.sections.map(s => [s.id, s.shown.map(i => i.text)])], [0, [["found", ["Nothing to fix here"]]]]);
+  const own = (kind, row, lang = "go") => T.KIND.cell.within({ kind, lib: "MPL", langs: ["go"] }, { row, lib: "MPL", lang });
+  assert.deepStrictEqual([own("rule-no-test", "duvet"), own("rule-no-test", "lines"), own("untested", "lines"), own("untested", "lines", "java"), own("fails", "tests")], [true, false, true, false, false]);
 });

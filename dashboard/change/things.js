@@ -1731,6 +1731,10 @@ const CELL_PROBLEMS = { duvet: ["rule-no-test", "rule-no-run", "rule-unsupported
 const cellTests = (x, links, pick) => links.tests.filter(t => t.lib === x.lib && t.results[x.lang] && pick(t.results[x.lang]))
   .sort((a, b) => P.testName(a).localeCompare(P.testName(b)));
 const cellTest = (t, x, links, state, sub) => ({ text: P.testName(t), sub, state, open: { kind: "test", id: t.id } });
+// What the change's read couldn't read for a check, like a test server run still going: its kind in links.unmeasured.
+const CELL_UNREAD = { tests: "tests", fuzz: "fuzz", duvet: "duvet", reach: "duvet", lines: "lines", branches: "lines" };
+const cellUnread = (x, links) => (links.unmeasured || []).filter(u => u.kind === CELL_UNREAD[x.row] && u.lib === x.lib && (!u.lang || u.lang.split(", ").includes(x.lang)))
+  .map(u => ({ text: u.state === "ci" ? "CI is still running" : `Not read: ${u.why || "no result yet"}`, state: u.state === "ci" ? "ci" : "none", ...(u.url ? { open: { url: u.url } } : {}) }));
 KINDS.push({ id: "cell", name: "Check",
   find: (links, id) => { const [row, lib, lang] = String(id).split("|"), r = C.ROW[row];
     return r && lib && lang ? { id, row, lib, lang, name: r.name, page: r.page } : null; },
@@ -1738,6 +1742,10 @@ KINDS.push({ id: "cell", name: "Check",
   kindName: () => "Check",
   within: (p, x) => p.lib === x.lib && (p.langs || []).includes(x.lang) && (CELL_PROBLEMS[x.row] || []).includes(p.kind),
   relations: [
+    { id: "unread", name: "Not read", open: true, fold: "all", items: cellUnread },
+    // Another check's problems here are the page's own lines; with none, it says so, so the page is never blank.
+    { id: "found", name: "What the change found", when: x => x.row !== "tests", items: (x, links, ps) => ps.some(p => !NOT_FIXES.has(p.group) && KIND.cell.within(p, x)) ? []
+      : [{ text: "Nothing to fix here", sub: "the change's read found no problem this check counts in this language", state: "ok" }] },
     { id: "failing", name: "Failing tests", open: true, fold: "all", when: x => x.row === "tests",
       items: (x, links) => cellTests(x, links, r => r.fail).map(t => { const r = t.results[x.lang];
         return { ...cellTest(t, x, links, "bad", P.runWords(r)), ...(r.message ? { code: String(r.message), wrap: true } : {}) }; }) },
