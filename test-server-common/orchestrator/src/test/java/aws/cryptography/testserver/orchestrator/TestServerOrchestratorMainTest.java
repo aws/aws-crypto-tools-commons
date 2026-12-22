@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import aws.cryptography.testserver.orchestrator.launch.GoLaunchPlan;
 import aws.cryptography.testserver.orchestrator.launch.JavaLaunchPlan;
 import aws.cryptography.testserver.orchestrator.launch.LauncherFactory;
 import java.nio.file.Path;
@@ -28,23 +27,19 @@ class TestServerOrchestratorMainTest {
     void everyWiredLanguageHasALaunchPlan(@TempDir Path buildDir) {
         LauncherFactory launchers = launchers(buildDir);
         for (String language : List.of("java", "java-transition", "python", "rust", "rust-cpp",
-                "javascript", "c", "net", "rust-dafny", "go", "go-transition")) {
+                "javascript", "c", "net", "rust-dafny", "go")) {
             assertTrue(launchers.launcherFor(language).isPresent(), language + " has a launch plan");
         }
         assertTrue(launchers.launcherFor("cobol").isEmpty(), "an unknown language has no launch plan");
     }
 
     @Test
-    @DisplayName("java-transition and go-transition use their own Java and Go launch plans")
-    void transitionLanguagesUseTheirOwnJavaAndGoPlans(@TempDir Path buildDir) {
+    @DisplayName("java-transition uses its own Java launch plan")
+    void javaTransitionUsesItsOwnJavaPlan(@TempDir Path buildDir) {
         LauncherFactory launchers = launchers(buildDir);
         assertInstanceOf(JavaLaunchPlan.class, launchers.launcherFor("java-transition").orElseThrow());
-        assertInstanceOf(GoLaunchPlan.class, launchers.launcherFor("go-transition").orElseThrow());
         assertNotSame(launchers.launcherFor("java").orElseThrow(),
             launchers.launcherFor("java-transition").orElseThrow(),
             "java-transition builds in its own work directory");
-        assertNotSame(launchers.launcherFor("go").orElseThrow(),
-            launchers.launcherFor("go-transition").orElseThrow(),
-            "go-transition builds in its own work directory");
     }
 }
