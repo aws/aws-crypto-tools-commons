@@ -18,7 +18,7 @@ const mix = (color, n) => `color-mix(in srgb, ${color} ${n}%, transparent)`;
 const CSS = RED.slice(1).map((n, i) => `.sev.r${i + 1} { background: ${mix(red, n)}; }`).join(" ")
   + ` .sev.a { background: ${mix(yellow, AMBER)}; } .sev a { color: inherit; } .sev.r4 { font-weight: 600; }`
   + ` .scale { font-size: 11px; color: var(--vscode-descriptionForeground, var(--dim)); margin: 2px 0 12px; }`
-  + ` .scale span { padding: 0 6px; margin-right: 2px; border-radius: 2px; }`;
+  + ` .scale span { padding: 0 6px; }`;
 // The scale, once, small: each red level with the shares it covers, then amber.
 function legendHtml() {
   const reds = STEPS.map(([under, level], i) => `<span class="sev r${level}">${i ? `${STEPS[i - 1][0]} to ${under - 1}%` : `under ${under}%`}</span>`);
