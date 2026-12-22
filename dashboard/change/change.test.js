@@ -2264,6 +2264,25 @@ function loaderContext(more = {}) {
   return ctx;
 }
 
+test("each mutation reason has its own page, from its component's: what it says, then each mutant with the lines around it", () => {
+  const { links } = all();
+  const mutant = (status, reason) => ({ status, reason, file: "mpl/src/a.rs", line: 1, description: "x" });
+  links.mutation = [{ comp: { spec: SPEC, name: "Multi-Keyring", implementations: [{ lib: "MPL", lang: "rust" }] }, data: { mutation: { "MPL|rust": { status: "done",
+    parts: [{ results: { reasons: { list: [{ title: "Equivalent", why: "Both sides give the same bytes." }] }, mutants: [mutant("survived"), mutant("not_covered"), mutant("survived", "Equivalent"), mutant("killed")] } }] } } } }];
+  const ps = P.problemsOf(links);
+  links.sources = { ...links.sources, [`${RUST}|mpl/src/a.rs`]: ["fn a() {", "  if x {", "    y", "  }", "}"] };
+  const reasons = T.viewOf(links, ps, "component", SPEC).sections.find(s => s.id === "reasons").shown;
+  assert.deepStrictEqual(reasons.map(r => [r.text, r.sub, r.open]), [["No reason yet", "rust 2", { kind: "reason", id: `${SPEC}|No reason yet` }], ["Equivalent", "rust 1", { kind: "reason", id: `${SPEC}|Equivalent` }]]);
+  const page = T.viewOf(links, ps, "reason", `${SPEC}|No reason yet`);
+  assert.strictEqual(page.title, "No reason yet: 2 mutants no test catches");
+  const ms = page.sections.find(s => s.id === "mutants");
+  const rows = [...ms.shown, ...(ms.more ? ms.more.items : [])];
+  assert.deepStrictEqual(rows.map(m => [m.text, m.sub]), [["rust: `x` at a.rs:1", "tests run this line, and none fails with the change"], ["rust: `x` at a.rs:1", "no test runs this line"]]);
+  assert.strictEqual(rows[0].code, "   1 ▶ fn a() {\n   2     if x {\n   3       y\n   4     }");
+  const eq = T.viewOf(links, ps, "reason", `${SPEC}|Equivalent`).sections.find(s => s.id === "why").shown;
+  assert.deepStrictEqual(eq.map(i => i.text), ["Both sides give the same bytes.", "Multi-Keyring: its component page"]);
+});
+
 test("loader.js: a test server product folder on commons main that the page doesn't name shows by its folder's name", async () => {
   const dirs = ["dashboard", "esdk", "mpl", "dbesdk", "primitives", "s3ec", ".github"].map(name => ({ name, type: "dir" }));
   const fetch = async url => url.includes("/contents?ref=main") ? { ok: true, status: 200, headers: { get: () => null }, json: async () => dirs }

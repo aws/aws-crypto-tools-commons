@@ -317,6 +317,49 @@ function scenarioItems(t, links = null) {
   if (!out.length && why) return [{ text: `It doesn't apply here: ${L.dropSection([...why[1].matchAll(/"((?:[^"\\]|\\.)*)"/g)].map(m => m[1]).join(""))}`, state: "info", open: open(0) }];
   return out.length ? out : [{ text: "Its body is empty", state: "warn", open: open(0) }];
 }
+// ---------- mutation reasons ----------
+// In Node, compare.js reads the mutation summary from Checks.summaries, as a page's script tags give it.
+const cmpOf = () => {
+  if (!node) return window.Compare;
+  C.summaries = C.summaries || {};
+  if (!C.summaries.mutation) C.summaries.mutation = require("../summaries/mutation.js");
+  return require("../components/compare.js");
+};
+const NO_REASON = "No reason yet";
+// A component's mutation run, from the links: {comp, data}, or null.
+const mutationOf = (links, compId) => (links.mutation || []).find(x => x.comp && (x.comp.spec || x.comp.id) === compId && x.data && x.data.mutation) || null;
+// A component's not caught mutants by reason: [{title, why, n, total}], No reason yet first, only those with mutants.
+function reasonRowsOf(links, compId) {
+  const cmp = cmpOf(), m = mutationOf(links, compId);
+  return cmp && m ? cmp.reasonRows(m.comp, m.data).rows.filter(r => r.total) : [];
+}
+// One reason of a component, id "<component>|<title>": its why, and each of its not caught mutants in each language,
+// with the repository and commit its run read.
+function reasonOf(links, id) {
+  const at = id.indexOf("|"), compId = id.slice(0, at), title = id.slice(at + 1);
+  const cmp = cmpOf(), m = mutationOf(links, compId);
+  const row = cmp && m && cmp.reasonRows(m.comp, m.data).rows.find(r => r.title === title);
+  if (!row) return null;
+  const mutants = [];
+  for (const impl of m.comp.implementations || []) {
+    const r = m.data.mutation[`${impl.lib}|${impl.lang}`];
+    if (!r || r.status !== "done") continue;
+    const repo = (C.implementationOf(impl.lib, impl.lang) || {}).repo || "";
+    for (const { part, mutants: ms } of cmp.rowMutants(r, title)) {
+      const sha = (part.results.summary || {}).commit || ((part.art || {}).workflow_run || {}).head_sha || "";
+      for (const x of ms) mutants.push({ ...x, lang: impl.lang, lib: impl.lib, repo, sha });
+    }
+  }
+  return { id, comp: compId, compName: m.comp.name || compId, title, why: row.why, mutants };
+}
+// The lines around a mutant's line, its own line marked, when the change read the file: "" when it didn't.
+function aroundOf(links, x, n = 3) {
+  const lines = (links.sources || {})[`${x.repo}|${x.file}`];
+  if (!lines || !x.line) return "";
+  const from = Math.max(1, x.line - n), to = Math.min(lines.length, x.line + n);
+  return lines.slice(from - 1, to).map((l, i) => `${String(from + i).padStart(4)} ${from + i === x.line ? "▶" : " "} ${l}`).join("\n");
+}
+
 // The mutants a test caught, from the mutation results' killed_by: a JUnit id like
 // "[class:a.b.AwsKmsKeyringTest]/[test-template:kmsKeyIdMustBeValid(...)]" names its class and method.
 function killsOf(t, links) {
@@ -1121,6 +1164,9 @@ const KINDS = [
         const files = new Set(citing.filter(t => t.kind !== "local").map(t => t.path).filter(Boolean));
         return testList(links.tests.filter(t => citing.includes(t) || (t.kind !== "local" && files.has(t.path))), links);
       } },
+      // Its not caught mutants by reason; each reason opens its own page, with every mutant and the code around it.
+      { id: "reasons", name: "Not caught, by reason", when: (c, links) => reasonRowsOf(links, c.id).length > 0, items: (c, links) => reasonRowsOf(links, c.id).map(r => ({
+        text: r.title, sub: Object.entries(r.n).map(([k, n]) => `${k.split("|")[1]} ${n}`).join(", "), state: r.title === NO_REASON ? "warn" : "info", open: { kind: "reason", id: `${c.id}|${r.title}` } })) },
       { id: "bugs", name: "Known bugs", items: (c, links) => links.bugs.filter(b => b.tests.some(id => (L.get(links, "test", id) || { rules: [] }).rules.some(r => (L.get(links, "rule", r) || {}).component === c.id)))
         // Named by what it does, as the bug's tab and view 1 name it.
         .map(b => ({ text: P.cut((b.description || b.id).replace(/\.$/, ""), 110), sub: andList(Object.keys(b.langs)), state: "warn", open: { kind: "bug", id: b.id } })) },
@@ -1268,6 +1314,20 @@ const KINDS = [
         return [{ text: `Every test in ${fileName(x.path)}`, sub: testFileCounts(file, links), state: "info", open: { kind: "testfile", id: file.id } }, ...(next ? [(i => ({ ...i, sub: [i.sub, `the next test, at line ${next.line}`].filter(Boolean).join(" · ") }))(testItem(next, links))] : [])]; } },
       { id: "findings", name: "Not caught", panel: 3, when: x => isCode(x.path), items: (x, links) => links.findings.filter(f => f.repo === x.repo && f.file === x.path && (!x.line || f.line === x.line)
         && /^(line-not-run|mutant)/.test(f.kind)).map(findingItem) },
+    ] },
+  // A mutation reason of a component: what it says, then each mutant it explains, with the lines around it.
+  { id: "reason", name: "Mutation reason",
+    find: (links, id) => reasonOf(links, String(id)),
+    title: x => `${x.title}: ${plural(x.mutants.length, "mutant")} no test catches`,
+    within: () => false,
+    relations: [
+      { id: "why", name: "Why", open: true, items: x => [
+        { text: x.why || (x.title === NO_REASON ? "Nobody wrote a reason for these yet. Each needs a test that catches it, or a reason in the component's mutation reasons file." : "This reason has no why sentence."), state: x.why ? "info" : "warn" },
+        { text: `${x.compName}: its component page`, state: "info", open: { kind: "component", id: x.comp } }] },
+      { id: "mutants", name: "Mutants", open: true, fold: "all", items: (x, links) => x.mutants.map(m => ({
+        text: `${m.lang}: \`${m.description || m.kind || "a change"}\` at ${fileName(m.file)}:${m.line}`,
+        sub: m.status === "not_covered" ? "no test runs this line" : "tests run this line, and none fails with the change",
+        state: "warn", code: aroundOf(links, m), open: m.repo ? code(m.repo, m.sha, m.file, m.line) : undefined })) },
     ] },
   { id: "bug", name: "Known bug", list: "bugs",
     // Its title says what it does; its id, which bug-config.json names it by, comes after.
