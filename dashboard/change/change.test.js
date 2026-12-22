@@ -3680,7 +3680,7 @@ test("Kiro's whole review JSON gives every verdict worst first, each with an id,
   assert.ok(prompt.includes(`- ${name}`), prompt);
   assert.ok(prompt.includes('"notes": [{"test":'), prompt);
   // Kiro writes, per verdict, what the reader should decide or check, why it couldn't, and the cases no test checks.
-  for (const k of ['"ask": "<for Needs you: one short question or instruction', '"why": "<one short sentence: what you couldn\'t tell', '"name": "<the spec requirement in 3 to 6 plain words', '"missing": ["<for Missing a case']) assert.ok(prompt.includes(k), prompt);
+  for (const k of ['"ask": "<for Needs you: one short question or instruction', '"why": "<one short sentence: what you couldn\'t tell', '"name": "<the spec requirement in 3 to 8 of its own words', '"missing": ["<for Missing a case']) assert.ok(prompt.includes(k), prompt);
   // Without reply, the review asks for no JSON.
   assert.ok(!A.reviewOf(links, ps, {}).prompt.includes("```json"));
   const cited = links.rules.find(x => x.tests.some(id => (L.get(links, "test", id) || {}).added));
@@ -3713,9 +3713,27 @@ test("Kiro's whole review JSON gives every verdict worst first, each with an id,
   assert.strictEqual(A.reviewModelOf({ ...json, key: "other" }, links), null);
 });
 
-test("a line of Kiro's review reads cold: no hyphenated ids, rule ids or test plumbing names", () => {
-  const A = require("./ask.js");
-  for (const bad of ["the key-appears case isn't tested", "storm-hit-waited never happens", "the transition map has no arrow", "the stateful parallel runs skip it"]) assert.ok(!A.readsCold(bad), bad);
-  assert.ok(!A.readsCold("no test checks the hit after put", ["hit-after-put"]));
-  for (const good of ["no test sends a get after the clock passes the TTL", "Decide: should a one-at-a-time get wait for the in-flight put?"]) assert.ok(A.readsCold(good), good);
+test("Kiro's review is told to write for a reader who never saw the test code, and a line with the test code's names is left out", () => {
+  const { links, ps } = all();
+  const prompt = A.reviewOf(links, ps, {}, { reply: true }).prompt;
+  assert.ok(prompt.includes(A.PLAIN) && prompt.includes('"name": "<the spec requirement in 3 to 8 of its own words'), prompt);
+  const quote = "If the key is inflight and the current time is within the grace interval GetCacheEntry MUST block until a FanOut slot is available, or the key appears in the cache.";
+  // Lucas's four: none of them reads cold.
+  for (const [line, bad] of [["The key-appears case happens only here.", "key-appears"], ["The runs matched storm-hit-waited once.", "storm-hit-waited"],
+    ["The transition map has nothing for it.", "transition map"], ["It happens only in the stateful parallel runs.", "stateful"]]) assert.ok(A.internalOf(line, { quote }).includes(bad), line);
+  // A test's name in its own spelling, and a model's id as words, are names too.
+  assert.deepStrictEqual(A.internalOf("CmcStatefulTest never checks it.", { quote }), ["CmcStatefulTest"]);
+  assert.deepStrictEqual(A.internalOf("A storm hit waited here.", { ids: ["storm-hit-waited"] }), ["storm hit waited"]);
+  // Plain words, ordinary hyphenated words and the quote's own words read fine.
+  for (const line of ["No test makes a second get wait while the key is inflight.", "GetCacheEntry has a fan-out of 2 and a non-empty cache.", "No test where the key appears in the cache."])
+    assert.deepStrictEqual(A.internalOf(line, { quote }), [], line);
+  const json = { key: A.reviewKey(links), verdicts: [{ rule: "x.md#y", quote, name: "block until a slot is free", verdict: "Needs you",
+    ask: "Check: does a second get wait?", why: "The key-appears case happens only in the stateful parallel runs.", missing: ["no test for storm-hit-waited", "no test where the clock passes the grace interval"] }] };
+  const [v] = A.reviewModelOf(json, links, T.ruleByText).verdicts;
+  assert.deepStrictEqual([v.name, v.ask, v.why, v.missing, v.unclear], ["block until a slot is free", "Check: does a second get wait?", "",
+    ["no test where the clock passes the grace interval"], ["key-appears", "stateful", "parallel runs", "storm-hit-waited"]]);
+  // Kiro is asked once to say those lines again, plainly; a review with none left out asks nothing.
+  const again = A.plainAgainOf({ verdicts: [v] });
+  assert.ok(again.startsWith("Some lines of your verdicts use names a reader doesn't know: key-appears, stateful, parallel runs and storm-hit-waited.") && again.includes(`- “${v.quote}”`), again);
+  assert.strictEqual(A.plainAgainOf({ verdicts: [{ ...v, unclear: [] }] }), "");
 });
