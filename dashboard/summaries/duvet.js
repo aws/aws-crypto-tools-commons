@@ -297,7 +297,11 @@ function load(lib, source = "", onUpdate = () => {}) {
         tell();
       })(),
       (async () => {
-        if (!col.reach || col.reach.state !== "load") return;
+        if (!col.reach) return;
+        // reachNames is the impl's own list, so a reach artifact CI uploaded that the list lacks joins it here.
+        await C.discoverFor(C.implementationOf(lib, col.langs[0]), source);
+        if (col.reach.state === "none" && col.reachNames.length) col.reach = { state: "load", why: "" };
+        if (col.reach.state !== "load") return;
         try {
           const arts = (await Promise.all(col.reachNames.map(n => C.artifactFor(col.repo, n, source)))).filter(Boolean);
           const reports = (await Promise.all(arts.map(a => readJson(col.repo, a)))).filter(Boolean);

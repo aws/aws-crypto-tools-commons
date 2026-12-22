@@ -471,6 +471,19 @@ test("a test server of a language no entry names yet, and an artifact of a libra
   }
 });
 
+test("before a summary reads an implementation's artifacts, it takes in the ones CI uploaded that the list lacks", async () => {
+  const repo = "aws/discover-test";
+  REPLIES[`repos/${repo}/actions/artifacts?per_page=100`] = { artifacts: [artifact("mutation-results-mpl"),
+    { ...artifact("smithy-conformance-mpl"), expired: true }] };
+  const impl = { lib: "MPL", lang: "rust", repo, dirs: ["mpl/"], mutation: [], reach: [], conformance: [] };
+  await C.discoverFor(impl, "");
+  assert.deepStrictEqual([impl.mutation, impl.reach, impl.conformance], [["mutation-results-mpl"], [], []]);
+  // A repository whose artifacts can't be read keeps its lists.
+  const unread = { ...impl, repo: "aws/unread", mutation: [] };
+  await C.discoverFor(unread, "");
+  assert.deepStrictEqual(unread.mutation, []);
+});
+
 test("on main, each language's name in the grid says how many of its checks pass, of the cells that pass or need a look", () => {
   const cell = state => ({ cell: { state, text: state } });
   const blocks = [{ lib: "MPL", rows: [{ label: "Line coverage", cells: [cell("pass"), cell("fail")] }, { heading: "x" }, { label: "Mutation", cells: [cell("part"), cell("load")] }] },

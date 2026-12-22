@@ -135,6 +135,7 @@ function load(lib, source, onUpdate = () => {}) {
   const done = (async () => {
     await Promise.all(impls.map(async impl => {
       try {
+        await C.discoverFor(impl, source);
         const read = names => Promise.all(names.map(name => C.artifactFor(impl.repo, name, source)));
         let arts = (await read(impl.mutation)).filter(Boolean);
         // A run of the whole library mutates every component too, so the components' runs count only without one.

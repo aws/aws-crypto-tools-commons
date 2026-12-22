@@ -265,6 +265,7 @@ function load(lib, source, onUpdate = () => {}) {
   const done = (async () => {
     await Promise.all(impls.map(async impl => {
       try {
+        await C.discoverFor(impl, source);
         const arts = (await Promise.all(impl.conformance.map(name => C.artifactFor(impl.repo, name, source)))).filter(Boolean);
         data.crates[impl.lang] = await Promise.all(arts.map(async art => ({ crate: art.name.replace(/^smithy-conformance-/, ""),
           ...await readReport(impl.repo, art), run: runUrl(impl.repo, art), at: art.created_at,
