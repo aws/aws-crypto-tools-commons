@@ -14,10 +14,10 @@
 # runtime scratch — materialized clones, launch dirs, resolution record —
 # lives under this Makefile's sibling `build/` directory, gitignored.
 #
-# The per-language Language_Servers are NOT hosted here: every S3EC server
-# lives in amazon-s3-encryption-client-python under
-# test-server/<lang>-v<major>-server/, and the orchestrated run resolves each
-# server from its entry's Server_Location in config/server-config.json.
+# The .NET Language_Servers live here, under servers/. The others live in their
+# library repositories or in amazon-s3-encryption-client-python. The
+# orchestrated run resolves each server from its entry's Server_Location in
+# config/server-config.json.
 #
 # THE SINGLE ORCHESTRATED ENTRY POINT
 # -----------------------------------

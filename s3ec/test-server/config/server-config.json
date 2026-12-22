@@ -5,9 +5,12 @@
     "repositories: amazon-s3-encryption-client-java under test-server/server/ (java on",
     "main, java-transition on main-3.x), and amazon-s3-encryption-client-go on main",
     "(go in test-server/server/, go-transition in test-server/v3-transition-server/).",
-    "java-transition and go-transition are the v3 transition servers. The other S3EC",
-    "Language_Servers live in amazon-s3-encryption-client-python under",
-    "test-server/<lang>-v<major>-server/.",
+    "java-transition and go-transition are the v3 transition servers. The .NET",
+    "servers live in this repository under s3ec/test-server/servers/: net in",
+    "net-v4-server/, and net-transition, the v3 transition server, in",
+    "net-v3-transition-server/. They build against amazon-s3-encryption-client-dotnet",
+    "(net on main, net-transition on v4sdk-release). The Python server lives in",
+    "amazon-s3-encryption-client-python under test-server/python-v4-server/.",
     "Each entry's libraryRepository names the repository of the S3EC library",
     "that server wraps. configPath names the directory, in the server's repository,",
     "that holds the server's server-config.json, feature-config.json, and",
@@ -104,6 +107,42 @@
         "url": "https://github.com/aws/amazon-s3-encryption-client-go",
         "ref": "main",
         "path": "test-server/v3-transition-server"
+      }
+    },
+    {
+      "language": "net",
+      "majorVersion": 4,
+      "port": 8090,
+      "configPath": "s3ec/test-server/servers/net-v4-server",
+      "libraryRepository": {
+        "name": "amazon-s3-encryption-client-dotnet",
+        "url": "https://github.com/aws/amazon-s3-encryption-client-dotnet",
+        "branch": "main",
+        "path": "."
+      },
+      "serverLocation": {
+        "repository": "aws-crypto-tools-commons",
+        "url": "https://github.com/aws/aws-crypto-tools-commons",
+        "ref": "main",
+        "path": "s3ec/test-server/servers/net-v4-server"
+      }
+    },
+    {
+      "language": "net-transition",
+      "majorVersion": 3,
+      "port": 8100,
+      "configPath": "s3ec/test-server/servers/net-v3-transition-server",
+      "libraryRepository": {
+        "name": "amazon-s3-encryption-client-dotnet",
+        "url": "https://github.com/aws/amazon-s3-encryption-client-dotnet",
+        "branch": "v4sdk-release",
+        "path": "."
+      },
+      "serverLocation": {
+        "repository": "aws-crypto-tools-commons",
+        "url": "https://github.com/aws/aws-crypto-tools-commons",
+        "ref": "main",
+        "path": "s3ec/test-server/servers/net-v3-transition-server"
       }
     }
   ]

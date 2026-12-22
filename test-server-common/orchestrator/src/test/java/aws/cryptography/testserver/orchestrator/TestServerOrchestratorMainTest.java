@@ -43,6 +43,7 @@ class TestServerOrchestratorMainTest {
         expected.put("javascript", NodeLaunchPlan.class);
         expected.put("c", CLaunchPlan.class);
         expected.put("net", DotnetLaunchPlan.class);
+        expected.put("net-transition", DotnetLaunchPlan.class);
         expected.put("rust-dafny", RustLaunchPlan.class);
         expected.put("go", GoLaunchPlan.class);
         expected.put("go-transition", GoLaunchPlan.class);
@@ -58,7 +59,7 @@ class TestServerOrchestratorMainTest {
     }
 
     @Test
-    @DisplayName("java-transition and go-transition get their own copies of the Java and Go launch plans")
+    @DisplayName("java-transition, go-transition, and net-transition get their own copies of their launch plans")
     void transitionLanguagesGetTheirOwnPlans(@TempDir Path buildDir) {
         LauncherFactory launchers = launchers(buildDir);
         assertNotSame(launchers.launcherFor("java").orElseThrow(),
@@ -67,5 +68,8 @@ class TestServerOrchestratorMainTest {
         assertNotSame(launchers.launcherFor("go").orElseThrow(),
             launchers.launcherFor("go-transition").orElseThrow(),
             "go-transition builds in its own work directory");
+        assertNotSame(launchers.launcherFor("net").orElseThrow(),
+            launchers.launcherFor("net-transition").orElseThrow(),
+            "net-transition builds in its own work directory");
     }
 }
