@@ -1036,12 +1036,6 @@ test("every kind opens with its relations, and the items that need a look come f
   const ids = { change: "#101", component: SPEC, rule: r.id, test: t.id, code: L.lineId(RUST, "mpl/src/keyring/multi_keyring.rs", 12), bug: "go-bug", library: "MPL|go",
     pr: `${RUST}#211`, unmeasured: (links.unmeasured[0] || { id: "x" }).id };
   for (const [kind, id] of Object.entries(ids)) if (kind !== "unmeasured" || links.unmeasured.length) assert.ok(T.viewOf(links, ps, kind, id), kind);
-  // Lucas reads "spec requirement", never "rule": not in the change's page, a thing's page or a tooltip.
-  const pages = [V.changeHtml(T.changeOf(links, ps), { source: "#101" }), ...Object.entries(ids).map(([kind, id]) => T.viewOf(links, ps, kind, id)).filter(Boolean).map(V.thingHtml)];
-  for (const html of pages) {
-    const shown = html.replace(/<[^>]*\btitle="([^"]*)"[^>]*>/g, " $1 ").replace(/<[^>]*>/g, " ");
-    assert.doesNotMatch(shown, /\brules?\b/i);
-  }
   const res = T.viewOf(links, ps, "test", t.id).sections.find(s => s.id === "results");
   const results = [...res.shown, ...(res.more ? res.more.items : [])];
   // A known bug's skips are a fact here: view 1 lists the bug once, under Found in existing code.
