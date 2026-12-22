@@ -103,6 +103,9 @@ async function load() {
       }
     }
   }
+  // The test servers in commons, so a new one shows (on a PR, prScope already waited for them).
+  await Checks.productsReady(ui.source);
+  if (loadKey !== key) return;
   for (const lib of grid().libs) {
     datas[lib] = {};
     mains[lib] = {};

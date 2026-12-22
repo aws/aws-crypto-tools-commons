@@ -26,9 +26,9 @@ const REPO_MPL = "aws/aws-cryptographic-material-providers-library";
 const REPO_DBESDK = "aws/aws-database-encryption-sdk-dynamodb";
 const SPEC_REPORT = "specification_compliance_report";
 
-// The libraries, in the order every page shows them. product names the library's test server in
-// commons; S3EC has none. specs are the spec folders the library's duvet reports cover, and specRepo the
-// repository they live in, when it is a repository of specs alone (DB-ESDK keeps its spec in its own). about says what
+// The libraries, in the order every page shows them. product names the library's test server folder in commons;
+// productsReady finds the ones this list doesn't name, so a new test server needs no change here. specs are the
+// spec folders the library's duvet reports cover, and specRepo the repository they live in, when it is a repository of specs alone (DB-ESDK keeps its spec in its own). about says what
 // the library is for, and uses names the libraries it calls, so a change to one of them can break it.
 const LIBRARIES = [
   { name: "ESDK", product: "esdk", specs: ["client-apis", "data-format"], specRepo: "awslabs/aws-encryption-sdk-specification", uses: ["MPL", "Primitives"],
@@ -39,7 +39,7 @@ const LIBRARIES = [
     uses: ["MPL", "Primitives"], about: "Encrypts and signs DynamoDB items, and makes searchable encryption beacons." },
   { name: "Primitives", product: "primitives", specs: [], uses: [],
     about: "The AES, HMAC, signing and key derivation calls the other libraries make." },
-  { name: "S3EC", product: null, specs: ["s3-encryption"], specRepo: "awslabs/aws-encryption-sdk-specification", uses: [], about: "Encrypts and decrypts S3 objects on the client." },
+  { name: "S3EC", specs: ["s3-encryption"], specRepo: "awslabs/aws-encryption-sdk-specification", uses: [], about: "Encrypts and decrypts S3 objects on the client." },
 ];
 const LIBRARY = Object.fromEntries(LIBRARIES.map(l => [l.name, l]));
 // Every repository of specs, once.
@@ -890,6 +890,52 @@ async function testedOn(p, impls) {
 // A commons PR that names no PRs changes the tests every language runs, so it is about all of it.
 const scopeFor = async source => { const s = await prScope(source); return s && s.all; };
 
+// ---------- the test servers in commons ----------
+// Every top-level folder of commons with a test-server/config/server-config.json is a library's test server, so a
+// new one, like s3ec's, shows on every page and in the change view without being named in LIBRARIES. The folder is
+// the product of the library whose product it already is, else of the library whose name it spells without case or
+// dashes (S3EC for s3ec), else of a new library named by the folder in capitals, whose languages come from its
+// server-config.json. It reads commons main and, for a commons PR, the PR's head, so a PR that adds a test server
+// shows it. Every page and the change's read wait for it before they read a library's tests. A failed read adds none.
+const productKey = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, "");
+function addProduct(folder) {
+  const lib = LIBRARIES.find(l => l.product === folder) || LIBRARIES.find(l => !l.product && productKey(l.name) === productKey(folder));
+  if (lib) { lib.product = folder; return lib; }
+  const l = { name: folder.toUpperCase(), product: folder, specs: [], uses: [], discovered: true,
+    about: `Found in commons as ${folder}/test-server, with no name of its own yet.` };
+  LIBRARIES.push(l); LIBRARY[l.name] = l;
+  return l;
+}
+// The folders at ref that hold a test server and that no library has as its product yet.
+async function newProductsAt(ref) {
+  const known = new Set(LIBRARIES.map(l => l.product).filter(Boolean));
+  const dirs = (await ghJson(`repos/${COMMONS_REPO}/contents?ref=${encodeURIComponent(ref)}`))
+    .filter(e => e.type === "dir" && !e.name.startsWith(".") && !known.has(e.name)).map(e => e.name);
+  const config = d => `repos/${COMMONS_REPO}/contents/${d}/test-server/config/server-config.json?ref=${encodeURIComponent(ref)}`;
+  const has = await Promise.all(dirs.map(d => ghJson(config(d)).then(() => true, () => false)));
+  return dirs.filter((d, i) => has[i]);
+}
+// Each folder list is read once; one that failed, like on a rate limit, is read again by the next caller.
+const productReads = new Map();
+const readProducts = (key, fn) => productReads.get(key) || productReads.set(key, fn().catch(() => { productReads.delete(key); })).get(key);
+async function addProductsAt(ref) {
+  for (const folder of await newProductsAt(ref)) {
+    const lib = addProduct(folder);
+    if (implementationsOf(lib.name).length) continue;
+    try { discoverLanguages(lib.name, JSON.parse(await ghRaw(COMMONS_REPO, `${folder}/test-server/config/server-config.json`, ref)).entries || []); }
+    catch { /* the library shows once its tests are read */ }
+  }
+}
+function productsReady(source = "") {
+  const main = readProducts("main", () => addProductsAt("main"));
+  if (!parsePR(source)) return main;
+  return readProducts(source, async () => {
+    await main;
+    const prs = await prsFor(source).catch(() => []);
+    for (const p of prs.filter(x => x.repo === COMMONS_REPO)) await addProductsAt(p.pr.head.sha);
+  });
+}
+
 // The same as scopeFor, split in two: {changed, tested, all}, each a Set of "library|language" keys, or null
 // for main. changed is the code the PR changes; tested is the other code whose tests its CI ran, like the
 // ESDK for an MPL change. A commons PR changes the tests every language runs, so all of its code is changed.
@@ -897,7 +943,9 @@ const scopes = new Map();
 function prScope(source) {
   if (!source || !parsePR(source)) return Promise.resolve(null);
   if (!scopes.has(source)) scopes.set(source, (async () => {
-    const prs = await prsFor(source), changed = new Set(), tested = new Set();
+    // A commons PR is about every test server's code, so the test servers must be known first.
+    const [prs] = await Promise.all([prsFor(source), productsReady(source)]);
+    const changed = new Set(), tested = new Set();
     for (const p of prs) {
       const impls = IMPLEMENTATIONS.filter(i => i.repo === p.repo);
       if (!impls.length) continue;
@@ -1105,7 +1153,7 @@ const Checks = { REPO_RUST, REPO_ESDK, REPO_MPL, REPO_DBESDK, SPEC_REPORT, LIBRA
   ROWS, ROW, SUMMARIES, EXAMPLE_LIBRARIES, applies, rowsOf, cellOf, prCellOf, everyLine, prRowsOf, gridHtml, gridClicks, detailHeadHtml, commitHtml, runHtml,
   workflowUrl, unreadOf, unreadCell, unreadNoteHtml, readWhy, rateOf, readError, networkError, ghFetch, whyOf, retryHtml, unreadHtml, notFound,
   COMMONS_REPO, parsePR, sourceHtml, fromHtml, overridesOf, prsFor, staleOverridesFor, ciOf, ciLine, ciFor, CI_WORKFLOW, ciDone, ciWaitFor, whileCi,
-  defaultBranch, pages, artifactOnMain, artifactsOnCommit, artifactFor, discoverFor, summaries, followTheme };
+  productsReady, defaultBranch, pages, artifactOnMain, artifactsOnCommit, artifactFor, discoverFor, summaries, followTheme };
 if (typeof module !== "undefined") module.exports = Checks;
 else window.Checks = Checks;
 })();
