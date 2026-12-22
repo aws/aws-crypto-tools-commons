@@ -142,7 +142,10 @@ const rangesOf = ns => {
 // thinks is a file in a PR's clone, or "": the review also writes its verdicts there as JSON, which the Kiro
 // extension reads for its side bar's "✦ Kiro thinks" row. key (reviewKey) says which change and heads they are of.
 // reply: the review ends with that JSON as a ```json block instead, for a Kiro that can't write files.
-function reviewOf(links, problems, folders = {}, { thinks = "", reply = false } = {}) {
+// read: the full paths of the crypto-dev agent's files on what each part of a change is for (READ_FIRST), which the
+// review reads before anything else. Without them, the review names those files.
+const READ_FIRST = ["crypto-tools-parts.md", "crypto-tools-checks.md", "correctness-driven-development.md"];
+function reviewOf(links, problems, folders = {}, { thinks = "", reply = false, read = [] } = {}) {
   const lines = P.groupsOf(problems).flatMap(g => P.linesOf(g.problems, links).map(l => `${g.name}: ${l.text}`));
   const files = links.prs.flatMap(p => links.files.filter(f => f.pr === p.id).map(f => {
     const at = placesOf([{ open: { code: { repo: f.repo, path: f.path } } }], folders)[0];
@@ -159,7 +162,8 @@ function reviewOf(links, problems, folders = {}, { thinks = "", reply = false } 
     return `“${P.cut(P.quoteOf(r.quote), 200)}” (${r.spec}#${r.section}): ${tests.join("; ")}`;
   });
   if (cited.length) facts.push(["Spec requirements the new tests cite, with their tests", capped(cited, 40)]);
-  const steps = ["Read each changed file at its path, at the lines it lists.",
+  const steps = [`First read ${read.length ? read.join(", ") : `${READ_FIRST.join(", ")} from the crypto-dev agent's context`} in full. They say what the spec, duvet, the test servers, known bugs, coverage, mutation testing, fuzz runs and stateful runs are each for, and what each check means.`,
+    "Read each changed file at its path, at the lines it lists.",
     "Read .kiro/steering/crypto-tools-change.md in a PR's folder for the tests, spec requirements and results.",
     ...(cited.length ? [
       "For each spec requirement the new tests cite: list every case its words name (each condition, both sides: succeeds and fails, empty, one and many, the limits, and not provided for a MAY), then match each case to a test and its line. Use the change's facts too: whether each test runs the requirement's code, its mutants caught, its branches taken, and whether the fuzz runs vary its inputs.",
@@ -235,7 +239,7 @@ function steeringOf(links, problems, folders = {}, tools = []) {
   return text.join("\n").replace(TOKEN, "[token removed]") + "\n";
 }
 
-const api = { askFor, askOf, whatOf, promptOf, placesOf, reviewOf, reviewKey, thinksOf, skillLine, steeringOf, MAX_STEERING, LAST, NO_SEARCH, TOKEN };
+const api = { askFor, askOf, whatOf, promptOf, placesOf, reviewOf, reviewKey, READ_FIRST, thinksOf, skillLine, steeringOf, MAX_STEERING, LAST, NO_SEARCH, TOKEN };
 if (node) module.exports = api;
 else window.ChangeAsk = api;
 })();

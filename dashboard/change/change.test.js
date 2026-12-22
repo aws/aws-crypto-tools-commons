@@ -1555,6 +1555,10 @@ test("the review on load names the first line, the view's lines, each PR and eac
   for (const p of links.prs) assert.ok(r.prompt.includes(`- ${p.name}: ${p.title}`));
   assert.match(r.prompt, /wait for my questions\.\n/);
   assert.ok(r.prompt.includes(A.NO_SEARCH));
+  // The review reads what each part of a change is for before anything else: the paths it is given, else the names.
+  assert.match(r.prompt, /\n1\. First read crypto-tools-parts\.md, crypto-tools-checks\.md, correctness-driven-development\.md from the crypto-dev agent's context in full\./);
+  const read = A.READ_FIRST.map(n => `/ctx/${n}`);
+  assert.ok(A.reviewOf(links, ps, {}, { read }).prompt.includes(`\n1. First read ${read.join(", ")} in full.`));
   // Each spec requirement the new tests cite gets a verdict, with its tests named; unsure is Needs a person.
   const cited = links.rules.find(x => x.tests.some(id => (L.get(links, "test", id) || {}).added));
   assert.ok(r.prompt.includes(`(${cited.spec}#${cited.section}): `), r.prompt);
