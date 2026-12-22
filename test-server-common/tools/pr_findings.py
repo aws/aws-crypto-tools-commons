@@ -707,13 +707,21 @@ class PR:
 
     def _load(self):
         self.merge_base = self._merge_base()
-        self._arts = []
+        self._arts = self._list_artifacts()
+        self._read_all()
+
+    def _list_artifacts(self):
+        """Every artifact of the runs, with the run and attempt that uploaded it. local_check.py lists folders instead."""
+        arts = []
         for r in self.runs:
             starts = self._attempt_starts(r)
             for a in self.gh.pages(f"repos/{self.repo}/actions/runs/{r['id']}/artifacts", "artifacts"):
                 if not a["expired"]:
                     attempt = sum(s <= a["created_at"] for s in starts)
-                    self._arts.append({**a, "run": r["id"], "attempt": attempt})
+                    arts.append({**a, "run": r["id"], "attempt": attempt})
+        return arts
+
+    def _read_all(self):
         for f in self.files:
             if CODE_FILE.search(f["file"]) and f["status"] != "removed" and self.text(f["file"]) is not None:
                 self.blocks[f["file"]] = annotations(self.texts[f["file"]])
@@ -1618,18 +1626,23 @@ def example_findings(pr, catalog=None, servers=None):
 
 # ---------- writing ----------
 
+def findings_file(pr, dashboard=DASHBOARD):
+    """findings.json's object for pr. local_check.py writes the same object for a local branch."""
+    findings = build_findings(pr, dashboard)
+    order = {"block": 0, "warn": 1}
+    findings.sort(key=lambda f: (order[f["level"]], f["file"] is None, f["file"] or "", f["line"] or 0, f["kind"]))
+    return {"schema": 1, "repository": pr.repo, "pr": pr.n, "title": pr.pr["title"], "head": pr.head,
+            "base_ref": pr.base_ref, "ci_commit": pr.ci_commit, "runs": [r["id"] for r in pr.runs],
+            "dashboard": pr.dashboard(dashboard), "read": dict(pr.read), "missing": pr.missing,
+            "checked": {check: sorted(folders) for check, folders in pr.checked.items()},
+            "measured": measured(pr), "errors": pr.errors, "findings": findings}
+
+
 def build(args):
     gh = GitHub(token())
     repo, n = parse_pr(args.pr)
     pr = PR(gh, repo, n, runs=args.run, excludes=args.exclude, fuzz_count=args.fuzz_count)
-    findings = build_findings(pr, args.dashboard)
-    order = {"block": 0, "warn": 1}
-    findings.sort(key=lambda f: (order[f["level"]], f["file"] is None, f["file"] or "", f["line"] or 0, f["kind"]))
-    out = {"schema": 1, "repository": repo, "pr": n, "title": pr.pr["title"], "head": pr.head,
-           "base_ref": pr.base_ref, "ci_commit": pr.ci_commit, "runs": [r["id"] for r in pr.runs],
-           "dashboard": pr.dashboard(args.dashboard), "read": dict(pr.read), "missing": pr.missing,
-           "checked": {check: sorted(folders) for check, folders in pr.checked.items()},
-           "measured": measured(pr), "errors": pr.errors, "findings": findings}
+    out = findings_file(pr, args.dashboard)
     text = json.dumps(out, indent=1) + "\n"
     if args.out:
         Path(args.out).write_text(text)
