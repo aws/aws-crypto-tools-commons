@@ -40,7 +40,10 @@ const noStop = s => String(s).replace(/\.$/, "");
 // At most 20 items of a list for Ask Kiro, then how many more.
 const capped = (xs, n = 20) => xs.length > n ? [...xs.slice(0, n), `and ${xs.length - n} more`] : xs;
 // A test's name. Its "[cmc]" or "[multi]" prefix names its features, which its class already says.
-const testName = t => !t ? "a test" : `${t.cls}: ${String(t.name).replace(/^\[[^\]]*\]\s*/, "")}`;
+// A method's camel-case name in words: "encryptsAndDecrypts" is "encrypts and decrypts".
+const spaced = m => String(m).replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2").toLowerCase();
+// A shared test's name is its method's, so it is said in words, as the test file's grid says it.
+const testName = t => { if (!t) return "a test"; const n = String(t.name).replace(/^\[[^\]]*\]\s*/, ""); return `${t.cls}: ${/\s/.test(n) ? n : spaced(n)}`; };
 // A test that its component's override turns off with a contract exception skips by design in every
 // language, so it neither fails to run nor needs to cite a rule.
 const byContract = t => {
@@ -94,6 +97,8 @@ const GROUPS = [
   { id: "unmeasured", name: "Not measured", counts: false },
   { id: "decided", name: "What the change decides", counts: false },
   { id: "checked", name: "Checked and fine", counts: false },
+  // Lines the reader said are seen and OK (acknowledge). Still tracked: one whose facts change comes back.
+  { id: "acked", name: "Acknowledged", counts: false },
 ];
 
 // A cause as the end of a line's words: ", because <why>", or "" when there is none.
@@ -115,34 +120,35 @@ const prsWords = list => {
   return { names: andList(names), many: names.length > 1 };
 };
 // The state kinds come in the order the state line says them: draft, needs a review, merges after.
+// blocks: GitHub won't merge the PR until it is fixed, so it can't be acknowledged (acknowledge below).
 const KINDS = [
   { id: "draft", group: "state", severity: "info", steps: "Mark the PRs ready for review when they are.", state: () => "Draft",
     text: f => `${f.pr} is a draft`,
     merge: { by: () => "draft", words: (list, links) => list.length > 2 && list.length === links.prs.filter(p => p.state === "open").length
       ? `All ${list.length} PRs are drafts` : list.length === 1 ? KIND.draft.text(list[0].fields) : `${prsWords(list).names} are drafts` } },
-  { id: "merge-checks", group: "merge", severity: "bad", steps: "Read the failed or cancelled required check's log, find why, and fix it in the PR's code or CI, or run it again.",
-    text: f => f.n === 1 ? `${f.pr}: the ${f.on ? "" : "required "}check ${cut(f.name, 80)}${f.on ? `, which ${f.on} requires,` : ""} ${f.cancelled ? "was cancelled" : "failed"}`
+  { id: "merge-checks", group: "merge", blocks: true, severity: "bad", steps: "Read the failed or cancelled required check's log, find why, and fix it in the PR's code or CI, or run it again.",
+    text: f => f.n === 1 ? `${f.pr}: required check ${cut(f.name, 80)} ${f.cancelled ? "was cancelled" : "failed"}`
       : `${f.pr}: ${f.n} required checks ${f.cancelled === f.n ? "were cancelled" : f.cancelled ? `failed or were cancelled` : "failed"}, like ${cut(f.name, 60)}` },
   { id: "merge-overlap", group: "merge", severity: "bad", steps: "Merge one of the PRs, then merge its branch into the other PR and fix what conflicts.",
     text: f => `${f.prs} both edit ${andList(f.files)}: merge one, then update the other`,
     own: f => `edits ${andList(f.files)}, as another PR of the change does` },
-  { id: "merge-changes", group: "merge", severity: "bad", steps: "Read what the reviewer asked for, and make the changes.",
+  { id: "merge-changes", group: "merge", blocks: true, severity: "bad", steps: "Read what the reviewer asked for, and make the changes.",
     text: f => `${f.pr}: a reviewer asked for changes` },
   { id: "merge-review", group: "state", severity: "info", steps: "Ask a reviewer for an approving review.", state: () => "needs a review",
     text: f => `${f.pr} needs a review`,
     merge: { by: () => "review", words: list => { const w = prsWords(list); return `${w.names} ${w.many ? "need" : "needs"} a review`; } } },
-  { id: "merge-conflicts", group: "merge", severity: "bad", steps: "Merge the PR's base branch into its branch, and fix the merge conflicts.",
+  { id: "merge-conflicts", group: "merge", blocks: true, severity: "bad", steps: "Merge the PR's base branch into its branch, and fix the merge conflicts.",
     text: f => `${f.pr} has merge conflicts with ${f.base}`, own: f => `merge conflicts with ${f.base}`,
     merge: { by: () => "conflicts", words: list => list.length === 1 ? KIND["merge-conflicts"].text(list[0].fields) : `${prsWords(list).names} have merge conflicts` } },
   // A PR the change's PR merges after, outside the change, whose conflicts keep both from landing.
-  { id: "merge-base-conflicts", group: "merge", severity: "bad", steps: "Merge the base branch of the PR it merges after into that PR's branch, and fix the merge conflicts.",
+  { id: "merge-base-conflicts", group: "merge", blocks: true, severity: "bad", steps: "Merge the base branch of the PR it merges after into that PR's branch, and fix the merge conflicts.",
     // via is the PR in between, when the conflicts are two PRs down. depth is how far down they are, when it is more.
     // The PR rows say which PR each merges after, so these words say only where the conflicts are.
     text: f => `${f.on}, ${below(f)} ${f.pr}, has merge conflicts`,
     own: f => `${f.on}, ${below(f)}, has merge conflicts` },
   { id: "merge-waits", group: "state", severity: "info", steps: "Merge the PR it waits on first, or change this PR's base branch.", state: f => `merges after ${f.on}`,
     text: f => `${f.pr} merges after ${f.on}` },
-  { id: "merge-noci", group: "merge", severity: "bad", steps: "Find why CI didn't run on the PR's head, and start it.", text: f => `${f.pr}: ${f.why}` },
+  { id: "merge-noci", group: "merge", blocks: true, severity: "bad", steps: "Find why CI didn't run on the PR's head, and start it.", text: f => `${f.pr}: ${f.why}` },
   { id: "merge-override", group: "merge", severity: "bad", steps: "Write the Test-Server-Override line without the merged or closed PRs. Show the new description; don't edit the PR.",
     text: f => `${f.pr}'s Test-Server-Override line names ${plural(f.n, f.merged ? "merged PR" : "merged or closed PR")}: ${andList(f.names)}`,
     own: f => `Test-Server-Override line names ${plural(f.n, f.merged ? "merged PR" : "merged or closed PR")}` },
@@ -163,12 +169,12 @@ const KINDS = [
     text: f => `${f.test} runs in no language: ${f.how}`, short: f => `runs in no language: ${f.how}` },
   { id: "no-rule", group: "new", severity: "warn", ask: "duvet-annotation-patterns", steps: "Add a duvet test annotation that cites the rule each test checks, or say why it checks no rule.",
     // quote: the one text its annotation quotes that is no rule of the spec.
-    text: f => f.quote ? `${f.test}: it quotes “${f.quote}”, which is no rule of the spec` : `${f.test} cites no rule`,
-    short: f => f.quote ? `it quotes “${f.quote}”, which is no rule of the spec` : "cites no rule",
+    text: f => f.quote ? `${f.test}: it quotes “${f.quote}”, which is no spec rule` : `${f.test} cites no spec rule`,
+    short: f => f.quote ? `it quotes “${f.quote}”, which is no spec rule` : "cites no spec rule",
     // The keys of a test row's parts that its merged line's title says (things.js hoisted).
     says: ["noRule"],
     merge: { by: () => "no-rule", words: list => list.length === 1 ? KIND["no-rule"].text(list[0].fields)
-      : `${list.reduce((n, p) => n + p.fields.methods, 0)} new tests cite no rule` } },
+      : `${list.reduce((n, p) => n + p.fields.methods, 0)} new tests cite no spec rule` } },
   { id: "rule-no-test", group: "new", severity: "bad", ask: "test-server-tests", steps: "Write a test that checks the rule, with its duvet test annotation.",
     text: f => `${f.quote}: no test cites it`, short: () => "No test cites it" },
   { id: "rule-no-run", group: "new", severity: "bad", ask: "test-server-tests", steps: "Make a test of the rule run in at least one language.",
@@ -771,6 +777,33 @@ function oldGapsOf(links, problems = []) {
 // state is the PRs' state (stateOf), for the PR list page. note is which PRs CI is still running on. What isn't measured is in
 // its own group, never in the first line. words is the line without "Not ready: ", for the PR list page's title; fix
 // is how many things there are to fix.
+// Acknowledge: the reader says a line of view 1 is seen and OK, and it leaves the things to fix. acks is what was
+// saved, {line id: fingerprint}. A line's fingerprint is its words and the head commit of each PR it is about, so a
+// new count, a new commit or other tests or lines make it come back, with changed set. A line GitHub enforces
+// (blocks) can't be acknowledged: GitHub would still block the merge.
+const NOT_ACKED = new Set(["state", "checked", "acked"]);
+const ackable = kind => !!KIND[kind] && !KIND[kind].blocks && KIND[kind].severity !== "ok";
+const fingerprintOf = (x, links) => [x.full || x.text, ...[...new Set(x.problems.flatMap(p => p.prs || (p.pr ? [p.pr] : [])))].sort()
+  .map(id => `${id}@${(links.prs.find(p => p.id === id) || {}).sha || ""}`)].join("\n");
+// The lines of problems, group by group, as view 1 draws them: their ids are the ones the reader acknowledges.
+const ackLines = (problems, links) => GROUPS.filter(g => !NOT_ACKED.has(g.id)).flatMap(g => linesOf(problems.filter(p => p.group === g.id), links));
+// What to save to acknowledge the lines ids names: {id: fingerprint}, only of lines that can be acknowledged.
+function ackOf(problems, links, ids) {
+  return Object.fromEntries(ackLines(problems, links).filter(x => ids.includes(x.id) && ackable(x.kind)).map(x => [x.id, fingerprintOf(x, links)]));
+}
+// The problems with the acknowledged lines moved to the Acknowledged group (acked, from is the group it left), and
+// the lines whose facts changed since marked changed.
+function acknowledge(problems, links, acks = {}) {
+  if (!acks || !Object.keys(acks).length) return problems;
+  const to = new Map();
+  for (const x of ackLines(problems, links)) {
+    if (!(x.id in acks) || !ackable(x.kind)) continue;
+    const same = acks[x.id] === fingerprintOf(x, links);
+    for (const p of x.problems) to.set(p, same ? { group: "acked", from: p.group, ackId: x.id } : { ackChanged: true });
+  }
+  return problems.map(p => to.has(p) ? { ...p, ...to.get(p) } : p);
+}
+
 function wordsOf(problems, links) {
   const groups = groupsOf(problems);
   // Only a ❌ line is a thing to fix. A ⚠ line, like "8 new tests cite no rule", needs a look: it is listed with
@@ -782,6 +815,8 @@ function wordsOf(problems, links) {
   // the ⚠ rows of the groups that aren't counted: "4 things to look at, found in existing code".
   const lookIn = counted.filter(c => c.lines.some(l => l.severity !== "bad"));
   const looks = look ? `; ${plural(look, "thing")} to look at${lookIn.length === 1 ? `, ${lowerFirst(lookIn[0].g.name)}` : ""}` : "";
+  // The acknowledged lines are counted apart: "2 things to fix · 3 acknowledged".
+  const acked = linesOf(problems.filter(p => p.group === "acked"), links).length, ack = acked ? ` · ${acked} acknowledged` : "";
   // A read that failed makes every count a floor, so the first line says what couldn't be read, and why.
   const unread = problems.filter(p => p.kind === "unmeasured" && p.fields.read && p.fields.feeds !== "views");
   const running = links.prs.filter(p => p.state === "open" && ((p.wait && !p.wait.done && !p.wait.never) || (p.ci && p.ci.running))).map(p => p.name);
@@ -790,13 +825,13 @@ function wordsOf(problems, links) {
   const note = running.length ? `CI is still running on ${andList(running)}` : "";
   // A rate limit that kept the last read: its counts are that read's, and the line says when it was.
   const kept = links.unmeasured.find(u => u.kind === "read" && u.rate);
-  if (kept) return { ready: false, words: fix ? `${plural(fix, "thing")} to fix when last read` : "Nothing to fix when last read", fix, state, note: kept.why };
+  if (kept) return { ready: false, words: `${fix ? `${plural(fix, "thing")} to fix when last read` : "Nothing to fix when last read"}${ack}`, fix, state, note: kept.why };
   // The read that failed, in words: "the MPL test sources, because GitHub had an error (502); try again".
   const failedRead = p => p.fields.what ? `${p.fields.what}${p.fields.why ? `, because ${p.fields.why}` : ""}` : p.text;
   const reads = !unread.length ? "" : `${plural(unread.length, "thing")} couldn't be read: ${unread.length > 1 ? "like " : ""}${failedRead(unread[0])}`;
-  if (fix) return { ready: false, words: `${plural(fix, "thing")} to fix${looks}${unread.length ? `; ${reads}` : ""}`, fix, state, note };
-  if (unread.length) return { ready: false, words: `Nothing to fix in what was read; ${reads}`, state, note };
-  return { ready: true, running: running.length > 0, words: `${running.length ? "Nothing to fix so far" : "Nothing to fix"}${looks}`, state, note };
+  if (fix) return { ready: false, words: `${plural(fix, "thing")} to fix${looks}${unread.length ? `; ${reads}` : ""}${ack}`, fix, state, note };
+  if (unread.length) return { ready: false, words: `Nothing to fix in what was read; ${reads}${ack}`, state, note };
+  return { ready: true, running: running.length > 0, words: `${running.length ? "Nothing to fix so far" : "Nothing to fix"}${looks}${ack}`, state, note };
 }
 
 // The change's first line: "Not ready: " and the words, when there are things to fix.
@@ -805,7 +840,7 @@ function verdictOf(problems, links) {
   return { ...v, text: fix ? `Not ready: ${words}` : words };
 }
 
-const api = { ranHere, hasComponent, editsComponent, bugSkips, skipsWords, skipsCount, declaredFor, runWords, unmeasuredWords, byContract, citesNoRule, quotesOnly, KINDS: K.problems, KIND, GROUPS, problemsOf, groupOf, groupsOf, stateOf, linesOf, oldGapsOf, gapRule, wordsOf, verdictOf, shortOf, ownOf, mergeAdjacent, testName, resultWords, quoteOf, cut, plural, andList, STATE_WORDS };
+const api = { spaced, ackable, ackOf, acknowledge, fingerprintOf, ranHere, hasComponent, editsComponent, bugSkips, skipsWords, skipsCount, declaredFor, runWords, unmeasuredWords, byContract, citesNoRule, quotesOnly, KINDS: K.problems, KIND, GROUPS, problemsOf, groupOf, groupsOf, stateOf, linesOf, oldGapsOf, gapRule, wordsOf, verdictOf, shortOf, ownOf, mergeAdjacent, testName, resultWords, quoteOf, cut, plural, andList, STATE_WORDS };
 if (node) module.exports = api;
 else window.ChangeProblems = api;
 })();

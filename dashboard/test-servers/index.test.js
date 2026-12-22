@@ -291,3 +291,10 @@ test("gh asks again with the kept answer's ETag and keeps it on a 304, and asks 
   assert.strictEqual(await L.ghRaw("a/b", "f.json", sha), '{"n":1}');
   assert.deepStrictEqual(sent, [["repos/a/b/pulls/1", ""], ["repos/a/b/pulls/1", 'W/"1"'], [`repos/a/b/contents/f.json?ref=${sha}`, ""]]);
 });
+
+test("a contract exception's skip message is kept whole, in either spelling", () => {
+  const { reasonOf } = new Function("fetch", "indexedDB", "localStorage", read("loader.js") + "\nreturn { reasonOf };")(null, null, { getItem: () => "" });
+  const why = "the multi keyring's children already include a plaintext data key, so the shared test's materials can't be built: " + "x".repeat(120);
+  assert.strictEqual(reasonOf(`keyring contract exception: ${why}`), `keyring contract exception: ${why}`);
+  assert.strictEqual(reasonOf(`CONTRACT EXCEPTION: ${why}`), `CONTRACT EXCEPTION: ${why}`);
+});
