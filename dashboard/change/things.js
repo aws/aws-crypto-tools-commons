@@ -347,10 +347,34 @@ function reasonOf(links, id) {
     const repo = (C.implementationOf(impl.lib, impl.lang) || {}).repo || "";
     for (const { part, mutants: ms } of cmp.rowMutants(r, title)) {
       const sha = (part.results.summary || {}).commit || ((part.art || {}).workflow_run || {}).head_sha || "";
-      for (const x of ms) mutants.push({ ...x, lang: impl.lang, lib: impl.lib, repo, sha });
+      for (const x of ms) mutants.push({ ...x, lang: impl.lang, lib: impl.lib, repo, sha, page: mutantId(compId, impl, x) });
     }
   }
   return { id, comp: compId, compName: m.comp.name || compId, title, why: row.why, mutants };
+}
+// A mutant's page id: its component, library, language, file and line, and its change.
+const mutantId = (compId, impl, m) => [compId, impl.lib, impl.lang, `${m.file}:${m.line}`, encodeURIComponent(m.description || m.kind || "")].join("|");
+// The JUnit id in a mutant's killed_by, like "[class:a.b.AwsKmsKeyringTest]/[test-template:kmsKeyIdMustBeValid(...)]",
+// as the change's test it names, or null.
+const killerOf = (links, k) => { const j = String(k).match(/\[class:(?:[\w$]+\.)*([\w$]+)\]\/\[[\w-]+:([\w$]+)/);
+  return j ? links.tests.find(t => t.cls === j[1] && String(t.method).split(", ").includes(j[2])) || null : null; };
+// One mutant, by mutantId: the entry its run wrote, with where it is and which run and artifact it came from.
+function mutantOf(links, id) {
+  const [compId, lib, lang, at, desc] = String(id).split("|");
+  const m = mutationOf(links, compId), r = m && m.data.mutation[`${lib}|${lang}`];
+  if (!r || r.status !== "done" || !at) return null;
+  const file = at.slice(0, at.lastIndexOf(":")), line = +at.slice(at.lastIndexOf(":") + 1), description = decodeURIComponent(desc || "");
+  const repo = (C.implementationOf(lib, lang) || {}).repo || "";
+  for (const part of r.parts || []) {
+    const whys = new Map(((part.results.reasons || {}).list || []).map(x => [x.title, x.why]));
+    const x = (part.results.mutants || []).find(y => y.file === file && y.line === line && (y.description || y.kind || "") === description);
+    if (!x) continue;
+    const art = part.art || {}, run = (art.workflow_run || {}).id;
+    const sha = (part.results.summary || {}).commit || (art.workflow_run || {}).head_sha || "";
+    return { id, entry: x, ...x, comp: compId, compName: m.comp.name || compId, lib, lang, repo, sha, reason: whys.has(x.reason) ? x.reason : NO_REASON, why: whys.get(x.reason) || "",
+      runUrl: repo && run ? `https://github.com/${repo}/actions/runs/${run}` : "", artifact: art.name || "", artifactUrl: repo && run && art.id ? `https://github.com/${repo}/actions/runs/${run}/artifacts/${art.id}` : "" };
+  }
+  return null;
 }
 // The lines around a mutant's line, its own line marked, when the change read the file: "" when it didn't.
 function aroundOf(links, x, n = 3) {
@@ -373,7 +397,7 @@ function killsOf(t, links) {
       if (!mine) continue;
       const repo = impl ? (C.implementationOf(impl.lib, impl.lang) || {}).repo : "", sha = (p.results.summary || {}).commit || ((p.art || {}).workflow_run || {}).head_sha || "";
       const text = `\`${m.description || m.kind || "a change"}\` at ${fileName(m.file)}:${m.line}`;
-      if (!out.some(x => x.lang === lang && x.text === text)) out.push({ lang, text, state: "ok", open: repo ? code(repo, sha, m.file, m.line) : undefined });
+      if (!out.some(x => x.lang === lang && x.text === text)) out.push({ lang, text, state: "ok", open: impl ? { kind: "mutant", id: mutantId(comp.spec || comp.id, impl, m) } : repo ? code(repo, sha, m.file, m.line) : undefined });
     }
   }
   return out;
@@ -382,11 +406,12 @@ function killsOf(t, links) {
 function killItems(t, links) {
   const by = new Map();
   for (const { lang, ...m } of killsOf(t, links)) (by.get(lang) || by.set(lang, []).get(lang)).push(m);
-  // The count is the fact; the mutants it lists are the Mutation testing page's.
-  // Languages with the same count share a row: "go, java and net: 2 mutants caught each".
+  // Languages with the same count share a row: "go, java and net: 2 mutants caught each". Under it is each mutant,
+  // which opens its own page.
   const byCount = new Map();
   for (const [lang, ms] of [...by].sort(([a], [b]) => a.localeCompare(b))) (byCount.get(ms.length) || byCount.set(ms.length, []).get(ms.length)).push(lang);
-  return [...byCount].map(([n, langs]) => ({ text: `${andList(langs)}: ${plural(n, "mutant")} caught${langs.length > 1 ? " each" : ""}`, state: "ok" }));
+  return [...byCount].map(([n, langs]) => ({ text: `${andList(langs)}: ${plural(n, "mutant")} caught${langs.length > 1 ? " each" : ""}`, state: "ok",
+    children: langs.flatMap(l => by.get(l).map(m => ({ ...m, text: langs.length > 1 ? `${l}: ${m.text}` : m.text }))) }));
 }
 // A cell of the inputs grid: what one input did in one language.
 function cellOf(r, links) {
@@ -1327,7 +1352,23 @@ const KINDS = [
       { id: "mutants", name: "Mutants", open: true, fold: "all", items: (x, links) => x.mutants.map(m => ({
         text: `${m.lang}: \`${m.description || m.kind || "a change"}\` at ${fileName(m.file)}:${m.line}`,
         sub: m.status === "not_covered" ? "no test runs this line" : "tests run this line, and none fails with the change",
-        state: "warn", code: aroundOf(links, m), open: m.repo ? code(m.repo, m.sha, m.file, m.line) : undefined })) },
+        state: "warn", code: aroundOf(links, m), open: { kind: "mutant", id: m.page } })) },
+    ] },
+  // One mutant: the code around it, what the tests did to it, and the entry its run wrote, with the run.
+  { id: "mutant", name: "Mutant",
+    find: (links, id) => mutantOf(links, id),
+    title: x => `${x.lang}: \`${x.description || x.kind || "a change"}\` at ${fileName(x.file)}:${x.line}`,
+    within: () => false,
+    relations: [
+      { id: "code", name: "Code", open: true, items: (x, links) => [{ text: `Open ${fileName(x.file)} at line ${x.line}`, sub: x.file, state: "info", code: aroundOf(links, x, 5),
+        open: x.repo ? code(x.repo, x.sha, x.file, x.line) : undefined }] },
+      { id: "result", name: "What the tests did", open: true, items: (x, links) => x.status === "killed"
+        ? [].concat(x.killed_by || []).map(k => { const t = killerOf(links, k); return { text: t ? `${P.testName(t)} catches it` : `${k} catches it`, state: "ok", open: t ? { kind: "test", id: t.id } : undefined }; })
+        : [{ text: x.status === "not_covered" ? "No test runs this line" : "Tests run this line, and none fails with the change", state: "warn" },
+          { text: `Reason: ${x.reason}`, sub: x.why, state: x.reason === NO_REASON ? "warn" : "info", open: { kind: "reason", id: `${x.comp}|${x.reason}` } }] },
+      { id: "evidence", name: "Evidence", open: true, items: x => [
+        { text: "The entry its run wrote", sub: x.artifact ? `in the ${x.artifact} artifact` : "no artifact name was read", state: "info", code: JSON.stringify(x.entry, null, 2), ...(x.artifactUrl ? { open: { url: x.artifactUrl } } : {}) },
+        x.runUrl ? { text: "Its CI run", sub: x.sha ? `at ${String(x.sha).slice(0, 7)}` : "", state: "info", open: { url: x.runUrl } } : { text: "No CI run was read for it", state: "none" }] },
     ] },
   { id: "bug", name: "Known bug", list: "bugs",
     // Its title says what it does; its id, which bug-config.json names it by, comes after.

@@ -2422,12 +2422,17 @@ test("a test's tab counts the mutants the mutation results say it caught, and no
   const links = build({ coverage: {} });
   const t = testNamed(links, "failsWhenGeneratorFails");
   const killed = (by, line) => ({ status: "killed", file: "mpl/src/keyring/multi_keyring.rs", line, description: `swap ${line}`, killed_by: by });
-  links.mutation = [{ comp: { implementations: [{ lib: "MPL", lang: "rust" }] }, data: { mutation: { "MPL|rust": { status: "done", parts: [{ results: { summary: { commit: "c1" },
+  links.mutation = [{ comp: { spec: SPEC, implementations: [{ lib: "MPL", lang: "rust" }] }, data: { mutation: { "MPL|rust": { status: "done", parts: [{ results: { summary: { commit: "c1" },
     mutants: [killed(`[engine:junit-jupiter]/[class:a.b.${t.cls}]/[test-template:${t.method}(Mpl)]`, 12), killed(`[class:a.b.${t.cls}]/[test-template:${t.method}(Mpl)]`, 12),
       killed("[class:a.b.OtherTest]/[method:x()]", 13), { status: "survived", line: 14, file: "x.rs" }] } }] } } } }];
   const kills = T.viewOf(links, P.problemsOf(links), "test", t.id).sections.find(s => s.id === "kills");
-  // One row per language with its count, each mutant counted once, and no list of the mutants.
-  assert.deepStrictEqual(kills.shown.map(i => [i.text, i.children]), [["rust: 1 mutant caught", undefined]]);
+  // One row per language with its count, each mutant counted once; under it each mutant, which opens its page.
+  assert.deepStrictEqual(kills.shown.map(i => [i.text, i.children.map(c => [c.text, c.open.kind])]), [["rust: 1 mutant caught", [["`swap 12` at multi_keyring.rs:12", "mutant"]]]]);
+  const page = T.viewOf(links, P.problemsOf(links), "mutant", kills.shown[0].children[0].open.id);
+  const result = page.sections.find(x => x.id === "result").shown, evidence = page.sections.find(x => x.id === "evidence").shown;
+  assert.deepStrictEqual(result.map(i => [i.text, i.open]), [[`${P.testName(t)} catches it`, { kind: "test", id: t.id }]]);
+  assert.match(evidence[0].code, /"description": "swap 12"/);
+  assert.deepStrictEqual(evidence[1].text, "No CI run was read for it");
   // Languages with the same count share a row; another count is its own.
   const results = links.mutation[0].data.mutation["MPL|rust"];
   links.mutation[0].comp.implementations.push({ lib: "MPL", lang: "go" }, { lib: "MPL", lang: "java" });
