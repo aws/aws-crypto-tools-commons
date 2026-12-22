@@ -221,6 +221,7 @@ function mergeFor(c, impl, claimed = [], changed = null) {
 // ---------- loading ----------
 async function loadLibrary(data, onUpdate) {
   const lib = data.lib, source = data.source;
+  await C.productsReady(source);
   const product = C.LIBRARY[lib].product;
   const note = msg => { data.step = msg; onUpdate(data); };
   // Without the PR's patches, the cells count all of the library's lines. The pages say when they could

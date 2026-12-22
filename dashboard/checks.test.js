@@ -499,3 +499,27 @@ test("each spec repository is listed once, from the libraries that keep their sp
   assert.deepStrictEqual(C.SPEC_REPOS, ["awslabs/aws-encryption-sdk-specification"]);
   assert.strictEqual(C.LIBRARY["DB-ESDK"].specRepo, undefined);
 });
+
+test("a test server folder in commons that LIBRARIES doesn't name, or names with no product, becomes that library's test server", async () => {
+  const main = `repos/${C.COMMONS_REPO}/contents?ref=main`, config = d => `repos/${C.COMMONS_REPO}/contents/${d}/test-server/config/server-config.json?ref=main`;
+  Object.assign(REPLIES, { [main]: ["esdk", "mpl", "s3ec", "kms-proxy", "dashboard", ".github"].map(name => ({ name, type: "dir" })),
+    [config("s3ec")]: {}, [config("kms-proxy")]: {} });
+  const ghRaw = global.ghRaw;
+  global.ghRaw = async (repo, path) => {
+    if (path === "kms-proxy/test-server/config/server-config.json") return JSON.stringify({ entries: [{ language: "go", serverLocation: { url: "https://github.com/aws/kms-proxy-go" } }] });
+    throw new Error("no file " + path);
+  };
+  try {
+    await C.productsReady("");
+    // S3EC is named with no product: its folder spelled the same, lower case, is its test server.
+    assert.strictEqual(C.LIBRARY.S3EC.product, "s3ec");
+    // A folder no library names is a library of its own, with its languages from its server-config.json.
+    assert.deepStrictEqual([C.LIBRARY["KMS-PROXY"].product, C.implementationsOf("KMS-PROXY").map(i => [i.lang, i.repo])],
+      ["kms-proxy", [["go", "aws/kms-proxy-go"]]]);
+    // A folder with no server-config.json, like dashboard, is no test server.
+    assert.ok(!C.LIBRARY.DASHBOARD);
+  } finally {
+    global.ghRaw = ghRaw;
+    for (const k of [main, config("s3ec"), config("kms-proxy")]) delete REPLIES[k];
+  }
+});

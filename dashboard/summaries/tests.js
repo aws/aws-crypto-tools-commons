@@ -90,6 +90,7 @@ function featureTotals(results, cases, f, l) {
 }
 
 async function read(data, tell) {
+  await C.productsReady(data.source);
   const product = C.LIBRARY[data.lib] && C.LIBRARY[data.lib].product;
   if (!product) return Object.assign(data, { state: "none", reason: "no test server" });
   try {
@@ -269,7 +270,7 @@ async function commonsRef(run, source) {
 // The test methods of a library's test server tests at the commons commit a run's tests came from:
 // {sha, classes}, where classes maps each test class's name to javaTests of its file. Cached by commit.
 async function readCitations(lib, run, source) {
-  const product = PRODUCTS[lib], dir = `${product}/test-server/tests/src/test/java`;
+  const product = C.LIBRARY[lib].product, dir = `${product}/test-server/tests/src/test/java`;
   const ref = await commonsRef(run, source);
   const sha = /^[0-9a-f]{40}$/.test(ref) ? ref : (await ghJson(`repos/${C.COMMONS_REPO}/commits/${encodeURIComponent(ref)}`)).sha;
   const key = `tests-cite2:${product}:${sha}`;
