@@ -240,7 +240,8 @@ function gridHtml() {
   const { libs, langs } = grid();
   if (!libs.length) return `<div class="note">${ui.source ? "This PR changes none of the libraries' code." : "No code of this library in this language."}</div>`;
   const blocks = libs.map(lib => ({ lib, rows: Checks.rowsOf(lib, langs).map(row => rowOf(lib, langs, row)) }));
-  return Checks.gridHtml({ langs, lang: ui.lang, named: libs.length > 1 || !ui.lib, blocks });
+  // On main, each language's name says how many of its checks pass.
+  return Checks.gridHtml({ langs, lang: ui.lang, named: libs.length > 1 || !ui.lib, blocks, scores: !ui.source });
 }
 
 // ---------- Changed in this PR ----------
