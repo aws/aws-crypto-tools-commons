@@ -391,10 +391,11 @@ const valued = (cell, n, unit = "", pct = false, added = false) => ({ ...cell, f
 // bugs", kind: "known bugs"}, so the side bar can say how many languages have some without reading the words. sub
 // is the line it is for: a cell whose second line is replaced later keeps no kind of the old one.
 const subKind = (cell, kind) => cell.sub && kind ? { ...cell, facts: { ...cell.facts, subKind: { sub: cell.sub, kind } } } : cell;
-// A count of passing things as a cell: 100% passes, more is brighter, 0 is dark.
+// A count of passing things as a cell: 100% passes, more is brighter, 0 is dark. facts.share keeps the two
+// counts, which the daily history (test-server-common/tools/dashboard_history.js) saves.
 function shareCell(n, of, title = "") {
-  if (!of) return valued({ state: "zero", text: "0 to check", title }, 0, "to check");
-  return valued({ state: n === of ? "pass" : n ? "part" : "zero", f: n / of, text: pctText(n, of), title: title || `${fmt(n)} of ${fmt(of)}` }, Math.floor((100 * n) / of), "", true);
+  if (!of) return valued({ state: "zero", text: "0 to check", title, facts: { share: { n: 0, of: 0 } } }, 0, "to check");
+  return valued({ state: n === of ? "pass" : n ? "part" : "zero", f: n / of, text: pctText(n, of), title: title || `${fmt(n)} of ${fmt(of)}`, facts: { share: { n, of } } }, Math.floor((100 * n) / of), "", true);
 }
 
 // ---------- the checks ----------
