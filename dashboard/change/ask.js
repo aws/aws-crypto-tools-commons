@@ -126,6 +126,34 @@ function askFor(what, links, problems, folders = {}) {
       facts, fix ? stepsOf(kinds) : ["Read it and say whether anything about it is wrong or missing."], skillsOf(kinds)) };
 }
 
+// Line numbers as ranges, like "4-9, 12".
+const rangesOf = ns => {
+  const xs = [...new Set(ns)].sort((a, b) => a - b), out = [];
+  for (const n of xs) { const last = out[out.length - 1]; if (last && n === last[1] + 1) last[1] = n; else out.push([n, n]); }
+  return out.map(([a, b]) => a === b ? `${a}` : `${a}-${b}`).join(", ");
+};
+// The review a change gets when it loads, so the chat has read it before the reader types: {title, prompt}. It names
+// the first line, every line of the change view by group, each PR, and each changed file with its full path and the
+// lines the PR changes, so the chat reads files instead of running git.
+function reviewOf(links, problems, folders = {}) {
+  const lines = P.groupsOf(problems).flatMap(g => P.linesOf(g.problems, links).map(l => `${g.name}: ${l.text}`));
+  const files = links.prs.flatMap(p => links.files.filter(f => f.pr === p.id).map(f => {
+    const at = placesOf([{ open: { code: { repo: f.repo, path: f.path } } }], folders)[0];
+    const changed = (f.lines || []).length ? `, changed lines ${rangesOf(f.lines)}` : "";
+    return `${p.name}: ${at}${changed} (${f.status}, +${f.adds ?? "?"} -${f.drops ?? "?"})`;
+  }));
+  const facts = [["First line", P.verdictOf(problems, links).text], ["The change view", capped(lines, 40)],
+    ["PRs", links.prs.map(p => `${p.name}: ${p.title} (${p.draft ? "draft" : p.state}, branch ${p.head}${folders[p.repo] ? `, folder ${folders[p.repo]}` : ""})`)],
+    ["Changed files", capped(files, 80)]];
+  const steps = ["Read each changed file at its path, at the lines it lists.",
+    "Read .kiro/steering/crypto-tools-change.md in a PR's folder for the tests, spec requirements and results.",
+    "Write a short review: what each PR does in one line; what's wrong, worst first, each with its file and line; and what I should look at myself.",
+    "Then stop, and wait for my questions."];
+  return { title: P.cut(`Review ${links.source}`, 80), prompt: promptOf(`Review the change ${links.source}, then wait for my questions.`, facts, steps, ["library-pr-review"]) };
+}
+// Which change and heads a review on load was for: a new one runs only for another change or a moved head.
+const reviewKey = links => `${links.source}|${links.prs.map(p => `${p.repo}#${p.n}@${p.sha}`).sort().join(",")}`;
+
 // What an Ask Kiro button's id is about: a problem line's id, an old-gaps line's id, or "kind|id" of a thing.
 function whatOf(id, links, problems) {
   for (const g of P.groupsOf(problems)) { const line = P.linesOf(g.problems, links).find(l => l.id === id); if (line) return { line }; }
@@ -175,7 +203,7 @@ function steeringOf(links, problems, folders = {}, tools = []) {
   return text.join("\n").replace(TOKEN, "[token removed]") + "\n";
 }
 
-const api = { askFor, askOf, whatOf, promptOf, placesOf, skillLine, steeringOf, MAX_STEERING, LAST, NO_SEARCH, TOKEN };
+const api = { askFor, askOf, whatOf, promptOf, placesOf, reviewOf, reviewKey, skillLine, steeringOf, MAX_STEERING, LAST, NO_SEARCH, TOKEN };
 if (node) module.exports = api;
 else window.ChangeAsk = api;
 })();

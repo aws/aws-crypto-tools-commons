@@ -1604,6 +1604,8 @@ const lineModel = x => ({ text: x.text, severity: x.severity, kind: x.kind, grou
   // Whether the reader can acknowledge the line, whether it is acknowledged, and whether it came back because its
   // facts changed since (problems.js acknowledge).
   ackable: P.ackable(x.kind), acked: ((x.problems || [])[0] || {}).group === "acked", note: (x.problems || []).some(p => p.ackChanged) ? "changed since you acknowledged it" : "",
+  // A known bug's own name, for a row that lists bugs under one "N known bugs" row and says only their names.
+  name: x.kind === "bug" ? String((((x.problems || [])[0] || {}).fields || {}).name || "") : "",
   // The duvet report a line is about, like rust's for a rule no rust annotation cites, when it has no PR.
   codebase: ((x.problems || [])[0] || {}).codebase || "",
   // Each PR the line is about, with the line in the words of that PR's own row: a line over two PRs, like "MPL#1966

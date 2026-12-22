@@ -1499,6 +1499,23 @@ test("Ask Kiro's File fact is the problem's own repository's file, when two PRs 
   assert.ok(bare({ ...p, pr: "", thing: { kind: "code", id: "c" }, file: "only.rs" }, one).includes("/w/other/only.rs"));
 });
 
+test("the review on load names the first line, the view's lines, each PR and each changed file's full path and lines", () => {
+  const { links, ps } = all();
+  const r = A.reviewOf(links, ps, { [COMMONS]: "/w/commons" });
+  assert.match(r.prompt, /^Review the change #101, then wait for my questions\./);
+  assert.ok(r.prompt.includes(`First line: ${P.verdictOf(ps, links).text}`));
+  assert.match(r.prompt, /The change view:\n- /);
+  const f = links.files.find(x => x.repo === COMMONS && (x.lines || []).length);
+  assert.ok(r.prompt.includes(`/w/commons/${f.path}, changed lines `), r.prompt);
+  for (const p of links.prs) assert.ok(r.prompt.includes(`- ${p.name}: ${p.title}`));
+  assert.match(r.prompt, /wait for my questions\.\n/);
+  assert.ok(r.prompt.includes(A.NO_SEARCH));
+  // A moved head is a new review; the same heads are the same review.
+  const moved = { ...links, prs: links.prs.map((p, i) => i ? p : { ...p, sha: "0".repeat(40) }) };
+  assert.strictEqual(A.reviewKey(links), A.reviewKey({ ...links, prs: [...links.prs].reverse() }));
+  assert.notStrictEqual(A.reviewKey(links), A.reviewKey(moved));
+});
+
 test("an old-gaps line's prompt says the gaps are old and asks for no fix", () => {
   const { links, ps } = all();
   const a = A.askOf(P.oldGapsOf(links)[0].id, links, ps);
