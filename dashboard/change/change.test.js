@@ -780,6 +780,14 @@ test("CI's findings on the change's lines: lines no test runs as one block, a br
     return T.viewOf(x.links, x.ps, "line", l.id).sections.find(s => s.id === "items").shown.map(i => i.sub); };
   assert.ok(rowsOf(two).every(sub => sub === ""), JSON.stringify(rowsOf(two)));
   assert.ok(rowsOf({ links, ps }).every(sub => sub === "rust"), JSON.stringify(rowsOf({ links, ps })));
+  // A library's tab says a block of lines no test runs as lines, and one line as a line.
+  const cov = T.KIND.library.relations.find(r => r.id === "coverage").items({ lib: "MPL", lang: "rust" }, { findings: [
+    { kind: "line-not-run", lib: "MPL", lang: "rust", repo: RUST, file: "src/a.rs", line: 3, end_line: 5 }, { kind: "line-not-run", lib: "MPL", lang: "rust", repo: RUST, file: "src/a.rs", line: 9 }] });
+  assert.deepStrictEqual(cov.map(i => i.text), ["No test runs a.rs lines 3–5", "No test runs a.rs line 9"]);
+  // Its rows are in the file's order, by their first line.
+  const at = (() => { const l = P.groupsOf(ps).flatMap(g => P.linesOf(g.problems, links)).find(l => /no test makes/.test(l.text)), sec = T.viewOf(links, ps, "line", l.id).sections.find(s => s.id === "items");
+    return [...sec.shown, ...(sec.more ? sec.more.items : [])].map(i => +/lines? (\d+)/.exec(i.text)[1]); })();
+  assert.deepStrictEqual(at, [...at].sort((a, b) => a - b));
   // Words that happen to hold the PR's name, like a file named for it, don't say where the row is: only inPr does.
   const named = { links: two.links, ps: two.ps.map(p => p.fields.inPr ? { ...p, fields: { ...p.fields, inPr: "", file: "rust#211.rs" } } : p) };
   assert.ok(rowsOf(named).every(sub => sub === "rust"), JSON.stringify(rowsOf(named)));
@@ -2447,8 +2455,8 @@ test("a test's inputs are one grid by language, each input named past the words 
   assert.strictEqual(more, undefined);
   assert.deepStrictEqual([all.text, all.state], ["3 inputs", "bad"]);
   // A known bug is said in its cell, which opens it, and not again in the input's name.
-  assert.deepStrictEqual(all.grid.rows.map(r => [r.name, r.cells.map(c => c.text)]), [["a", ["✓", "✓"]], ["b", ["✓", "✓"]], ["c", ["known bug", "✗"]]]);
-  assert.deepStrictEqual(all.grid.rows[2].cells[0].open, { kind: "bug", id: "b-1" });
+  assert.deepStrictEqual(all.grid.rows.map(r => [r.name, r.cells.map(c => c.text)]), [["a", ["passes", "passes"]], ["b", ["passes", "passes"]], ["c", ["known bug", "fails"]]]);
+  assert.deepStrictEqual([all.grid.rows[2].cells[0].open, all.grid.rows[2].cells[0].state], [{ kind: "bug", id: "b-1" }, "warn"]);
   // The words every input's name starts with are the test's, so they are cut.
   const named = { inputs: ["GenerateDataKey request with 1 key", "GenerateDataKey request with 2 keys"].map(n => ({ name: `[x] ${n}`, results: { go: ok } })) };
   assert.deepStrictEqual(T.inputItems(named, {})[0].grid.rows.map(r => r.name), ["1 key", "2 keys"]);
@@ -2521,6 +2529,16 @@ test("the change links its tests and spec requirements at the top, and a page's 
   assert.strictEqual(all.length, L.get(links, "component", SPEC).rules.length);
   assert.ok(all.every(i => i.open.kind === "rule"));
   assert.strictEqual(T.viewOf(links, ps, "tests", "nothing"), null);
+});
+
+test("the change's spec requirements are by section of each spec: two specs' OnDecrypt are two sections, each named with its spec", () => {
+  const links = build({}), ps = P.problemsOf(links);
+  const r = links.rules.find(x => x.touched);
+  links.rules.push({ ...r, id: `other.md#${r.section}|x`, spec: "spec/framework/other.md", component: "framework/other.md" });
+  const v = T.viewOf(links, ps, "rules", "change"), rs = v.sections.find(s => s.id === "rules"), names = [...rs.shown, ...(rs.more ? rs.more.items : [])].map(i => i.text);
+  const title = L.get(links, "component", r.component).title;
+  const sec = names.filter(n => n.toLowerCase().endsWith(`: ${r.section}`));
+  assert.deepStrictEqual(sec.map(n => n.split(":")[0]).sort(), [title, "other.md"].sort(), names.join("\n"));
 });
 
 test("a pair's skips because the other language doesn't support the test aren't said again on this language's row", () => {
@@ -2748,7 +2766,7 @@ test("a library tab's contract skip names the test class and the shared test it 
   u.results.rust = { ...zero, contract: 1 };
   u.cls = "MultiKeyringTest"; u.name = "[multi] keepsAnExistingDataKeyOnEncrypt";
   const row = () => T.viewOf(links, [], "library", "MPL|rust").sections.find(s => s.id === "results").shown[0].text;
-  assert.strictEqual(row(), "3 of 4 runs pass, 1 skip because MultiKeyringTest turns off the shared test keeps an existing data key on encrypt");
+  assert.strictEqual(row(), "3 of 4 runs pass, 1 skip because MultiKeyringTest turns off the shared test “keeps an existing data key on encrypt”");
   t.results.rust = { ...zero, contract: 1 };
   t.cls = "MultiKeyringTest";
   assert.strictEqual(row(), "0 of 2 runs pass, 2 skip because MultiKeyringTest turns off 2 shared tests");
@@ -3190,7 +3208,7 @@ test("prListOf: a row per PR with its state, checks, review and conflicts as pil
   // A conflict is the PR's own: rust#2's base's conflict is said beside its base, not in its Conflicts pill.
   assert.deepStrictEqual(m.rows.map(pills), ["Draft | Passing | Needs a review | Merge conflicts", "Open | 1 required check failed | Approved | None",
     "Merged | 1 check that isn't required failed | Merged | None", "Open | Running | Changes requested | None"]);
-  assert.deepStrictEqual([m.rows[1].checks.why, m.rows[1].waits, m.rows[0].checks.why, m.rows[0].files, m.rows[2].failedNames], ["build", { id: `${RUST}#1`, name: "rust#1", conflicts: "rust#1" }, undefined, 1, ["lint"]]);
+  assert.deepStrictEqual([m.rows[1].checks.why, m.rows[1].waits, m.rows[0].checks.why, m.rows[0].files, m.rows[2].failedNames], ["build", { id: `${RUST}#1`, name: "rust#1", conflicts: "rust#1", open: { kind: "pr", id: `${RUST}#1` } }, undefined, 1, ["lint"]]);
   // The summary counts only things to fix: drafts, reviews and running CI are each row's own.
   // It counts the things to fix as the first line does.
   assert.strictEqual(m.summary, "4 PRs · Nothing to fix so far");
@@ -3206,9 +3224,12 @@ test("prListOf: a row per PR with its state, checks, review and conflicts as pil
   assert.deepStrictEqual(more.rows.map(r => [r.checks.text, r.checks.why || "", r.review.text]), [["Couldn't read", C.whyOf("HTTP 403: {\"message\":\"API rate limit exceeded for user\"}"), "No review needed"],
     ["Fails 1 check main requires", "all-required", "Needs a review"], ["Passing", "", "No review needed"]]);
   assert.strictEqual(more.rows[1].review.tone, "wait");
+  assert.deepStrictEqual(more.rows[1].waits.open, { kind: "pr", id: `${RUST}#6` });
   // A stacked PR whose default branch's rules ask no review, like rust main, needs none.
   const later = T.prListOf({ unmeasured: [], prs: [pr(9, { waitsOn: { repo: RUST, n: 6 }, reviewLater: false }), pr(10, { waitsOn: { repo: RUST, n: 6 }, reviewLater: true })], files: [] }, []);
   assert.deepStrictEqual(later.rows.map(r => r.review.text), ["No review needed", "Needs a review"]);
+  // A PR below that isn't in the change, like one already merged, has no tab: its link is its GitHub page.
+  assert.deepStrictEqual(later.rows[0].waits.open, { url: `https://github.com/${RUST}/pull/6` });
   assert.notStrictEqual(more.rows[0].checks.why, "HTTP 403: {\"message\":\"API rate limit exceeded for user\"}");
   // Later work stacked on a PR of the change isn't in it, and isn't a thing to fix: the list doesn't name it.
   assert.ok(!JSON.stringify(m).includes("rust#5"));
@@ -3504,6 +3525,10 @@ test("a PR's Summary rows act on themselves: a waited-on review has the review's
   assert.deepStrictEqual(acts(rows({ ...pr, review: "APPROVED", mergeableState: "dirty" }, [conflicts])), [["Has merge conflicts", [`fix ${conflicts.id}`]]]);
   // A merged PR has nothing to act on.
   assert.deepStrictEqual(acts(rows({ ...pr, state: "merged" })), []);
+  // A PR on another PR's branch, which GitHub asks no review of yet, needs one once that PR merges, as the PR list says.
+  const stacked = { ...pr, review: "", mergeableState: "clean", waitsOn: { repo: "aws/r", n: 7 } };
+  assert.deepStrictEqual(rows(stacked)[2].text, "Needs a review once r#7 merges");
+  assert.deepStrictEqual(rows({ ...stacked, reviewLater: false })[2].text, "No review needed");
 });
 
 test("the review on load can also write its verdicts to a file, which thinksOf reads back: only what needs a person or misses a case, of this change's heads", () => {

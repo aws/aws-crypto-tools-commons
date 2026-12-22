@@ -451,12 +451,12 @@ function killItems(t, links) {
 // A cell of the inputs grid: what one input did in one language.
 function cellOf(r, links) {
   if (!r) return { text: "–", state: "none" };
-  if (r.fail) return { text: "✗", state: "bad", tip: r.message || "" };
+  if (r.fail) return { text: "fails", state: "bad", tip: r.message || "" };
   const runs = ["pass", "fail", "unsupported", "bug", "contract", "partner", "skip"].reduce((n, k) => n + (r[k] || 0), 0);
-  if (r.pass && r.pass === runs) return { text: "✓", state: "ok" };
+  if (r.pass && r.pass === runs) return { text: "passes", state: "ok" };
   const bug = Object.keys(r.bugs || {})[0];
-  // The bug's name is said once, in its row's name.
-  if (bug) return { text: "known bug", state: "info", tip: bug, bug, open: { kind: "bug", id: bug } };
+  // A known bug is to look at, as on the test file's grid; its name is the cell's tip, and its tab opens from the cell.
+  if (bug) return { text: "known bug", state: "warn", tip: bug, bug, open: { kind: "bug", id: bug } };
   if (r.unsupported) return { text: "not supported", state: "info" };
   if (r.contract) return { text: "doesn't apply", state: "info" };
   if (r.partner) return { text: "skipped by its pair", state: "info" };
@@ -855,7 +855,7 @@ const reportsOf = (r, links) => {
 const quotedIn = (r, cb, links) => ((r.sectionCode || {})[cb.key] || []).filter(a => (a.kind === "C" || a.kind === "I") && (ownersOf(links, r, a) || []).includes(r));
 // The findings of the change's CI on lines that a rule's annotations are nearest above.
 const findingsUnder = (links, r) => links.findings.filter(f => f.file && /^(line-not-run|mutant)/.test(f.kind) && rulesAt(links, f.repo, f.file, f.line).some(x => x.rule.id === r.id));
-const findingItem = f => ({ text: f.kind === "line-not-run" ? `No test runs ${fileName(f.file)} line ${f.line}${f.end_line && f.end_line !== f.line ? `–${f.end_line}` : ""}`
+const findingItem = f => ({ text: f.kind === "line-not-run" ? `No test runs ${fileName(f.file)} ${f.end_line && f.end_line !== f.line ? `lines ${f.line}–${f.end_line}` : `line ${f.line}`}`
   : `No test catches \`${((f.evidence || {}).mutant || {}).description || f.what}\` at ${fileName(f.file)} line ${f.line}`, state: "bad", open: { kind: "code", id: L.lineId(f.repo, f.file, f.line) } });
 // A rule as one item, with its own problems' words under it.
 // Problems that aren't things to fix (old gaps, what the change decides, what CI checked) don't count.
@@ -1385,7 +1385,7 @@ const KINDS = [
     relations: [
       { id: "results", name: "Results", open: true, items: (x, links) => Object.keys(x.input.results).filter(l => l !== "commons").sort().map(l => {
         const c = cellOf(x.input.results[l], links);
-        return { text: `${l}: ${c.text === "✓" ? "passes" : c.text === "✗" ? "fails" : c.text}`, sub: c.tip || "", state: c.state, open: c.open || { kind: "run", id: `${x.test.id}|${l}` } };
+        return { text: `${l}: ${c.text}`, sub: c.tip || "", state: c.state, open: c.open || { kind: "run", id: `${x.test.id}|${l}` } };
       }) },
       { id: "pairs", name: "Pairs", fold: "all", when: x => !!x.input.pairs, items: x => Object.entries(x.input.pairs).map(([k, v]) => {
         const [a, b] = k.split(">");
@@ -1535,7 +1535,7 @@ const KINDS = [
         const total = Object.values(by).reduce((a, b) => a + b, 0);
         // This tab is a library's, so a contract skip names the test class that turns the shared test off.
         const classes = [...new Set(offs.map(t => t.cls))];
-        const off = offs.length === 1 ? `skip because ${offs[0].cls} turns off the shared test ${P.testName(offs[0]).slice(offs[0].cls.length + 2)}`
+        const off = offs.length === 1 ? `skip because ${offs[0].cls} turns off the shared test “${P.testName(offs[0]).slice(offs[0].cls.length + 2)}”`
           : `skip because ${andList(classes)} ${classes.length === 1 ? "turns" : "turn"} off ${offs.length} shared tests`;
         const words = [[by.fail, "fail"], [by.bug, "skip for known bugs"], [by.unsupported, "not supported"], [by.contract, off], [by.partner, "skip because the other language of their pair can't run them"], [by.skip, "skipped"]].filter(([n]) => n);
         const b = (run.built || {})[x.lang];
@@ -1568,7 +1568,8 @@ const KINDS = [
     title: x => x.line.text,
     within: () => false,
     relations: [
-      { id: "items", name: x => aboutName(x.line.problems), fold: "all", open: true, items: (x, links) => hoisted(x.line.problems.map((p, k, all) => {
+      // Lines of code in the order of the file, by their first line.
+      { id: "items", name: x => aboutName(x.line.problems), fold: "all", open: true, items: (x, links) => hoisted([...x.line.problems].sort((a, b) => (a.file || "").localeCompare(b.file || "") || (a.line || 0) - (b.line || 0)).map((p, k, all) => {
         const t = p.thing.kind === "test" && L.get(links, "test", p.thing.id);
         // A line of test annotations, like reach's, is one row per test, naming each rule its annotations cite.
         if (t && p.fields.quote) {
@@ -1603,13 +1604,17 @@ const KINDS = [
         const review = { APPROVED: ["Approved", "ok"], CHANGES_REQUESTED: ["Changes requested", "bad"], REVIEW_REQUIRED: ["Waiting for a review", "warn"] }[p.review] || [p.review ? p.review.toLowerCase() : "No review needed", "info"];
         const merge = { dirty: ["Has merge conflicts", "bad"], behind: ["Behind its base branch", "warn"], blocked: ["Blocked by a required check or review", "warn"], clean: ["Merges cleanly", "ok"], unstable: ["Merges, with checks failing that aren't required", "warn"] }[p.mergeableState];
         const open = p.state === "open", act = (action, label) => ({ action, label, pr: p.id });
-        const reviewActs = open && p.review === "REVIEW_REQUIRED" ? [act("approve", "Approve"), act("approveComment", "Approve with comment"), act("requestChanges", "Request changes"), act("comment", "Comment"), act("reviewers", "Request reviewers")] : [];
+        // GitHub asks no review of a PR on another PR's branch yet, but it will once that PR merges, as the PR list says
+        // (prListOf), unless the default branch's rules ask none (reviewLater false).
+        const later = open && !p.review && p.waitsOn && p.reviewLater !== false;
+        if (later) review.splice(0, 2, `Needs a review once ${L.short(`${p.waitsOn.repo}#${p.waitsOn.n}`)} merges`, "warn");
+        const reviewActs = open && (p.review === "REVIEW_REQUIRED" || later) ? [act("approve", "Approve"), act("approveComment", "Approve with comment"), act("requestChanges", "Request changes"), act("comment", "Comment"), act("reviewers", "Request reviewers")] : [];
         // Fix with Kiro fixes a line of view 1 by its id: the line that holds this PR's conflicts.
         const conflict = P.linesOf((ps || []).filter(x => x.kind === "merge-conflicts" && x.group !== "acked"), links).find(l => l.problems.some(q => q.pr === p.id));
         const mergeActs = !open ? [] : p.mergeableState === "behind" ? [act("update", "Update from base")] : p.mergeableState === "dirty" && conflict ? [{ fix: conflict.id, label: "Fix with Kiro" }] : [];
         return [
           { text: p.state === "merged" ? "Merged" : p.state === "closed" ? "Closed" : p.draft ? "Draft" : "Ready for review", sub: p.author ? `by ${p.author}` : "", state: p.draft || p.state !== "open" ? "info" : "ok" },
-          { text: `Base: ${p.base || "?"}`, sub: p.waitsOn ? `merges after ${L.short(`${p.waitsOn.repo}#${p.waitsOn.n}`)}` : "", state: "info", ...(p.waitsOn ? { open: { kind: "pr", id: `${p.waitsOn.repo}#${p.waitsOn.n}` } } : {}) },
+          { text: `Base: ${p.base || "?"}`, sub: p.waitsOn ? `merges after ${L.short(`${p.waitsOn.repo}#${p.waitsOn.n}`)}` : "", state: "info", ...(p.waitsOn ? { open: prOpen(links, p.waitsOn) } : {}) },
           { text: review[0], state: review[1], open: { url: p.url }, ...(reviewActs.length ? { acts: reviewActs } : {}) },
           ...(merge ? [{ text: merge[0], state: merge[1], open: { url: p.url }, ...(mergeActs.length ? { acts: mergeActs } : {}) }] : []),
           { text: "Open the diff", sub: `every file ${p.name} changes`, state: "info", open: { diff: { pr: p.id } } },
@@ -1658,13 +1663,17 @@ const KINDS = [
     relations: [
       { id: "component", name: "Spec", when: x => !!x.component, items: x => [{ text: `${x.component.title}: the spec file ${x.component.id}`, state: "info", open: { kind: "component", id: x.component.id } }] },
       { id: "rules", name: "Spec requirements", fold: "all", items: (x, links, ps) => {
-        const by = new Map();
-        for (const r of x.rules) (by.get(r.section) || by.set(r.section, []).get(r.section)).push(r);
+        // Two specs can have a section of the same name, like OnDecrypt: a section is of its spec, and with more than
+        // one spec its name says which, like "Multi-Keyring: OnDecrypt".
+        const by = new Map(), key = r => `${r.spec}#${r.section}`;
+        for (const r of x.rules) (by.get(key(r)) || by.set(key(r), []).get(key(r))).push(r);
+        const specs = new Set(x.rules.map(r => r.spec));
+        const nameOf = r => specs.size > 1 ? `${(L.get(links, "component", r.component) || {}).title || r.spec.split("/").pop()}: ${sectionName(r)}` : sectionName(r);
         // A section is named by its heading, not its slug.
         // Under its section's heading, a rule row says neither the section's name nor its slug again.
         const inSection = r => { const i = ruleItem(r, ps, links), slug = `${r.spec.split("/").pop()}#${r.section}`;
           return { ...i, text: quote(r), sub: String(i.sub || "").split(" · ").filter(w => w && w !== slug).join(" · ") }; };
-        return by.size === 1 ? x.rules.map(r => ruleItem(r, ps, links)) : [...by].map(([sec, rs]) => ({ text: sectionName(rs[0]), sub: plural(rs.length, "spec requirement"), state: "info", folder: true, expand: true, children: rs.map(inSection) }));
+        return by.size === 1 ? x.rules.map(r => ruleItem(r, ps, links)) : [...by].map(([sec, rs]) => ({ text: nameOf(rs[0]), sub: plural(rs.length, "spec requirement"), state: "info", folder: true, expand: true, children: rs.map(inSection) }));
       } },
     ] },
   { id: "unmeasured", name: "Not measured", list: "unmeasured",
@@ -1892,6 +1901,10 @@ function wordsApart(theirs, ours) {
 }
 
 // ---------- the PR list ----------
+// A PR a PR of the change merges after, {repo, n}: its tab when it is in the change, else GitHub's page, as a PR
+// that isn't in the change, like one already merged, has no tab.
+const prOpen = (links, w) => { const id = `${w.repo}#${w.n}`;
+  return links.prs.some(p => p.id === id) ? { kind: "pr", id } : { url: `https://github.com/${w.repo}/pull/${w.n}` }; };
 // The change's PRs as one table, a row per PR, like merge_prs.html: {summary, rows, fixable}. Each row is
 // {id, name, title, url, state, checks, review, waits, conflicts, fixes, files}. state, checks, review and
 // conflicts are pills, {tone, text, why}: tone is ok, bad, wait, done (merged) or na (nothing to say). why is the
@@ -1933,7 +1946,7 @@ function prListOf(links, problems) {
     // A line a cell says already, like merge conflicts, keeps only its buttons, in that cell (said).
     const fixes = lines.filter(x => Object.keys(x.prs || {}).length ? p.id in x.prs : (x.pr || prOfCodebase(x.codebase)) === p.id).map(x => SAID_BY_CELL.has(x.kind) ? { ...x, said: SAID_BY_CELL.get(x.kind) } : x);
     return { id: p.id, name: p.name, title: p.title, url: p.url, state, checks, review, conflicts, fixes, failedNames: required.length ? [] : failed.map(c => c.name),
-      waits: below ? { id: below, name: name(below), conflicts: stuck } : null, base: p.base || "", files: links.files.filter(f => f.pr === p.id).length,
+      waits: below ? { id: below, name: name(below), conflicts: stuck, open: prOpen(links, p.waitsOn) } : null, base: p.base || "", files: links.files.filter(f => f.pr === p.id).length,
       groups: filesOfPr(links, p, problems).groups, open: p.state === "open",
       // What a PR action needs to tell whether it can act on the PR, like Approve on one's own PR.
       act: { state: p.state, mergeableState: p.mergeableState || "", author: p.author || "", review: p.review || "", draft: !!p.draft, nodeId: p.nodeId || "", ci: { failed: ((p.ci || {}).failed || []).map(c => ({ url: c.url || "" })) } } };
