@@ -3435,3 +3435,14 @@ test("a line's side bar words are what and how many, with where in the grey word
   assert.deepStrictEqual(P.labelOf([p("spec-old", {})], "rust#1: a reviewer asked for changes"), { what: "A reviewer asked for changes", where: "rust#1" });
   assert.deepStrictEqual(P.labelOf([p("spec-old", {})], "No colon here"), { what: "No colon here", where: "" });
 });
+
+test("a PR's Summary rows act on themselves: a waited-on review has the review's actions, a branch behind has Update from base, merge conflicts have Fix with Kiro", () => {
+  const pr = { id: "aws/r#1", name: "rust#1", repo: "aws/r", n: 1, url: "https://github.com/aws/r/pull/1", state: "open", review: "REVIEW_REQUIRED", mergeableState: "behind", base: "main" };
+  const rows = (p, ps = []) => T.KIND.pr.relations.find(r => r.id === "summary").items(p, { prs: [p] }, ps);
+  const acts = items => items.filter(i => i.acts).map(i => [i.text, i.acts.map(a => a.action || `fix ${a.fix}`)]);
+  assert.deepStrictEqual(acts(rows(pr)), [["Waiting for a review", ["approve", "approveComment", "requestChanges", "comment", "reviewers"]], ["Behind its base branch", ["update"]]]);
+  const conflicts = { id: "merge-conflicts|change|#9|aws/r#1|", kind: "merge-conflicts", group: "merge", pr: "aws/r#1", fields: { pr: "rust#1", base: "main" }, thing: { kind: "change", id: "#9" }, langs: [], text: "rust#1 has merge conflicts with main" };
+  assert.deepStrictEqual(acts(rows({ ...pr, review: "APPROVED", mergeableState: "dirty" }, [conflicts])), [["Has merge conflicts", [`fix ${conflicts.id}`]]]);
+  // A merged PR has nothing to act on.
+  assert.deepStrictEqual(acts(rows({ ...pr, state: "merged" })), []);
+});

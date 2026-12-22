@@ -1562,14 +1562,22 @@ const KINDS = [
     within: (q, p) => q.pr === p.id,
     relations: [
       // What the PR is now: draft or ready, its base, its review and whether it merges cleanly, then its diff.
-      { id: "summary", name: "Summary", items: p => {
+      // A row that needs the reader acts on itself (acts): a review that is waited on has the review's actions, a branch
+      // behind its base has Update from base, merge conflicts have Fix with Kiro. Each act is a PR action of the Kiro
+      // extension's practions.js, or the id of the change's line that Fix with Kiro fixes.
+      { id: "summary", name: "Summary", items: (p, links, ps) => {
         const review = { APPROVED: ["Approved", "ok"], CHANGES_REQUESTED: ["Changes requested", "bad"], REVIEW_REQUIRED: ["Waiting for a review", "warn"] }[p.review] || [p.review ? p.review.toLowerCase() : "No review needed", "info"];
         const merge = { dirty: ["Has merge conflicts", "bad"], behind: ["Behind its base branch", "warn"], blocked: ["Blocked by a required check or review", "warn"], clean: ["Merges cleanly", "ok"], unstable: ["Merges, with checks failing that aren't required", "warn"] }[p.mergeableState];
+        const open = p.state === "open", act = (action, label) => ({ action, label, pr: p.id });
+        const reviewActs = open && p.review === "REVIEW_REQUIRED" ? [act("approve", "Approve"), act("approveComment", "Approve with comment"), act("requestChanges", "Request changes"), act("comment", "Comment"), act("reviewers", "Request reviewers")] : [];
+        // Fix with Kiro fixes a line of view 1 by its id: the line that holds this PR's conflicts.
+        const conflict = P.linesOf((ps || []).filter(x => x.kind === "merge-conflicts" && x.group !== "acked"), links).find(l => l.problems.some(q => q.pr === p.id));
+        const mergeActs = !open ? [] : p.mergeableState === "behind" ? [act("update", "Update from base")] : p.mergeableState === "dirty" && conflict ? [{ fix: conflict.id, label: "Fix with Kiro" }] : [];
         return [
           { text: p.state === "merged" ? "Merged" : p.state === "closed" ? "Closed" : p.draft ? "Draft" : "Ready for review", sub: p.author ? `by ${p.author}` : "", state: p.draft || p.state !== "open" ? "info" : "ok" },
           { text: `Base: ${p.base || "?"}`, sub: p.waitsOn ? `merges after ${L.short(`${p.waitsOn.repo}#${p.waitsOn.n}`)}` : "", state: "info", ...(p.waitsOn ? { open: { kind: "pr", id: `${p.waitsOn.repo}#${p.waitsOn.n}` } } : {}) },
-          { text: review[0], state: review[1], open: { url: p.url } },
-          ...(merge ? [{ text: merge[0], state: merge[1], open: { url: p.url } }] : []),
+          { text: review[0], state: review[1], open: { url: p.url }, ...(reviewActs.length ? { acts: reviewActs } : {}) },
+          ...(merge ? [{ text: merge[0], state: merge[1], open: { url: p.url }, ...(mergeActs.length ? { acts: mergeActs } : {}) }] : []),
           { text: "Open the diff", sub: `every file ${p.name} changes`, state: "info", open: { diff: { pr: p.id } } },
           { text: `Open ${p.name} on GitHub`, state: "info", open: { url: p.url } }];
       } },
