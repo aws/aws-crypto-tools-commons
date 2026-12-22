@@ -585,7 +585,7 @@ test("a PR whose checks couldn't be read is never Nothing to fix; what to review
   // A mutant that no test catches and no reason explains is a thing to fix.
   const mutant = (status, reason) => ({ status, reason, file: "mpl/src/a.rs", line: 1, description: "x" });
   links.mutation = [{ comp: { spec: SPEC, name: "Multi-Keyring", implementations: [{ lib: "MPL", lang: "rust" }] }, data: { mutation: { "MPL|rust": { status: "done",
-    parts: [{ results: { reasons: { list: [{ title: "Equivalent" }] }, mutants: [mutant("survived"), mutant("not_covered"), mutant("survived", "Equivalent"), mutant("killed")] } }] } } } }];
+    parts: [{ results: { reasons: { list: [{ title: "Equivalent" }] }, mutants: [mutant("survived"), mutant("not_covered"), { ...mutant("survived", "Equivalent"), description: "y" }, mutant("killed")] } }] } } } }];
   ps = P.problemsOf(links);
   assert.ok(texts(links, ps).some(l => /^new: .*: 2 of the 3 rust mutants that no test catches have no reason$/.test(l)), texts(links, ps).join("\n"));
   assert.deepStrictEqual(P.verdictOf(ps, links).ready, false);
@@ -2301,7 +2301,7 @@ test("each mutation reason has its own page, from its component's: what it says,
   const { links } = all();
   const mutant = (status, reason) => ({ status, reason, file: "mpl/src/a.rs", line: 1, description: "x" });
   links.mutation = [{ comp: { spec: SPEC, name: "Multi-Keyring", implementations: [{ lib: "MPL", lang: "rust" }] }, data: { mutation: { "MPL|rust": { status: "done",
-    parts: [{ results: { reasons: { list: [{ title: "Equivalent", why: "Both sides give the same bytes." }] }, mutants: [mutant("survived"), mutant("not_covered"), mutant("survived", "Equivalent"), mutant("killed")] } }] } } } }];
+    parts: [{ results: { reasons: { file: "/ci/commons/mpl/test-server/config/mutation-reasons/multi.json", list: [{ title: "Equivalent", why: "Both sides give the same bytes." }] }, mutants: [mutant("survived"), mutant("not_covered"), { ...mutant("survived", "Equivalent"), description: "y" }, mutant("killed")] } }] } } } }];
   const ps = P.problemsOf(links);
   links.sources = { ...links.sources, [`${RUST}|mpl/src/a.rs`]: ["fn a() {", "  if x {", "    y", "  }", "}"] };
   const reasons = T.viewOf(links, ps, "component", SPEC).sections.find(s => s.id === "reasons").shown;
@@ -2314,6 +2314,11 @@ test("each mutation reason has its own page, from its component's: what it says,
   assert.strictEqual(rows[0].code, "   1 ▶ fn a() {\n   2     if x {\n   3       y\n   4     }");
   const eq = T.viewOf(links, ps, "reason", `${SPEC}|Equivalent`).sections.find(s => s.id === "why").shown;
   assert.deepStrictEqual(eq.map(i => i.text), ["Both sides give the same bytes.", "Multi-Keyring: its component page"]);
+  // A mutant's page edits its reason's title in the reasons file, as the reason's page does; No reason yet isn't a text there.
+  const reasonRow = state => { const all = T.viewOf(links, ps, "reason", `${SPEC}|${state}`).sections.find(s => s.id === "mutants");
+    const id = [...all.shown, ...(all.more ? all.more.items : [])][0].open.id; return T.viewOf(links, ps, "mutant", id).sections.find(s => s.id === "result").shown.find(i => /^Reason/.test(i.text)); };
+  assert.deepStrictEqual(reasonRow("Equivalent").edit, { value: "Equivalent", file: { repo: C.COMMONS_REPO, sha: "", path: "mpl/test-server/config/mutation-reasons/multi.json" }, how: "json", key: "title" });
+  assert.strictEqual(reasonRow("No reason yet").edit, undefined);
 });
 
 test("loader.js: a test server product folder on commons main that the page doesn't name shows by its folder's name", async () => {

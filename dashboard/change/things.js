@@ -397,13 +397,16 @@ function mutantOf(links, id) {
   if (!r || r.status !== "done" || !at) return null;
   const file = at.slice(0, at.lastIndexOf(":")), line = +at.slice(at.lastIndexOf(":") + 1), description = decodeURIComponent(desc || "");
   const repo = (C.implementationOf(lib, lang) || {}).repo || "";
+  // cmpOf loads the mutation summary, in Node too, whose reasonsFile is the file a run read its reasons from.
+  cmpOf();
+  const reasonsFile = ((C.summaries || {}).mutation || {}).reasonsFile || (() => null);
   for (const part of r.parts || []) {
     const whys = new Map(((part.results.reasons || {}).list || []).map(x => [x.title, x.why]));
     const x = (part.results.mutants || []).find(y => y.file === file && y.line === line && (y.description || y.kind || "") === description);
     if (!x) continue;
     const art = part.art || {}, run = (art.workflow_run || {}).id;
     const sha = (part.results.summary || {}).commit || (art.workflow_run || {}).head_sha || "";
-    return { id, entry: x, ...x, comp: compId, compName: m.comp.name || compId, lib, lang, repo, sha, reason: whys.has(x.reason) ? x.reason : NO_REASON, why: whys.get(x.reason) || "",
+    return { id, entry: x, ...x, comp: compId, compName: m.comp.name || compId, lib, lang, repo, sha, reason: whys.has(x.reason) ? x.reason : NO_REASON, why: whys.get(x.reason) || "", reasonsFile: reasonsFile(part.results),
       runUrl: repo && run ? `https://github.com/${repo}/actions/runs/${run}` : "", artifact: art.name || "", artifactUrl: repo && run && art.id ? `https://github.com/${repo}/actions/runs/${run}/artifacts/${art.id}` : "" };
   }
   return null;
@@ -1443,7 +1446,9 @@ const KINDS = [
       { id: "result", name: "What the tests did", open: true, items: (x, links) => x.status === "killed"
         ? [].concat(x.killed_by || []).map(k => { const t = killerOf(links, k); return { text: t ? `${P.testName(t)} catches it` : `${k} catches it`, state: "ok", open: t ? { kind: "test", id: t.id } : undefined }; })
         : [{ text: x.status === "not_covered" ? "No test runs this line" : "Tests run this line, and none fails with the change", state: "warn" },
-          { text: `Reason: ${x.reason}`, sub: x.why, state: x.reason === NO_REASON ? "warn" : "info", open: { kind: "reason", id: `${x.comp}|${x.reason}` } }] },
+          // Its reason's title is a string of the reasons file, as on the reason's page.
+          { text: `Reason: ${x.reason}`, sub: x.why, state: x.reason === NO_REASON ? "warn" : "info", open: { kind: "reason", id: `${x.comp}|${x.reason}` },
+            edit: x.reasonsFile && x.reason !== NO_REASON ? { value: x.reason, file: { repo: C.COMMONS_REPO, sha: "", path: x.reasonsFile }, how: "json", key: "title" } : undefined }] },
       { id: "evidence", name: "Evidence", open: true, items: x => [
         { text: "The entry its run wrote", sub: x.artifact ? `in the ${x.artifact} artifact` : "no artifact name was read", state: "info", code: JSON.stringify(x.entry, null, 2), ...(x.artifactUrl ? { open: { url: x.artifactUrl } } : {}) },
         x.runUrl ? { text: "Its CI run", sub: x.sha ? `at ${String(x.sha).slice(0, 7)}` : "", state: "info", open: { url: x.runUrl } } : { text: "No CI run was read for it", state: "none" }] },
