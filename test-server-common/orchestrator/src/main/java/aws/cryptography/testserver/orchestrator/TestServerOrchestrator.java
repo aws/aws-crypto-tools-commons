@@ -652,6 +652,7 @@ public final class TestServerOrchestrator {
         }
         LaunchTimings.log("all", "launch stage (every server reachable)", launchStageStartedAt);
         LaunchTimings.printSummary("Language_Server build + launch timings");
+        LaunchTimings.writeJson(testServerRoot.resolve(LaunchTimings.DEFAULT_JSON_OUTPUT));
         if (launchError != null) {
             return PipelineOutcome.aborted(launchError.getMessage());
         }

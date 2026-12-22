@@ -1,0 +1,72 @@
+name: Dashboard history
+
+# Once a day, after the test servers' daily runs on main (07:57 UTC), saves what every check shows on main to
+# history.json on the dashboard-history branch, which the dashboard's Health page draws its graphs from.
+# Run it by hand with backfill-days to add the days whose reports GitHub still keeps.
+on:
+  schedule:
+    - cron: "30 13 * * *"
+  workflow_dispatch:
+    inputs:
+      backfill-days:
+        description: Also add each of this many past days (GitHub keeps reports for 90). 0 adds only today.
+        type: number
+        default: 0
+
+permissions:
+  # The job commits history.json to the dashboard-history branch.
+  contents: write
+  # It reads the check runs' reports.
+  actions: read
+
+concurrency:
+  group: dashboard-history
+  cancel-in-progress: false
+
+jobs:
+  history:
+    if: github.repository == 'aws/aws-crypto-tools-commons'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          path: main
+          persist-credentials: false
+
+      - name: Check out the dashboard-history branch
+        # The first run makes the branch, with no history of its own.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          git init -q history
+          cd history
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${REPOSITORY}.git"
+          if git fetch -q --depth 1 origin dashboard-history; then
+            git checkout -q -b dashboard-history FETCH_HEAD
+          else
+            git checkout -q --orphan dashboard-history
+          fi
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Add today's numbers
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          BACKFILL_DAYS: ${{ inputs.backfill-days || 0 }}
+        run: |
+          args=()
+          if [ "$BACKFILL_DAYS" -gt 0 ]; then args=(--backfill "$BACKFILL_DAYS"); fi
+          node main/test-server-common/tools/dashboard_history.js history/history.json "${args[@]}"
+
+      - name: Commit history.json
+        working-directory: history
+        run: |
+          git add history.json
+          if git diff --cached --quiet; then echo "No change."; exit 0; fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "Dashboard history for $(date -u +%Y-%m-%d)"
+          git push -q origin HEAD:dashboard-history

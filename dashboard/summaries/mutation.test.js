@@ -16,8 +16,8 @@ test("main: the share of caught mutants, leaving out unviable and not sampled", 
   assert.deepStrictEqual([c.state, c.text], ["part", "60%"]);
   assert.strictEqual(c.title, "3 caught, 1 survive, 1 not covered");
   // The same counts as data, which the grid writes on the cell for Kiro's side bar.
-  assert.deepStrictEqual(c.facts, { value: { n: 60, unit: "", pct: true }, caught: 3, notCaught: 1, notCovered: 1, reasons: [] });
-  assert.match(require("../checks.js").cellHtml(c), /data-facts="\{&quot;value&quot;:\{&quot;n&quot;:60,&quot;unit&quot;:&quot;&quot;,&quot;pct&quot;:true\},&quot;caught&quot;:3,&quot;notCaught&quot;:1,&quot;notCovered&quot;:1,&quot;reasons&quot;:\[\]\}"/);
+  assert.deepStrictEqual(c.facts, { share: { n: 3, of: 5 }, value: { n: 60, unit: "", pct: true }, caught: 3, notCaught: 1, notCovered: 1, reasons: [] });
+  assert.match(require("../checks.js").cellHtml(c), /data-facts="\{&quot;share&quot;:\{&quot;n&quot;:3,&quot;of&quot;:5\},&quot;value&quot;:\{&quot;n&quot;:60,&quot;unit&quot;:&quot;&quot;,&quot;pct&quot;:true\},&quot;caught&quot;:3,&quot;notCaught&quot;:1,&quot;notCovered&quot;:1,&quot;reasons&quot;:\[\]\}"/);
 });
 
 test("main: every mutant caught is solid green", () => {

@@ -1,0 +1,113 @@
+// Tests the Health page's graphs from a made-up history: what each graph draws, the picker, and the known
+// bugs' lives. Run with: node --test dashboard/health/health.test.js
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert");
+const fs = require("fs");
+const path = require("path");
+const H = require("./history.js");
+
+const row = (date, library, language, more) => ({ date, library, language, ...more });
+const history = {
+  rows: [
+    row("2026-12-01", "MPL", "all", { run: { conclusion: "success", minutes: 40, url: "u1" }, tests: { n: 8, of: 10 }, failing: [], flaky: [] }),
+    row("2026-12-01", "MPL", "java", { tests: { ran: 9, of: 10 }, lines: { ran: 50, of: 100 }, mutants: { caught: 3, of: 4 }, spec: { covered: 7, of: 20 }, bugs: ["b-1"], unsupported: ["x"], build: 60, start: 5 }),
+    row("2026-12-01", "MPL", "rust", { tests: { ran: 10, of: 10 }, spec: { covered: 9, of: 20 }, bugs: [], unsupported: [] }),
+    row("2026-12-03", "MPL", "all", { run: { conclusion: "failure", minutes: 55, url: "u3" }, tests: { n: 6, of: 12 }, failing: ["T.a java"], flaky: ["T.a java"] }),
+    row("2026-12-03", "MPL", "java", { tests: { ran: 11, of: 12 }, bugs: [], unsupported: ["x"] }),
+    row("2026-12-03", "MPL", "rust", { tests: { ran: 12, of: 12 }, bugs: ["b-2"], unsupported: [] }),
+    row("2026-12-03", "ESDK", "rust-cpp", { spec: { covered: 3, of: 5 } }),
+    row("2026-12-03", "ESDK", "rust", { spec: { covered: 30, of: 90 } }),
+  ],
+  merges: [{ date: "2026-12-03", repo: "aws/aws-crypto-tools-rust", n: 179, title: "native Rust AWS KMS keyring", url: "https://github.com/x" }],
+};
+const ix = H.indexOf(history);
+const days = H.daysOf(ix, 3);
+const all = new Set(ix.pairs);
+const section = (id, picked = all) => H.sections(ix, picked, days).find(s => s.id === id);
+
+test("the days run back from the newest one, with a day that has no rows kept as a gap", () => {
+  assert.deepStrictEqual(days, ["2026-12-01", "2026-12-02", "2026-12-03"]);
+  assert.deepStrictEqual(H.daysOf(ix, 90), days);
+  const g = section("tests").graphs.find(g => g.id === "tests-MPL");
+  assert.deepStrictEqual(g.lines.map(l => [l.label, l.values]), [["java", [9, null, 11]], ["rust", [10, null, 12]]]);
+});
+
+test("each library's tests get their own graph, and the share each language runs is a percent", () => {
+  assert.deepStrictEqual(section("tests").graphs.map(g => g.id), ["tests-MPL"]);
+  assert.deepStrictEqual(section("share").graphs[0].lines[0].values, [90, null, 91.7]);
+});
+
+test("the daily run's minutes, a ❌ on a run that didn't pass, and the share that passes in every language", () => {
+  const runs = section("runs").graphs[0].lines;
+  assert.deepStrictEqual(runs.map(l => [l.label, l.values, l.marks]), [["MPL", [40, null, 55], ["", "", "❌"]]]);
+  assert.deepStrictEqual(section("every").graphs[0].lines[0].values, [80, null, 50]);
+});
+
+test("spec requirements: a count per language with the spec's total dashed, and ESDK's rust-cpp in a graph of its own", () => {
+  const spec = section("spec").graphs;
+  assert.deepStrictEqual(spec.map(g => g.title), ["ESDK", "ESDK in rust-cpp, against the C++ shim's spec", "MPL"]);
+  const mpl = spec[2];
+  assert.deepStrictEqual(mpl.lines.map(l => [l.label, l.values, !!l.dashed]), [["java", [7, null, null], false], ["rust", [9, null, null], false], ["in the spec", [20, null, null], true]]);
+});
+
+test("coverage compares lines, branch sides and mutants of one library and language; a kind with no numbers is left out", () => {
+  const g = section("coverage").graphs;
+  assert.deepStrictEqual(g.map(x => x.title), ["MPL in java"]);
+  assert.deepStrictEqual(g[0].lines.map(l => [l.label, l.values[0]]), [["lines run", 50], ["mutants caught", 75]]);
+});
+
+test("gaps count known bugs and unsupported features; build and start times graph per library", () => {
+  assert.deepStrictEqual(section("gaps").graphs[0].lines.map(l => l.values), [[2, null, 1], [0, null, 1]]);
+  assert.deepStrictEqual(section("times").graphs.map(g => g.title), ["MPL: build time", "MPL: start time"]);
+});
+
+test("a known bug's life: when it opened and closed in each language, and the open ones first", () => {
+  const lives = H.bugLives(ix, "MPL", ["java", "rust"], days);
+  assert.deepStrictEqual(lives, [{ id: "b-2", langs: { rust: [{ from: "2026-12-03", to: null }] } },
+    { id: "b-1", langs: { java: [{ from: "2026-12-01", to: "2026-12-03" }] } }]);
+  const html = H.livesHtml(lives, ["java", "rust"]);
+  assert.match(html, /<code>b-2<\/code><\/td><td><\/td><td>❌ since Dec 3<\/td>/);
+  assert.match(html, /<details><summary>1 more, all fixed<\/summary>.*✅ Dec 1 to Dec 3/);
+});
+
+test("the picker: a box turns one line on or off, a library's name all of its boxes", () => {
+  assert.deepStrictEqual([...ix.pairs].sort(), ["ESDK|rust", "ESDK|rust-cpp", "MPL|java", "MPL|rust"]);
+  let p = H.toggle(all, ["MPL|java"]);
+  assert.deepStrictEqual(section("tests", p).graphs[0].lines.map(l => l.label), ["rust"]);
+  p = H.toggle(p, H.libKeys(ix, "MPL"));
+  assert.ok(H.libKeys(ix, "MPL").every(k => p.has(k)));
+  p = H.toggle(p, H.libKeys(ix, "MPL"));
+  assert.deepStrictEqual(section("tests", p).graphs, []);
+  assert.deepStrictEqual(H.langKeys(ix, "rust"), ["ESDK|rust", "MPL|rust"]);
+  assert.match(H.pickerHtml(ix, p), /data-pick="MPL\|java" title="MPL in java"><\/td>/);
+});
+
+test("the SVG: a path per line broken at a missing day, a merge as a dot with its title, and the hover text", () => {
+  const g = section("tests").graphs[0];
+  const svg = H.chartSvg(g, days, { width: 400, merges: history.merges, picked: "2026-12-03" });
+  assert.strictEqual((svg.match(/class="series"/g) || []).length, 2);
+  // Day 2 has no number, so each line is two dots and no stroke between them.
+  assert.strictEqual((svg.match(/<circle cx=/g) || []).length, 4);
+  assert.match(svg, /<title>aws-crypto-tools-rust#179 merged Dec 3: native Rust AWS KMS keyring<\/title>/);
+  assert.match(svg, /class="picked"/);
+  assert.strictEqual(H.dayAt(days, 400 - 10, 400), "2026-12-03");
+  assert.strictEqual(H.tipHtml(g, days, "2026-12-03"), "<b>Dec 3</b><br>rust: 12<br>java: 11");
+});
+
+test("a day's view and the newest day: a run that didn't pass and its flaky tests show first", () => {
+  const today = H.todayHtml(ix, all);
+  assert.match(today, /❌ MPL · <a href="u3" target="_blank">daily run<\/a> failed/);
+  const day = H.dayHtml(ix, history, all, "2026-12-03");
+  assert.match(day, /⚠ 1 flaky: <code>T.a java<\/code>/);
+  assert.match(day, /aws-crypto-tools-rust#179<\/a> · native Rust AWS KMS keyring/);
+  assert.match(day, /➖ ESDK · no daily run saved/);
+});
+
+test("the dashboard's menu lists the page, so Kiro's side bar does too", () => {
+  const html = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
+  const js = fs.readFileSync(path.join(__dirname, "..", "dashboard.js"), "utf8");
+  assert.match(html, /data-section="health">[\s\S]*?Health over time/);
+  assert.match(html, /id="healthSection"[\s\S]*?id="healthFrame"/);
+  assert.match(js, /'health': \['healthFrame', 'health\/index.html'\]/);
+});
