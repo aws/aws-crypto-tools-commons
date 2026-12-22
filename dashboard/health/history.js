@@ -45,21 +45,25 @@ function daysOf(ix, days) {
 }
 
 // ---------- the picker ----------
-// The library x language boxes. picked is a Set of "library|language". A library's or a language's header
-// picks all of its boxes, or drops them all when all are picked already.
+// The library x language boxes. picked is a Set of "library|language". toggle turns boxes on, or off when
+// all of them are on already.
 function toggle(picked, keys) {
   const all = keys.every(k => picked.has(k));
   const out = new Set(picked);
   for (const k of keys) all ? out.delete(k) : out.add(k);
   return out;
 }
+// A library's or a language's header shows only its boxes; when only they show already, it shows every box.
+function only(ix, picked, keys) {
+  return picked.size === keys.length && keys.every(k => picked.has(k)) ? new Set(ix.pairs) : new Set(keys);
+}
 const libKeys = (ix, lib) => ix.langs.map(l => key(lib, l)).filter(k => ix.pairs.has(k));
 const langKeys = (ix, lang) => ix.libs.map(l => key(l, lang)).filter(k => ix.pairs.has(k));
 
 // The picker as a table: a row per library, a column per language, a box where the history has that pair.
 function pickerHtml(ix, picked) {
-  const head = ix.langs.map(l => `<th><a data-pick-lang="${esc(l)}" title="Show only ${esc(l)}, or hide it">${esc(l)}</a></th>`).join("");
-  const rows = ix.libs.map(lib => `<tr><th><a data-pick-lib="${esc(lib)}" title="Show all of ${esc(lib)}, or hide it">${esc(lib)}</a></th>`
+  const head = ix.langs.map(l => `<th><a data-pick-lang="${esc(l)}" title="Show only ${esc(l)}; click again to show everything">${esc(l)}</a></th>`).join("");
+  const rows = ix.libs.map(lib => `<tr><th><a data-pick-lib="${esc(lib)}" title="Show only ${esc(lib)}; click again to show everything">${esc(lib)}</a></th>`
     + ix.langs.map(l => ix.pairs.has(key(lib, l))
       ? `<td><input type="checkbox" data-pick="${esc(key(lib, l))}"${picked.has(key(lib, l)) ? " checked" : ""} title="${esc(lib)} in ${esc(l)}"></td>` : "<td></td>").join("") + "</tr>").join("");
   return `<table class="picker"><thead><tr><th></th>${head}</tr></thead><tbody>${rows}</tbody></table>`;
@@ -108,7 +112,7 @@ function sections(ix, picked, days) {
       .map(([k, label, f]) => line(label, days, d => { const r = ix.row(d, lib, l); return r ? f(r) ?? null : null; }, { key: k })).filter(has);
     if (lines.length) cov.push({ id: `cov-${lib}-${l}`, title: `${lib} in ${l}`, unit: "%", lines, fixed: true });
   }
-  out.push({ id: "coverage", title: "Lines, branch sides and mutants covered", about: "Each one as a share, for one library and language, from its test server and its own tests.", graphs: cov });
+  out.push({ id: "coverage", title: "Lines, branch sides and mutants covered", about: "Each one as a share, for one library and language, from its test server and its own tests. Only the days the daily job ran have these, because GitHub keeps only the newest of these reports.", graphs: cov });
 
   // (g) spec requirements covered, as a count, with the spec's total dashed. ESDK in rust-cpp counts against
   // the C++ shim's own spec, so it gets its own graph.
@@ -122,7 +126,7 @@ function sections(ix, picked, days) {
       spec.push({ id: `spec-${lib}-${i}`, title: i ? `${lib} in rust-cpp, against the C++ shim's spec` : lib, unit: "", lines: [...lines, total], fixed: true });
     });
   }
-  out.push({ id: "spec", title: "Spec requirements covered", about: "Spec requirements with both code and a test. The dashed line is how many the spec has.", graphs: spec });
+  out.push({ id: "spec", title: "Spec requirements covered", about: "Spec requirements with both code and a test. The dashed line is how many the spec has. Only the days the daily job ran have these, because GitHub keeps only the newest of these reports.", graphs: spec });
 
   // (a) known bugs open per language.
   out.push({ id: "bugs", title: "Known bugs open", about: "Each language's known bugs, from its bug-config.json.",
@@ -137,7 +141,7 @@ function sections(ix, picked, days) {
     const lines = langsOf(ix, picked, lib).map(l => line(l, days, d => { const r = ix.row(d, lib, l); return r && typeof r[f] === "number" ? r[f] : null; }, { key: key(lib, l) })).filter(has);
     if (lines.length) times.push({ id: `${f}-${lib}`, title: `${lib}: ${what} time`, unit: " s", lines });
   }
-  out.push({ id: "times", title: "Server build and start times", about: "How long each language's server took to build, and then to start, in the daily run.", graphs: times });
+  out.push({ id: "times", title: "Server build and start times", about: "How long the test server took to build each language's server, and then to start it, in the daily run. A server that an earlier step built or the cache restored shows a time close to 0.", graphs: times });
   return out;
 }
 
@@ -162,12 +166,14 @@ function bugLives(ix, lib, langs, days) {
 const shortDay = d => new Date(d + "T00:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 
 // The known bugs as a table: a row per bug id, a cell per language with when it had it.
-function livesHtml(lives, langs) {
-  const span = s => s.to ? `${shortDay(s.from)} to ${shortDay(s.to)}` : `since ${shortDay(s.from)}`;
+function livesHtml(lives, langs, first = "") {
+  // A bug open on the first day shown may be older than that day.
+  const from = s => s.from === first ? `${shortDay(s.from)} or earlier` : shortDay(s.from);
+  const span = s => s.to ? `${from(s)} to ${shortDay(s.to)}` : `since ${from(s)}`;
   const cell = spans => !spans ? "<td></td>" : `<td>${spans.some(s => !s.to) ? "❌" : "✅"} ${spans.map(span).join(", ")}</td>`;
   const open = lives.filter(b => Object.values(b.langs).flat().some(s => !s.to)), closed = lives.filter(b => !open.includes(b));
-  const table = list => `<table><thead><tr><th>Known bug</th>${langs.map(l => `<th>${esc(l)}</th>`).join("")}</tr></thead><tbody>`
-    + list.map(b => `<tr><td><code>${esc(b.id)}</code></td>${langs.map(l => cell(b.langs[l])).join("")}</tr>`).join("") + "</tbody></table>";
+  const table = list => `<div class="wide"><table class="lives"><thead><tr><th>Known bug</th>${langs.map(l => `<th>${esc(l)}</th>`).join("")}</tr></thead><tbody>`
+    + list.map(b => `<tr><td><code>${esc(b.id)}</code></td>${langs.map(l => cell(b.langs[l])).join("")}</tr>`).join("") + "</tbody></table></div>";
   return (open.length ? table(open) : "<p>✅ No known bug is open.</p>")
     + (closed.length ? `<details><summary>${closed.length} more, all fixed</summary>${table(closed)}</details>` : "");
 }
@@ -178,12 +184,17 @@ function livesHtml(lives, langs) {
 const H = 220, L = 44, R = 10, T = 12, B = 24;
 function chartSvg(g, days, { width = 900, merges = [], picked = null } = {}) {
   const vals = g.lines.flatMap(l => l.values).filter(v => v !== null && v !== undefined);
-  const top = g.unit === "%" ? 100 : niceMax(Math.max(1, ...vals));
+  // A count of 4 or less still gets 4 steps, so each step is a whole number.
+  const top = g.unit === "%" ? 100 : niceMax(Math.max(4, ...vals));
   const x = i => L + (days.length > 1 ? i / (days.length - 1) : 0.5) * (width - L - R), y = v => T + (1 - v / top) * (H - T - B);
   let h = `<svg viewBox="0 0 ${width} ${H}" width="${width}" height="${H}" data-graph="${esc(g.id)}"><g class="axis">`;
   for (let k = 0; k <= 4; k++) { const v = top * k / 4; h += `<line class="grid" x1="${L}" x2="${width - R}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${fmtNum(v)}${g.unit === "%" ? "%" : ""}</text>`; }
   const step = Math.max(1, Math.round(days.length / 6));
-  for (let i = 0; i < days.length; i += step) h += `<text x="${x(i)}" y="${H - 6}" text-anchor="middle">${shortDay(days[i])}</text>`;
+  for (let i = 0; i < days.length; i += step) {
+    // The labels at the two ends line up with the ends, so neither is cut off.
+    const anchor = days.length > 1 && i === 0 ? "start" : days.length > 1 && i >= days.length - step / 2 - 1 ? "end" : "middle";
+    h += `<text x="${x(i)}" y="${H - 6}" text-anchor="${anchor}">${shortDay(days[i])}</text>`;
+  }
   h += "</g>";
   g.lines.forEach((l, n) => {
     const s = styleOf(n);
@@ -226,6 +237,9 @@ function legendHtml(g) {
   return `<p class="legend">${g.lines.map((l, n) => { const s = styleOf(n); return `<span><i style="border-top:2px ${l.dashed || s.dash ? "dashed" : "solid"} ${s.color}"></i>${esc(l.label)}</span>`; }).join("")}</p>`;
 }
 
+// How a run ended, in words: GitHub's conclusion, with success and failure said plainly.
+const endedOf = c => ({ success: "passed", failure: "failed", timed_out: "timed out" })[c] || String(c || "").replace(/_/g, " ");
+
 // What the history says about one day, for the picked boxes: each library's run, failing and flaky tests,
 // and the merges of that day.
 function dayHtml(ix, history, picked, d) {
@@ -233,7 +247,7 @@ function dayHtml(ix, history, picked, d) {
   for (const lib of libsOf(ix, picked)) {
     const r = ix.row(d, lib, "all");
     if (!r) { h += `<li>➖ ${esc(lib)} · no daily run saved</li>`; continue; }
-    const run = r.run ? `<a href="${esc(r.run.url)}" target="_blank">daily run</a> ${r.run.conclusion === "success" ? "passed" : esc(r.run.conclusion)}${r.run.minutes !== null && r.run.minutes !== undefined ? `, ${r.run.minutes} min` : ""}` : "no run";
+    const run = r.run ? `<a href="${esc(r.run.url)}" target="_blank">daily run</a> ${esc(endedOf(r.run.conclusion))}${r.run.minutes !== null && r.run.minutes !== undefined ? `, ${r.run.minutes} min` : ""}` : "no run";
     const mark = r.run && r.run.conclusion !== "success" ? "❌" : (r.flaky || []).length ? "⚠" : "✅";
     h += `<li>${mark} ${esc(lib)} · ${run}${r.tests ? ` · ${fmtNum(r.tests.n)} of ${fmtNum(r.tests.of)} tests pass in every language` : ""}`;
     const fails = r.failing || [], flaky = r.flaky || [];
@@ -256,7 +270,7 @@ function todayHtml(ix, picked) {
   for (const lib of libsOf(ix, picked)) {
     const r = ix.row(d, lib, "all");
     if (!r || !r.run) continue;
-    if (r.run.conclusion !== "success") look.push(`<li>❌ ${esc(lib)} · <a href="${esc(r.run.url)}" target="_blank">daily run</a> ${esc(r.run.conclusion === "failure" ? "failed" : r.run.conclusion)}</li>`);
+    if (r.run.conclusion !== "success") look.push(`<li>❌ ${esc(lib)} · <a href="${esc(r.run.url)}" target="_blank">daily run</a> ${esc(endedOf(r.run.conclusion))}</li>`);
     else if ((r.flaky || []).length) look.push(`<li>⚠ ${esc(lib)} has ${r.flaky.length} flaky ${r.flaky.length === 1 ? "test" : "tests"}: ${r.flaky.slice(0, 5).map(t => `<code>${esc(t)}</code>`).join(", ")}</li>`);
     else fine.push(lib);
   }
@@ -264,8 +278,8 @@ function todayHtml(ix, picked) {
     + (fine.length ? `<details><summary>${fine.length} more daily ${fine.length === 1 ? "run" : "runs"}, all passed</summary><ul>${fine.map(l => `<li>✅ ${esc(l)}</li>`).join("")}</ul></details>` : "");
 }
 
-const Health = { BRANCH, FILE, WORKFLOW, indexOf, daysOf, toggle, libKeys, langKeys, pickerHtml, sections, bugLives, livesHtml, chartSvg,
-  dayAt, xOf, tipHtml, legendHtml, dayHtml, todayHtml, styleOf, key };
+const Health = { BRANCH, FILE, WORKFLOW, indexOf, daysOf, toggle, only, libKeys, langKeys, pickerHtml, sections, bugLives, livesHtml, chartSvg,
+  dayAt, xOf, tipHtml, legendHtml, dayHtml, todayHtml, styleOf, key, shortDay };
 if (typeof module !== "undefined") module.exports = Health;
 else window.Health = Health;
 })();

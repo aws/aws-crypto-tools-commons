@@ -68,18 +68,22 @@ test("a known bug's life: when it opened and closed in each language, and the op
     { id: "b-1", langs: { java: [{ from: "2026-12-01", to: "2026-12-03" }] } }]);
   const html = H.livesHtml(lives, ["java", "rust"]);
   assert.match(html, /<code>b-2<\/code><\/td><td><\/td><td>❌ since Dec 3<\/td>/);
+  assert.match(H.livesHtml(lives, ["java", "rust"], "2026-12-01"), /✅ Dec 1 or earlier to Dec 3/);
   assert.match(html, /<details><summary>1 more, all fixed<\/summary>.*✅ Dec 1 to Dec 3/);
 });
 
-test("the picker: a box turns one line on or off, a library's name all of its boxes", () => {
+test("the picker: a box turns one line on or off, a library's or a language's name shows only its boxes", () => {
   assert.deepStrictEqual([...ix.pairs].sort(), ["ESDK|rust", "ESDK|rust-cpp", "MPL|java", "MPL|rust"]);
   let p = H.toggle(all, ["MPL|java"]);
   assert.deepStrictEqual(section("tests", p).graphs[0].lines.map(l => l.label), ["rust"]);
-  p = H.toggle(p, H.libKeys(ix, "MPL"));
-  assert.ok(H.libKeys(ix, "MPL").every(k => p.has(k)));
+  p = H.only(ix, p, H.langKeys(ix, "rust"));
+  assert.deepStrictEqual([...p].sort(), ["ESDK|rust", "MPL|rust"]);
+  p = H.only(ix, p, H.langKeys(ix, "rust"));
+  assert.deepStrictEqual(p, new Set(ix.pairs));
+  p = H.only(ix, p, H.libKeys(ix, "MPL"));
+  assert.deepStrictEqual([...p].sort(), ["MPL|java", "MPL|rust"]);
   p = H.toggle(p, H.libKeys(ix, "MPL"));
   assert.deepStrictEqual(section("tests", p).graphs, []);
-  assert.deepStrictEqual(H.langKeys(ix, "rust"), ["ESDK|rust", "MPL|rust"]);
   assert.match(H.pickerHtml(ix, p), /data-pick="MPL\|java" title="MPL in java"><\/td>/);
 });
 
@@ -93,6 +97,9 @@ test("the SVG: a path per line broken at a missing day, a merge as a dot with it
   assert.match(svg, /class="picked"/);
   assert.strictEqual(H.dayAt(days, 400 - 10, 400), "2026-12-03");
   assert.strictEqual(H.tipHtml(g, days, "2026-12-03"), "<b>Dec 3</b><br>rust: 12<br>java: 11");
+  // A count of at most 1 still steps by whole numbers, so no two y labels read the same.
+  const one = H.chartSvg({ id: "one", unit: "", lines: [{ label: "go", values: [1, 0, 1] }] }, days, { width: 400 });
+  assert.deepStrictEqual([...one.matchAll(/text-anchor="end">(\d+)</g)].map(m => m[1]), ["0", "1", "2", "3", "4"]);
 });
 
 test("a day's view and the newest day: a run that didn't pass and its flaky tests show first", () => {
@@ -102,6 +109,7 @@ test("a day's view and the newest day: a run that didn't pass and its flaky test
   assert.match(day, /⚠ 1 flaky: <code>T.a java<\/code>/);
   assert.match(day, /aws-crypto-tools-rust#179<\/a> · native Rust AWS KMS keyring/);
   assert.match(day, /➖ ESDK · no daily run saved/);
+  assert.match(day, /daily run<\/a> failed, 55 min/);
 });
 
 test("the dashboard's menu lists the page, so Kiro's side bar does too", () => {
