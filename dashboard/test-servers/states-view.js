@@ -15,13 +15,16 @@ const plural = (n, w) => `${n} ${n === 1 ? w : `${w}s`}`;
 const MAX_DRAWN = 8;
 
 // The parts and calls graph. lit: the calls of the step being played, which are drawn thicker.
-function partsSvg(parts, lit = []) {
+// Each call is colored by the worst result of the map's cells of the kinds of call it names.
+function partsSvg(parts, lit = [], map = null, res = new Map()) {
   const l = St.partsLayout(parts), litSet = new Set(lit.map(c => `${c.from}|${c.to}`));
+  const markOfCall = c => { const ops = c.what.split(" · "), marks = map ? map.cells.filter(x => ops.includes(x.operation)).map(x => St.markOf(res.get(x.id))) : [];
+    return marks.includes("fail") ? "fail" : marks.includes("pass") ? "pass" : "none"; };
   let h = `<svg class="parts" width="${l.width}" height="${l.height + 30}" viewBox="0 0 ${l.width} ${l.height + 30}">`;
   h += `<defs><marker id="pa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker></defs>`;
   for (const c of parts.calls) {
     const a = l.pos.get(c.from), b = l.pos.get(c.to), [x1, y1, x2, y2] = ends(a, b);
-    h += `<g class="pcall${litSet.has(`${c.from}|${c.to}`) ? " now" : ""}"><line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" marker-end="url(#pa)"/>`
+    h += `<g class="pcall ${markOfCall(c)}${litSet.has(`${c.from}|${c.to}`) ? " now" : ""}"><line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" marker-end="url(#pa)"/>`
       + `<text x="${(x1 + x2) / 2}" y="${(y1 + y2) / 2 - 6}" text-anchor="middle">${esc(c.what)}</text></g>`;
   }
   for (const p of parts.parts) {
@@ -167,7 +170,7 @@ function tabHtml(o) {
   const played = own.find(r => r.key === o.runKey) || own[0];
   const steps = played ? St.replay(map, played) : [];
   const now = steps[Math.max(0, Math.min(steps.length - 1, o.step || 0))];
-  if (map.parts) h += `<h2>Parts and calls</h2>` + partsSvg(map.parts, now ? St.callsOfStep(map.parts, now.op) : []);
+  if (map.parts) h += `<h2>Parts and calls</h2>` + partsSvg(map.parts, now ? St.callsOfStep(map.parts, now.op) : [], map, res);
   h += `<h2>${esc(map.component)} · ${tested} of ${plural(map.cells.length, "call")} tested${failed ? ` · ${failed} fail` : ""}</h2>`;
   if (m.old) h += `<p>⚠ This map was saved before the maps had each call's state after, so it has no arrows. Write the maps again (TransitionMapTest).</p>`;
   else h += m.states.length <= MAX_DRAWN ? machineSvg(m, res, { picked:o.picked, now:now && now.cell }) : machineTable(map, m, res, { picked:o.picked, now:now && now.cell });

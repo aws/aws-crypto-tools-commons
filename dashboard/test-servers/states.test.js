@@ -126,7 +126,9 @@ test("a map with more states than the graph holds is a table of states and calls
 test("the played step lights its arrow and its call in the parts graph", () => {
   const h = V.tabHtml({ map:MAP, runs:[runFile()], lang:"", langs:[], step:0, picks:[], testClass:"CmcStatefulTest", test:"singleThreadedAsTimeMoves" });
   assert.match(h, /<g class="arrow pass now">/);
-  assert.match(h, /<g class="pcall now">/);
+  assert.match(h, /<g class="pcall pass now">/);
+  // No run moved the clock, so the clock's call to the cache is not run.
+  assert.match(h, /<g class="pcall none">.*clock step/);
   assert.match(h, /Play a run: CmcStatefulTest · singleThreadedAsTimeMoves/);
 });
 
