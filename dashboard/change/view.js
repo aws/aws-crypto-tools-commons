@@ -23,6 +23,8 @@ function openAttrs(open) {
   if (open.code) return ` class="code-link" data-code="${esc(open.code.path)}" data-repo="${esc(open.code.repo)}" data-sha="${esc(open.code.sha || "HEAD")}" data-line="${open.code.line || ""}"`
     + (open.marks ? ` data-marks="${esc(open.marks.join(","))}"` : "");
   if (open.url) return ` data-url="${esc(open.url)}"`;
+  // Another dashboard page, like the Stateful runs page on a test's runs.
+  if (open.page) return ` data-page="${esc(open.page)}" data-params="${esc(JSON.stringify(open.params || {}))}"`;
   return ` data-thing="${esc(open.kind)}|${esc(open.id)}"`;
 }
 // One item, and the items nested under it.
@@ -114,6 +116,8 @@ function attach(root, { state, show, onMerge }) {
     if (ask) { e.preventDefault(); e.stopPropagation(); return askKiro(ask.dataset.ask, state()); }
     const url = e.target.closest("[data-url]");
     if (url) { e.preventDefault(); return window.open(url.dataset.url, "_blank"); }
+    const page = e.target.closest("[data-page]");
+    if (page) { e.preventDefault(); return window.Checks.openCheck(page.dataset.page, JSON.parse(page.dataset.params || "{}")); }
     const back = e.target.closest("[data-back]");
     if (back) { e.preventDefault(); stack.pop(); const [k, i] = stack.pop() || []; return k ? openThing(k, i) : show(null); }
     const merge = e.target.closest("[data-change-act=merge]");

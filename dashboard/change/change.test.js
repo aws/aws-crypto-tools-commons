@@ -471,6 +471,17 @@ test("a test's tab: a spec requirement it checks that is fine has no words besid
   assert.ok(ok.length && ok.every(i => !i.sub), JSON.stringify(ok));
 });
 
+test("a stateful test's tab links first to its runs on the Stateful runs page's state machine", () => {
+  const { links, ps } = all();
+  const t = testNamed(links, "mustBeDefined");
+  assert.ok(!T.viewOf(links, ps, "test", t.id).sections.some(s => s.id === "flow"));
+  t.body = "Checker.assertOneAtATimeThenParallel(driver, () -> cache, (run, c) -> Checker.check(model, run));";
+  const v = T.viewOf(links, ps, "test", t.id);
+  assert.strictEqual(v.sections[0].id, "flow");
+  assert.deepStrictEqual(v.sections[0].shown[0].open, { page: "stateful-runs", params: { tab: "machine", testClass: t.cls, test: t.method } });
+  assert.match(V.thingHtml(v), /data-page="stateful-runs" data-params="\{&quot;tab&quot;:&quot;machine&quot;/);
+});
+
 test("a problem line keeps its link, and the change's PR list names one PR as the PR in this change", () => {
   const i = inputs(); i.prs[1].mergeableState = "dirty";
   const links = L.build(i), v = T.viewOf(links, P.problemsOf(links), "change", links.source);
