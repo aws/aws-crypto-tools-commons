@@ -2,11 +2,57 @@
   "schema" : 1,
   "component" : "DefaultCmc",
   "operations" : [ "get", "put", "delete", "update usage", "clock step" ],
+  "parts" : {
+    "parts" : [ {
+      "name" : "Callers",
+      "note" : "many at once",
+      "states" : [ ],
+      "actions" : [ "get", "put", "delete", "update usage" ]
+    }, {
+      "name" : "Cache",
+      "note" : "default: storm tracking",
+      "states" : [ "no entry", "fresh entry", "entry in grace period", "expired entry", "evicted entry", "not in flight", "in flight, inside grace interval", "in flight, grace interval passed", "in flight, in-flight TTL passed", "fan-out has room", "fan-out full" ],
+      "actions" : [ "get", "put", "delete", "update usage" ]
+    }, {
+      "name" : "Materials source",
+      "note" : "upstream: keyring and AWS KMS",
+      "states" : [ ],
+      "actions" : [ "fetch" ]
+    }, {
+      "name" : "Test clock",
+      "note" : "",
+      "states" : [ ],
+      "actions" : [ "clock step" ]
+    } ],
+    "calls" : [ {
+      "from" : "Callers",
+      "to" : "Cache",
+      "what" : "get · put · delete · update usage"
+    }, {
+      "from" : "Callers",
+      "to" : "Materials source",
+      "what" : "fetch on a miss"
+    }, {
+      "from" : "Test clock",
+      "to" : "Cache",
+      "what" : "clock step"
+    } ],
+    "faults" : [ {
+      "part" : "Materials source",
+      "modeled" : false,
+      "what" : "fetch fails"
+    }, {
+      "part" : "Materials source",
+      "modeled" : false,
+      "what" : "fetch slow"
+    } ]
+  },
   "states" : [ "no entry, not in flight, fan-out has room", "no entry, in flight, inside grace interval, fan-out has room", "fresh entry, not in flight, fan-out has room", "entry in grace period, not in flight, fan-out has room", "expired entry, not in flight, fan-out has room", "no entry, in flight, in-flight TTL passed, fan-out has room", "no entry, in flight, grace interval passed, fan-out has room", "entry in grace period, in flight, inside grace interval, fan-out has room", "expired entry, in flight, inside grace interval, fan-out has room", "evicted entry, not in flight, fan-out has room", "entry in grace period, in flight, grace interval passed, fan-out has room", "expired entry, in flight, in-flight TTL passed, fan-out has room", "expired entry, in flight, grace interval passed, fan-out has room", "evicted entry, in flight, inside grace interval, fan-out has room", "evicted entry, in flight, in-flight TTL passed, fan-out has room", "evicted entry, in flight, grace interval passed, fan-out has room", "no entry, in flight, inside grace interval, fan-out full", "no entry, not in flight, fan-out full", "no entry, in flight, grace interval passed, fan-out full", "fresh entry, not in flight, fan-out full", "entry in grace period, in flight, inside grace interval, fan-out full", "entry in grace period, not in flight, fan-out full", "expired entry, in flight, inside grace interval, fan-out full", "expired entry, not in flight, fan-out full", "no entry, in flight, in-flight TTL passed, fan-out full", "entry in grace period, in flight, grace interval passed, fan-out full", "expired entry, in flight, grace interval passed, fan-out full", "evicted entry, in flight, inside grace interval, fan-out full", "evicted entry, not in flight, fan-out full", "expired entry, in flight, in-flight TTL passed, fan-out full", "evicted entry, in flight, grace interval passed, fan-out full", "evicted entry, in flight, in-flight TTL passed, fan-out full" ],
   "cells" : [ {
     "id" : "no entry, not in flight, fan-out has room | get",
     "state" : "no entry, not in flight, fan-out has room",
     "operation" : "get",
+    "after" : [ "no entry, in flight, inside grace interval, fan-out has room" ],
     "rules" : [ {
       "text" : "no entry put: miss, key now in flight",
       "id" : "storm-miss-no-entry"
@@ -25,6 +71,7 @@
     "id" : "no entry, not in flight, fan-out has room | put",
     "state" : "no entry, not in flight, fan-out has room",
     "operation" : "put",
+    "after" : [ "fresh entry, not in flight, fan-out has room" ],
     "rules" : [ {
       "text" : "PutCacheEntry stores the entry and marks the key not in flight",
       "id" : "storm-put"
@@ -44,6 +91,7 @@
     "id" : "no entry, not in flight, fan-out has room | delete",
     "state" : "no entry, not in flight, fan-out has room",
     "operation" : "delete",
+    "after" : [ "no entry, not in flight, fan-out has room" ],
     "rules" : [ {
       "text" : "DeleteCacheEntry removes the entry",
       "id" : "delete"
@@ -62,6 +110,7 @@
     "id" : "no entry, not in flight, fan-out has room | update usage",
     "state" : "no entry, not in flight, fan-out has room",
     "operation" : "update usage",
+    "after" : [ "no entry, not in flight, fan-out has room" ],
     "rules" : [ {
       "text" : "UpdateUsageMetadata with no entry: nothing changes",
       "id" : "update-no-entry"
@@ -80,6 +129,7 @@
     "id" : "no entry, not in flight, fan-out has room | clock step",
     "state" : "no entry, not in flight, fan-out has room",
     "operation" : "clock step",
+    "after" : [ "no entry, not in flight, fan-out has room" ],
     "rules" : [ ],
     "needsClock" : true,
     "expectsHit" : false,
@@ -95,6 +145,7 @@
     "id" : "no entry, in flight, inside grace interval, fan-out has room | get",
     "state" : "no entry, in flight, inside grace interval, fan-out has room",
     "operation" : "get",
+    "after" : [ "no entry, in flight, in-flight TTL passed, fan-out has room" ],
     "rules" : [ {
       "text" : "in flight longer than the in-flight TTL: error",
       "id" : "storm-in-flight-ttl"
@@ -119,6 +170,7 @@
     "id" : "no entry, in flight, inside grace interval, fan-out has room | put",
     "state" : "no entry, in flight, inside grace interval, fan-out has room",
     "operation" : "put",
+    "after" : [ "fresh entry, not in flight, fan-out has room" ],
     "rules" : [ {
       "text" : "PutCacheEntry stores the entry and marks the key not in flight",
       "id" : "storm-put"
@@ -143,6 +195,7 @@
     "id" : "no entry, in flight, inside grace interval, fan-out has room | delete",
     "state" : "no entry, in flight, inside grace interval, fan-out has room",
     "operation" : "delete",
+    "after" : [ "no entry, in flight, inside grace interval, fan-out has room", "no entry, not in flight, fan-out has room" ],
     "rules" : [ {
       "text" : "DeleteCacheEntry of a key in flight: key stays in flight",
       "id" : "storm-delete-keeps-in-flight"
@@ -169,6 +222,7 @@
     "id" : "no entry, in flight, inside grace interval, fan-out has room | update usage",
     "state" : "no entry, in flight, inside grace interval, fan-out has room",
     "operation" : "update usage",
+    "after" : [ "no entry, in flight, inside grace interval, fan-out has room" ],
     "rules" : [ {
       "text" : "UpdateUsageMetadata with no entry: nothing changes",
       "id" : "update-no-entry"
@@ -192,6 +246,7 @@
     "id" : "no entry, in flight, inside grace interval, fan-out has room | clock step",
     "state" : "no entry, in flight, inside grace interval, fan-out has room",
     "operation" : "clock step",
+    "after" : [ "no entry, in flight, grace interval passed, fan-out has room" ],
     "rules" : [ ],
     "needsClock" : true,
     "expectsHit" : false,
@@ -217,6 +272,7 @@
     "id" : "fresh entry, not in flight, fan-out has room | get",
     "state" : "fresh entry, not in flight, fan-out has room",
     "operation" : "get",
+    "after" : [ "fresh entry, not in flight, fan-out has room" ],
     "rules" : [ {
       "text" : "before the grace period: hit",
       "id" : "storm-hit"
@@ -241,6 +297,7 @@
     "id" : "fresh entry, not in flight, fan-out has room | put",
     "state" : "fresh entry, not in flight, fan-out has room",
     "operation" : "put",
+    "after" : [ "fresh entry, not in flight, fan-out has room" ],
     "rules" : [ {
       "text" : "PutCacheEntry stores the entry and marks the key not in flight",
       "id" : "storm-put"
@@ -266,6 +323,7 @@
     "id" : "fresh entry, not in flight, fan-out has room | delete",
     "state" : "fresh entry, not in flight, fan-out has room",
     "operation" : "delete",
+    "after" : [ "no entry, not in flight, fan-out has room" ],
     "rules" : [ {
       "text" : "DeleteCacheEntry removes the entry",
       "id" : "delete"
@@ -290,6 +348,7 @@
     "id" : "fresh entry, not in flight, fan-out has room | update usage",
     "state" : "fresh entry, not in flight, fan-out has room",
     "operation" : "update usage",
+    "after" : [ "fresh entry, not in flight, fan-out has room" ],
     "rules" : [ {
       "text" : "UpdateUsageMetadata adds to the entry's usage",
       "id" : "update"
@@ -314,6 +373,7 @@
     "id" : "fresh entry, not in flight, fan-out has room | clock step",
     "state" : "fresh entry, not in flight, fan-out has room",
     "operation" : "clock step",
+    "after" : [ "fresh entry, not in flight, fan-out has room" ],
     "rules" : [ ],
     "needsClock" : true,
     "expectsHit" : false,
@@ -335,6 +395,7 @@
     "id" : "entry in grace period, not in flight, fan-out has room | get",
     "state" : "entry in grace period, not in flight, fan-out has room",
     "operation" : "get",
+    "after" : [ "entry in grace period, in flight, inside grace interval, fan-out has room" ],
     "rules" : [ {
       "text" : "within grace period, key not in flight: miss",
       "id" : "storm-miss-not-in-flight"
@@ -359,6 +420,7 @@
     "id" : "entry in grace period, not in flight, fan-out has room | put",
     "state" : "entry in grace period, not in flight, fan-out has room",
     "operation" : "put",
+    "after" : [ "fresh entry, not in flight, fan-out has room" ],
     "rules" : [ {
       "text" : "PutCacheEntry stores the entry and marks the key not in flight",
       "id" : "storm-put"
@@ -384,6 +446,7 @@
     "id" : "entry in grace period, not in flight, fan-out has room | delete",
     "state" : "entry in grace period, not in flight, fan-out has room",
     "operation" : "delete",
+    "after" : [ "no entry, not in flight, fan-out has room" ],
     "rules" : [ {
       "text" : "DeleteCacheEntry removes the entry",
       "id" : "delete"
@@ -408,6 +471,7 @@
     "id" : "entry in grace period, not in flight, fan-out has room | update usage",
     "state" : "entry in grace period, not in flight, fan-out has room",
     "operation" : "update usage",
+    "after" : [ "entry in grace period, not in flight, fan-out has room" ],
     "rules" : [ {
       "text" : "UpdateUsageMetadata adds to the entry's usage",
       "id" : "update"
@@ -432,6 +496,7 @@
     "id" : "entry in grace period, not in flight, fan-out has room | clock step",
     "state" : "entry in grace period, not in flight, fan-out has room",
     "operation" : "clock step",
+    "after" : [ "entry in grace period, not in flight, fan-out has room" ],
     "rules" : [ ],
     "needsClock" : true,
     "expectsHit" : false,
@@ -453,6 +518,7 @@
     "id" : "expired entry, not in flight, fan-out has room | get",
     "state" : "expired entry, not in flight, fan-out has room",
     "operation" : "get",
+    "after" : [ "expired entry, in flight, inside grace interval, fan-out has room" ],
     "rules" : [ {
       "text" : "past TTL: miss",
       "id" : "miss-expired"
@@ -477,6 +543,7 @@
     "id" : "expired entry, not in flight, fan-out has room | put",
     "state" : "expired entry, not in flight, fan-out has room",
     "operation" : "put",
+    "after" : [ "fresh entry, not in flight, fan-out has room" ],
     "rules" : [ {
       "text" : "PutCacheEntry stores the entry and marks the key not in flight",
       "id" : "storm-put"
@@ -502,6 +569,7 @@
     "id" : "expired entry, not in flight, fan-out has room | delete",
     "state" : "expired entry, not in flight, fan-out has room",
     "operation" : "delete",
+    "after" : [ "no entry, not in flight, fan-out has room" ],
     "rules" : [ {
       "text" : "DeleteCacheEntry removes the entry",
       "id" : "delete"
@@ -526,6 +594,7 @@
     "id" : "expired entry, not in flight, fan-out has room | update usage",
     "state" : "expired entry, not in flight, fan-out has room",
     "operation" : "update usage",
+    "after" : [ "expired entry, not in flight, fan-out has room" ],
     "rules" : [ {
       "text" : "UpdateUsageMetadata adds to the entry's usage",
       "id" : "update"
@@ -550,6 +619,7 @@
     "id" : "expired entry, not in flight, fan-out has room | clock step",
     "state" : "expired entry, not in flight, fan-out has room",
     "operation" : "clock step",
+    "after" : [ "expired entry, not in flight, fan-out has room" ],
     "rules" : [ ],
     "needsClock" : true,
     "expectsHit" : false,
@@ -571,6 +641,7 @@
     "id" : "no entry, in flight, in-flight TTL passed, fan-out has room | get",
     "state" : "no entry, in flight, in-flight TTL passed, fan-out has room",
     "operation" : "get",
+    "after" : [ "no entry, in flight, inside grace interval, fan-out has room" ],
     "rules" : [ {
       "text" : "no entry, in flight, grace interval passed: miss, key in flight again",
       "id" : "storm-miss-no-entry-interval-passed"
@@ -600,6 +671,7 @@
     "id" : "no entry, in flight, in-flight TTL passed, fan-out has room | put",
     "state" : "no entry, in flight, in-flight TTL passed, fan-out has room",
     "operation" : "put",
+    "after" : [ "fresh entry, not in flight, fan-out has room" ],
     "rules" : [ {
       "text" : "PutCacheEntry stores the entry and marks the key not in flight",
       "id" : "storm-put"
@@ -630,6 +702,7 @@
     "id" : "no entry, in flight, in-flight TTL passed, fan-out has room | delete",
     "state" : "no entry, in flight, in-flight TTL passed, fan-out has room",
     "operation" : "delete",
+    "after" : [ "no entry, in flight, in-flight TTL passed, fan-out has room", "no entry, not in flight, fan-out has room" ],
     "rules" : [ {
       "text" : "DeleteCacheEntry of a key in flight: key stays in flight",
       "id" : "storm-delete-keeps-in-flight"
@@ -662,6 +735,7 @@
     "id" : "no entry, in flight, in-flight TTL passed, fan-out has room | update usage",
     "state" : "no entry, in flight, in-flight TTL passed, fan-out has room",
     "operation" : "update usage",
+    "after" : [ "no entry, in flight, in-flight TTL passed, fan-out has room" ],
     "rules" : [ {
       "text" : "UpdateUsageMetadata with no entry: nothing changes",
       "id" : "update-no-entry"
@@ -691,6 +765,7 @@
     "id" : "no entry, in flight, in-flight TTL passed, fan-out has room | clock step",
     "state" : "no entry, in flight, in-flight TTL passed, fan-out has room",
     "operation" : "clock step",
+    "after" : [ "no entry, in flight, in-flight TTL passed, fan-out has room" ],
     "rules" : [ ],
     "needsClock" : true,
     "expectsHit" : false,
@@ -717,6 +792,7 @@
     "id" : "no entry, in flight, grace interval passed, fan-out has room | get",
     "state" : "no entry, in flight, grace interval passed, fan-out has room",
     "operation" : "get",
+    "after" : [ "no entry, in flight, inside grace interval, fan-out has room" ],
     "rules" : [ {
       "text" : "no entry, in flight, grace interval passed: miss, key in flight again",
       "id" : "storm-miss-no-entry-interval-passed"
@@ -745,6 +821,7 @@
     "id" : "no entry, in flight, grace interval passed, fan-out has room | put",
     "state" : "no entry, in flight, grace interval passed, fan-out has room",
     "operation" : "put",
+    "after" : [ "fresh entry, not in flight, fan-out has room" ],
     "rules" : [ {
       "text" : "PutCacheEntry stores the entry and marks the key not in flight",
       "id" : "storm-put"
@@ -774,6 +851,7 @@
     "id" : "no entry, in flight, grace interval passed, fan-out has room | delete",
     "state" : "no entry, in flight, grace interval passed, fan-out has room",
     "operation" : "delete",
+    "after" : [ "no entry, in flight, grace interval passed, fan-out has room", "no entry, not in flight, fan-out has room" ],
     "rules" : [ {
       "text" : "DeleteCacheEntry of a key in flight: key stays in flight",
       "id" : "storm-delete-keeps-in-flight"
@@ -805,6 +883,7 @@
     "id" : "no entry, in flight, grace interval passed, fan-out has room | update usage",
     "state" : "no entry, in flight, grace interval passed, fan-out has room",
     "operation" : "update usage",
+    "after" : [ "no entry, in flight, grace interval passed, fan-out has room" ],
     "rules" : [ {
       "text" : "UpdateUsageMetadata with no entry: nothing changes",
       "id" : "update-no-entry"
@@ -833,6 +912,7 @@
     "id" : "no entry, in flight, grace interval passed, fan-out has room | clock step",
     "state" : "no entry, in flight, grace interval passed, fan-out has room",
     "operation" : "clock step",
+    "after" : [ "no entry, in flight, grace interval passed, fan-out has room" ],
     "rules" : [ ],
     "needsClock" : true,
     "expectsHit" : false,
@@ -858,6 +938,7 @@
     "id" : "entry in grace period, in flight, inside grace interval, fan-out has room | get",
     "state" : "entry in grace period, in flight, inside grace interval, fan-out has room",
     "operation" : "get",
+    "after" : [ "entry in grace period, in flight, inside grace interval, fan-out has room" ],
     "rules" : [ {
       "text" : "within grace period, in flight, inside grace interval: hit",
       "id" : "storm-hit-in-interval"
@@ -887,6 +968,7 @@
     "id" : "entry in grace period, in flight, inside grace interval, fan-out has room | put",
     "state" : "entry in grace period, in flight, inside grace interval, fan-out has room",
     "operation" : "put",
+    "after" : [ "fresh entry, not in flight, fan-out has room" ],
     "rules" : [ {
       "text" : "PutCacheEntry stores the entry and marks the key not in flight",
       "id" : "storm-put"
@@ -917,6 +999,7 @@
     "id" : "entry in grace period, in flight, inside grace interval, fan-out has room | delete",
     "state" : "entry in grace period, in flight, inside grace interval, fan-out has room",
     "operation" : "delete",
+    "after" : [ "no entry, in flight, inside grace interval, fan-out has room", "no entry, not in flight, fan-out has room" ],
     "rules" : [ {
       "text" : "DeleteCacheEntry of a key in flight: key stays in flight",
       "id" : "storm-delete-keeps-in-flight"
@@ -949,6 +1032,7 @@
     "id" : "entry in grace period, in flight, inside grace interval, fan-out has room | update usage",
     "state" : "entry in grace period, in flight, inside grace interval, fan-out has room",
     "operation" : "update usage",
+    "after" : [ "entry in grace period, in flight, inside grace interval, fan-out has room" ],
     "rules" : [ {
       "text" : "UpdateUsageMetadata adds to the entry's usage",
       "id" : "update"
@@ -978,6 +1062,7 @@
     "id" : "entry in grace period, in flight, inside grace interval, fan-out has room | clock step",
     "state" : "entry in grace period, in flight, inside grace interval, fan-out has room",
     "operation" : "clock step",
+    "after" : [ "entry in grace period, in flight, grace interval passed, fan-out has room" ],
     "rules" : [ ],
     "needsClock" : true,
     "expectsHit" : false,
@@ -1009,6 +1094,7 @@
     "id" : "expired entry, in flight, inside grace interval, fan-out has room | get",
     "state" : "expired entry, in flight, inside grace interval, fan-out has room",
     "operation" : "get",
+    "after" : [ "expired entry, in flight, in-flight TTL passed, fan-out has room" ],
     "rules" : [ {
       "text" : "in flight longer than the in-flight TTL: error",
       "id" : "storm-in-flight-ttl"
@@ -1039,6 +1125,7 @@
     "id" : "expired entry, in flight, inside grace interval, fan-out has room | put",
     "state" : "expired entry, in flight, inside grace interval, fan-out has room",
     "operation" : "put",
+    "after" : [ "fresh entry, not in flight, fan-out has room" ],
     "rules" : [ {
       "text" : "PutCacheEntry stores the entry and marks the key not in flight",
       "id" : "storm-put"
@@ -1069,6 +1156,7 @@
     "id" : "expired entry, in flight, inside grace interval, fan-out has room | delete",
     "state" : "expired entry, in flight, inside grace interval, fan-out has room",
     "operation" : "delete",
+    "after" : [ "no entry, in flight, inside grace interval, fan-out has room", "no entry, not in flight, fan-out has room" ],
     "rules" : [ {
       "text" : "DeleteCacheEntry of a key in flight: key stays in flight",
       "id" : "storm-delete-keeps-in-flight"
@@ -1101,6 +1189,7 @@
     "id" : "expired entry, in flight, inside grace interval, fan-out has room | update usage",
     "state" : "expired entry, in flight, inside grace interval, fan-out has room",
     "operation" : "update usage",
+    "after" : [ "expired entry, in flight, inside grace interval, fan-out has room" ],
     "rules" : [ {
       "text" : "UpdateUsageMetadata adds to the entry's usage",
       "id" : "update"
@@ -1130,6 +1219,7 @@
     "id" : "expired entry, in flight, inside grace interval, fan-out has room | clock step",
     "state" : "expired entry, in flight, inside grace interval, fan-out has room",
     "operation" : "clock step",
+    "after" : [ "expired entry, in flight, grace interval passed, fan-out has room" ],
     "rules" : [ ],
     "needsClock" : true,
     "expectsHit" : false,
@@ -1161,6 +1251,7 @@
     "id" : "evicted entry, not in flight, fan-out has room | get",
     "state" : "evicted entry, not in flight, fan-out has room",
     "operation" : "get",
+    "after" : [ "evicted entry, in flight, inside grace interval, fan-out has room" ],
     "rules" : [ {
       "text" : "before the grace period, entry stored but evicted: miss",
       "id" : "storm-miss-before-grace-period"
@@ -1197,6 +1288,7 @@
     "id" : "evicted entry, not in flight, fan-out has room | put",
     "state" : "evicted entry, not in flight, fan-out has room",
     "operation" : "put",
+    "after" : [ "fresh entry, not in flight, fan-out has room" ],
     "rules" : [ {
       "text" : "PutCacheEntry stores the entry and marks the key not in flight",
       "id" : "storm-put"
@@ -1234,6 +1326,7 @@
     "id" : "evicted entry, not in flight, fan-out has room | delete",
     "state" : "evicted entry, not in flight, fan-out has room",
     "operation" : "delete",
+    "after" : [ "no entry, not in flight, fan-out has room" ],
     "rules" : [ {
       "text" : "DeleteCacheEntry removes the entry",
       "id" : "delete"
@@ -1270,6 +1363,7 @@
     "id" : "evicted entry, not in flight, fan-out has room | update usage",
     "state" : "evicted entry, not in flight, fan-out has room",
     "operation" : "update usage",
+    "after" : [ "evicted entry, not in flight, fan-out has room" ],
     "rules" : [ {
       "text" : "UpdateUsageMetadata adds to the entry's usage",
       "id" : "update"
@@ -1306,6 +1400,7 @@
     "id" : "evicted entry, not in flight, fan-out has room | clock step",
     "state" : "evicted entry, not in flight, fan-out has room",
     "operation" : "clock step",
+    "after" : [ "evicted entry, not in flight, fan-out has room" ],
     "rules" : [ ],
     "needsClock" : true,
     "expectsHit" : false,
@@ -1339,6 +1434,7 @@
     "id" : "entry in grace period, in flight, grace interval passed, fan-out has room | get",
     "state" : "entry in grace period, in flight, grace interval passed, fan-out has room",
     "operation" : "get",
+    "after" : [ "entry in grace period, in flight, inside grace interval, fan-out has room" ],
     "rules" : [ {
       "text" : "within grace period, in flight, grace interval passed: miss",
       "id" : "storm-miss-interval-passed"
@@ -1373,6 +1469,7 @@
     "id" : "entry in grace period, in flight, grace interval passed, fan-out has room | put",
     "state" : "entry in grace period, in flight, grace interval passed, fan-out has room",
     "operation" : "put",
+    "after" : [ "fresh entry, not in flight, fan-out has room" ],
     "rules" : [ {
       "text" : "PutCacheEntry stores the entry and marks the key not in flight",
       "id" : "storm-put"
@@ -1408,6 +1505,7 @@
     "id" : "entry in grace period, in flight, grace interval passed, fan-out has room | delete",
     "state" : "entry in grace period, in flight, grace interval passed, fan-out has room",
     "operation" : "delete",
+    "after" : [ "no entry, in flight, grace interval passed, fan-out has room", "no entry, not in flight, fan-out has room" ],
     "rules" : [ {
       "text" : "DeleteCacheEntry of a key in flight: key stays in flight",
       "id" : "storm-delete-keeps-in-flight"
@@ -1445,6 +1543,7 @@
     "id" : "entry in grace period, in flight, grace interval passed, fan-out has room | update usage",
     "state" : "entry in grace period, in flight, grace interval passed, fan-out has room",
     "operation" : "update usage",
+    "after" : [ "entry in grace period, in flight, grace interval passed, fan-out has room" ],
     "rules" : [ {
       "text" : "UpdateUsageMetadata adds to the entry's usage",
       "id" : "update"
@@ -1479,6 +1578,7 @@
     "id" : "entry in grace period, in flight, grace interval passed, fan-out has room | clock step",
     "state" : "entry in grace period, in flight, grace interval passed, fan-out has room",
     "operation" : "clock step",
+    "after" : [ "entry in grace period, in flight, grace interval passed, fan-out has room" ],
     "rules" : [ ],
     "needsClock" : true,
     "expectsHit" : false,
@@ -1510,6 +1610,7 @@
     "id" : "expired entry, in flight, in-flight TTL passed, fan-out has room | get",
     "state" : "expired entry, in flight, in-flight TTL passed, fan-out has room",
     "operation" : "get",
+    "after" : [ "expired entry, in flight, inside grace interval, fan-out has room" ],
     "rules" : [ {
       "text" : "past TTL: miss",
       "id" : "miss-expired"
@@ -1544,6 +1645,7 @@
     "id" : "expired entry, in flight, in-flight TTL passed, fan-out has room | put",
     "state" : "expired entry, in flight, in-flight TTL passed, fan-out has room",
     "operation" : "put",
+    "after" : [ "fresh entry, not in flight, fan-out has room" ],
     "rules" : [ {
       "text" : "PutCacheEntry stores the entry and marks the key not in flight",
       "id" : "storm-put"
@@ -1579,6 +1681,7 @@
     "id" : "expired entry, in flight, in-flight TTL passed, fan-out has room | delete",
     "state" : "expired entry, in flight, in-flight TTL passed, fan-out has room",
     "operation" : "delete",
+    "after" : [ "no entry, in flight, in-flight TTL passed, fan-out has room", "no entry, not in flight, fan-out has room" ],
     "rules" : [ {
       "text" : "DeleteCacheEntry of a key in flight: key stays in flight",
       "id" : "storm-delete-keeps-in-flight"
@@ -1616,6 +1719,7 @@
     "id" : "expired entry, in flight, in-flight TTL passed, fan-out has room | update usage",
     "state" : "expired entry, in flight, in-flight TTL passed, fan-out has room",
     "operation" : "update usage",
+    "after" : [ "expired entry, in flight, in-flight TTL passed, fan-out has room" ],
     "rules" : [ {
       "text" : "UpdateUsageMetadata adds to the entry's usage",
       "id" : "update"
@@ -1650,6 +1754,7 @@
     "id" : "expired entry, in flight, in-flight TTL passed, fan-out has room | clock step",
     "state" : "expired entry, in flight, in-flight TTL passed, fan-out has room",
     "operation" : "clock step",
+    "after" : [ "expired entry, in flight, in-flight TTL passed, fan-out has room" ],
     "rules" : [ ],
     "needsClock" : true,
     "expectsHit" : false,
@@ -1681,6 +1786,7 @@
     "id" : "expired entry, in flight, grace interval passed, fan-out has room | get",
     "state" : "expired entry, in flight, grace interval passed, fan-out has room",
     "operation" : "get",
+    "after" : [ "expired entry, in flight, inside grace interval, fan-out has room" ],
     "rules" : [ {
       "text" : "past TTL: miss",
       "id" : "miss-expired"
@@ -1715,6 +1821,7 @@
     "id" : "expired entry, in flight, grace interval passed, fan-out has room | put",
     "state" : "expired entry, in flight, grace interval passed, fan-out has room",
     "operation" : "put",
+    "after" : [ "fresh entry, not in flight, fan-out has room" ],
     "rules" : [ {
       "text" : "PutCacheEntry stores the entry and marks the key not in flight",
       "id" : "storm-put"
@@ -1750,6 +1857,7 @@
     "id" : "expired entry, in flight, grace interval passed, fan-out has room | delete",
     "state" : "expired entry, in flight, grace interval passed, fan-out has room",
     "operation" : "delete",
+    "after" : [ "no entry, in flight, grace interval passed, fan-out has room", "no entry, not in flight, fan-out has room" ],
     "rules" : [ {
       "text" : "DeleteCacheEntry of a key in flight: key stays in flight",
       "id" : "storm-delete-keeps-in-flight"
@@ -1787,6 +1895,7 @@
     "id" : "expired entry, in flight, grace interval passed, fan-out has room | update usage",
     "state" : "expired entry, in flight, grace interval passed, fan-out has room",
     "operation" : "update usage",
+    "after" : [ "expired entry, in flight, grace interval passed, fan-out has room" ],
     "rules" : [ {
       "text" : "UpdateUsageMetadata adds to the entry's usage",
       "id" : "update"
@@ -1821,6 +1930,7 @@
     "id" : "expired entry, in flight, grace interval passed, fan-out has room | clock step",
     "state" : "expired entry, in flight, grace interval passed, fan-out has room",
     "operation" : "clock step",
+    "after" : [ "expired entry, in flight, grace interval passed, fan-out has room" ],
     "rules" : [ ],
     "needsClock" : true,
     "expectsHit" : false,
@@ -1852,6 +1962,7 @@
     "id" : "evicted entry, in flight, inside grace interval, fan-out has room | get",
     "state" : "evicted entry, in flight, inside grace interval, fan-out has room",
     "operation" : "get",
+    "after" : [ "evicted entry, in flight, in-flight TTL passed, fan-out has room" ],
     "rules" : [ {
       "text" : "in flight longer than the in-flight TTL: error",
       "id" : "storm-in-flight-ttl"
@@ -1894,6 +2005,7 @@
     "id" : "evicted entry, in flight, inside grace interval, fan-out has room | put",
     "state" : "evicted entry, in flight, inside grace interval, fan-out has room",
     "operation" : "put",
+    "after" : [ "fresh entry, not in flight, fan-out has room" ],
     "rules" : [ {
       "text" : "PutCacheEntry stores the entry and marks the key not in flight",
       "id" : "storm-put"
@@ -1936,6 +2048,7 @@
     "id" : "evicted entry, in flight, inside grace interval, fan-out has room | delete",
     "state" : "evicted entry, in flight, inside grace interval, fan-out has room",
     "operation" : "delete",
+    "after" : [ "no entry, in flight, inside grace interval, fan-out has room", "no entry, not in flight, fan-out has room" ],
     "rules" : [ {
       "text" : "DeleteCacheEntry of a key in flight: key stays in flight",
       "id" : "storm-delete-keeps-in-flight"
@@ -1980,6 +2093,7 @@
     "id" : "evicted entry, in flight, inside grace interval, fan-out has room | update usage",
     "state" : "evicted entry, in flight, inside grace interval, fan-out has room",
     "operation" : "update usage",
+    "after" : [ "evicted entry, in flight, inside grace interval, fan-out has room" ],
     "rules" : [ {
       "text" : "UpdateUsageMetadata adds to the entry's usage",
       "id" : "update"
@@ -2021,6 +2135,7 @@
     "id" : "evicted entry, in flight, inside grace interval, fan-out has room | clock step",
     "state" : "evicted entry, in flight, inside grace interval, fan-out has room",
     "operation" : "clock step",
+    "after" : [ "evicted entry, in flight, grace interval passed, fan-out has room" ],
     "rules" : [ ],
     "needsClock" : true,
     "expectsHit" : false,
@@ -2064,6 +2179,7 @@
     "id" : "evicted entry, in flight, in-flight TTL passed, fan-out has room | get",
     "state" : "evicted entry, in flight, in-flight TTL passed, fan-out has room",
     "operation" : "get",
+    "after" : [ "evicted entry, in flight, inside grace interval, fan-out has room" ],
     "rules" : [ {
       "text" : "before the grace period, entry stored but evicted: miss",
       "id" : "storm-miss-before-grace-period"
@@ -2111,6 +2227,7 @@
     "id" : "evicted entry, in flight, in-flight TTL passed, fan-out has room | put",
     "state" : "evicted entry, in flight, in-flight TTL passed, fan-out has room",
     "operation" : "put",
+    "after" : [ "fresh entry, not in flight, fan-out has room" ],
     "rules" : [ {
       "text" : "PutCacheEntry stores the entry and marks the key not in flight",
       "id" : "storm-put"
@@ -2159,6 +2276,7 @@
     "id" : "evicted entry, in flight, in-flight TTL passed, fan-out has room | delete",
     "state" : "evicted entry, in flight, in-flight TTL passed, fan-out has room",
     "operation" : "delete",
+    "after" : [ "no entry, in flight, in-flight TTL passed, fan-out has room", "no entry, not in flight, fan-out has room" ],
     "rules" : [ {
       "text" : "DeleteCacheEntry of a key in flight: key stays in flight",
       "id" : "storm-delete-keeps-in-flight"
@@ -2209,6 +2327,7 @@
     "id" : "evicted entry, in flight, in-flight TTL passed, fan-out has room | update usage",
     "state" : "evicted entry, in flight, in-flight TTL passed, fan-out has room",
     "operation" : "update usage",
+    "after" : [ "evicted entry, in flight, in-flight TTL passed, fan-out has room" ],
     "rules" : [ {
       "text" : "UpdateUsageMetadata adds to the entry's usage",
       "id" : "update"
@@ -2256,6 +2375,7 @@
     "id" : "evicted entry, in flight, in-flight TTL passed, fan-out has room | clock step",
     "state" : "evicted entry, in flight, in-flight TTL passed, fan-out has room",
     "operation" : "clock step",
+    "after" : [ "evicted entry, in flight, in-flight TTL passed, fan-out has room" ],
     "rules" : [ ],
     "needsClock" : true,
     "expectsHit" : false,
@@ -2300,6 +2420,7 @@
     "id" : "evicted entry, in flight, grace interval passed, fan-out has room | get",
     "state" : "evicted entry, in flight, grace interval passed, fan-out has room",
     "operation" : "get",
+    "after" : [ "evicted entry, in flight, inside grace interval, fan-out has room" ],
     "rules" : [ {
       "text" : "before the grace period, entry stored but evicted: miss",
       "id" : "storm-miss-before-grace-period"
@@ -2346,6 +2467,7 @@
     "id" : "evicted entry, in flight, grace interval passed, fan-out has room | put",
     "state" : "evicted entry, in flight, grace interval passed, fan-out has room",
     "operation" : "put",
+    "after" : [ "fresh entry, not in flight, fan-out has room" ],
     "rules" : [ {
       "text" : "PutCacheEntry stores the entry and marks the key not in flight",
       "id" : "storm-put"
@@ -2393,6 +2515,7 @@
     "id" : "evicted entry, in flight, grace interval passed, fan-out has room | delete",
     "state" : "evicted entry, in flight, grace interval passed, fan-out has room",
     "operation" : "delete",
+    "after" : [ "no entry, in flight, grace interval passed, fan-out has room", "no entry, not in flight, fan-out has room" ],
     "rules" : [ {
       "text" : "DeleteCacheEntry of a key in flight: key stays in flight",
       "id" : "storm-delete-keeps-in-flight"
@@ -2442,6 +2565,7 @@
     "id" : "evicted entry, in flight, grace interval passed, fan-out has room | update usage",
     "state" : "evicted entry, in flight, grace interval passed, fan-out has room",
     "operation" : "update usage",
+    "after" : [ "evicted entry, in flight, grace interval passed, fan-out has room" ],
     "rules" : [ {
       "text" : "UpdateUsageMetadata adds to the entry's usage",
       "id" : "update"
@@ -2488,6 +2612,7 @@
     "id" : "evicted entry, in flight, grace interval passed, fan-out has room | clock step",
     "state" : "evicted entry, in flight, grace interval passed, fan-out has room",
     "operation" : "clock step",
+    "after" : [ "evicted entry, in flight, grace interval passed, fan-out has room" ],
     "rules" : [ ],
     "needsClock" : true,
     "expectsHit" : false,
@@ -2531,6 +2656,7 @@
     "id" : "no entry, in flight, inside grace interval, fan-out full | get",
     "state" : "no entry, in flight, inside grace interval, fan-out full",
     "operation" : "get",
+    "after" : [ "no entry, in flight, in-flight TTL passed, fan-out has room" ],
     "rules" : [ {
       "text" : "in flight longer than the in-flight TTL: error",
       "id" : "storm-in-flight-ttl"
@@ -2650,6 +2776,7 @@
     "id" : "no entry, in flight, inside grace interval, fan-out full | put",
     "state" : "no entry, in flight, inside grace interval, fan-out full",
     "operation" : "put",
+    "after" : [ "fresh entry, not in flight, fan-out has room" ],
     "rules" : [ {
       "text" : "PutCacheEntry stores the entry and marks the key not in flight",
       "id" : "storm-put"
@@ -2769,6 +2896,7 @@
     "id" : "no entry, in flight, inside grace interval, fan-out full | delete",
     "state" : "no entry, in flight, inside grace interval, fan-out full",
     "operation" : "delete",
+    "after" : [ "no entry, in flight, inside grace interval, fan-out full", "no entry, not in flight, fan-out has room" ],
     "rules" : [ {
       "text" : "DeleteCacheEntry of a key in flight: key stays in flight",
       "id" : "storm-delete-keeps-in-flight"
@@ -2890,6 +3018,7 @@
     "id" : "no entry, in flight, inside grace interval, fan-out full | update usage",
     "state" : "no entry, in flight, inside grace interval, fan-out full",
     "operation" : "update usage",
+    "after" : [ "no entry, in flight, inside grace interval, fan-out full" ],
     "rules" : [ {
       "text" : "UpdateUsageMetadata with no entry: nothing changes",
       "id" : "update-no-entry"
@@ -3008,6 +3137,7 @@
     "id" : "no entry, in flight, inside grace interval, fan-out full | clock step",
     "state" : "no entry, in flight, inside grace interval, fan-out full",
     "operation" : "clock step",
+    "after" : [ "no entry, in flight, grace interval passed, fan-out full" ],
     "rules" : [ ],
     "needsClock" : true,
     "expectsHit" : false,
@@ -3123,6 +3253,7 @@
     "id" : "no entry, not in flight, fan-out full | get",
     "state" : "no entry, not in flight, fan-out full",
     "operation" : "get",
+    "after" : [ "no entry, in flight, in-flight TTL passed, fan-out has room" ],
     "rules" : [ {
       "text" : "no entry put: miss, key now in flight",
       "id" : "storm-miss-no-entry"
@@ -3242,6 +3373,7 @@
     "id" : "no entry, not in flight, fan-out full | put",
     "state" : "no entry, not in flight, fan-out full",
     "operation" : "put",
+    "after" : [ "fresh entry, not in flight, fan-out full" ],
     "rules" : [ {
       "text" : "PutCacheEntry stores the entry and marks the key not in flight",
       "id" : "storm-put"
@@ -3361,6 +3493,7 @@
     "id" : "no entry, not in flight, fan-out full | delete",
     "state" : "no entry, not in flight, fan-out full",
     "operation" : "delete",
+    "after" : [ "no entry, not in flight, fan-out full" ],
     "rules" : [ {
       "text" : "DeleteCacheEntry removes the entry",
       "id" : "delete"
@@ -3479,6 +3612,7 @@
     "id" : "no entry, not in flight, fan-out full | update usage",
     "state" : "no entry, not in flight, fan-out full",
     "operation" : "update usage",
+    "after" : [ "no entry, not in flight, fan-out full" ],
     "rules" : [ {
       "text" : "UpdateUsageMetadata with no entry: nothing changes",
       "id" : "update-no-entry"
@@ -3597,6 +3731,7 @@
     "id" : "no entry, not in flight, fan-out full | clock step",
     "state" : "no entry, not in flight, fan-out full",
     "operation" : "clock step",
+    "after" : [ "no entry, not in flight, fan-out full" ],
     "rules" : [ ],
     "needsClock" : true,
     "expectsHit" : false,
@@ -3712,6 +3847,7 @@
     "id" : "no entry, in flight, grace interval passed, fan-out full | get",
     "state" : "no entry, in flight, grace interval passed, fan-out full",
     "operation" : "get",
+    "after" : [ "no entry, in flight, in-flight TTL passed, fan-out has room" ],
     "rules" : [ {
       "text" : "no entry, in flight, grace interval passed: miss, key in flight again",
       "id" : "storm-miss-no-entry-interval-passed"
@@ -3836,6 +3972,7 @@
     "id" : "no entry, in flight, grace interval passed, fan-out full | put",
     "state" : "no entry, in flight, grace interval passed, fan-out full",
     "operation" : "put",
+    "after" : [ "fresh entry, not in flight, fan-out has room" ],
     "rules" : [ {
       "text" : "PutCacheEntry stores the entry and marks the key not in flight",
       "id" : "storm-put"
@@ -3960,6 +4097,7 @@
     "id" : "no entry, in flight, grace interval passed, fan-out full | delete",
     "state" : "no entry, in flight, grace interval passed, fan-out full",
     "operation" : "delete",
+    "after" : [ "no entry, in flight, grace interval passed, fan-out full", "no entry, not in flight, fan-out has room" ],
     "rules" : [ {
       "text" : "DeleteCacheEntry of a key in flight: key stays in flight",
       "id" : "storm-delete-keeps-in-flight"
@@ -4086,6 +4224,7 @@
     "id" : "no entry, in flight, grace interval passed, fan-out full | update usage",
     "state" : "no entry, in flight, grace interval passed, fan-out full",
     "operation" : "update usage",
+    "after" : [ "no entry, in flight, grace interval passed, fan-out full" ],
     "rules" : [ {
       "text" : "UpdateUsageMetadata with no entry: nothing changes",
       "id" : "update-no-entry"
@@ -4209,6 +4348,7 @@
     "id" : "no entry, in flight, grace interval passed, fan-out full | clock step",
     "state" : "no entry, in flight, grace interval passed, fan-out full",
     "operation" : "clock step",
+    "after" : [ "no entry, in flight, grace interval passed, fan-out full" ],
     "rules" : [ ],
     "needsClock" : true,
     "expectsHit" : false,
@@ -4329,6 +4469,7 @@
     "id" : "fresh entry, not in flight, fan-out full | get",
     "state" : "fresh entry, not in flight, fan-out full",
     "operation" : "get",
+    "after" : [ "fresh entry, not in flight, fan-out full" ],
     "rules" : [ {
       "text" : "before the grace period: hit",
       "id" : "storm-hit"
@@ -4453,6 +4594,7 @@
     "id" : "fresh entry, not in flight, fan-out full | put",
     "state" : "fresh entry, not in flight, fan-out full",
     "operation" : "put",
+    "after" : [ "fresh entry, not in flight, fan-out full" ],
     "rules" : [ {
       "text" : "PutCacheEntry stores the entry and marks the key not in flight",
       "id" : "storm-put"
@@ -4578,6 +4720,7 @@
     "id" : "fresh entry, not in flight, fan-out full | delete",
     "state" : "fresh entry, not in flight, fan-out full",
     "operation" : "delete",
+    "after" : [ "no entry, not in flight, fan-out full" ],
     "rules" : [ {
       "text" : "DeleteCacheEntry removes the entry",
       "id" : "delete"
@@ -4702,6 +4845,7 @@
     "id" : "fresh entry, not in flight, fan-out full | update usage",
     "state" : "fresh entry, not in flight, fan-out full",
     "operation" : "update usage",
+    "after" : [ "fresh entry, not in flight, fan-out full" ],
     "rules" : [ {
       "text" : "UpdateUsageMetadata adds to the entry's usage",
       "id" : "update"
@@ -4826,6 +4970,7 @@
     "id" : "fresh entry, not in flight, fan-out full | clock step",
     "state" : "fresh entry, not in flight, fan-out full",
     "operation" : "clock step",
+    "after" : [ "fresh entry, not in flight, fan-out full" ],
     "rules" : [ ],
     "needsClock" : true,
     "expectsHit" : false,
@@ -4947,6 +5092,7 @@
     "id" : "entry in grace period, in flight, inside grace interval, fan-out full | get",
     "state" : "entry in grace period, in flight, inside grace interval, fan-out full",
     "operation" : "get",
+    "after" : [ "entry in grace period, in flight, inside grace interval, fan-out full" ],
     "rules" : [ {
       "text" : "within grace period, fan-out full: hit",
       "id" : "storm-hit-fan-out-full"
@@ -5071,6 +5217,7 @@
     "id" : "entry in grace period, in flight, inside grace interval, fan-out full | put",
     "state" : "entry in grace period, in flight, inside grace interval, fan-out full",
     "operation" : "put",
+    "after" : [ "fresh entry, not in flight, fan-out has room" ],
     "rules" : [ {
       "text" : "PutCacheEntry stores the entry and marks the key not in flight",
       "id" : "storm-put"
@@ -5196,6 +5343,7 @@
     "id" : "entry in grace period, in flight, inside grace interval, fan-out full | delete",
     "state" : "entry in grace period, in flight, inside grace interval, fan-out full",
     "operation" : "delete",
+    "after" : [ "no entry, in flight, inside grace interval, fan-out full", "no entry, not in flight, fan-out has room" ],
     "rules" : [ {
       "text" : "DeleteCacheEntry of a key in flight: key stays in flight",
       "id" : "storm-delete-keeps-in-flight"
@@ -5323,6 +5471,7 @@
     "id" : "entry in grace period, in flight, inside grace interval, fan-out full | update usage",
     "state" : "entry in grace period, in flight, inside grace interval, fan-out full",
     "operation" : "update usage",
+    "after" : [ "entry in grace period, in flight, inside grace interval, fan-out full" ],
     "rules" : [ {
       "text" : "UpdateUsageMetadata adds to the entry's usage",
       "id" : "update"
@@ -5447,6 +5596,7 @@
     "id" : "entry in grace period, in flight, inside grace interval, fan-out full | clock step",
     "state" : "entry in grace period, in flight, inside grace interval, fan-out full",
     "operation" : "clock step",
+    "after" : [ "entry in grace period, in flight, grace interval passed, fan-out full" ],
     "rules" : [ ],
     "needsClock" : true,
     "expectsHit" : true,
@@ -5573,6 +5723,7 @@
     "id" : "entry in grace period, not in flight, fan-out full | get",
     "state" : "entry in grace period, not in flight, fan-out full",
     "operation" : "get",
+    "after" : [ "entry in grace period, not in flight, fan-out full" ],
     "rules" : [ {
       "text" : "within grace period, fan-out full: hit",
       "id" : "storm-hit-fan-out-full"
@@ -5697,6 +5848,7 @@
     "id" : "entry in grace period, not in flight, fan-out full | put",
     "state" : "entry in grace period, not in flight, fan-out full",
     "operation" : "put",
+    "after" : [ "fresh entry, not in flight, fan-out full" ],
     "rules" : [ {
       "text" : "PutCacheEntry stores the entry and marks the key not in flight",
       "id" : "storm-put"
@@ -5822,6 +5974,7 @@
     "id" : "entry in grace period, not in flight, fan-out full | delete",
     "state" : "entry in grace period, not in flight, fan-out full",
     "operation" : "delete",
+    "after" : [ "no entry, not in flight, fan-out full" ],
     "rules" : [ {
       "text" : "DeleteCacheEntry removes the entry",
       "id" : "delete"
@@ -5946,6 +6099,7 @@
     "id" : "entry in grace period, not in flight, fan-out full | update usage",
     "state" : "entry in grace period, not in flight, fan-out full",
     "operation" : "update usage",
+    "after" : [ "entry in grace period, not in flight, fan-out full" ],
     "rules" : [ {
       "text" : "UpdateUsageMetadata adds to the entry's usage",
       "id" : "update"
@@ -6070,6 +6224,7 @@
     "id" : "entry in grace period, not in flight, fan-out full | clock step",
     "state" : "entry in grace period, not in flight, fan-out full",
     "operation" : "clock step",
+    "after" : [ "entry in grace period, not in flight, fan-out full" ],
     "rules" : [ ],
     "needsClock" : true,
     "expectsHit" : false,
@@ -6191,6 +6346,7 @@
     "id" : "expired entry, in flight, inside grace interval, fan-out full | get",
     "state" : "expired entry, in flight, inside grace interval, fan-out full",
     "operation" : "get",
+    "after" : [ "expired entry, in flight, in-flight TTL passed, fan-out has room" ],
     "rules" : [ {
       "text" : "in flight longer than the in-flight TTL: error",
       "id" : "storm-in-flight-ttl"
@@ -6316,6 +6472,7 @@
     "id" : "expired entry, in flight, inside grace interval, fan-out full | put",
     "state" : "expired entry, in flight, inside grace interval, fan-out full",
     "operation" : "put",
+    "after" : [ "fresh entry, not in flight, fan-out has room" ],
     "rules" : [ {
       "text" : "PutCacheEntry stores the entry and marks the key not in flight",
       "id" : "storm-put"
@@ -6441,6 +6598,7 @@
     "id" : "expired entry, in flight, inside grace interval, fan-out full | delete",
     "state" : "expired entry, in flight, inside grace interval, fan-out full",
     "operation" : "delete",
+    "after" : [ "no entry, in flight, inside grace interval, fan-out full", "no entry, not in flight, fan-out has room" ],
     "rules" : [ {
       "text" : "DeleteCacheEntry of a key in flight: key stays in flight",
       "id" : "storm-delete-keeps-in-flight"
@@ -6568,6 +6726,7 @@
     "id" : "expired entry, in flight, inside grace interval, fan-out full | update usage",
     "state" : "expired entry, in flight, inside grace interval, fan-out full",
     "operation" : "update usage",
+    "after" : [ "expired entry, in flight, inside grace interval, fan-out full" ],
     "rules" : [ {
       "text" : "UpdateUsageMetadata adds to the entry's usage",
       "id" : "update"
@@ -6692,6 +6851,7 @@
     "id" : "expired entry, in flight, inside grace interval, fan-out full | clock step",
     "state" : "expired entry, in flight, inside grace interval, fan-out full",
     "operation" : "clock step",
+    "after" : [ "expired entry, in flight, grace interval passed, fan-out full" ],
     "rules" : [ ],
     "needsClock" : true,
     "expectsHit" : false,
@@ -6813,6 +6973,7 @@
     "id" : "expired entry, not in flight, fan-out full | get",
     "state" : "expired entry, not in flight, fan-out full",
     "operation" : "get",
+    "after" : [ "expired entry, in flight, in-flight TTL passed, fan-out has room" ],
     "rules" : [ {
       "text" : "past TTL: miss",
       "id" : "miss-expired"
@@ -6938,6 +7099,7 @@
     "id" : "expired entry, not in flight, fan-out full | put",
     "state" : "expired entry, not in flight, fan-out full",
     "operation" : "put",
+    "after" : [ "fresh entry, not in flight, fan-out full" ],
     "rules" : [ {
       "text" : "PutCacheEntry stores the entry and marks the key not in flight",
       "id" : "storm-put"
@@ -7063,6 +7225,7 @@
     "id" : "expired entry, not in flight, fan-out full | delete",
     "state" : "expired entry, not in flight, fan-out full",
     "operation" : "delete",
+    "after" : [ "no entry, not in flight, fan-out full" ],
     "rules" : [ {
       "text" : "DeleteCacheEntry removes the entry",
       "id" : "delete"
@@ -7187,6 +7350,7 @@
     "id" : "expired entry, not in flight, fan-out full | update usage",
     "state" : "expired entry, not in flight, fan-out full",
     "operation" : "update usage",
+    "after" : [ "expired entry, not in flight, fan-out full" ],
     "rules" : [ {
       "text" : "UpdateUsageMetadata adds to the entry's usage",
       "id" : "update"
@@ -7311,6 +7475,7 @@
     "id" : "expired entry, not in flight, fan-out full | clock step",
     "state" : "expired entry, not in flight, fan-out full",
     "operation" : "clock step",
+    "after" : [ "expired entry, not in flight, fan-out full" ],
     "rules" : [ ],
     "needsClock" : true,
     "expectsHit" : false,
@@ -7432,6 +7597,7 @@
     "id" : "no entry, in flight, in-flight TTL passed, fan-out full | get",
     "state" : "no entry, in flight, in-flight TTL passed, fan-out full",
     "operation" : "get",
+    "after" : [ "no entry, in flight, in-flight TTL passed, fan-out has room" ],
     "rules" : [ {
       "text" : "no entry, in flight, grace interval passed: miss, key in flight again",
       "id" : "storm-miss-no-entry-interval-passed"
@@ -7562,6 +7728,7 @@
     "id" : "no entry, in flight, in-flight TTL passed, fan-out full | put",
     "state" : "no entry, in flight, in-flight TTL passed, fan-out full",
     "operation" : "put",
+    "after" : [ "fresh entry, not in flight, fan-out full" ],
     "rules" : [ {
       "text" : "PutCacheEntry stores the entry and marks the key not in flight",
       "id" : "storm-put"
@@ -7692,6 +7859,7 @@
     "id" : "no entry, in flight, in-flight TTL passed, fan-out full | delete",
     "state" : "no entry, in flight, in-flight TTL passed, fan-out full",
     "operation" : "delete",
+    "after" : [ "no entry, in flight, in-flight TTL passed, fan-out full", "no entry, not in flight, fan-out full" ],
     "rules" : [ {
       "text" : "DeleteCacheEntry of a key in flight: key stays in flight",
       "id" : "storm-delete-keeps-in-flight"
@@ -7824,6 +7992,7 @@
     "id" : "no entry, in flight, in-flight TTL passed, fan-out full | update usage",
     "state" : "no entry, in flight, in-flight TTL passed, fan-out full",
     "operation" : "update usage",
+    "after" : [ "no entry, in flight, in-flight TTL passed, fan-out full" ],
     "rules" : [ {
       "text" : "UpdateUsageMetadata with no entry: nothing changes",
       "id" : "update-no-entry"
@@ -7953,6 +8122,7 @@
     "id" : "no entry, in flight, in-flight TTL passed, fan-out full | clock step",
     "state" : "no entry, in flight, in-flight TTL passed, fan-out full",
     "operation" : "clock step",
+    "after" : [ "no entry, in flight, in-flight TTL passed, fan-out full" ],
     "rules" : [ ],
     "needsClock" : true,
     "expectsHit" : false,
@@ -8079,6 +8249,7 @@
     "id" : "entry in grace period, in flight, grace interval passed, fan-out full | get",
     "state" : "entry in grace period, in flight, grace interval passed, fan-out full",
     "operation" : "get",
+    "after" : [ "entry in grace period, in flight, grace interval passed, fan-out full" ],
     "rules" : [ {
       "text" : "within grace period, fan-out full: hit",
       "id" : "storm-hit-fan-out-full"
@@ -8208,6 +8379,7 @@
     "id" : "entry in grace period, in flight, grace interval passed, fan-out full | put",
     "state" : "entry in grace period, in flight, grace interval passed, fan-out full",
     "operation" : "put",
+    "after" : [ "fresh entry, not in flight, fan-out has room" ],
     "rules" : [ {
       "text" : "PutCacheEntry stores the entry and marks the key not in flight",
       "id" : "storm-put"
@@ -8338,6 +8510,7 @@
     "id" : "entry in grace period, in flight, grace interval passed, fan-out full | delete",
     "state" : "entry in grace period, in flight, grace interval passed, fan-out full",
     "operation" : "delete",
+    "after" : [ "no entry, in flight, grace interval passed, fan-out full", "no entry, not in flight, fan-out has room" ],
     "rules" : [ {
       "text" : "DeleteCacheEntry of a key in flight: key stays in flight",
       "id" : "storm-delete-keeps-in-flight"
@@ -8470,6 +8643,7 @@
     "id" : "entry in grace period, in flight, grace interval passed, fan-out full | update usage",
     "state" : "entry in grace period, in flight, grace interval passed, fan-out full",
     "operation" : "update usage",
+    "after" : [ "entry in grace period, in flight, grace interval passed, fan-out full" ],
     "rules" : [ {
       "text" : "UpdateUsageMetadata adds to the entry's usage",
       "id" : "update"
@@ -8599,6 +8773,7 @@
     "id" : "entry in grace period, in flight, grace interval passed, fan-out full | clock step",
     "state" : "entry in grace period, in flight, grace interval passed, fan-out full",
     "operation" : "clock step",
+    "after" : [ "entry in grace period, in flight, grace interval passed, fan-out full" ],
     "rules" : [ ],
     "needsClock" : true,
     "expectsHit" : false,
@@ -8725,6 +8900,7 @@
     "id" : "expired entry, in flight, grace interval passed, fan-out full | get",
     "state" : "expired entry, in flight, grace interval passed, fan-out full",
     "operation" : "get",
+    "after" : [ "expired entry, in flight, in-flight TTL passed, fan-out has room" ],
     "rules" : [ {
       "text" : "past TTL: miss",
       "id" : "miss-expired"
@@ -8855,6 +9031,7 @@
     "id" : "expired entry, in flight, grace interval passed, fan-out full | put",
     "state" : "expired entry, in flight, grace interval passed, fan-out full",
     "operation" : "put",
+    "after" : [ "fresh entry, not in flight, fan-out has room" ],
     "rules" : [ {
       "text" : "PutCacheEntry stores the entry and marks the key not in flight",
       "id" : "storm-put"
@@ -8985,6 +9162,7 @@
     "id" : "expired entry, in flight, grace interval passed, fan-out full | delete",
     "state" : "expired entry, in flight, grace interval passed, fan-out full",
     "operation" : "delete",
+    "after" : [ "no entry, in flight, grace interval passed, fan-out full", "no entry, not in flight, fan-out has room" ],
     "rules" : [ {
       "text" : "DeleteCacheEntry of a key in flight: key stays in flight",
       "id" : "storm-delete-keeps-in-flight"
@@ -9117,6 +9295,7 @@
     "id" : "expired entry, in flight, grace interval passed, fan-out full | update usage",
     "state" : "expired entry, in flight, grace interval passed, fan-out full",
     "operation" : "update usage",
+    "after" : [ "expired entry, in flight, grace interval passed, fan-out full" ],
     "rules" : [ {
       "text" : "UpdateUsageMetadata adds to the entry's usage",
       "id" : "update"
@@ -9246,6 +9425,7 @@
     "id" : "expired entry, in flight, grace interval passed, fan-out full | clock step",
     "state" : "expired entry, in flight, grace interval passed, fan-out full",
     "operation" : "clock step",
+    "after" : [ "expired entry, in flight, grace interval passed, fan-out full" ],
     "rules" : [ ],
     "needsClock" : true,
     "expectsHit" : false,
@@ -9372,6 +9552,7 @@
     "id" : "evicted entry, in flight, inside grace interval, fan-out full | get",
     "state" : "evicted entry, in flight, inside grace interval, fan-out full",
     "operation" : "get",
+    "after" : [ "evicted entry, in flight, in-flight TTL passed, fan-out has room" ],
     "rules" : [ {
       "text" : "in flight longer than the in-flight TTL: error",
       "id" : "storm-in-flight-ttl"
@@ -9509,6 +9690,7 @@
     "id" : "evicted entry, in flight, inside grace interval, fan-out full | put",
     "state" : "evicted entry, in flight, inside grace interval, fan-out full",
     "operation" : "put",
+    "after" : [ "fresh entry, not in flight, fan-out has room" ],
     "rules" : [ {
       "text" : "PutCacheEntry stores the entry and marks the key not in flight",
       "id" : "storm-put"
@@ -9646,6 +9828,7 @@
     "id" : "evicted entry, in flight, inside grace interval, fan-out full | delete",
     "state" : "evicted entry, in flight, inside grace interval, fan-out full",
     "operation" : "delete",
+    "after" : [ "no entry, in flight, inside grace interval, fan-out full", "no entry, not in flight, fan-out has room" ],
     "rules" : [ {
       "text" : "DeleteCacheEntry of a key in flight: key stays in flight",
       "id" : "storm-delete-keeps-in-flight"
@@ -9785,6 +9968,7 @@
     "id" : "evicted entry, in flight, inside grace interval, fan-out full | update usage",
     "state" : "evicted entry, in flight, inside grace interval, fan-out full",
     "operation" : "update usage",
+    "after" : [ "evicted entry, in flight, inside grace interval, fan-out full" ],
     "rules" : [ {
       "text" : "UpdateUsageMetadata adds to the entry's usage",
       "id" : "update"
@@ -9921,6 +10105,7 @@
     "id" : "evicted entry, in flight, inside grace interval, fan-out full | clock step",
     "state" : "evicted entry, in flight, inside grace interval, fan-out full",
     "operation" : "clock step",
+    "after" : [ "evicted entry, in flight, grace interval passed, fan-out full" ],
     "rules" : [ ],
     "needsClock" : true,
     "expectsHit" : false,
@@ -10054,6 +10239,7 @@
     "id" : "evicted entry, not in flight, fan-out full | get",
     "state" : "evicted entry, not in flight, fan-out full",
     "operation" : "get",
+    "after" : [ "evicted entry, in flight, in-flight TTL passed, fan-out has room" ],
     "rules" : [ {
       "text" : "before the grace period, entry stored but evicted: miss",
       "id" : "storm-miss-before-grace-period"
@@ -10191,6 +10377,7 @@
     "id" : "evicted entry, not in flight, fan-out full | put",
     "state" : "evicted entry, not in flight, fan-out full",
     "operation" : "put",
+    "after" : [ "fresh entry, not in flight, fan-out full" ],
     "rules" : [ {
       "text" : "PutCacheEntry stores the entry and marks the key not in flight",
       "id" : "storm-put"
@@ -10328,6 +10515,7 @@
     "id" : "evicted entry, not in flight, fan-out full | delete",
     "state" : "evicted entry, not in flight, fan-out full",
     "operation" : "delete",
+    "after" : [ "no entry, not in flight, fan-out full" ],
     "rules" : [ {
       "text" : "DeleteCacheEntry removes the entry",
       "id" : "delete"
@@ -10464,6 +10652,7 @@
     "id" : "evicted entry, not in flight, fan-out full | update usage",
     "state" : "evicted entry, not in flight, fan-out full",
     "operation" : "update usage",
+    "after" : [ "evicted entry, not in flight, fan-out full" ],
     "rules" : [ {
       "text" : "UpdateUsageMetadata adds to the entry's usage",
       "id" : "update"
@@ -10600,6 +10789,7 @@
     "id" : "evicted entry, not in flight, fan-out full | clock step",
     "state" : "evicted entry, not in flight, fan-out full",
     "operation" : "clock step",
+    "after" : [ "evicted entry, not in flight, fan-out full" ],
     "rules" : [ ],
     "needsClock" : true,
     "expectsHit" : false,
@@ -10733,6 +10923,7 @@
     "id" : "expired entry, in flight, in-flight TTL passed, fan-out full | get",
     "state" : "expired entry, in flight, in-flight TTL passed, fan-out full",
     "operation" : "get",
+    "after" : [ "expired entry, in flight, in-flight TTL passed, fan-out has room" ],
     "rules" : [ {
       "text" : "past TTL: miss",
       "id" : "miss-expired"
@@ -10868,6 +11059,7 @@
     "id" : "expired entry, in flight, in-flight TTL passed, fan-out full | put",
     "state" : "expired entry, in flight, in-flight TTL passed, fan-out full",
     "operation" : "put",
+    "after" : [ "fresh entry, not in flight, fan-out full" ],
     "rules" : [ {
       "text" : "PutCacheEntry stores the entry and marks the key not in flight",
       "id" : "storm-put"
@@ -11003,6 +11195,7 @@
     "id" : "expired entry, in flight, in-flight TTL passed, fan-out full | delete",
     "state" : "expired entry, in flight, in-flight TTL passed, fan-out full",
     "operation" : "delete",
+    "after" : [ "no entry, in flight, in-flight TTL passed, fan-out full", "no entry, not in flight, fan-out full" ],
     "rules" : [ {
       "text" : "DeleteCacheEntry of a key in flight: key stays in flight",
       "id" : "storm-delete-keeps-in-flight"
@@ -11140,6 +11333,7 @@
     "id" : "expired entry, in flight, in-flight TTL passed, fan-out full | update usage",
     "state" : "expired entry, in flight, in-flight TTL passed, fan-out full",
     "operation" : "update usage",
+    "after" : [ "expired entry, in flight, in-flight TTL passed, fan-out full" ],
     "rules" : [ {
       "text" : "UpdateUsageMetadata adds to the entry's usage",
       "id" : "update"
@@ -11274,6 +11468,7 @@
     "id" : "expired entry, in flight, in-flight TTL passed, fan-out full | clock step",
     "state" : "expired entry, in flight, in-flight TTL passed, fan-out full",
     "operation" : "clock step",
+    "after" : [ "expired entry, in flight, in-flight TTL passed, fan-out full" ],
     "rules" : [ ],
     "needsClock" : true,
     "expectsHit" : false,
@@ -11405,6 +11600,7 @@
     "id" : "evicted entry, in flight, grace interval passed, fan-out full | get",
     "state" : "evicted entry, in flight, grace interval passed, fan-out full",
     "operation" : "get",
+    "after" : [ "evicted entry, in flight, in-flight TTL passed, fan-out has room" ],
     "rules" : [ {
       "text" : "before the grace period, entry stored but evicted: miss",
       "id" : "storm-miss-before-grace-period"
@@ -11547,6 +11743,7 @@
     "id" : "evicted entry, in flight, grace interval passed, fan-out full | put",
     "state" : "evicted entry, in flight, grace interval passed, fan-out full",
     "operation" : "put",
+    "after" : [ "fresh entry, not in flight, fan-out has room" ],
     "rules" : [ {
       "text" : "PutCacheEntry stores the entry and marks the key not in flight",
       "id" : "storm-put"
@@ -11689,6 +11886,7 @@
     "id" : "evicted entry, in flight, grace interval passed, fan-out full | delete",
     "state" : "evicted entry, in flight, grace interval passed, fan-out full",
     "operation" : "delete",
+    "after" : [ "no entry, in flight, grace interval passed, fan-out full", "no entry, not in flight, fan-out has room" ],
     "rules" : [ {
       "text" : "DeleteCacheEntry of a key in flight: key stays in flight",
       "id" : "storm-delete-keeps-in-flight"
@@ -11833,6 +12031,7 @@
     "id" : "evicted entry, in flight, grace interval passed, fan-out full | update usage",
     "state" : "evicted entry, in flight, grace interval passed, fan-out full",
     "operation" : "update usage",
+    "after" : [ "evicted entry, in flight, grace interval passed, fan-out full" ],
     "rules" : [ {
       "text" : "UpdateUsageMetadata adds to the entry's usage",
       "id" : "update"
@@ -11974,6 +12173,7 @@
     "id" : "evicted entry, in flight, grace interval passed, fan-out full | clock step",
     "state" : "evicted entry, in flight, grace interval passed, fan-out full",
     "operation" : "clock step",
+    "after" : [ "evicted entry, in flight, grace interval passed, fan-out full" ],
     "rules" : [ ],
     "needsClock" : true,
     "expectsHit" : false,
@@ -12112,6 +12312,7 @@
     "id" : "evicted entry, in flight, in-flight TTL passed, fan-out full | get",
     "state" : "evicted entry, in flight, in-flight TTL passed, fan-out full",
     "operation" : "get",
+    "after" : [ "evicted entry, in flight, in-flight TTL passed, fan-out has room" ],
     "rules" : [ {
       "text" : "before the grace period, entry stored but evicted: miss",
       "id" : "storm-miss-before-grace-period"
@@ -12260,6 +12461,7 @@
     "id" : "evicted entry, in flight, in-flight TTL passed, fan-out full | put",
     "state" : "evicted entry, in flight, in-flight TTL passed, fan-out full",
     "operation" : "put",
+    "after" : [ "fresh entry, not in flight, fan-out full" ],
     "rules" : [ {
       "text" : "PutCacheEntry stores the entry and marks the key not in flight",
       "id" : "storm-put"
@@ -12408,6 +12610,7 @@
     "id" : "evicted entry, in flight, in-flight TTL passed, fan-out full | delete",
     "state" : "evicted entry, in flight, in-flight TTL passed, fan-out full",
     "operation" : "delete",
+    "after" : [ "no entry, in flight, in-flight TTL passed, fan-out full", "no entry, not in flight, fan-out full" ],
     "rules" : [ {
       "text" : "DeleteCacheEntry of a key in flight: key stays in flight",
       "id" : "storm-delete-keeps-in-flight"
@@ -12558,6 +12761,7 @@
     "id" : "evicted entry, in flight, in-flight TTL passed, fan-out full | update usage",
     "state" : "evicted entry, in flight, in-flight TTL passed, fan-out full",
     "operation" : "update usage",
+    "after" : [ "evicted entry, in flight, in-flight TTL passed, fan-out full" ],
     "rules" : [ {
       "text" : "UpdateUsageMetadata adds to the entry's usage",
       "id" : "update"
@@ -12705,6 +12909,7 @@
     "id" : "evicted entry, in flight, in-flight TTL passed, fan-out full | clock step",
     "state" : "evicted entry, in flight, in-flight TTL passed, fan-out full",
     "operation" : "clock step",
+    "after" : [ "evicted entry, in flight, in-flight TTL passed, fan-out full" ],
     "rules" : [ ],
     "needsClock" : true,
     "expectsHit" : false,

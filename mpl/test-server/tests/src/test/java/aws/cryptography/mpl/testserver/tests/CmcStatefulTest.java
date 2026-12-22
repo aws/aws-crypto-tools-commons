@@ -18,6 +18,7 @@ import aws.cryptography.testserver.tests.KnownBugDeclarations;
 import aws.cryptography.testserver.tests.KnownBugGate;
 import aws.cryptography.testserver.tests.LanguageServerTarget;
 import aws.cryptography.testserver.tests.NotConcurrent;
+import aws.cryptography.testserver.tests.Parts;
 import aws.cryptography.testserver.tests.TestClock;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -591,6 +592,11 @@ public class CmcStatefulTest {
         }
 
         @Override
+        public Parts parts() {
+            return CmcCells.partsOf(this);
+        }
+
+        @Override
         public List<CacheState> next(CacheState state, Event<CacheOp, CacheReply> event) {
             if (event.error() != null) {
                 return afterError(state, event);
@@ -950,6 +956,11 @@ public class CmcStatefulTest {
         @Override
         public Checker.Cells<CacheState, CacheOp, CacheReply> cells() {
             return CmcCells.cellsOf(this, true);
+        }
+
+        @Override
+        public Parts parts() {
+            return CmcCells.partsOf(this);
         }
     }
 }

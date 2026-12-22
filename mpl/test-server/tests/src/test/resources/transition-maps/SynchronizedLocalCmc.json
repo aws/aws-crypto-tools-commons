@@ -2,11 +2,57 @@
   "schema" : 1,
   "component" : "SynchronizedLocalCmc",
   "operations" : [ "get", "put", "delete", "update usage", "clock step" ],
+  "parts" : {
+    "parts" : [ {
+      "name" : "Callers",
+      "note" : "many at once",
+      "states" : [ ],
+      "actions" : [ "get", "put", "delete", "update usage" ]
+    }, {
+      "name" : "Cache",
+      "note" : "local",
+      "states" : [ "no entry", "fresh entry", "expired entry", "evicted entry" ],
+      "actions" : [ "get", "put", "delete", "update usage" ]
+    }, {
+      "name" : "Materials source",
+      "note" : "upstream: keyring and AWS KMS",
+      "states" : [ ],
+      "actions" : [ "fetch" ]
+    }, {
+      "name" : "Test clock",
+      "note" : "",
+      "states" : [ ],
+      "actions" : [ "clock step" ]
+    } ],
+    "calls" : [ {
+      "from" : "Callers",
+      "to" : "Cache",
+      "what" : "get · put · delete · update usage"
+    }, {
+      "from" : "Callers",
+      "to" : "Materials source",
+      "what" : "fetch on a miss"
+    }, {
+      "from" : "Test clock",
+      "to" : "Cache",
+      "what" : "clock step"
+    } ],
+    "faults" : [ {
+      "part" : "Materials source",
+      "modeled" : false,
+      "what" : "fetch fails"
+    }, {
+      "part" : "Materials source",
+      "modeled" : false,
+      "what" : "fetch slow"
+    } ]
+  },
   "states" : [ "no entry", "fresh entry", "expired entry", "evicted entry" ],
   "cells" : [ {
     "id" : "no entry | get",
     "state" : "no entry",
     "operation" : "get",
+    "after" : [ "no entry" ],
     "rules" : [ {
       "text" : "no entry put: miss",
       "id" : "miss-no-entry"
@@ -25,6 +71,7 @@
     "id" : "no entry | put",
     "state" : "no entry",
     "operation" : "put",
+    "after" : [ "fresh entry" ],
     "rules" : [ {
       "text" : "PutCacheEntry stores the entry",
       "id" : "put"
@@ -44,6 +91,7 @@
     "id" : "no entry | delete",
     "state" : "no entry",
     "operation" : "delete",
+    "after" : [ "no entry" ],
     "rules" : [ {
       "text" : "DeleteCacheEntry removes the entry",
       "id" : "delete"
@@ -62,6 +110,7 @@
     "id" : "no entry | update usage",
     "state" : "no entry",
     "operation" : "update usage",
+    "after" : [ "no entry" ],
     "rules" : [ {
       "text" : "UpdateUsageMetadata with no entry: nothing changes",
       "id" : "update-no-entry"
@@ -80,6 +129,7 @@
     "id" : "no entry | clock step",
     "state" : "no entry",
     "operation" : "clock step",
+    "after" : [ "no entry" ],
     "rules" : [ ],
     "needsClock" : true,
     "expectsHit" : false,
@@ -95,6 +145,7 @@
     "id" : "fresh entry | get",
     "state" : "fresh entry",
     "operation" : "get",
+    "after" : [ "fresh entry" ],
     "rules" : [ {
       "text" : "the latest put, before its TTL: hit",
       "id" : "hit"
@@ -119,6 +170,7 @@
     "id" : "fresh entry | put",
     "state" : "fresh entry",
     "operation" : "put",
+    "after" : [ "fresh entry" ],
     "rules" : [ {
       "text" : "PutCacheEntry stores the entry",
       "id" : "put"
@@ -144,6 +196,7 @@
     "id" : "fresh entry | delete",
     "state" : "fresh entry",
     "operation" : "delete",
+    "after" : [ "no entry" ],
     "rules" : [ {
       "text" : "DeleteCacheEntry removes the entry",
       "id" : "delete"
@@ -168,6 +221,7 @@
     "id" : "fresh entry | update usage",
     "state" : "fresh entry",
     "operation" : "update usage",
+    "after" : [ "fresh entry" ],
     "rules" : [ {
       "text" : "UpdateUsageMetadata adds to the entry's usage",
       "id" : "update"
@@ -192,6 +246,7 @@
     "id" : "fresh entry | clock step",
     "state" : "fresh entry",
     "operation" : "clock step",
+    "after" : [ "expired entry" ],
     "rules" : [ ],
     "needsClock" : true,
     "expectsHit" : false,
@@ -218,6 +273,7 @@
     "id" : "expired entry | get",
     "state" : "expired entry",
     "operation" : "get",
+    "after" : [ "no entry" ],
     "rules" : [ {
       "text" : "past TTL: miss",
       "id" : "miss-expired"
@@ -242,6 +298,7 @@
     "id" : "expired entry | put",
     "state" : "expired entry",
     "operation" : "put",
+    "after" : [ "fresh entry" ],
     "rules" : [ {
       "text" : "PutCacheEntry stores the entry",
       "id" : "put"
@@ -267,6 +324,7 @@
     "id" : "expired entry | delete",
     "state" : "expired entry",
     "operation" : "delete",
+    "after" : [ "no entry" ],
     "rules" : [ {
       "text" : "DeleteCacheEntry removes the entry",
       "id" : "delete"
@@ -291,6 +349,7 @@
     "id" : "expired entry | update usage",
     "state" : "expired entry",
     "operation" : "update usage",
+    "after" : [ "expired entry" ],
     "rules" : [ {
       "text" : "UpdateUsageMetadata adds to the entry's usage",
       "id" : "update"
@@ -315,6 +374,7 @@
     "id" : "expired entry | clock step",
     "state" : "expired entry",
     "operation" : "clock step",
+    "after" : [ "expired entry" ],
     "rules" : [ ],
     "needsClock" : true,
     "expectsHit" : false,
@@ -336,6 +396,7 @@
     "id" : "evicted entry | get",
     "state" : "evicted entry",
     "operation" : "get",
+    "after" : [ "no entry" ],
     "rules" : [ {
       "text" : "entry stored, may have been evicted: miss",
       "id" : "miss-evicted"
@@ -372,6 +433,7 @@
     "id" : "evicted entry | put",
     "state" : "evicted entry",
     "operation" : "put",
+    "after" : [ "fresh entry" ],
     "rules" : [ {
       "text" : "PutCacheEntry stores the entry",
       "id" : "put"
@@ -409,6 +471,7 @@
     "id" : "evicted entry | delete",
     "state" : "evicted entry",
     "operation" : "delete",
+    "after" : [ "no entry" ],
     "rules" : [ {
       "text" : "DeleteCacheEntry removes the entry",
       "id" : "delete"
@@ -445,6 +508,7 @@
     "id" : "evicted entry | update usage",
     "state" : "evicted entry",
     "operation" : "update usage",
+    "after" : [ "evicted entry" ],
     "rules" : [ {
       "text" : "UpdateUsageMetadata adds to the entry's usage",
       "id" : "update"
@@ -481,6 +545,7 @@
     "id" : "evicted entry | clock step",
     "state" : "evicted entry",
     "operation" : "clock step",
+    "after" : [ "expired entry" ],
     "rules" : [ ],
     "needsClock" : true,
     "expectsHit" : false,

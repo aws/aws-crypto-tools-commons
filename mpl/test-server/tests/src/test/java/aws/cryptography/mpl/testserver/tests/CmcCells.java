@@ -23,17 +23,15 @@ import aws.cryptography.testserver.tests.Checker;
 import aws.cryptography.testserver.tests.Checker.Model;
 import aws.cryptography.testserver.tests.Checker.Rule;
 import aws.cryptography.testserver.tests.Driver.Event;
-import java.util.ArrayDeque;
+import aws.cryptography.testserver.tests.Parts;
+import aws.cryptography.testserver.tests.Walk;
 import java.util.ArrayList;
-import java.util.Deque;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.function.Function;
 
 /**
@@ -197,6 +195,41 @@ final class CmcCells {
         };
     }
 
+    /**
+     * The parts that a cache model stands for, for {@link Checker.Model#parts}.
+     * The callers call the cache, and on a miss fetch the materials from upstream and put them.
+     * The test clock moves the time the cache reads. The upstream's faults are not actions of the model yet.
+     */
+    static Parts partsOf(Model<CacheState, CacheOp, CacheReply> model) {
+        List<String> states;
+        String note;
+        if (model instanceof StormTrackingCmcModel) {
+            note = model instanceof DefaultCmcModel ? "default: storm tracking" : "storm tracking";
+            states = List.of(NO_ENTRY, FRESH, GRACE, EXPIRED, EVICTED, "not in flight", "in flight, inside grace interval",
+                "in flight, grace interval passed", "in flight, in-flight TTL passed", "fan-out has room", "fan-out full");
+        } else if (model instanceof LocalCmcModel) {
+            note = "local";
+            states = List.of(NO_ENTRY, FRESH, EXPIRED, EVICTED);
+        } else {
+            note = "no cache";
+            states = List.of(NO_ENTRY);
+        }
+        List<String> calls = OPERATIONS.subList(0, 4);
+        return new Parts(
+            List.of(
+                new Parts.Part("Callers", "many at once", List.of(), calls),
+                new Parts.Part("Cache", note, states, calls),
+                new Parts.Part("Materials source", "upstream: keyring and AWS KMS", List.of(), List.of("fetch")),
+                new Parts.Part("Test clock", "", List.of(), List.of("clock step"))),
+            List.of(
+                new Parts.Call("Callers", "Cache", String.join(" · ", calls)),
+                new Parts.Call("Callers", "Materials source", "fetch on a miss"),
+                new Parts.Call("Test clock", "Cache", "clock step")),
+            List.of(
+                new Parts.Fault("Materials source", "fetch fails", false),
+                new Parts.Fault("Materials source", "fetch slow", false)));
+    }
+
     // -----------------------------------------------------------------------
     // Calls, as the map saves them
     // -----------------------------------------------------------------------
@@ -229,8 +262,9 @@ final class CmcCells {
      * @param call the call of the cell's kind
      * @param probe for a clock step: a get after it, which shows the state the step moved to; else null
      * @param rules the ids of the rules that {@code call} may match; more than one where the spec allows more than one outcome
+     * @param after what the model's state says about the key after {@code call}, one for each outcome, without repeats
      */
-    record Cell(String state, String operation, List<Call> path, Call call, Call probe, List<String> rules) {
+    record Cell(String state, String operation, List<Call> path, Call call, Call probe, List<String> rules, List<String> after) {
         String id() {
             return state + " | " + operation;
         }
@@ -345,47 +379,76 @@ final class CmcCells {
     /** Every reachable cell of {@code kind}, in the order the walk found them. */
     static List<Cell> map(Kind kind) {
         Model<CacheState, CacheOp, CacheReply> model = kind.model.apply(true);
-        Map<String, Cell> cells = new LinkedHashMap<>();
-        Set<String> seen = new HashSet<>();
-        Deque<Node> queue = new ArrayDeque<>();
-        queue.add(new Node(model.initial(), START_MILLIS, 0, List.of(), 0));
-        while (!queue.isEmpty()) {
-            Node node = queue.removeFirst();
-            if (!seen.add(signature(model, node)) || node.path().size() > MAX_DEPTH) {
-                continue;
-            }
-            String state = state(model, node.state(), KEY, node.millis());
-            for (Try t : tries(model, node, KEY)) {
-                List<Step> steps = step(model, node, t);
-                String operation = t.op() == null ? "clock step" : operation(t.op());
-                String id = state + " | " + operation;
-                if (!cells.containsKey(id) && !steps.isEmpty()) {
-                    Call call = steps.get(0).call(steps);
-                    Call probe = null;
-                    Node after = steps.get(0).node();
-                    // A get after a clock step shows the state it moved to. A step that leaves the state as it was
-                    // needs none: the cell of a get in that state checks it.
-                    if (t.op() == null && !state(model, after.state(), KEY, after.millis()).equals(state)) {
-                        List<Step> probes = step(model, after, new Try(new Get(KEY), null, 0, "get " + KEY));
-                        if (!probes.isEmpty() && !probes.get(0).call(probes).blocks()) {
-                            probe = probes.get(0).call(probes);
-                        }
-                    }
-                    cells.put(id, new Cell(state, operation, node.path(), call, probe, call.expect()));
-                }
-                // Only a call with one outcome leads somewhere every server goes.
-                if (steps.size() == 1) {
-                    queue.add(steps.get(0).node());
+        List<Cell> cells = new ArrayList<>();
+        for (Walk.Cell<Step, Try> found : Walk.breadthFirst(space(model), MAX_DEPTH)) {
+            List<Step> steps = found.outcomes();
+            Node node = found.before().node();
+            Call call = steps.get(0).call(steps);
+            Call probe = null;
+            Node after = steps.get(0).node();
+            // A get after a clock step shows the state it moved to. A step that leaves the state as it was
+            // needs none: the cell of a get in that state checks it.
+            if (found.call().op() == null && !found.after().get(0).equals(found.state())) {
+                List<Step> probes = step(model, after, new Try(new Get(KEY), null, 0, "get " + KEY));
+                if (!probes.isEmpty() && !probes.get(0).call(probes).blocks()) {
+                    probe = probes.get(0).call(probes);
                 }
             }
-            for (Try t : others(model, node)) {
-                List<Step> steps = step(model, node, t);
-                if (steps.size() == 1 && !steps.get(0).call(steps).blocks()) {
-                    queue.add(steps.get(0).node());
-                }
-            }
+            cells.add(new Cell(found.state(), found.operation(), node.path(), call, probe, call.expect(), found.after()));
         }
-        return List.copyOf(cells.values());
+        return List.copyOf(cells);
+    }
+
+    /** The walk of {@code model}: calls on {@value #KEY} are its cells, and calls on other keys only move it. */
+    private static Walk.Space<Step, Try> space(Model<CacheState, CacheOp, CacheReply> model) {
+        return new Walk.Space<>() {
+            @Override
+            public Step start() {
+                return new Step(new Node(model.initial(), START_MILLIS, 0, List.of(), 0), null, null, null);
+            }
+
+            @Override
+            public String signature(Step s) {
+                return CmcCells.signature(model, s.node());
+            }
+
+            @Override
+            public int depth(Step s) {
+                return s.node().path().size();
+            }
+
+            @Override
+            public String state(Step s) {
+                return CmcCells.state(model, s.node().state(), KEY, s.node().millis());
+            }
+
+            @Override
+            public List<Try> tries(Step s) {
+                return CmcCells.tries(model, s.node(), KEY);
+            }
+
+            @Override
+            public String operation(Try t) {
+                return t.op() == null ? "clock step" : CmcCells.operation(t.op());
+            }
+
+            @Override
+            public List<Step> step(Step s, Try t) {
+                return CmcCells.step(model, s.node(), t);
+            }
+
+            @Override
+            public List<Try> others(Step s) {
+                return CmcCells.others(model, s.node());
+            }
+
+            // A call on another key that blocks leads nowhere every server goes.
+            @Override
+            public List<Step> stepOther(Step s, Try t) {
+                List<Step> steps = step(s, t);
+                return steps.size() == 1 && steps.get(0).call(steps).blocks() ? List.of() : steps;
+            }
+        };
     }
 
     /** What the walk keeps apart: the key's state, its rank among the stored keys, and the other keys that count. */
@@ -524,6 +587,7 @@ final class CmcCells {
         out.put("schema", 1);
         out.put("component", kind.component);
         out.put("operations", OPERATIONS);
+        out.put("parts", model.parts().json());
         out.put("states", List.copyOf(new LinkedHashSet<>(cells.stream().map(Cell::state).toList())));
         List<Object> list = new ArrayList<>();
         for (Cell cell : cells) {
@@ -531,6 +595,7 @@ final class CmcCells {
             c.put("id", cell.id());
             c.put("state", cell.state());
             c.put("operation", cell.operation());
+            c.put("after", cell.after());
             c.put("rules", cell.rules().stream().map(id -> Map.of("id", id,
                 "text", rules.containsKey(id) ? rules.get(id).text() : id)).toList());
             c.put("needsClock", cell.needsClock());
@@ -572,7 +637,8 @@ final class CmcCells {
             List<String> rules = ((List<Object>) c.get("rules")).stream()
                 .map(r -> (String) ((Map<String, Object>) r).get("id")).toList();
             out.add(new Cell((String) c.get("state"), (String) c.get("operation"), path,
-                call((Map<String, Object>) c.get("call")), probe == null ? null : call(probe), rules));
+                call((Map<String, Object>) c.get("call")), probe == null ? null : call(probe), rules,
+                List.copyOf((List<String>) c.get("after"))));
         }
         return out;
     }
