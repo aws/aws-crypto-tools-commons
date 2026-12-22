@@ -105,6 +105,20 @@ async function graphql(body) {
   if (j.errors) throw new Error(j.errors[0].message);
   return j.data;
 }
+// The paths of a PR's files the reader marked viewed on GitHub: a Set, or null when GraphQL couldn't say.
+const VIEWED = `query($owner: String!, $name: String!, $n: Int!, $after: String) {
+  repository(owner: $owner, name: $name) { pullRequest(number: $n) { files(first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { path viewerViewedState } } } } }`;
+async function viewedOf(repo, n) {
+  const [owner, name] = repo.split("/"), out = new Set();
+  let after = null;
+  for (let page = 0; page < 30; page++) {
+    const files = (await graphql({ query: VIEWED, variables: { owner, name, n, after } })).repository.pullRequest.files;
+    for (const f of files.nodes || []) if (f.viewerViewedState === "VIEWED") out.add(f.path);
+    if (!files.pageInfo.hasNextPage) break;
+    after = files.pageInfo.endCursor;
+  }
+  return out;
+}
 async function requiredOf(repo, n) {
   const [owner, name] = repo.split("/");
   let after = null, review = "";
@@ -312,6 +326,7 @@ async function readOnce(text, progress = () => {}, { components: given = [], com
         ...(comments || []).map(c => ({ who: (c.user || {}).login || "", kind: "comment", state: "", body: c.body || "", url: c.html_url || "", at: c.created_at || "" }))]
         .sort((a, b) => String(a.at).localeCompare(String(b.at))))
       .catch(() => null);
+    const viewed = viewedOf(p.repo, p.n).catch(() => null);
     const [files, req, findings, branch] = await Promise.all([
       C.prFiles(p), requiredOf(p.repo, p.n).catch(e => ({ error: e.message || String(e) })),
       p.repo === C.COMMONS_REPO ? null : findingsOf(p).catch(failed(`${L.prName(p)}'s pr-findings`, { pr: `${p.repo}#${p.n}` })),
@@ -339,7 +354,7 @@ async function readOnce(text, progress = () => {}, { components: given = [], com
     const checks = (req.checks || []).map(c => !c.required && later && later.checks.has(c.name) ? { ...c, required: true, on: branch } : c);
     return { repo: p.repo, n: p.n, title: p.pr.title, url: p.pr.html_url, state: p.pr.merged_at ? "merged" : p.pr.state,
       named: !!p.named, over: p.over || [], nodeId: p.pr.node_id || "", author: (p.pr.user || {}).login || "", draft: !!p.pr.draft, mergeableState: p.pr.mergeable_state || "", review: req.review || "", ...(later ? { reviewLater: later.review } : {}), base: p.pr.base.ref, head: p.pr.head.ref, sha: p.pr.head.sha,
-      defaultBranch: branch, waitsOn, files: files.map(f => ({ path: f.filename, status: f.status, patch: f.patch, additions: f.additions, deletions: f.deletions })),
+      defaultBranch: branch, waitsOn, files: await viewed.then(v => files.map(f => ({ path: f.filename, status: f.status, patch: f.patch, additions: f.additions, deletions: f.deletions, viewed: v ? v.has(f.filename) : null }))),
       ci: req.error ? { error: req.error, failed: [], required: [], running: 0, total: 0 } : {
         failed: checks.filter(c => FAILED.has(c.conclusion)).map(c => ({ name: c.name, url: c.url, required: c.required, ...(c.on ? { on: c.on } : {}) })),
         cancelled: checks.filter(c => CANCELLED.has(c.conclusion)).length, running: req.running, total: checks.length,

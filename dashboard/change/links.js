@@ -144,7 +144,9 @@ function filesOf(prs) {
       text: typeof f.patch === "string" ? newSideOf(f.patch) : {}, removed, lib: impl ? impl.lib : null, lang: impl ? impl.lang : null,
       // GitHub's counts of the lines it adds and removes; a patch's own lines when GitHub sent none.
       adds: Number.isInteger(f.additions) ? f.additions : typeof f.patch === "string" ? C.addedLines(f.patch).size : null,
-      drops: Number.isInteger(f.deletions) ? f.deletions : typeof f.patch === "string" ? removed.length : null });
+      drops: Number.isInteger(f.deletions) ? f.deletions : typeof f.patch === "string" ? removed.length : null,
+      // Whether the reader marked it viewed on GitHub, or null when that wasn't read.
+      viewed: typeof f.viewed === "boolean" ? f.viewed : null });
   }
   return out;
 }
