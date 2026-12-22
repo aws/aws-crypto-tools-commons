@@ -198,27 +198,35 @@ async function mergesSince(D, repos, since) {
   return out;
 }
 
-// The file at the newest commit on or before the end of a day, parsed, or null. Each path's commits are
-// read once.
+// The file at the newest commit of a branch (ref, or the default branch) on or before the end of a day,
+// parsed. null when the file wasn't there; undefined when the branch's commits can't be read, as when the
+// branch was deleted. Each branch's commits of a path are read once.
 const commitLists = new Map();
-async function fileOn(D, repo, file, date) {
-  const key = repo + ":" + file;
-  if (!commitLists.has(key)) commitLists.set(key, D.ghJson(`repos/${repo}/commits?path=${encodeURIComponent(file)}&per_page=100`).catch(() => []));
-  const c = (await commitLists.get(key)).find(x => dayOf(x.commit.committer.date) <= date);
+async function fileOn(D, repo, file, date, ref = "") {
+  const key = `${repo}:${ref}:${file}`;
+  if (!commitLists.has(key)) commitLists.set(key, D.ghJson(`repos/${repo}/commits?path=${encodeURIComponent(file)}${ref ? `&sha=${encodeURIComponent(ref)}` : ""}&per_page=100`).catch(() => null));
+  const list = await commitLists.get(key);
+  if (!list) return undefined;
+  const c = list.find(x => dayOf(x.commit.committer.date) <= date);
   return c ? D.ghRaw(repo, file, c.sha).then(JSON.parse, () => null) : null;
 }
 
 const repoSlug = url => url.match(/github\.com[:/](.+?)(?:\.git)?$/)[1];
 
-// Each server's known bugs and unsupported features on a day, from git history: {lang: {bugs, unsupported}}.
-async function declaredOn(D, product, date) {
+// Each server's known bugs and unsupported features on a day: {lang: {bugs, unsupported}}. A server's files
+// are read at the commit the day's run built it from (built: [{component: "server:java", commit}]), else at
+// the newest commit that day of the branch server-config.json named, since a server may have lived on a
+// feature branch. null when neither can be read, so the graphs show a gap and not 0.
+async function declaredOn(D, product, date, built = []) {
   const servers = (await fileOn(D, D.COMMONS, `${product}/test-server/config/server-config.json`, date)) || { entries: [] };
+  const builtAt = new Map(built.map(c => [c.component, c.commit]));
   const out = {};
   await Promise.all(servers.entries.map(async e => {
-    const repo = repoSlug(e.serverLocation.url);
-    const [bugs, features] = await Promise.all([fileOn(D, repo, `${e.configPath}/bug-config.json`, date),
-      fileOn(D, repo, `${e.configPath}/feature-config.json`, date)]);
-    out[e.language] = { bugs: bugIds(bugs), unsupported: ((features && features.unsupportedFeatures) || []).slice().sort() };
+    const repo = repoSlug(e.serverLocation.url), commit = builtAt.get(`server:${e.language}`);
+    const read = file => commit ? D.ghRaw(repo, file, commit).then(JSON.parse, () => null) : fileOn(D, repo, file, date, e.serverLocation.ref || "");
+    const [bugs, features] = await Promise.all([read(`${e.configPath}/bug-config.json`), read(`${e.configPath}/feature-config.json`)]);
+    out[e.language] = { bugs: bugs === undefined ? null : bugIds(bugs),
+      unsupported: features === undefined ? null : ((features && features.unsupportedFeatures) || []).slice().sort() };
   }));
   return out;
 }
@@ -235,7 +243,7 @@ function runRows(lib, date, run, results, timings, declared, before) {
   const tests = testsByLanguage(results);
   const langs = new Set([...Object.keys(tests), ...Object.keys(declared)]);
   return [all, ...[...langs].sort().map(language => ({ date, library: lib, language, tests: tests[language] || null,
-    bugs: (declared[language] || {}).bugs || [], unsupported: (declared[language] || {}).unsupported || [],
+    bugs: (declared[language] || {}).bugs ?? null, unsupported: (declared[language] || {}).unsupported ?? null,
     build: (timings[language] || {}).build ?? null, start: (timings[language] || {}).start ?? null }))];
 }
 
@@ -251,10 +259,18 @@ async function today(D, token, history, date) {
         const t = await C.summaries.tests.load(lib.name, "");
         if (t.state === "done") {
           const declared = Object.fromEntries((t.decl.servers || []).map(s => [s.language, { bugs: bugIds(s.bugs), unsupported: (s.unsupported || []).slice().sort() }]));
-          const timings = await runTimings(D, t.run, product, token).catch(() => ({}));
+          // The tests summary reads the newest run that passed. The day's row is about the newest run, as a
+          // back-filled day is, so a run that failed shows its failing tests. A failed run with no report
+          // keeps its result and no test counts.
           const last = await newestRun(D, product).catch(() => null);
-          for (const r of runRows(lib.name, date, last, t.results, timings, declared, dayBefore(history, lib.name, date))) {
-            if (r.language === "all") { r.passingRun = runOf({ id: t.run.databaseId, html_url: t.run.url, head_sha: t.run.headSha, conclusion: t.run.conclusion }); rows.push(r); }
+          let results = t.results, timingsRun = t.run;
+          if (last && last.id !== t.run.databaseId) {
+            results = await D.loadProduct(lib.name, () => {}, String(last.id)).then(got => got.results, () => ({ cases: [], langs: [] }));
+            timingsRun = { repo: D.COMMONS, databaseId: last.id };
+          }
+          const timings = await runTimings(D, timingsRun, product, token).catch(() => ({}));
+          for (const r of runRows(lib.name, date, last, results, timings, declared, dayBefore(history, lib.name, date))) {
+            if (r.language === "all") rows.push(r);
             else Object.assign(at(r.language), r);
           }
         }
@@ -298,7 +314,7 @@ async function backfill(D, token, history, days, now = new Date()) {
       try {
         const { results } = await D.loadProduct(lib, () => {}, String(r.id));
         const timings = await runTimings(D, { repo: D.COMMONS, databaseId: r.id }, product, token).catch(() => ({}));
-        const declared = await declaredOn(D, product, date);
+        const declared = await declaredOn(D, product, date, results.built || []);
         const got = runRows(lib, date, runOf(r), results, timings, declared, before || dayBefore(history, lib, date));
         before = got[0];
         rows.push(...got);
@@ -329,4 +345,4 @@ async function main(argv) {
 if (require.main === module) main(process.argv.slice(2)).catch(e => { console.error(e); process.exit(1); });
 
 module.exports = { dashboardCode, testsByLanguage, everyLanguage, failingOf, builtOf, flakyOf, timingsOf, bugIds, mergeInto,
-  dayBefore, cellCounts, runRows, today, backfill, VERSION };
+  dayBefore, cellCounts, runRows, declaredOn, today, backfill, VERSION };

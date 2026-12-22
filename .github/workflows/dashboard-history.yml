@@ -56,10 +56,11 @@ jobs:
       - name: Add today's numbers
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          BACKFILL_DAYS: ${{ inputs.backfill-days || 0 }}
+          # Empty on the daily schedule, which has no inputs.
+          BACKFILL_DAYS: ${{ inputs.backfill-days }}
         run: |
           args=()
-          if [ "$BACKFILL_DAYS" -gt 0 ]; then args=(--backfill "$BACKFILL_DAYS"); fi
+          if [ "${BACKFILL_DAYS:-0}" -gt 0 ]; then args=(--backfill "$BACKFILL_DAYS"); fi
           node main/test-server-common/tools/dashboard_history.js history/history.json "${args[@]}"
 
       - name: Commit history.json
