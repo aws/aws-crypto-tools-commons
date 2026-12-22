@@ -1021,6 +1021,10 @@ $("source").addEventListener("change", () => {
   load();
 });
 Checks.libraryBox($("lib"), lib => { dropLink(); ui.lib = lib; load(); });
+// A test server product on commons main that the page doesn't know yet, like s3ec's, joins the library box.
+if (typeof discoverProducts === "function") discoverProducts().then(found => {
+  for (const d of found) { const o = document.createElement("option"); o.textContent = d.toUpperCase(); $("lib").appendChild(o); }
+}).catch(() => {});
 Checks.languageBox($("lang"), lang => { dropLink(); ui.lang = lang; draw(); });
 $("onlyProblems").onchange = e => { dropLink(); ui.onlyProblems = e.target.checked; draw(); };
 $("onlyCited").onchange = e => { dropLink(); ui.onlyCited = e.target.checked; draw(); };

@@ -2255,6 +2255,18 @@ function loaderContext(more = {}) {
   return ctx;
 }
 
+test("loader.js: a test server product folder on commons main that the page doesn't name shows by its folder's name", async () => {
+  const dirs = ["dashboard", "esdk", "mpl", "dbesdk", "primitives", "s3ec", ".github"].map(name => ({ name, type: "dir" }));
+  const fetch = async url => url.includes("/contents?ref=main") ? { ok: true, status: 200, headers: { get: () => null }, json: async () => dirs }
+    : url.includes("/contents/s3ec/test-server/config/server-config.json") ? { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ entries: [] }) }
+    : { ok: false, status: 404, headers: { get: () => null }, text: async () => "Not Found" };
+  const LIBRARIES = [], Checks = { LIBRARIES, LIBRARY: {} };
+  const ctx = loaderContext({ fetch, window: { Checks } });
+  assert.deepStrictEqual(await ctx.discoverProducts(), ["s3ec"]);
+  assert.strictEqual(require("vm").runInContext("PRODUCTS.S3EC", ctx), "s3ec");
+  assert.deepStrictEqual([LIBRARIES.map(l => [l.name, l.product, l.discovered]), !!Checks.LIBRARY.S3EC], [[["S3EC", "s3ec", true]], true]);
+});
+
 test("loader.js: a PR whose test server run wrote no reports says so, and how the newest one ended", async () => {
   const runs = [{ id: 1, name: "CI", conclusion: "success" }, { id: 2, name: "MPL TestServer", conclusion: "startup_failure", html_url: "https://github.com/r/1" }];
   const answer = list => async url => ({ ok: true, status: 200, headers: { get: () => null },

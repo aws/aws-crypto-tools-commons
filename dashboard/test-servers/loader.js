@@ -643,6 +643,23 @@ async function countedLines(product, run, only = () => true) {
   return out;
 }
 
+// A folder on commons main with a test-server/config/server-config.json that PRODUCTS doesn't name is a product
+// too, named by its folder in capitals, so a new test server, like s3ec's, shows before anyone names it. Adds each
+// to PRODUCTS and, on a page, to Checks.LIBRARIES; answers the folders found.
+async function discoverProducts() {
+  const known = new Set(Object.values(PRODUCTS));
+  const dirs = (await ghJson(`repos/${COMMONS}/contents?ref=main`)).filter(e => e.type === "dir" && !e.name.startsWith(".") && !known.has(e.name)).map(e => e.name);
+  const has = await Promise.all(dirs.map(d => ghJson(`repos/${COMMONS}/contents/${d}/test-server/config/server-config.json?ref=main`).then(() => true, () => false)));
+  const found = dirs.filter((d, i) => has[i]).sort();
+  const C = typeof window !== "undefined" ? window.Checks : null;
+  for (const d of found) {
+    const name = d.toUpperCase();
+    PRODUCTS[name] = d;
+    if (C && !C.LIBRARY[name]) { const l = { name, product: d, specs: [], uses: [], about: `Found on commons main in ${d}/test-server, with no name of its own yet.`, discovered: true }; C.LIBRARIES.push(l); C.LIBRARY[name] = l; }
+  }
+  return found;
+}
+
 // source: "" for the newest green run on commons main, else anything resolveRun takes.
 async function loadProduct(label, progress, source = "") {
   const product = PRODUCTS[label];
