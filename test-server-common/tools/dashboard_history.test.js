@@ -38,12 +38,20 @@ test("a test is flaky when its result changed from the day before and both days 
   assert.deepStrictEqual(H.flakyOf(undefined, now), []);
 });
 
-test("build and start times from launch-timings.json, and from the log lines of older runs", () => {
-  const json = { timings: [{ language: "java", step: "TOTAL build + launch", seconds: 70.5 },
-    { language: "java", step: "server start (spawn to TCP ready)", seconds: 6.5 }, { language: "all", step: "launch stage", seconds: 80 }] };
-  assert.deepStrictEqual(H.timingsOf({ json }), { java: { total: 70.5, start: 6.5, build: 64 } });
-  const log = "x [launch-timing] rust | TOTAL build + launch | 12.0s\n[launch-timing] rust | server start (spawn to TCP ready) | 2.0s\n";
-  assert.deepStrictEqual(H.timingsOf({ log }), { rust: { total: 12, start: 2, build: 10 } });
+test("a server's build time comes from the step that built it, and its start time from the step that runs the tests", () => {
+  const steps = [{ name: "Build the java and c servers", conclusion: "success", started_at: "2026-12-21T07:27:00Z" },
+    { name: "Run the test suite", conclusion: "success", started_at: "2026-12-21T07:28:00Z" }];
+  const at = (t, lang, what, s) => `2026-12-21T07:${t}.5Z [launch-timing] ${lang} | ${what} | ${s}s`;
+  const log = [
+    at("27:40", "java", "server start (spawn to TCP ready)", "40.0"), at("27:40", "java", "TOTAL build + launch", "70.0"),
+    at("27:40", "all", "launch stage (every server reachable)", "70.0"),
+    // The test run: java and rust were built already, and old has no earlier build step.
+    at("28:10", "java", "server start (spawn to TCP ready)", "6.0"), at("28:10", "java", "TOTAL build + launch", "6.1"),
+    at("28:10", "rust", "server start (spawn to TCP ready)", "0.5"), at("28:10", "rust", "TOTAL build + launch", "0.5"),
+    at("28:10", "old", "server start (spawn to TCP ready)", "1.0"), at("28:10", "old", "TOTAL build + launch", "31.0")].join("\n");
+  assert.deepStrictEqual(H.timingsOf(steps, log, { rust: 120.5 }), {
+    java: { build: 70, start: 6 }, rust: { build: 120.5, start: 0.5 }, old: { build: 31, start: 1 } });
+  assert.deepStrictEqual(H.timingsOf([], "", { go: 50 }), { go: { build: 50, start: null } });
 });
 
 test("a day run twice keeps one row per library and language, and the newest numbers", () => {

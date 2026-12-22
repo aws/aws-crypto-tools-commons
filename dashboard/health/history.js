@@ -141,7 +141,7 @@ function sections(ix, picked, days) {
     const lines = langsOf(ix, picked, lib).map(l => line(l, days, d => { const r = ix.row(d, lib, l); return r && typeof r[f] === "number" ? r[f] : null; }, { key: key(lib, l) })).filter(has);
     if (lines.length) times.push({ id: `${f}-${lib}`, title: `${lib}: ${what} time`, unit: " s", lines });
   }
-  out.push({ id: "times", title: "Server build and start times", about: "How long the test server took to build each language's server, and then to start it, in the daily run. A server that an earlier step built or the cache restored shows a time close to 0.", graphs: times });
+  out.push({ id: "times", title: "Server build and start times", about: "Build time is how long the step that built each language's server took, until the server first answered. A server the daily run reused from an earlier run's build shows that build's time. A server that came built from the cache, like ESDK's c most days, shows close to 0. Start time is how long the server took to start for the daily run's tests.", graphs: times });
   return out;
 }
 
