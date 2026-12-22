@@ -3423,3 +3423,24 @@ test("a PR whose files are all in one folded group, like a dependency bump's Oth
   const two = T.fileGroupsOf(links, [...fs, { repo: COMMONS, path: "spec/x.smithy" }], item);
   assert.deepStrictEqual(two.map(g => [g.id, g.expand]), [["spec", true], ["other", false]]);
 });
+
+test("a pair test that fails only when java encrypts and rust decrypts is one line for the pair, not a fails line per language", () => {
+  const cases = CASES();
+  cases[2] = { ...cases[2], pair: true, r: [[0, 0, 0, 0, 0], [0, 0, 0, 0, 0], [2, 1, 0, 0, 0], [2, 1, 0, 0, 0]], err: { rust: "can't decrypt" },
+    p: { "java>java": [1, 0, 0, 0], "rust>rust": [1, 0, 0, 0], "rust>java": [1, 0, 0, 0], "java>rust": [0, 1, 0, 0] } };
+  const { links, ps } = all({ cases });
+  const pair = ps.filter(p => p.kind === "pair-fails");
+  assert.deepStrictEqual(pair.map(p => [p.text, p.langs]), [["MultiKeyringTest: encrypts and decrypts fails when java encrypts and rust decrypts", ["java", "rust"]]]);
+  assert.ok(!ps.some(p => p.kind === "fails" && p.thing.id === pair[0].thing.id), texts(links, ps).join("\n"));
+  assert.strictEqual(P.KIND["pair-fails"].severity, "bad");
+});
+
+test("the checks file for agents names every red and yellow kind with what it means and how to check it locally", () => {
+  const D = require("./checks-doc.js").doc();
+  for (const k of P.KINDS.filter(x => x.severity === "bad" || x.severity === "warn")) {
+    assert.ok(k.means && k.local, `${k.id} needs means and local in problems.js FOR_AGENTS`);
+    assert.ok(D.includes(`### ${k.id}\n\n${k.means}`), k.id);
+  }
+  assert.ok(D.includes("### pair-fails") && D.indexOf("### pair-fails") < D.indexOf("## Yellow"), "a pair that fails is red");
+  assert.ok(!D.includes("LOCAL_CHECK"), "LOCAL_CHECK is written out as its command");
+});

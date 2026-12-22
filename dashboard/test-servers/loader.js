@@ -60,6 +60,9 @@ async function fetchDeclarations(product, run) {
     ghRaw(COMMONS, `${product}/test-server/config/feature-set.json`, commonsRef).then(JSON.parse),
     ghRaw(COMMONS, `${product}/test-server/config/server-config.json`, commonsRef).then(JSON.parse),
   ]);
+  // A server of a language Checks doesn't name yet is that library's code too, under its raw name.
+  const C = typeof window !== "undefined" ? window.Checks : null, lib = C && C.LIBRARIES.find(l => l.product === product);
+  if (lib) C.discoverLanguages(lib.name, servers.entries);
   const bugList = await ghRaw(COMMONS, `${product}/test-server/config/bug-list.json`, commonsRef)
     .then(JSON.parse).catch(() => ({ bugs:{} }));
   const entries = await Promise.all(servers.entries.map(async e => {

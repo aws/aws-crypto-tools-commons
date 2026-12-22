@@ -446,3 +446,27 @@ test("a check page takes the dashboard page's theme, and follows it when it chan
   assert.strictEqual(C.followTheme(doc, null), false);
   assert.strictEqual(C.followTheme(doc, { get document() { throw new Error("cross-origin"); } }), false);
 });
+
+test("a test server of a language no entry names yet, and an artifact of a library's folder no entry lists, show under their raw names", () => {
+  const n = C.IMPLEMENTATIONS.length;
+  const entries = [{ language: "rust", serverLocation: { url: "https://github.com/aws/aws-crypto-tools-rust.git" } },
+    { language: "kotlin", serverLocation: { url: "https://github.com/aws/aws-crypto-tools-kotlin.git" } }];
+  try {
+    assert.deepStrictEqual(C.discoverLanguages("MPL", entries), ["kotlin"]);
+    assert.deepStrictEqual(C.implementationOf("MPL", "kotlin"), { lib: "MPL", lang: "kotlin", repo: "aws/aws-crypto-tools-kotlin", coverage: [], mutation: [], reach: [], discovered: true });
+    assert.ok(C.LANGUAGES.includes("kotlin"));
+    assert.deepStrictEqual(C.discoverLanguages("MPL", entries), [], "found once");
+    const prim = C.implementationOf("Primitives", "rust");
+    // A component's mutation run, like the MPL's AWS KMS keyring's, is not the library's.
+    assert.deepStrictEqual(C.discoverArtifacts(prim, ["mutation-results-prim", "duvet-test-reach-prim-rust", "mutation-results-mpl-aws-kms-keyring", "local-coverage-prim-extra"]),
+      ["duvet-test-reach-prim-rust"]);
+    assert.ok(prim.reach.includes("duvet-test-reach-prim-rust"));
+  } finally {
+    C.IMPLEMENTATIONS.splice(C.IMPLEMENTATIONS.findIndex(i => i.lang === "kotlin"), 1);
+    C.LANGUAGES.splice(C.LANGUAGES.indexOf("kotlin"), 1);
+    const prim = C.implementationOf("Primitives", "rust");
+    prim.reach.splice(prim.reach.indexOf("duvet-test-reach-prim-rust"), 1);
+    delete prim.discoveredArtifacts;
+    assert.strictEqual(C.IMPLEMENTATIONS.length, n);
+  }
+});
