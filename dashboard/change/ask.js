@@ -14,7 +14,8 @@ const T = node ? require("./things.js") : window.ChangeThings;
 const LAST = "Show me the diff before you commit. Don't push or post anything.";
 // The facts come from the change's CI, and every file they name has its path, so the chat needs no search.
 const NO_SEARCH = "Every file above is named with its full path, or with the folder it is in: open it with your file-reading tool. "
-  + "Don't search with find, grep or sed, and don't run gh or curl. The facts above already come from the change's CI.";
+  + "Don't search with find, grep or sed, and don't run git, gh or curl to look anything up: the branches, folders and "
+  + "facts above already come from the change's CI.";
 // GitHub tokens, as GitHub writes them. A fact can hold one by accident, like a clone's remote URL with a token
 // in it, and a chat keeps what it is sent.
 const TOKEN = /\b(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b/g;
