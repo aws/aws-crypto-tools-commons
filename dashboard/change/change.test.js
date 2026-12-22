@@ -3665,13 +3665,13 @@ test("Kiro's whole review JSON gives every verdict worst first, each with an id,
   const json = { key: A.reviewKey(links), verdicts: [
     { rule: "x.md#y", quote: "Fine.", verdict: "Covered", why: "" },
     { rule: `${cited.spec}#${cited.section}`, quote: cited.quote, verdict: "Missing a case", why: "No test passes an empty list.", missing: ["Missing: no test where the list is empty", ""], tests: [name, "no such test"] },
-    { rule: "x.md#y", quote: "Something else MUST hold.", verdict: "Needs you", ask: "Decide: should Go run\nthe fail case?", why: "Why: Go skips it for known bug go-kms-client." },
+    { rule: "x.md#y", quote: "Something else MUST hold.", verdict: "Needs you", ask: "Decide: should Go run\nthe fail case?", why: "Why: Go skips it for a known bug." },
     { rule: "x.md#y", quote: "Odd.", verdict: "Maybe", why: "" }],
     notes: [{ test: name, note: "It never checks the error." }, { test: "nope", note: "x" }] };
   const m = A.reviewModelOf(json, links, T.ruleByText);
   assert.deepStrictEqual(m.verdicts.map(v => v.verdict), ["Needs you", "Missing a case", "Covered"]);
   // Kiro's lines come as one line each, without a label the page adds again.
-  assert.deepStrictEqual([m.verdicts[0].ask, m.verdicts[0].why, m.verdicts[1].missing], ["Decide: should Go run the fail case?", "Go skips it for known bug go-kms-client.", ["no test where the list is empty"]]);
+  assert.deepStrictEqual([m.verdicts[0].ask, m.verdicts[0].why, m.verdicts[1].missing], ["Decide: should Go run the fail case?", "Go skips it for a known bug.", ["no test where the list is empty"]]);
   // A review saved before the rename still reads, with the new names.
   const old = A.reviewModelOf({ ...json, verdicts: [{ quote: "Q.", verdict: "Needs a person", why: "w" }, { quote: "R.", verdict: "Gaps", why: "x" }] }, links, T.ruleByText);
   assert.deepStrictEqual(old.verdicts.map(v => v.verdict), ["Needs you", "Missing a case"]);
@@ -3682,4 +3682,25 @@ test("Kiro's whole review JSON gives every verdict worst first, each with an id,
   assert.strictEqual(A.reviewModelOf(json, links, T.ruleByText).verdicts[1].id, m.verdicts[1].id);
   assert.notStrictEqual(m.verdicts[0].id, m.verdicts[1].id);
   assert.strictEqual(A.reviewModelOf({ ...json, key: "other" }, links), null);
+});
+
+test("Kiro's review is told to write for a reader who never saw the test code, and a line with the test code's names is left out", () => {
+  const { links, ps } = all();
+  const prompt = A.reviewOf(links, ps, {}, { reply: true }).prompt;
+  assert.ok(prompt.includes(A.PLAIN) && prompt.includes('"name": "<the spec requirement in 3 to 8 of its own words'), prompt);
+  const quote = "If the key is inflight and the current time is within the grace interval GetCacheEntry MUST block until a FanOut slot is available, or the key appears in the cache.";
+  // Lucas's four: none of them reads cold.
+  for (const [line, bad] of [["The key-appears case happens only here.", "key-appears"], ["The runs matched storm-hit-waited once.", "storm-hit-waited"],
+    ["The transition map has nothing for it.", "transition map"], ["It happens only in the stateful parallel runs.", "stateful"]]) assert.ok(A.internalOf(line, { quote }).includes(bad), line);
+  // A test's name in its own spelling, and a model's id as words, are names too.
+  assert.deepStrictEqual(A.internalOf("CmcStatefulTest never checks it.", { quote }), ["CmcStatefulTest"]);
+  assert.deepStrictEqual(A.internalOf("A storm hit waited here.", { ids: ["storm-hit-waited"] }), ["storm hit waited"]);
+  // Plain words, ordinary hyphenated words and the quote's own words read fine.
+  for (const line of ["No test makes a second get wait while the key is inflight.", "GetCacheEntry has a fan-out of 2 and a non-empty cache.", "No test where the key appears in the cache."])
+    assert.deepStrictEqual(A.internalOf(line, { quote }), [], line);
+  const json = { key: A.reviewKey(links), verdicts: [{ rule: "x.md#y", quote, name: "block until a slot is free", verdict: "Needs you",
+    ask: "Check: does a second get wait?", why: "The key-appears case happens only in the stateful parallel runs.", missing: ["no test for storm-hit-waited", "no test where the clock passes the grace interval"] }] };
+  const [v] = A.reviewModelOf(json, links, T.ruleByText).verdicts;
+  assert.deepStrictEqual([v.name, v.ask, v.why, v.missing, v.unclear], ["block until a slot is free", "Check: does a second get wait?", "",
+    ["no test where the clock passes the grace interval"], ["key-appears", "stateful", "parallel runs", "storm-hit-waited"]]);
 });

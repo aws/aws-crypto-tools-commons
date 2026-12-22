@@ -171,15 +171,47 @@ function reviewOf(links, problems, folders = {}, { reply = false, read = [] } = 
     ...(cited.length ? [
       "For each spec requirement the new tests cite: list every case its words name (each condition, both sides: succeeds and fails, empty, one and many, the limits, and not provided for a MAY), then match each case to a test and its line. Use the change's facts too: whether each test runs the requirement's code, its mutants caught, its branches taken, and whether the fuzz runs vary its inputs.",
       "Give each of those spec requirements one verdict: Covered (every case has a test, and the facts agree), Missing a case (name each case no test checks), or Needs you (you can't decide; say what I should decide or check). Never say Covered when you aren't sure."] : []),
+    PLAIN,
     "Write a short review: what each PR does in one line; what's wrong, worst first, each with its file and line; the spec requirements' verdicts, Needs you first; and what I should look at myself.",
-    ...((cited.length || added.length) && reply ? [`Then end the review with those verdicts as one \`\`\`json block: {"key": "${reviewKey(links)}", "verdicts": [{"rule": "<spec>#<section> as listed above", "quote": "<the spec requirement's words as listed above>", "verdict": "Covered", "Missing a case" or "Needs you", "ask": "<for Needs you: one plain line, what I should decide or check, starting Decide: or Check:, like Decide: should Go and Python run the fail case of 'MUST provide an AWS KMS SDK client'?>", "why": "<one plain line: what you couldn't tell, naming the test or the file, like Why: both skip it for known bug go-kms-client, so no test runs that side there.>", "missing": ["<for Missing a case: each case no test checks, in plain words, like no test where the first two EDKs fail>"], "tests": ["<each test you looked at, by its name as listed above>"]}], "notes": [{"test": "<a new test's name as listed above>", "note": "<one plain sentence on what it misses or gets wrong>"}]}. Give a note only for a new test you have something to say about.`] : []),
+    ...((cited.length || added.length) && reply ? [`Then end the review with those verdicts as one \`\`\`json block: {"key": "${reviewKey(links)}", "verdicts": [{"rule": "<spec>#<section> as listed above", "quote": "<the spec requirement's words as listed above>", "name": "<the spec requirement in 3 to 8 of its own words, like block until a slot is free or the key is in the cache>", "verdict": "Covered", "Missing a case" or "Needs you", "ask": "<for Needs you: one plain line, what I should decide or check, starting Decide: or Check:, like Decide: should Go and Python run the fail case of 'MUST provide an AWS KMS SDK client'?>", "why": "<one plain line: what you couldn't tell, naming the test or the file, like Why: Go and Python skip it for a known bug, so no test runs the fail side there.>", "missing": ["<for Missing a case: each case no test checks, in plain words, like no test where the first two EDKs fail>"], "tests": ["<each test you looked at, by its name as listed above>"]}], "notes": [{"test": "<a new test's name as listed above>", "note": "<one plain sentence on what it misses or gets wrong>"}]}. Give a note only for a new test you have something to say about.`] : []),
     "Then stop, and wait for my questions."];
   return { title: P.cut(`Review ${links.source}`, 80), prompt: promptOf(`Review the change ${links.source}, then wait for my questions.`, facts, steps, ["library-pr-review", "test-server-tests"]) };
 }
+// How Kiro writes the review's words, which a reader who never saw the test code reads.
+const PLAIN = "Write every line for a reader who has never seen the test code. Never use a test's internal names, ids of spec "
+  + "requirements, known bugs or models, the names of maps or runs, or labels you made up (like the key-appears case, "
+  + "storm-hit-waited, the transition map or the stateful parallel runs). Say it in the spec requirement's own words and "
+  + "the reader's words: a get, a put, the cache, the clock, a second caller. An ask is one short question or instruction; "
+  + "a why is one short sentence.";
+// Words of the test code a reader doesn't know: a lower-case word joined by hyphens (storm-hit-waited, key-appears),
+// a name in camelCase or snake_case (CmcStatefulTest, key_inflight), and the names of the stateful tests' parts
+// (the transition map, a cell, the stateful parallel runs). ids are more names of the change (tests, models, known
+// bugs), caught in their own spelling or as words. Ordinary words joined by hyphens (fan-out, read-only) are fine,
+// and so is any word of the spec requirement's quote.
+const HYPHEN_OK = new Set(["fan-out", "built-in", "read-only", "write-only", "time-to-live", "end-to-end", "up-to-date", "out-of-date",
+  "back-off", "in-flight", "in-memory", "round-trip", "follow-up", "opt-in", "opt-out", "plug-in", "set-up", "look-up", "sign-in",
+  "so-called", "first-time", "long-lived", "short-lived", "per-call", "per-key", "e-mail", "x-ray"]);
+const PREFIX_OK = /^(non|re|pre|multi|sub|self|cross|co|de|un|semi|anti|over|under|out|one|two|three|single|double|half|well)-/;
+const INTERNAL = /\b(transition maps?|cells?|stateful|parallel runs?|the model|checker|shrink(?:s|ing)?|shrunk|fuzz rules?)\b/gi;
+function internalOf(line, { quote = "", ids = [] } = {}) {
+  const text = String(line || ""), q = String(quote || "").toLowerCase(), out = new Set();
+  const add = w => { if (!q.includes(w.toLowerCase())) out.add(w); };
+  for (const w of text.match(/\b[a-z]+(?:-[a-z]+)+\b/g) || []) if (!HYPHEN_OK.has(w) && !PREFIX_OK.test(w)) add(w);
+  for (const w of text.match(/\b[A-Za-z]*[a-z][A-Z][A-Za-z0-9]*\b|\b[a-z0-9]+(?:_[a-z0-9]+)+\b/g) || []) add(w);
+  for (const w of text.match(INTERNAL) || []) add(w);
+  for (const id of ids.map(String).filter(x => /[-_]|[a-z][A-Z]/.test(x))) {
+    const spaced = id.replace(/([a-z])([A-Z])/g, "$1 $2").split(/[-_\s]+/).join(" ").toLowerCase();
+    if (text.includes(id)) add(id);
+    else if (spaced.includes(" ") && new RegExp(`\\b${spaced.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(text)) add(spaced);
+  }
+  return [...out];
+}
+
 // Kiro's whole review JSON (reviewOf's), for the review page: every verdict worst first (Needs you, then Missing a
 // case, then Covered), each with an id of its own, Kiro's ask, why and missing cases, its spec requirement's id when
 // one matches, and the ids of the tests it names; and notes, Kiro's words on single tests, by test id. null when the
-// JSON is of another change or heads. A review saved before the verdicts were renamed says Needs a person and Gaps.
+// JSON is of another change or heads. name is the spec requirement in a few words. A review saved before the verdicts
+// were renamed says Needs a person and Gaps.
 const RANK = { "Needs you": 0, "Missing a case": 1, Covered: 2 };
 const RENAMED = { "Needs a person": "Needs you", Gaps: "Missing a case" };
 // One of Kiro's lines: one line, without the label the page puts before it.
@@ -190,7 +222,7 @@ function reviewModelOf(json, links, ruleByText) {
   let j;
   try { j = typeof json === "string" ? JSON.parse(json) : json; } catch { return null; }
   if (!j || j.key !== reviewKey(links)) return null;
-  const tests = links.tests.filter(t => t.added);
+  const tests = links.tests.filter(t => t.added), ids = links.tests.flatMap(t => [t.name, t.id]).filter(Boolean);
   // A test as Kiro names it: its name as the prompt listed it, else the one new test whose name ends with it.
   const testOf = name => { const n = String(name || "").trim(); if (!n) return null;
     const exact = tests.find(t => P.testName(t) === n); if (exact) return exact;
@@ -201,9 +233,12 @@ function reviewModelOf(json, links, ruleByText) {
     const rule = ruleByText ? ruleByText(links, spec, section, v.quote) : null;
     const named = (Array.isArray(v.tests) ? v.tests : []).map(testOf).filter(Boolean);
     const missing = (Array.isArray(v.missing) ? v.missing : v.missing ? [v.missing] : []).map(m => lineOf(m, "Missing")).filter(Boolean);
+    // A line that uses the test code's names is left out, and unclear says which names, so the page says why.
+    const quote = P.cut(P.quoteOf(v.quote), 200), unclear = new Set();
+    const plain = x => { const bad = internalOf(x, { quote: v.quote, ids }); bad.forEach(w => unclear.add(w)); return bad.length ? "" : x; };
     return { id: idOf(`${v.rule || ""}|${v.quote}`), verdict: v.verdict, spec: spec || "", section: section || "",
-      quote: P.cut(P.quoteOf(v.quote), 200), ask: lineOf(v.ask, "Ask"), why: lineOf(v.why, "Why"), missing, rule: rule ? rule.id : "",
-      tests: [...new Set(named.map(t => t.id))] };
+      quote, name: plain(lineOf(v.name, "Name").slice(0, 80)), ask: plain(lineOf(v.ask, "Ask")), why: plain(lineOf(v.why, "Why")),
+      missing: missing.map(plain).filter(Boolean), rule: rule ? rule.id : "", tests: [...new Set(named.map(t => t.id))], unclear: [...unclear] };
   }).filter((v, i, all) => all.findIndex(x => x.id === v.id) === i).sort((a, b) => RANK[a.verdict] - RANK[b.verdict]);
   const notes = (Array.isArray(j.notes) ? j.notes : []).map(n => n && { test: testOf(n.test), note: String(n.note || "").slice(0, 400) })
     .filter(n => n && n.test && n.note).map(n => ({ test: n.test.id, note: n.note }));
@@ -261,7 +296,7 @@ function steeringOf(links, problems, folders = {}, tools = []) {
   return text.join("\n").replace(TOKEN, "[token removed]") + "\n";
 }
 
-const api = { askFor, askOf, whatOf, promptOf, placesOf, reviewOf, reviewKey, reviewModelOf, READ_FIRST, skillLine, steeringOf, MAX_STEERING, LAST, NO_SEARCH, TOKEN };
+const api = { internalOf, PLAIN, askFor, askOf, whatOf, promptOf, placesOf, reviewOf, reviewKey, reviewModelOf, READ_FIRST, skillLine, steeringOf, MAX_STEERING, LAST, NO_SEARCH, TOKEN };
 if (node) module.exports = api;
 else window.ChangeAsk = api;
 })();
