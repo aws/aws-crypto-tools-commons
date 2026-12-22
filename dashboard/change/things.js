@@ -41,8 +41,8 @@ const C = node ? require("../checks.js") : window.Checks;
 const K = node ? require("./kinds.js") : window.ChangeKinds;
 
 const fileName = p => String(p).split("/").pop();
-// A test that checks a run of calls against a model (tests-support's Checker), so it writes run files.
-const statefulTest = t => t.kind !== "local" && /\bChecker\.(?:check|assert\w*)\(/.test(t.body || "");
+// A test that checks a run of calls against a model (tests-support's Stateful or Checker), so it writes run files.
+const statefulTest = t => t.kind !== "local" && /\b(?:Stateful\.of|Checker\.(?:check|assert\w*))\(/.test(t.body || "");
 const { plural, andList } = P;
 const quote = r => `“${P.cut(P.quoteOf(r.quote), 110)}”`;
 // A rule's whole text, for its own view. A quote that stops at its keyword or a colon, like "This set of keys
