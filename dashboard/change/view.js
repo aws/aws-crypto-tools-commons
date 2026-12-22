@@ -63,13 +63,17 @@ function prListHtml(m) {
       + `<td>${pill(r.conflicts)}</td></tr>`).join("") + `</table>`;
 }
 
+// The first line's mark: a spinner while checks are still read (problems.js wordsOf reading), else ✓ or ✗.
+const verdictClass = v => v.reading ? "reading" : v.ready ? "ready" : "not";
+const verdictMark = v => v.reading ? `<i class="spin"></i>` : v.ready ? "✓" : "✗";
+
 // ---------- view 1: the change ----------
 // m is things.js changeOf's model. grid is the checks grid's HTML, drawn by the page, which folds last. merge draws
 // Squash and merge all, which only Kiro can do: the web page reads GitHub and never writes to it.
 // prList is things.js prListOf's model: the PRs fold draws it as a table.
 function changeHtml(m, { grid = "", merge = false, source = "", prList = null } = {}) {
   const v = m.verdict;
-  let h = `<section class="change-view"><div class="verdict ${v.ready ? "ready" : "not"}">${v.ready ? "✓" : "✗"} ${esc(v.text)}`
+  let h = `<section class="change-view"><div class="verdict ${verdictClass(v)}">${verdictMark(v)} ${esc(v.text)}`
     + (v.note ? ` <small>${esc(v.note)}</small>` : "") + `${askButton(`change|${source}`)}</div>`;
   if ((m.top || []).length) h += `<p class="ctop">${m.top.map(i => `<a${openAttrs(i.open)}>${words(i.text)}</a>`).join(" · ")}</p>`;
   for (const g of m.groups) h += `<div class="pgroup ${g.counts ? "" : "dim"}"><h3>${esc(g.name)} <small>${g.lines.length}</small></h3><ul class="pbs">${g.lines.map(lineHtml).join("")}</ul></div>`;
@@ -82,7 +86,7 @@ function changeHtml(m, { grid = "", merge = false, source = "", prList = null } 
 }
 
 // The change's first line alone, with a link to the change's own tab: All checks in Kiro, where the change has one.
-const verdictHtml = (m, source) => `<div class="verdict ${m.verdict.ready ? "ready" : "not"}">${m.verdict.ready ? "✓" : "✗"} ${esc(m.verdict.text)}`
+const verdictHtml = (m, source) => `<div class="verdict ${verdictClass(m.verdict)}">${verdictMark(m.verdict)} ${esc(m.verdict.text)}`
   + ` <a data-thing="change|${esc(source)}">Open the change</a></div>`;
 
 // ---------- view 2: one thing ----------

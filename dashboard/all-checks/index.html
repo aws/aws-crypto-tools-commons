@@ -155,11 +155,12 @@ function readChange(key) {
   const mine = () => loadKey === key && change && change.key === key;
   ChangeRead.prsOf(ui.source).then(r => { if (mine()) change.prs = r.prs; }, () => {});
   // The change's components' mutation results, so view 1 counts the mutants no reason explains, as the grid does.
-  ChangeRead.read(ui.source, step => { if (mine()) { change.step = step; later(); } }, { componentsOf: () => changeComponentsFor(ui.source), Compare }).then(inputs => {
+  // What is read so far shows at once: the first line says so, and how many checks are left (problems.js wordsOf).
+  const show = inputs => { if (!mine()) return; const links = ChangeLinks.build(inputs); Object.assign(change, { links, problems: ChangeProblems.problemsOf(links) }); later(); };
+  ChangeRead.read(ui.source, step => { if (mine()) { change.step = step; later(); } }, { componentsOf: () => changeComponentsFor(ui.source), Compare, partial: show }).then(inputs => {
     if (!mine()) return;
-    const links = ChangeLinks.build(inputs);
-    Object.assign(change, { links, problems: ChangeProblems.problemsOf(links), step: "" });
-    later();
+    show(inputs);
+    change.step = "";
   }, e => { if (mine()) { change.error = e.message || String(e); later(); } });
 }
 
@@ -260,6 +261,19 @@ const quiet = c => c.same || QUIET.has(c.state) || (c.state === "zero" && c.text
 // ["a", "b", "c"] as "a, b and c".
 const listWords = ws => ws.length < 2 ? ws.join("") : `${ws.slice(0, -1).join(", ")} and ${ws[ws.length - 1]}`;
 
+const at = (list, l) => list.indexOf(l);
+// Each component's block (Compare.summaryOf), with a column for each of cols.
+const componentBlocks = (sums, cols) => sums.map(s => ({ lib: s.comp.name, pick: false, rows: s.rows.map(r => ({ label: r.label, depth: r.depth, lines: r.lines, attrs: `data-row="${escHtml(r.id || "")}"${(Checks.ROW[r.id] || {}).share ? ` data-share="${escHtml(Checks.ROW[r.id].share)}"` : ""}`,
+  cells: cols.map(l => {
+    const i = s.impls.findIndex(x => x.lang === l);
+    if (i < 0) return { cell: { state: "empty" } };
+    const reason = r.params && r.params.reason ? ` data-reason="${escHtml(r.params.reason)}"` : "";
+    const run = r.run && change && change.links ? Checks.runFrom(change.links, s.impls[i].lib, l) : "";
+    // Until the change is read, a cell doesn't say whose run it is from: a note that goes away is noise.
+    const cell = run ? { ...r.cells[i], run } : r.cells[i];
+    return { cell, attrs: `data-open="${r.page}" data-impl-lib="${escHtml(s.impls[i].lib)}"${run ? ` data-run="${escHtml(run)}"` : ""}${reason}` };
+  }) })) }));
+
 function changedHtml(sums) {
   const { libs, langs } = grid();
   const label = Checks.labelOf(parent);
@@ -270,11 +284,17 @@ function changedHtml(sums) {
   const byLib = libs.map(lib => ({ lib, rows: Checks.prRowsOf(lib, langs, scope).rows
     .filter(row => (!commons || COMMONS_ROWS.has(row.id)) && !(row.id === "tests" && tested.has(lib)))
     .map(row => ({ row, cells: langs.map(lang => cellAt(lib, lang, row)) })) }));
-  // Which columns, rows and libraries show depends on every cell, so a grid drawn while some still read would
-  // show columns and blocks that then go away. Until all are read, the page says how many are.
+  // Which columns, rows and libraries fold away depends on every cell, so while some still read the grid shows
+  // every row and column the PR's scope gives, each cell as it arrives, and folds the quiet ones once all have ended.
   const cells = [...sums.flatMap(s => s.rows.flatMap(r => r.cells || [])), ...byLib.flatMap(b => b.rows.flatMap(r => r.cells))];
   const reading = cells.filter(c => c && c.state === "load").length;
-  if (reading || inflight.size) return `<div class="note" data-reading="${reading}"><i class="spin"></i>Reading the checks: ${cells.length - reading} of ${cells.length} read</div>`;
+  if (reading || inflight.size) {
+    const cols = [...new Set([...langs, ...sums.flatMap(s => s.impls.map(i => i.lang))])].sort();
+    const blocks = [...componentBlocks(sums, cols), ...byLib.filter(b => b.rows.length)
+      .map(b => ({ lib: b.lib, rows: b.rows.map(r => rowOf(b.lib, cols, r.row, cols.map(l => at(langs, l) < 0 ? { state: "empty" } : r.cells[at(langs, l)]))) }))];
+    return `<div class="note" data-reading="${reading}"><i class="spin"></i>Reading the checks: ${cells.length - reading} of ${cells.length} read</div>`
+      + (blocks.length ? Checks.gridHtml({ langs: cols, lang: ui.lang, named: true, blocks }) : "");
+  }
   for (const { lib, rows } of byLib) {
     const shown = rows.filter(r => sums.length ? r.cells.some(c => c.state === "fail" && !c.same) : r.cells.some(c => !quiet(c)));
     if (shown.length) others.push({ lib, rows: shown });
@@ -284,18 +304,8 @@ function changedHtml(sums) {
   const used = new Set(sums.flatMap(s => s.impls.map(i => i.lang)));
   for (const b of others) for (const r of b.rows) r.cells.forEach((c, i) => { if (!quiet(c)) used.add(langs[i]); });
   const cols = [...used].sort();
-  const at = (list, l) => list.indexOf(l);
   const blocks = [
-    ...sums.map(s => ({ lib: s.comp.name, pick: false, rows: s.rows.map(r => ({ label: r.label, depth: r.depth, lines: r.lines, attrs: `data-row="${escHtml(r.id || "")}"${(Checks.ROW[r.id] || {}).share ? ` data-share="${escHtml(Checks.ROW[r.id].share)}"` : ""}`,
-      cells: cols.map(l => {
-        const i = s.impls.findIndex(x => x.lang === l);
-        if (i < 0) return { cell: { state: "empty" } };
-        const reason = r.params && r.params.reason ? ` data-reason="${escHtml(r.params.reason)}"` : "";
-        const run = r.run && change && change.links ? Checks.runFrom(change.links, s.impls[i].lib, l) : "";
-        // Until the change is read, a cell doesn't say whose run it is from: a note that goes away is noise.
-        const cell = run ? { ...r.cells[i], run } : r.cells[i];
-        return { cell, attrs: `data-open="${r.page}" data-impl-lib="${escHtml(s.impls[i].lib)}"${run ? ` data-run="${escHtml(run)}"` : ""}${reason}` };
-      }) })) })),
+    ...componentBlocks(sums, cols),
     ...others.map(b => ({ lib: b.lib, rows: b.rows.map(r => rowOf(b.lib, cols, r.row, cols.map(l => at(langs, l) < 0 ? { state: "empty" } : r.cells[at(langs, l)]))) })),
   ];
   const claims = [...sums.flatMap(s => Compare.sameTestsWords(s.others)), ...(same.length ? [`the ${listWords(same)}`] : [])];

@@ -285,7 +285,8 @@ function stateOf(st, wait) {
 // Reads the change that the PR box value text is in: links.js's inputs. progress(words) says what is read.
 // components, when given, are the components (components.json entries) whose mutation results to read with
 // Compare, for the Problems panel's mutants: inputs.mutation is [{comp, data}]. componentsOf, when given instead,
-// reads them (Compare.componentsForChange); when it fails, the change says it couldn't read them.
+// reads them (Compare.componentsForChange); when it fails, the change says it couldn't read them. partial, when
+// given, gets the inputs read so far while the checks are read, with reading: {left}, the checks not read yet.
 // The last read of each change that no rate limit cut short, {inputs, at}, for the page's life.
 const kept = new Map();
 // A time like "4:11 PM", in the reader's time zone.
@@ -305,7 +306,7 @@ async function read(text, progress = () => {}, opts = {}) {
   const why = `GitHub's rate limit ran out: showing what was read at ${clock(last.at)}${resetAt ? `; it resets at ${clock(resetAt)}` : ""}`;
   return { ...last.inputs, readErrors: [...errorsOf(last.inputs), { what: "the change again", why, raw: String((err && err.message) || why), feeds: "problems", rate: true, at: last.at, resetAt }] };
 }
-async function readOnce(text, progress = () => {}, { components: given = [], componentsOf = null, Compare = null, joined = [] } = {}) {
+async function readOnce(text, progress = () => {}, { components: given = [], componentsOf = null, Compare = null, joined = [], partial = null } = {}) {
   progress("Finding the PRs of the change…");
   const { source, prs: raw, errors = [], above = [] } = await prsOf(text, joined);
   if (!raw.length) return null;
@@ -373,30 +374,59 @@ async function readOnce(text, progress = () => {}, { components: given = [], com
   const libs = await libsOf(source, raw, files, errors);
   const inputs = { source, prs, stale: stale.map(p => ({ repo: p.repo, n: p.n, merged: !!p.pr.merged_at })), above, codebases: [], runs: {}, sources: [], fuzz: {}, coverage: {},
     configs: [], readErrors: errors };
-  for (const lib of libs) {
-    progress(`Reading ${lib}'s duvet reports, test server and fuzz runs…`);
+  // The checks still being read: each library's duvet reports, test server run and fuzz run, and the mutation
+  // results. partial, when given, gets what is read so far each time one ends: the PRs, and each library whose
+  // checks have all ended, with reading.left the checks not ended yet. A library still being read is left out
+  // whole, so no problem is found from part of its checks.
+  const mutating = !!(Compare && components.length);
+  let left = libs.reduce((n, lib) => n + 1 + (C.LIBRARY[lib].product ? 1 + (C.summaries.fuzz ? 1 : 0) : 0), 0) + (mutating ? 1 : 0);
+  const outs = new Map();
+  let mutation;
+  const join = () => {
+    const into = { ...inputs, codebases: [], runs: {}, sources: [], fuzz: {}, coverage: {}, configs: [], readErrors: errors.slice() };
+    for (const lib of libs) {
+      const out = outs.get(lib);
+      if (!out) continue;
+      for (const k of ["codebases", "sources", "configs"]) into[k].push(...out[k]);
+      for (const k of ["runs", "fuzz", "coverage"]) Object.assign(into[k], out[k]);
+      for (const k of ["localSources", "libSources"]) if (out[k]) (into[k] ??= []).push(...out[k]);
+    }
+    if (mutation) into.mutation = mutation;
+    return into;
+  };
+  const emit = () => { if (partial && left > 0) partial({ ...join(), reading: { left } }); };
+  const ended = () => { left--; emit(); };
+  emit();
+  progress(libs.length ? `Reading ${libs.join(" and ")}'s duvet reports, test server and fuzz runs…` : "Reading the change…");
+  const readMutation = mutating ? Promise.all(components.filter(c => !c.fromSpec)
+    .map(async comp => ({ comp, data: await Compare.load(comp, source, () => {}, { mutationOnly: true }) }))).then(m => { mutation = m; ended(); }) : null;
+  // One library's checks, into out. Its test server part ends after its per-test coverage and sources are read.
+  const readLib = async lib => {
+    const out = { codebases: [], runs: {}, sources: [], fuzz: {}, coverage: {}, configs: [] };
     const product = C.LIBRARY[lib].product;
-    const [duvet, onMain, tests, fuzz] = await Promise.all([
-      C.summaries.duvet.load(lib, source), C.summaries.duvet.load(lib, ""),
-      product ? C.summaries.tests.load(lib, source) : null, product && C.summaries.fuzz ? C.summaries.fuzz.load(lib, source).catch(failed(`the ${lib} fuzz results`, { lib })) : null]);
+    const duvets = Promise.all([C.summaries.duvet.load(lib, source), C.summaries.duvet.load(lib, "")]);
+    duvets.then(ended, () => {});
+    const fuzzing = product && C.summaries.fuzz ? C.summaries.fuzz.load(lib, source).catch(failed(`the ${lib} fuzz results`, { lib })) : null;
+    if (fuzzing) fuzzing.then(ended);
+    const [[duvet, onMain], tests, fuzz] = await Promise.all([duvets, product ? C.summaries.tests.load(lib, source) : null, fuzzing]);
     for (const col of duvet.columns) {
       const inPr = raw.some(p => p.repo === col.repo);
       const c = inPr ? col : onMain.columns.find(x => x.key === col.key) || col;
       // The MPL's and the ESDK's rust reports are both "rust", so a codebase's key names its library.
-      inputs.codebases.push({ key: `${lib}|${c.key}`, label: c.label, lib, langs: c.langs, repo: c.repo, dir: c.dir, from: inPr ? "pr" : "main",
+      out.codebases.push({ key: `${lib}|${c.key}`, label: c.label, lib, langs: c.langs, repo: c.repo, dir: c.dir, from: inPr ? "pr" : "main",
         state: stateOf(c.state, wait.get && wait.get(c.repo)), why: c.why || "", ref: c.ref || "", specs: c.specs || null, textless: c.textless || {}, sections: c.sections || {},
         base: c.base ? { specs: c.base.specs } : null, reach: c.reach || null });
     }
     // Each file that a language's own test annotations sit in, so a view can name the test method each one is in.
     const local = new Map();
-    for (const cb of inputs.codebases) if (cb.lib === lib && cb.state === "done" && cb.ref)
+    for (const cb of out.codebases) if (cb.lib === lib && cb.state === "done" && cb.ref)
       for (const sp of Object.values(cb.specs || {})) for (const r of sp.reqs) for (const [kind, src] of r.ann) {
         const path = L.repoPath(cb.dir, src);
         if (kind === "T" && !L.generatedTest(src)) local.set(`${cb.repo}|${cb.ref}|${path}`, { repo: cb.repo, sha: cb.ref, path });
       }
     const texts = await Promise.all([...local.values()].map(w => ghRaw(w.repo, w.path, w.sha)
       .then(text => ({ ...w, text }), e => (errors.push({ what: w.path.split("/").pop(), why: plainError(e), raw: rawOf(e), feeds: "views", lib }), null))));
-    (inputs.localSources ??= []).push(...texts.filter(Boolean));
+    (out.localSources ??= []).push(...texts.filter(Boolean));
     if (tests) {
       const w = wait.get && wait.get(tests.run ? tests.run.repo : C.COMMONS_REPO);
       const run = { state: stateOf(tests.state, w), why: tests.reason || tests.error || "", url: tests.run ? tests.run.url : "" };
@@ -417,7 +447,7 @@ async function readOnce(text, progress = () => {}, { components: given = [], com
             return { head, base };
           };
           const [bugs, features] = await Promise.all([both(s.bugPath), both(s.featurePath)]);
-          inputs.configs.push({ lib, lang: s.language, repo: s.repo, pr: `${p.repo}#${p.n}`,
+          out.configs.push({ lib, lang: s.language, repo: s.repo, pr: `${p.repo}#${p.n}`,
             bugs: bugs && { head: bugIds(bugs.head), base: bugIds(bugs.base) },
             unsupported: features && { head: (features.head || {}).unsupportedFeatures || [], base: ((features.base || {}).unsupportedFeatures) || [] } });
           // The run built the server from this PR when the Override line names it: its declared bugs are the head's.
@@ -425,7 +455,7 @@ async function readOnce(text, progress = () => {}, { components: given = [], com
         }
         const sha = tests.run.repo === C.COMMONS_REPO ? tests.run.headSha : "main";
         const changed = files.filter(f => f.repo === C.COMMONS_REPO).map(f => f.path);
-        inputs.sources.push(...await sourcesOf(product, sha, new Set(tests.results.cases.map(c => c.c)), changed, errors));
+        out.sources.push(...await sourcesOf(product, sha, new Set(tests.results.cases.map(c => c.c)), changed, errors));
         // A language's own CI runs the test server too, and only there does its server write per-test coverage,
         // so each language PR's run adds its rows.
         const runs = [tests.run, ...(await Promise.all(raw.filter(p => p.repo !== tests.run.repo && C.IMPLEMENTATIONS.some(i => i.repo === p.repo && i.lib === lib))
@@ -447,32 +477,33 @@ async function readOnce(text, progress = () => {}, { components: given = [], com
           else for (const u of rows.unread) errors.push({ what: `an older report of ${who}`, why: plainError({ message: u.why }), raw: u.why, feeds: "none", lib, url: r.url || "" });
           return { rows, unread: missing };
         }));
-        inputs.coverage[lib] = { rows: covered.flatMap(c => c.rows), unread: [...new Set(covered.flatMap(c => c.unread))], counted: covered.flatMap(c => c.rows.counted || []) };
+        out.coverage[lib] = { rows: covered.flatMap(c => c.rows), unread: [...new Set(covered.flatMap(c => c.unread))], counted: covered.flatMap(c => c.rows.counted || []) };
         // The library files that the change edits and a test ran, at the commit the tests ran, so a view can find
         // the code under an annotation: its first line of code below the comments.
         const wanted = new Map();
-        for (const r of inputs.coverage[lib].rows) for (const path of Object.keys(r.files))
+        for (const r of out.coverage[lib].rows) for (const path of Object.keys(r.files))
           if (files.some(f => f.repo === r.repo && f.path === path)) wanted.set(`${r.repo}|${r.sha}|${path}`, { repo: r.repo, sha: r.sha, path });
         for (const w of wanted.values()) {
           const text = await ghRaw(w.repo, w.path, w.sha).catch(e => { errors.push({ what: w.path.split("/").pop(), why: plainError(e), raw: rawOf(e), feeds: "views", lib }); return null; });
-          if (text !== null) (inputs.libSources ??= []).push({ ...w, text });
+          if (text !== null) (out.libSources ??= []).push({ ...w, text });
         }
       }
-      inputs.runs[lib] = run;
+      out.runs[lib] = run;
     }
     if (fuzz) {
-      inputs.fuzz[lib] = fuzz.phase === "done"
+      out.fuzz[lib] = fuzz.phase === "done"
         ? { state: "done", url: fuzz.run ? fuzz.run.url : "", cases: fuzz.fuzz.cases.flatMap(c => [...new Set(c.labels.map(l => l.replace(/-v\d+$/, "")))]
           .map(lang => ({ cls: c.cls, method: c.method, lang, st: c.st, msg: c.msg, bug: ((c.msg || "").match(/^KNOWN BUG (\S+?)(?::|\s|$)/) || [])[1] || "" }))) }
         : { state: fuzz.phase === "running" ? "ci" : fuzz.phase === "error" ? "err" : "none", why: fuzz.reason || fuzz.error || "" };
     }
-  }
-  if (Compare && components.length) {
-    progress("Reading the mutation results…");
-    inputs.mutation = await Promise.all(components.filter(c => !c.fromSpec)
-      .map(async comp => ({ comp, data: await Compare.load(comp, source, () => {}, { mutationOnly: true }) })));
-  }
-  return inputs;
+    outs.set(lib, out);
+    if (product) ended(); else emit();
+  };
+  await Promise.all([...libs.map(readLib), readMutation]);
+  const all = join();
+  // The same array the reads pushed their errors to, so a caller's later push is seen.
+  all.readErrors = errors;
+  return all;
 }
 
 // Reads a change and joins it up: links.js's links, or null for main.

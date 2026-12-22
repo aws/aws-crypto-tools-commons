@@ -810,7 +810,9 @@ function build(inputs) {
     rules: [...rules.values()].map(r => ({ ...r, codebases: [...r.codebases], inReport: [...r.inReport] })),
     components: [...components.values()].map(c => ({ ...c, codebases: [...c.codebases], readers: [...c.readers] })),
     measured, unreadLines, counted, codeLines: codeLinesOf(inputs.libSources), sources: sourcesOf(inputs.libSources), testsOnLine: Object.fromEntries(linesAt), tests: [...tests.values()], bugs: [...bugs.values()], libraries: [...libraries.values()],
-    findings, reach, unmeasured, runs, declared, mutation: inputs.mutation || [] };
+    findings, reach, unmeasured, runs, declared, mutation: inputs.mutation || [],
+    // While read.js still reads the checks: {left}, how many haven't ended. The first line then says "so far".
+    ...(inputs.reading ? { reading: inputs.reading } : {}) };
 }
 
 // ---------- looking things up ----------

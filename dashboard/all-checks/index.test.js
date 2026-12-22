@@ -153,18 +153,21 @@ test("while a PR's CI workflow waits in its queue, empty cells say CI running", 
   assert.doesNotMatch(els.body.innerHTML, /not set up/);
 });
 
-test("a PR's grid draws only once every cell is read, so no column or block shows and then goes away", async () => {
+test("a PR's grid draws its cells as they arrive, with every row of its scope, and folds the quiet rows only once every cell is read", async () => {
   const sha = "a".repeat(40);
   const replies = {
     "repos/aws/aws-crypto-tools-rust/pulls/7": { html_url: "https://github.com/x/pull/7", title: "feat: k", head: { sha, ref: "k" }, base: { ref: "main" },
       body: "", state: "open", user: { login: "l" } },
     "repos/aws/aws-crypto-tools-rust/pulls/7/files?per_page=100&page=1": [{ filename: "mpl/src/k.rs" }] };
   const { els } = await open({ rust: { lines: { state: "part", f: 0.5, text: "50%" }, tests: { state: "load", text: "" } } }, "?lib=MPL&run=" + encodeURIComponent("aws/aws-crypto-tools-rust#7"), replies);
-  assert.doesNotMatch(els.body.innerHTML, /<table/);
+  const rows = h => (h.match(/<th class="d\d"/g) || []).length;
+  // The cell that has arrived shows while another still reads, and so do the rows that will fold away.
   assert.match(els.body.innerHTML, /data-reading="1"[^>]*><i class="spin"><\/i>Reading the checks: \d+ of \d+ read/);
+  assert.match(els.body.innerHTML, /<table[\s\S]*50%/);
   const done = await open({ rust: { lines: { state: "part", f: 0.5, text: "50%" } } }, "?lib=MPL&run=" + encodeURIComponent("aws/aws-crypto-tools-rust#7"), replies);
   assert.match(done.els.body.innerHTML, /<table/);
   assert.doesNotMatch(done.els.body.innerHTML, /data-reading/);
+  assert.ok(rows(els.body.innerHTML) > rows(done.els.body.innerHTML), `${rows(els.body.innerHTML)} rows while reading, ${rows(done.els.body.innerHTML)} once read`);
   // A summary that has drawn its cells but is still reading counts as reading too.
   const slow = await open({ rust: { lines: { state: "part", f: 0.5, text: "50%" } } }, "?lib=MPL&run=" + encodeURIComponent("aws/aws-crypto-tools-rust#7"), replies,
     "Checks.summaries.coverage.load = (lib, source, put) => { put({ ready: true }); return new Promise(() => {}); };");
