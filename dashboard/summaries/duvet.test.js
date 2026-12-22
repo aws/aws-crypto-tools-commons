@@ -74,7 +74,7 @@ test("reach on a PR: how many changed test annotations don't run their code", ()
   assert.deepStrictEqual([pr(["ok", "never-reaches", "no-region"]).state, pr(["ok", "never-reaches", "no-region"]).text, pr(["ok", "never-reaches", "no-region"]).sub], ["fail", "1 miss their code", "1 can't check"]);
   // Some reached and the rest can't be checked: it passes, with the rest as its second line, never "not reached".
   const some = pr([...Array(8).fill("ok"), ...Array(13).fill("no-region")]);
-  assert.deepStrictEqual([some.state, some.text, some.sub], ["pass", "8 of 21 reached", "13 can't check"]);
+  assert.deepStrictEqual([some.state, some.text, some.sub], ["pass", "all 8 reached", "13 can't check"]);
   // Only findings whose code the coverage can't see: grey.
   const cant = pr(Array(13).fill("no-region"));
   assert.deepStrictEqual([cant.state, cant.text, cant.sub], ["cant", "13 can't check", ""]);

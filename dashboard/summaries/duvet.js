@@ -200,8 +200,9 @@ function reachCell(col, pr) {
     none ? `${C.plural(none, "test annotation")}${whole ? " of every test, not only this change's," : ""} cite a spec requirement that no ${col.label || "code"} annotation cites, so there is no code to check` : ""].filter(Boolean).join("\n");
   const sub = [cant && `${C.fmt(cant)} can't check`, noCode].filter(Boolean).join(" · ");
   // Short, to fit the cell: the row is Duvet test reach, so "reached" says they run their code. The title says it in full.
-  // On a PR, the count of what it checked goes with it, "8 of 21 reached", so "8" isn't read alone.
-  const ran = pr && cant ? `${C.fmt(ok)} of ${C.fmt(ok + cant)} reached` : `${C.fmt(ok)} reached`;
+  // On a PR this is the pass case, where no checked test annotation missed: "all 8 reached", so the 13 that can't be
+  // checked, its second line, don't read as misses.
+  const ran = pr && cant && ok > 1 ? `all ${C.fmt(ok)} reached` : `${C.fmt(ok)} reached`;
   // A second line that is one count says what it counts.
   const kinds = { [`${C.fmt(cant)} can't check`]: "can't check", [noCode]: "cite a spec requirement no code annotates", [ran]: "reached" };
   const kinded = cell => kinds[cell.sub] ? C.subKind(cell, kinds[cell.sub]) : cell;

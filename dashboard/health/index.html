@@ -144,10 +144,11 @@ function noHistory(words) {
 }
 async function todayOnly() {
   const date = new Date().toISOString().slice(0, 10);
-  $("newest").innerHTML = `<p class="muted">Reading today's numbers…</p>`;
+  $("newest").innerHTML = `<p class="muted">Reading main's newest numbers…</p>`;
   const rows = (await Promise.all(Checks.LIBRARIES.map(l => Health.shareRows(Checks, l.name, date).catch(() => [])))).flat();
   const one = Health.indexOf({ rows });
-  $("newest").innerHTML = Health.newestHtml(one, one.pairs, { title: "Today's numbers" }) || "";
+  // Each number is main's newest result, which can come from a run days older than today.
+  $("newest").innerHTML = Health.newestHtml(one, one.pairs, { title: "Main's newest numbers" }) || `<p>❌ Couldn't read main's newest numbers.</p>`;
 }
 let resized = null;
 window.addEventListener("resize", () => { clearTimeout(resized); resized = setTimeout(() => ix && draw(), 150); });

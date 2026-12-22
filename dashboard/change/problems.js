@@ -329,7 +329,7 @@ const LABELS = {
     : `skips ${list[0].fields.what} · ${andList(list.map(p => p.fields.langs))}` }),
   "no-run": list => ({ what: "Runs in no language", where: list[0].fields.test }),
   "no-rule": list => count(list) === 1 ? { what: list[0].fields.quote ? "Quotes no spec requirement" : "Cites no spec requirement", where: list[0].fields.test }
-    : { what: `${list.reduce((k, p) => k + p.fields.methods, 0)} new tests cite no spec requirement`, where: "" },
+    : { what: `No spec requirement: ${plural(list.reduce((k, p) => k + p.fields.methods, 0), "test")}`, where: "" },
   "rule-no-test": list => ({ what: "No test cites a spec requirement", where: list[0].fields.quote }),
   "rule-no-run": list => ({ what: "No test runs a spec requirement", where: list[0].fields.quote }),
   "rule-unsupported": list => ({ what: count(list) === 1 ? "Its new tests aren't supported" : `New tests of ${plural(count(list), "spec requirement")} aren't supported`,
@@ -341,9 +341,10 @@ const LABELS = {
   "untested": list => { const f = list[0].fields, lo = Math.min(...list.map(p => p.line)), hi = Math.max(...list.map(p => p.end || p.line));
     const conds = list.filter(p => p.fields.condition || p.fields.what).length, runs = list.filter(p => !p.fields.condition && !p.fields.what && !p.fields.mutants).reduce((k, p) => k + (p.end || p.line) - p.line + 1, 0);
     const mutants = list.reduce((k, p) => k + (p.fields.also || p.fields.mutants || 0), 0);
-    // Short, to fit the side bar: "Untested: 21 lines, 3 conditions". The tooltip has the full words.
+    // Short, to fit the side bar: the first count, like "21 lines untested". The other counts lead the grey words,
+    // then where, and the tooltip has the full words.
     const parts = [runs && plural(runs, "line"), conds && plural(conds, "condition"), mutants && plural(mutants, "mutant")].filter(Boolean);
-    return { what: `Untested: ${parts.join(", ")}`, where: `${f.file} ${lo === hi ? `line ${lo}` : `lines ${lo}–${hi}`}${f.inPr ? ` · ${f.inPr}` : ""}` }; },
+    return { what: `${parts[0]} untested`, where: [...parts.slice(1), `${f.file} ${lo === hi ? `line ${lo}` : `lines ${lo}–${hi}`}${f.inPr ? ` · ${f.inPr}` : ""}`].join(" · ") }; },
   "mutant": list => ({ what: "A mutant no test catches", where: `${list[0].fields.file} line ${list[0].fields.line}` }),
   "no-reason": list => { const f = list[0].fields; return { what: `${plural(f.n, "mutant")} ${f.n === 1 ? "has" : "have"} no reason`, where: `${f.lang} · ${f.title}` }; },
   "reach": list => ({ what: "Never runs its spec requirement's code", where: `${list[0].fields.where} · ${list[0].fields.test}` }),
@@ -957,7 +958,8 @@ function wordsOf(problems, links) {
   // The ⚠ rows the look count is of are in one group most often, which it names, so the reader finds them among
   // the ⚠ rows of the groups that aren't counted: "4 things to look at, found in existing code".
   const lookIn = counted.filter(c => c.lines.some(l => l.severity !== "bad"));
-  const looks = look ? `; ${plural(look, "thing")} to look at${lookIn.length === 1 ? `, ${lowerFirst(lookIn[0].g.name)}` : ""}` : "";
+  const lookWords = look ? `${plural(look, "thing")} to look at${lookIn.length === 1 ? `, ${lowerFirst(lookIn[0].g.name)}` : ""}` : "";
+  const looks = lookWords ? `; ${lookWords}` : "";
   // The acknowledged lines are counted apart: "2 things to fix · 3 acknowledged".
   const acked = linesOf(problems.filter(p => p.group === "acked"), links).length, ack = acked ? ` · ${acked} acknowledged` : "";
   // A read that failed makes every count a floor, so the first line says what couldn't be read, and why.
@@ -968,19 +970,24 @@ function wordsOf(problems, links) {
   const note = running.length ? `CI is still running on ${andList(running)}` : "";
   // A rate limit that kept the last read: its counts are that read's, and the line says when it was.
   const kept = links.unmeasured.find(u => u.kind === "read" && u.rate);
-  if (kept) return { ready: false, words: `${fix ? `${plural(fix, "thing")} to fix when last read` : "Nothing to fix when last read"}${ack}`, fix, state, note: kept.why };
+  if (kept) { const head = fix ? `${plural(fix, "thing")} to fix when last read` : "Nothing to fix when last read";
+    return { ready: false, words: `${head}${ack}`, fix, state, note: kept.why, head, also: acked ? [`${acked} acknowledged`] : [] }; }
   // The read that failed, in words: "the MPL test sources, because GitHub had an error (502); try again".
   const failedRead = p => p.fields.what ? `${p.fields.what}${p.fields.why ? `, because ${p.fields.why}` : ""}` : p.text;
   const reads = !unread.length ? "" : `${plural(unread.length, "thing")} couldn't be read: ${unread.length > 1 ? "like " : ""}${failedRead(unread[0])}`;
-  if (fix) return { ready: false, words: `${plural(fix, "thing")} to fix${looks}${unread.length ? `; ${reads}` : ""}${ack}`, fix, state, note };
-  if (unread.length) return { ready: false, words: `Nothing to fix in what was read; ${reads}${ack}`, state, note };
-  return { ready: true, running: running.length > 0, words: `${running.length ? "Nothing to fix so far" : "Nothing to fix"}${looks}${ack}`, state, note };
+  // also is the parts after the first, apart, so a page that lays them out its own way splits no words.
+  const ackWord = acked ? `${acked} acknowledged` : "";
+  if (fix) return { ready: false, words: `${plural(fix, "thing")} to fix${looks}${unread.length ? `; ${reads}` : ""}${ack}`, fix, state, note, also: [lookWords, reads, ackWord].filter(Boolean) };
+  if (unread.length) return { ready: false, words: `Nothing to fix in what was read; ${reads}${ack}`, state, note, head: "Nothing to fix in what was read", also: [reads, ackWord].filter(Boolean) };
+  return { ready: true, running: running.length > 0, words: `${running.length ? "Nothing to fix so far" : "Nothing to fix"}${looks}${ack}`, state, note,
+    head: running.length ? "Nothing to fix so far" : "Nothing to fix", also: [lookWords, ackWord].filter(Boolean) };
 }
 
-// The change's first line: "Not ready: " and the words, when there are things to fix.
+// The change's first line: "Not ready: " and the words, when there are things to fix. head is its first part and
+// also the rest, as wordsOf says them.
 function verdictOf(problems, links) {
-  const { words, fix, ...v } = wordsOf(problems, links);
-  return { ...v, text: fix ? `Not ready: ${words}` : words };
+  const { words, fix, head, also = [], ...v } = wordsOf(problems, links);
+  return { ...v, text: fix ? `Not ready: ${words}` : words, head: fix ? `Not ready: ${head || `${plural(fix, "thing")} to fix`}` : head || words, also };
 }
 
 const api = { labelOf, spaced, ackable, ackOf, acknowledge, fingerprintOf, ranHere, hasComponent, editsComponent, bugSkips, skipsWords, skipsCount, declaredFor, runWords, unmeasuredWords, byContract, citesNoRule, quotesOnly, KINDS: K.problems, KIND, GROUPS, problemsOf, groupOf, groupsOf, stateOf, linesOf, oldGapsOf, gapRule, wordsOf, verdictOf, shortOf, ownOf, mergeAdjacent, testName, resultWords, quoteOf, cut, plural, andList, STATE_WORDS };

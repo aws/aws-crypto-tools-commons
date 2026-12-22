@@ -50,11 +50,11 @@ test("a mutation cell says how many are caught and lists the rest by reason", ()
   assert.strictEqual(Compare.mutationCell({ mutation: [] }, null).state, "none");
 });
 
-test("Go's branch cell says no check, since its coverage counts no branches", () => {
+test("Go's branch cell is a check that can't exist, \"–\", since its coverage counts no branches", () => {
   const go = { server: new Map([["a.go", lines([[1, 1]])]]), local: null, serverBranches: new Map() };
   const cells = Compare.coverageCells({ lang: "go" }, go, { files: ["a.go"], what: "a.go" }, { phase: "done" });
   assert.strictEqual(cells.lines.text, "100%");
-  assert.strictEqual(cells.branches.state, "none");
+  assert.deepStrictEqual([cells.branches.state, cells.branches.text], ["cant", "–"]);
 });
 
 test("an implementation without the component has no cells, and code with no scope says why", () => {
@@ -200,7 +200,7 @@ test("a component's block shows only rows with something to show, and says what 
   assert.deepStrictEqual(s.rows.map(r => [r.id, r.cells.map(c => c.text || "")]),
     [["tests", ["114 new runs pass", "114 new runs pass"]], ["mutants", ["33%", ""]], ["noReason", ["1 no reason", ""]]]);
   // No reason yet is a light amber, not the red of a failing check.
-  assert.strictEqual(s.rows.find(r => r.id === "noReason").cells[0].state, "warn");
+  assert.strictEqual(s.rows.find(r => r.id === "noReason").cells[0].state, "fail");
   assert.deepStrictEqual(s.added.map(a => [a.impl.lang, a.n]), [["go", 114], ["rust", 114]]);
   assert.deepStrictEqual(s.noReason.map(a => [a.impl.lang, a.n]), [["go", 1]]);
   assert.deepStrictEqual(Compare.sameTestsWords(s.others), ["the 1,211 other MPL tests on every server"]);

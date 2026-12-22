@@ -401,6 +401,10 @@ if (typeof document !== "undefined" && document.addEventListener) document.addEv
 //   load  still loading             err  could not be read
 //   empty this library has no code in this language
 //   ci    no results yet, because CI on the PR is still running (whileCi)
+// A language as people say it: "net" is ".NET" and "rust-dafny" is "Rust (Dafny)". An id not listed stays as it is.
+const LANG_NAMES = { c: "C", go: "Go", java: "Java", "java-native": "Java (native)", javascript: "JavaScript", dafny: "Dafny",
+  net: ".NET", python: "Python", rust: "Rust", "rust-cpp": "C++", "rust-dafny": "Rust (Dafny)" };
+const langName = id => LANG_NAMES[id] || id;
 const STATE_NAMES = { pass: "all good", part: "partly", zero: "none yet", fail: "failed", warn: "known bugs", blue: "exception",
   review: "to review", deferred: "deferred, passes", gen: "generated", unread: "not shown yet",
   none: "no check", na: "doesn't apply", empty: "no code", load: "reading", err: "couldn't read", ci: "CI running", cant: "can't check" };
@@ -1083,7 +1087,7 @@ const summaries = new Proxy({}, {
 
 const Checks = { REPO_RUST, REPO_ESDK, REPO_MPL, REPO_DBESDK, SPEC_REPORT, LIBRARIES, LIBRARY, SPEC_REPOS, IMPLEMENTATIONS, implementationsOf, discoverLanguages, discoverArtifacts,
   implementationOf, ownsFile, readLibrary, writeLibrary, libraryBox, readAll, writeAll, allToggleHtml, pickAll, LANGUAGES, readLanguage, writeLanguage, languageBox, gridOf,
-  addedLines, addedCode, codeLines, blindWhy, runFrom, prFiles: prFileList, prChanges, isLibraryCode, scopeFor, prScope, parentOf, labelOf, matters, versusMain, openCheck, dragWidth, STATE_NAMES, shortName, cellHtml, legendHtml, pctText, shareCell, valued, subKind, fmt, plural, countsText,
+  addedLines, addedCode, codeLines, blindWhy, runFrom, prFiles: prFileList, prChanges, isLibraryCode, scopeFor, prScope, parentOf, labelOf, matters, versusMain, openCheck, dragWidth, LANG_NAMES, langName, STATE_NAMES, shortName, cellHtml, legendHtml, pctText, shareCell, valued, subKind, fmt, plural, countsText,
   ROWS, ROW, SUMMARIES, EXAMPLE_LIBRARIES, applies, rowsOf, cellOf, prCellOf, everyLine, prRowsOf, gridHtml, gridClicks, detailHeadHtml, commitHtml, runHtml,
   workflowUrl, unreadOf, unreadCell, unreadNoteHtml, readWhy, rateOf, readError, networkError, ghFetch, whyOf, retryHtml, unreadHtml, notFound,
   COMMONS_REPO, parsePR, sourceHtml, fromHtml, overridesOf, prsFor, staleOverridesFor, ciOf, ciLine, ciFor, CI_WORKFLOW, ciDone, ciWaitFor, whileCi,

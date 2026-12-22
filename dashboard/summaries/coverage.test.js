@@ -49,8 +49,11 @@ test("coverage with no branch counts has no branches cell, and says why", () => 
   c.files = S.mergeFiles(c, "esdk", ["esdk/shims/aws-esdk-cpp"]);
   const got = S.cells(data([c]), "go");
   assert.strictEqual(got.lines.text, "75%");
-  assert.strictEqual(got.branches.state, "none");
-  assert.match(got.branches.title, /^no branch counts: Go's coverage counts blocks/);
+  assert.deepStrictEqual([got.branches.state, got.branches.text], ["cant", "–"]);
+  assert.match(got.branches.title, /^Go's coverage counts blocks/);
+  // .NET's dotnet-coverage counts no branches either; another language's report with none says only that.
+  assert.match(S.cells(data([cov({ language: "net", serverBranches: new Map() })].map(x => (x.local.branches = new Map(), x.files = S.mergeFiles(x, "esdk", []), x))), "net").branches.title, /^dotnet-coverage counts blocks/);
+  assert.strictEqual(S.noBranchTip("python"), "This run's coverage report has no branch records.");
 });
 
 test("a language with no test server counts its own tests alone", () => {

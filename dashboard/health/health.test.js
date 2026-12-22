@@ -124,10 +124,10 @@ test("the newest numbers: a table per library, each share filled by how far it i
   const h = H.newestHtml(ix, all);
   const mpl = h.split("<h3>MPL</h3>")[1].split("<h3>")[0];
   // MPL's java has lines, mutants and spec numbers from Dec 1; rust has only spec numbers, so its other cells are "–".
-  assert.match(mpl, /<th>java<\/th><th>rust<\/th>/);
-  assert.match(mpl, /<td class="sev r2" title="50 of 100 on Dec 1 in java">50%<\/td><td class="muted">–<\/td>/);
-  assert.match(mpl, /<td class="sev r1" title="3 of 4 on Dec 1 in java">75%<\/td>/);
-  assert.match(mpl, /<td class="sev r3" title="9 of 20 on Dec 1 in rust">45%<\/td>/);
+  assert.match(mpl, /<th>Java<\/th><th>Rust<\/th>/);
+  assert.match(mpl, /<td class="sev r2" title="50 of 100 lines run in Java, as main showed on Dec 1">50%<\/td><td class="muted">–<\/td>/);
+  assert.match(mpl, /<td class="sev r1" title="3 of 4 mutants caught in Java, as main showed on Dec 1">75%<\/td>/);
+  assert.match(mpl, /<td class="sev r3" title="9 of 20 spec requirements done in Rust, as main showed on Dec 1">45%<\/td>/);
   // No branch numbers at all: no Branch coverage row.
   assert.ok(!mpl.includes("Branch coverage"));
   // The scale shows once.
@@ -172,8 +172,8 @@ test("with no history file, the page reads today's numbers and fills them as All
   run({ getElementById: el, querySelectorAll: () => [] }, { addEventListener() {} }, { getItem: () => null, setItem() {} }, ghRaw, "aws/aws-crypto-tools-commons",
     H, Checks, require("../severity.js"), s => String(s));
   for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r));
-  assert.match(els.newest.innerHTML, /^<h2>Today&#39;s numbers<\/h2><h3>ESDK<\/h3>/);
-  assert.match(els.newest.innerHTML, /<td class="sev r4" title="18 of 100 on [^"]* in dafny-rust">18%<\/td>/);
+  assert.match(els.newest.innerHTML, /^<h2>Main&#39;s newest numbers<\/h2><h3>ESDK<\/h3>/);
+  assert.match(els.newest.innerHTML, /<td class="sev r4" title="18 of 100 lines run in dafny-rust, as main showed on [^"]*">18%<\/td>/);
   assert.match(els.newest.innerHTML, /class="scale"/);
 });
 
@@ -182,4 +182,27 @@ test("the newest numbers show the scale only when a cell has a fill", () => {
   const h = H.newestHtml(ix, ix.pairs);
   assert.match(h, />95%</);
   assert.doesNotMatch(h, /class="scale"/);
+});
+
+test("a mutation share says which components it counts, and counts the mutants no test runs", () => {
+  const cell = { state: "part", facts: { caught: 44, notCaught: 10, notCovered: 5, only: "Only the raw AES keyring's mutants: there is no run of the whole library yet." } };
+  const n = H.countsOf("mutants", cell);
+  assert.deepStrictEqual(n, { caught: 44, of: 59, only: cell.facts.only });
+  const ix = H.indexOf({ rows: [{ date: "2026-12-22", library: "MPL", language: "go", mutants: n }] });
+  assert.match(H.newestHtml(ix, ix.pairs), /title="44 of 59 mutants caught in Go, as main showed on Dec 22\nOnly the raw AES keyring&#39;s mutants[^"]*">74%</);
+});
+
+test("with no history and no number read, the page says it couldn't read them", async () => {
+  const page = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  const script = page.match(/<script>\n"use strict";([\s\S]*?)<\/script>/)[1];
+  const els = {}, el = id => (els[id] ??= { id, innerHTML: "", textContent: "", hidden: false, addEventListener() {}, querySelectorAll: () => [] });
+  const real = require("../checks.js");
+  const coverage = { load: async () => { throw new Error("500"); }, cells: () => ({}) };
+  const Checks = { ...real, LIBRARIES: [{ name: "ESDK" }], implementationsOf: () => [{ lang: "go" }], summaries: { coverage } };
+  const ghRaw = async () => { throw Object.assign(new Error("not found on GitHub"), { status: 404 }); };
+  const run = new Function("document", "window", "sessionStorage", "ghRaw", "COMMONS", "Health", "Checks", "Severity", "escHtml", script);
+  run({ getElementById: el, querySelectorAll: () => [] }, { addEventListener() {} }, { getItem: () => null, setItem() {} }, ghRaw, "aws/aws-crypto-tools-commons",
+    H, Checks, require("../severity.js"), s => String(s));
+  for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r));
+  assert.strictEqual(els.newest.innerHTML, "<p>❌ Couldn't read main's newest numbers.</p>");
 });

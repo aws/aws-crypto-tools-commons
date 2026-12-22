@@ -77,8 +77,9 @@ const pctText = C.pctText;
 // Why a report can have no branch records.
 const NO_BRANCH = {
   go: "Go's coverage counts blocks of statements, not branches. gobco measures branches, but only under go test, not in a built server.",
+  net: "dotnet-coverage counts blocks, not branches.",
 };
-const noBranchTip = lang => NO_BRANCH[lang] || "This report has no branch records. The run may predate branch coverage.";
+const noBranchTip = lang => NO_BRANCH[lang] || "This run's coverage report has no branch records.";
 
 // ---------- reading GitHub ----------
 // Every page of a list, not just the first 100.
@@ -305,6 +306,7 @@ function cells(data, lang) {
     const branches = t.bt
       ? { ...C.shareCell(t.bb, t.bt, `${C.fmt(t.bb)} of ${C.fmt(t.bt)} ${changed}branch sides\n${localLine(t.bs, t.bl, t.bt)}${missing}`), facts: { ...C.shareCell(t.bb, t.bt).facts, ran: t.bb, of: t.bt, unit: `${changed}branch sides` } }
       : all.bt ? noChanges("branches")
+      : NO_BRANCH[lang] ? { state: "cant", text: "–", title: NO_BRANCH[lang] }
       : { state: "none", text: "", title: `no branch counts: ${noBranchTip(lang)}` };
     return { lines, branches };
   }

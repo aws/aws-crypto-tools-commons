@@ -77,7 +77,8 @@ function scopeOf(impl, mutation) {
 
 // ---------- cells ----------
 function testsCell(comp, impl, tests) {
-  if (impl.noTestServer) return { state: "none", title: impl.noTestServer };
+  // A language with no test server for this library can never have this check: "–", not a check to set up.
+  if (impl.noTestServer) return { state: "cant", text: "–", title: impl.noTestServer };
   if (!tests || tests.state === "load") return { state: "load", text: "" };
   if (tests.state === "err") return { state: "err", text: "couldn't read", title: tests.error, error: tests.error };
   if (tests.state !== "done" || !tests.servers[impl.lang]) return { state: "none", title: tests.reason || `${impl.lang} is not in this run` };
@@ -108,7 +109,7 @@ function coverageCells(impl, cov, scope, coverage) {
   const branches = st.branches
     ? C.shareCell(st.taken, st.branches, `${C.fmt(st.taken)} of ${C.fmt(st.branches)} branch sides ran\n${where}`)
     : NO_BRANCHES[impl.lang]
-      ? { state: "none", title: NO_BRANCHES[impl.lang] }
+      ? { state: "cant", text: "–", title: NO_BRANCHES[impl.lang] }
       : { state: "zero", text: "no branches", title: `${where}\nThe coverage reports have no branch records for this code.` };
   return { lines, branches };
 }
@@ -362,7 +363,8 @@ function noReasonCell(mutation) {
     for (const m of p.results.mutants || []) if (NOT_CAUGHT.has(m.status)) { all++; if (!known.has(m.reason)) n++; }
   }
   // A mutant with no reason yet is a reason to write, not a failing test: a light amber, with its unit in the words.
-  if (n) return C.valued({ state: "warn", text: `${C.fmt(n)} no reason`, title: `${C.fmt(n)} of the ${C.fmt(all)} mutants that no test catches have no reason yet`, n, facts: { noReason: n, notCaught: all } }, n);
+  // Mutants with no reason are a thing to fix, as the change's list says (❌): the cell fails.
+  if (n) return C.valued({ state: "fail", text: `${C.fmt(n)} no reason`, title: `${C.fmt(n)} of the ${C.fmt(all)} mutants that no test catches have no reason yet`, n, facts: { noReason: n, notCaught: all } }, n);
   return C.valued({ state: "pass", text: "0", title: all ? `Each of the ${C.fmt(all)} mutants that no test catches has a reason` : "Every mutant is caught", n }, 0);
 }
 

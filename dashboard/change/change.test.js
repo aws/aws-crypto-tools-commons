@@ -424,6 +424,8 @@ test("a read that failed is a line under Not measured; one that problems read le
   assert.ok(texts(links, ps).includes("unmeasured: Couldn't read the MPL test sources: GitHub had an error (502); try again"), texts(links, ps).join("\n"));
   const v = P.verdictOf(ps, links);
   assert.deepStrictEqual([v.ready, v.text, v.note], [false, "Not ready: 1 thing to fix; 2 things to look at; 1 thing couldn't be read: the MPL test sources, because GitHub had an error (502); try again", ""]);
+  // Its parts come apart too, so a page that lays them out splits none of them on the "; " in GitHub's words.
+  assert.deepStrictEqual([v.head, v.also], ["Not ready: 1 thing to fix", ["2 things to look at", "1 thing couldn't be read: the MPL test sources, because GitHub had an error (502); try again"]]);
   // Per-test coverage feeds only view 2: the count stands, and the change still isn't ready.
   i.readErrors = [{ what: "rust#211's per-test coverage", why: "GitHub answered 500", feeds: "views", langs: ["rust"] }];
   i.coverage = { MPL: { rows: [], unread: ["rust"] } };
@@ -449,7 +451,7 @@ test("drafts, reviews and stacked PRs are the PRs' state: one grey line under No
   j.prs[1].review = "REVIEW_REQUIRED";
   j.prs[1].waitsOn = { repo: COMMONS, n: 124 };
   const l = L.build(j), ps = P.problemsOf(l);
-  assert.deepStrictEqual(P.verdictOf(ps, l), { ready: true, running: false, text: "Nothing to fix",
+  assert.deepStrictEqual(P.verdictOf(ps, l), { ready: true, running: false, text: "Nothing to fix", head: "Nothing to fix", also: [],
     state: "commons#101 and rust#211 are drafts · rust#211 needs a review · rust#211 merges after commons#124", note: "" });
   // No group lists them, and no thing's view calls them a problem.
   assert.ok(!T.changeOf(l, ps).groups.some(g => g.lines.some(x => /draft|review|merges after/.test(x.text))));
@@ -944,10 +946,10 @@ test("the first line counts the lines it shows, and says ready only when nothing
   const clean = inputs({ cases: CASES().slice(2) });
   clean.codebases = [];
   let l = L.build(clean);
-  assert.deepStrictEqual(P.verdictOf(P.problemsOf(l), l), { ready: true, running: false, text: "Nothing to fix", state: "", note: "" });
+  assert.deepStrictEqual(P.verdictOf(P.problemsOf(l), l), { ready: true, running: false, text: "Nothing to fix", head: "Nothing to fix", also: [], state: "", note: "" });
   clean.prs[1].wait = { done: false, waiting: 2, never: "" };
   l = L.build(clean);
-  assert.deepStrictEqual(P.verdictOf(P.problemsOf(l), l), { ready: true, running: true, text: "Nothing to fix so far", state: "", note: "CI is still running on rust#211" });
+  assert.deepStrictEqual(P.verdictOf(P.problemsOf(l), l), { ready: true, running: true, text: "Nothing to fix so far", head: "Nothing to fix so far", also: [], state: "", note: "CI is still running on rust#211" });
 });
 
 test("while the test server run hasn't finished, no spec requirement is said to have no test, and the view says it isn't measured", () => {
@@ -1606,7 +1608,7 @@ test("the first line never says what isn't measured: that is in its own group", 
   i.prs[1].mergeableState = "dirty";
   const links = L.build(i), ps = P.problemsOf(links);
   assert.ok(P.groupsOf(ps).some(g => g.id === "unmeasured"));
-  assert.deepStrictEqual(P.verdictOf(ps, links), { ready: false, text: "Not ready: 1 thing to fix", state: "", note: "" });
+  assert.deepStrictEqual(P.verdictOf(ps, links), { ready: false, text: "Not ready: 1 thing to fix", head: "Not ready: 1 thing to fix", also: [], state: "", note: "" });
   // Its lines carry their group's name, so a thing's tab puts them under Not measured, not Problems.
   assert.ok(T.changeOf(links, ps).groups.find(g => g.id === "unmeasured").lines.every(l => l.group === "Not measured"));
   assert.ok(T.changeOf(links, ps).groups.filter(g => g.counts).flatMap(g => g.lines).every(l => l.group === ""));
@@ -3532,7 +3534,8 @@ test("a line's side bar words are what and how many, with where in the grey word
   assert.deepStrictEqual(P.labelOf([p("bug", { bug: "kms-alias", name: "Alias ARNs fail", what: "2 tests", langs: "Go" }), p("bug", { bug: "kms-alias", what: "2 tests", langs: "Java" })], ""),
     { what: "kms-alias", where: "skips 2 tests · Go and Java" });
   assert.deepStrictEqual(P.labelOf([p("untested", { file: "a.rs" }, { line: 3, end: 5 }), p("untested", { file: "a.rs", condition: "x > 1" }, { line: 9 })], ""),
-    { what: "Untested: 3 lines, 1 condition", where: "a.rs lines 3–9" });
+    { what: "3 lines untested", where: "1 condition · a.rs lines 3–9" });
+  assert.deepStrictEqual(P.labelOf([p("no-rule", { methods: 12 }), p("no-rule", { methods: 0 })], "").what, "No spec requirement: 12 tests");
   // A kind with no words of its own is split at its first ": ", where first.
   assert.deepStrictEqual(P.labelOf([p("spec-old", {})], "rust#1: a reviewer asked for changes"), { what: "A reviewer asked for changes", where: "rust#1" });
   assert.deepStrictEqual(P.labelOf([p("spec-old", {})], "No colon here"), { what: "No colon here", where: "" });
