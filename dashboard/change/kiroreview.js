@@ -114,6 +114,7 @@ function promptOf(facts, { read = [] } = {}) {
     `4. Severities: ${SEVERITY_RULES.join(" ")}`,
     "5. Every finding cites lines in where: a path of the PR or of its repo at the head, and lines that exist there. The first where is where its comment goes. A comment can go inline only on lines inside one diff hunk; that's fine either way, the page decides.",
     "6. pre: a line outside the diff hunks is unchanged by this PR. Read the diff to judge whether the problem was already there before this PR; say pre: true when it was.",
+    "6b. Read the lines around each change too. A comment or line the PR leaves alone that this PR makes wrong, or that was already wrong and now matters more, is a finding; say pre: true when it was wrong before. Check what each changed line depends on: a default, a fallback or an input that the new code now relies on.",
     "7. A suggestion replaces exactly the lines of the finding's first where, so its path, from and to are that where's, and lines are the new lines. Give one only when the fix is small and sure.",
     `8. Write for a reader who has never seen this code. ${A.PLAIN}`,
     "9. Titles are 12 words or fewer, in the reader's words. why and fix are one sentence each. say is what a reviewer would write on the PR, at most three sentences, and never says Kiro.",
@@ -141,7 +142,8 @@ const anchorOf = f => { const w = (f.where || [])[0]; return w ? { path: w.path,
 // Whether lines sit inside one diff hunk of their file.
 const inDiff = (facts, at) => !!at && ((facts.files.find(f => f.path === at.path) || {}).hunks || []).some(([a, b]) => at.from >= a && at.to <= b);
 // The names a title may hold: those of the PR's title, description and paths. Others are the code's own names.
-const allowedOf = facts => [facts.title, facts.body, ...facts.files.map(f => f.path)].join("\n");
+// "known bug" is the dashboard's own word, which a reader knows, joined or not.
+const allowedOf = facts => [facts.title, facts.body, ...facts.files.map(f => f.path), "known-bug known-bugs"].join("\n");
 
 // One finding's failures. textOf(path) answers the file's lines at the head, or null when it isn't there.
 function findingFailures(f, facts, textOf, partIds) {
@@ -317,8 +319,8 @@ function folderParts(files) {
 
 // ---------- the map's layout ----------
 // The box sizes and where the three columns sit, in the SVG's units.
-const W = 660, ROW = 56, TOP = 34;
-const COLS = { 3: [[4, 200], [330, 510], [550, 656]], 2: [[4, 230], [420, 656]], 1: [[4, 330]] };
+const W = 700, ROW = 56, TOP = 34;
+const COLS = { 3: [[4, 236], [360, 540], [584, 696]], 2: [[4, 260], [440, 696]], 1: [[4, 360]] };
 const plural = t => /s$/.test(t) ? t : /y$/.test(t) ? `${t.slice(0, -1)}ies` : `${t}s`;
 // The middle column's head, for what is in it: "SERVERS IT ADDS" when every part is a server that a link adds.
 function headOf(kind, parts, links) {
@@ -345,8 +347,9 @@ function layoutOf(parts, links) {
   }
   // A column with a link inside it leaves room on its left for the loop.
   const loops = links.filter(l => col[l.from] === col[l.to] && col[l.from] !== undefined);
-  const gutter = loops.some(l => col[l.from] === 0) ? 84 : 0;
-  // A loop's word sits in the gutter, at the left edge, moved down past any word already there.
+  // The gutter holds the loops of the first column and, left of them, their longest word.
+  const own = loops.filter(l => col[l.from] === 0), gutter = own.length ? 50 + 6 * Math.max(...own.map(l => l.verb.length)) : 0;
+  // A loop's word sits left of its loop, moved down past any word already there.
   const taken = [];
   const free = y => { while (taken.some(t => Math.abs(t - y) < 12)) y += 12; taken.push(y); return y; };
   const cols = kinds.map((k, c) => ({ kind: k, head: headOf(k, parts.filter(p => p.kind === k), links), x1: xs[c][0] + (c === 0 ? gutter : 0), x2: xs[c][1] }));
@@ -364,7 +367,7 @@ function layoutOf(parts, links) {
     if (a.col === b.col) {
       // Each loop of a column bulges a little further out, so loops don't sit on each other.
       const i = loops.filter(k => col[k.from] === a.col).indexOf(l), x = a.x1, lx = x - 14 - 8 * Math.min(i, 4);
-      edges.push({ key, from: l.from, to: l.to, verb: l.verb, kind: "loop", d: `M${x},${a.y} C${lx},${a.y} ${lx},${b.y} ${x},${b.y}`, end: [x, b.y], dir: [1, 0], label: a.col === 0 ? [2, free((a.y + b.y) / 2 + 4), "start"] : [lx - 2, free((a.y + b.y) / 2 + 4), "end"] });
+      edges.push({ key, from: l.from, to: l.to, verb: l.verb, kind: "loop", d: `M${x},${a.y} C${lx},${a.y} ${lx},${b.y} ${x},${b.y}`, end: [x, b.y], dir: [1, 0], label: [lx - 2, free((a.y + b.y) / 2 + 4), "end"] });
     } else if (b.col === a.col + 1) {
       const g = `${l.from}|${l.verb}`;
       (groups.get(g) || groups.set(g, []).get(g)).push({ l, key, a, b });
@@ -377,13 +380,16 @@ function layoutOf(parts, links) {
   const byPart = new Map();
   for (const [g, es] of groups) { const id = g.split("|")[0]; (byPart.get(id) || byPart.set(id, []).get(id)).push([g, es]); }
   for (const [id, list] of byPart) list.forEach(([g, es], i) => {
-    const a = box[id], y = a.y + (i - (list.length - 1) / 2) * 10, gap = cols[a.col + 1].x1 - a.x2, sx = a.x2 + Math.max(30, gap * 0.42);
+    const a = box[id], y = a.y + (i - (list.length - 1) / 2) * 12, gap = cols[a.col + 1].x1 - a.x2, sx = a.x2 + Math.max(30, gap * 0.42);
     const verb = es[0].l.verb, allUp = es.every(e => e.b.y < y);
-    stems.push({ part: id, verb, keys: es.map(e => e.key), d: `M${a.x2},${y} L${sx},${y}`, label: [a.x2 + 6, allUp ? y + 14 : y - 5, "start"] });
+    // Two stems of one part: the upper one's word above it, the lower one's below, so the words don't meet.
+    const below = list.length > 1 ? i === list.length - 1 : allUp;
+    stems.push({ part: id, verb, keys: es.map(e => e.key), d: `M${a.x2},${y} L${sx},${y}`, label: [a.x2 + 6, below ? y + 13 : y - 4, "start"] });
     for (const e of es) edges.push({ key: e.key, from: e.l.from, to: e.l.to, verb, kind: "branch", d: `M${sx},${y} L${e.b.x1},${e.b.y}`, end: [e.b.x1, e.b.y], dir: unit(sx, y, e.b.x1, e.b.y),
       badge: [sx + (e.b.x1 - sx) * 0.62, y + (e.b.y - y) * 0.62 + (e.b.y > y ? -4 : 12)] });
   });
-  for (const e of edges) if (!e.badge) e.badge = e.label ? [e.label[0] + (e.label[2] === "end" ? -6 * e.verb.length - 4 : 6 * e.verb.length + 4), e.label[1]] : e.end;
+  // A loop's badge goes under its word; a straight line's after its word.
+  for (const e of edges) if (!e.badge) e.badge = e.kind === "loop" ? [e.label[0] - 6 * e.verb.length, e.label[1] + 12] : [e.label[0] + 6 * e.verb.length + 4, e.label[1]];
   return { width: W, height, cols, boxes: Object.values(box), edges, stems };
 }
 const unit = (x1, y1, x2, y2) => { const n = Math.hypot(x2 - x1, y2 - y1) || 1; return [(x2 - x1) / n, (y2 - y1) / n]; };
