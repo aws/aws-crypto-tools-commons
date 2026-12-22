@@ -3446,3 +3446,21 @@ test("a PR's Summary rows act on themselves: a waited-on review has the review's
   // A merged PR has nothing to act on.
   assert.deepStrictEqual(acts(rows({ ...pr, state: "merged" })), []);
 });
+
+test("the review on load can also write its verdicts to a file, which thinksOf reads back: only what needs a person or misses a case, of this change's heads", () => {
+  const { links, ps } = all();
+  const file = "/w/commons/.kiro/ct-dashboard/kiro-thinks.json";
+  const r = A.reviewOf(links, ps, { [COMMONS]: "/w/commons" }, { thinks: file });
+  assert.ok(r.prompt.includes(`Then write those verdicts to ${file} as JSON, and write no other file: {"key": "${A.reviewKey(links)}"`), r.prompt);
+  assert.ok(!A.reviewOf(links, ps, { [COMMONS]: "/w/commons" }).prompt.includes("kiro-thinks"));
+  const cited = links.rules.find(x => x.tests.some(id => (L.get(links, "test", id) || {}).added));
+  const json = { key: A.reviewKey(links), verdicts: [
+    { rule: `${cited.spec}#${cited.section}`, quote: cited.quote, verdict: "Gaps", why: "No test passes an empty list." },
+    { rule: "x.md#y", quote: "Something else MUST hold.", verdict: "Needs a person", why: "The words are unclear." },
+    { rule: "x.md#y", quote: "Fine.", verdict: "Covered", why: "" }] };
+  const got = A.thinksOf(JSON.stringify(json), links, T.ruleByText);
+  assert.deepStrictEqual(got.map(v => [v.verdict, v.says, !!v.rule]), [["Needs a person", "needs a person", false], ["Gaps", "is missing a case", true]]);
+  assert.strictEqual(got[1].rule, cited.id);
+  // Another change's or heads' verdicts, or a file that isn't JSON, show nothing.
+  assert.deepStrictEqual([A.thinksOf({ ...json, key: "other" }, links), A.thinksOf("not json", links)], [[], []]);
+});
