@@ -181,6 +181,9 @@ test("a bug that bug-config.json declares at a PR's head and not its base is one
   assert.deepStrictEqual(b("new-bug").added, [{ pr: `${RUST}#211`, lang: "rust" }]);
   assert.deepStrictEqual(b("old-bug").removed, [{ pr: `${RUST}#211`, lang: "rust" }]);
   assert.deepStrictEqual([b("kept").added, b("kept").removed], [[], []]);
+  // The change's line for a bug says whether the change adds it; go-bug is older, and only skips the change's tests.
+  const bugLines = T.changeOf(links, P.problemsOf(links)).groups.flatMap(g => g.lines).filter(l => l.kind === "bug");
+  assert.deepStrictEqual([...new Set(bugLines.map(l => `${l.open.id} ${l.addsBug}`))].sort(), ["go-bug false", "new-bug true"]);
 });
 
 test("the change touches the spec requirements its tests cite, and its components are the change's", () => {
@@ -399,6 +402,9 @@ test("a run says what it built each language from: the PR its Override line name
   const ps = P.problemsOf(links);
   assert.ok(texts(links, ps).includes("unmeasured: rust#212 isn't in the commons test server run: rust results are from rust#211"), texts(links, ps).join("\n"));
   assert.ok(!ps.some(p => p.kind === "bug" && p.fields.bug === "new-bug"));
+  // A PR under the built PR in its stack is built with it, so the run holds its code.
+  i.prs[i.prs.length - 1].over = [`${RUST}#211`];
+  assert.ok(!texts(L.build(i), P.problemsOf(L.build(i))).some(t => t.includes("rust#212 isn't in the commons test server run")));
 });
 
 test("two PRs of the change that edit the same files must merge one after the other", () => {
@@ -1967,6 +1973,18 @@ test("read.js: a PR that names the change but is stacked on one of its PRs is la
     const r = await R.prsOf("#9");
     assert.deepStrictEqual([r.prs.map(p => `${p.repo}#${p.n}`), r.above], [[`${COMMONS}#9`, `${RUST}#1`], [{ repo: RUST, n: 2, on: { repo: RUST, n: 1 } }]]);
     assert.deepStrictEqual((await R.prsOf(`${RUST}#2`)).above, []);
+  } finally { restore(); }
+});
+
+test("read.js: the open PRs under a PR of the change in its stack merge with it, so they are in the change", async () => {
+  const commons = { repo: COMMONS, n: 9, pr: ghPr(COMMONS, 9, "```\nTest-Server-Override: aws/aws-crypto-tools-rust#3\n```") };
+  const at = (n, base) => ({ ...ghPr(RUST, n), base: { ref: base } });
+  const restore = standIn({ [`repos/${COMMONS}/pulls/9`]: commons.pr, prsFor: { "#9": [commons, { repo: RUST, n: 3, pr: at(3, "h2") }] }, search: [],
+    [`repos/${RUST}/pulls?head=aws:h2`]: [{ number: 2 }], [`repos/${RUST}/pulls/2`]: at(2, "h1"), [`repos/${RUST}/pulls?head=aws:h1`]: [{ number: 1 }], [`repos/${RUST}/pulls/1`]: at(1, "main") });
+  try {
+    const r = await R.prsOf("#9");
+    assert.deepStrictEqual(r.prs.map(p => [`${p.repo}#${p.n}`, p.over || []]), [[`${COMMONS}#9`, []], [`${RUST}#3`, []], [`${RUST}#2`, [`${RUST}#3`]], [`${RUST}#1`, [`${RUST}#3`]]]);
+    assert.deepStrictEqual(r.errors, []);
   } finally { restore(); }
 });
 

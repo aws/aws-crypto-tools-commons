@@ -532,8 +532,9 @@ function build(inputs) {
     }
     runs[lib] = { state: run.state, why: run.why || "", url: run.url || "", langs: (run.langs || []).filter(l => l !== "(none)"), from, built };
     // A second PR of the change in a repository the run built from another PR: its tests didn't run.
+    // A PR under the built PR in its stack is built with it.
     for (const p of prs) {
-      const langs = Object.keys(built).filter(l => built[l].pr && built[l].pr !== p.id && (L_REPO(built[l].pr) === p.repo));
+      const langs = Object.keys(built).filter(l => built[l].pr && built[l].pr !== p.id && (L_REPO(built[l].pr) === p.repo) && !(p.over || []).includes(built[l].pr));
       if (!langs.length || Object.values(built).some(x => x.pr === p.id)) continue;
       // One line per PR, whichever libraries the runs built.
       const by = prName(prs.find(q => q.id === built[langs[0]].pr));

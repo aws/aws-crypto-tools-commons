@@ -47,7 +47,31 @@ async function prsOf(text) {
   const onTop = x => !x.named && x.repo !== C.COMMONS_REPO && !(x.repo === p.repo && x.n === p.n) && x.pr && x.pr.base
     && prs.find(y => y !== x && y.repo === x.repo && y.pr && y.pr.head && y.pr.head.ref === x.pr.base.ref);
   const above = prs.filter(onTop).map(x => ({ repo: x.repo, n: x.n, on: { repo: onTop(x).repo, n: onTop(x).n } }));
-  return { source, prs: prs.filter(x => !onTop(x)), errors, above };
+  const kept = prs.filter(x => !onTop(x));
+  // The open PRs under a PR of the change in its stack merge with it, so they are in the change too, like rust#180
+  // and rust#179 under rust#211. over names the PRs of the change each lands with; the test server run builds them
+  // from the top PR's branch, which holds their code.
+  for (const x of [...kept]) {
+    if (x.repo === C.COMMONS_REPO || !x.pr || !x.pr.base) continue;
+    const branch = await C.defaultBranch(x.repo)
+      .catch(e => { errors.push({ what: `${x.repo}'s default branch`, why: plainError(e), raw: rawOf(e), feeds: "problems" }); return null; });
+    let base = x.pr.base.ref;
+    for (let depth = 0; branch && base !== branch && depth < 6; depth++) {
+      const [under] = await ghJson(`repos/${x.repo}/pulls?head=${x.repo.split("/")[0]}:${encodeURIComponent(base)}&state=open&per_page=5`)
+        .catch(e => { errors.push({ what: `which PR ${x.repo}'s ${base} is`, why: plainError(e), raw: rawOf(e), feeds: "problems" }); return []; });
+      if (!under) break;
+      let y = kept.find(z => z.repo === x.repo && z.n === under.number);
+      if (!y) {
+        const pr = await ghJson(`repos/${x.repo}/pulls/${under.number}`)
+          .catch(e => { errors.push({ what: `${x.repo}#${under.number}, under ${x.repo}#${x.n}`, why: plainError(e), raw: rawOf(e), feeds: "problems" }); return null; });
+        if (!pr) break;
+        kept.push(y = { repo: x.repo, n: under.number, pr, named: false });
+      }
+      y.over = [...new Set([...(y.over || []), `${x.repo}#${x.n}`])];
+      base = y.pr.base.ref;
+    }
+  }
+  return { source, prs: kept, errors, above };
 }
 // The open PRs whose Override line names commons PR n: [{repo, n, pr}], found with GitHub's search and kept
 // only when their own line names it.
@@ -307,7 +331,7 @@ async function readOnce(text, progress = () => {}, { components: given = [], com
       ? await landsOnRequired(p.repo, branch).catch(failed(`which checks ${branch} of ${p.repo} requires`, { pr: `${p.repo}#${p.n}` })) : null;
     const checks = (req.checks || []).map(c => !c.required && later && later.checks.has(c.name) ? { ...c, required: true, on: branch } : c);
     return { repo: p.repo, n: p.n, title: p.pr.title, url: p.pr.html_url, state: p.pr.merged_at ? "merged" : p.pr.state,
-      named: !!p.named, author: (p.pr.user || {}).login || "", draft: !!p.pr.draft, mergeableState: p.pr.mergeable_state || "", review: req.review || "", ...(later ? { reviewLater: later.review } : {}), base: p.pr.base.ref, head: p.pr.head.ref, sha: p.pr.head.sha,
+      named: !!p.named, over: p.over || [], author: (p.pr.user || {}).login || "", draft: !!p.pr.draft, mergeableState: p.pr.mergeable_state || "", review: req.review || "", ...(later ? { reviewLater: later.review } : {}), base: p.pr.base.ref, head: p.pr.head.ref, sha: p.pr.head.sha,
       defaultBranch: branch, waitsOn, files: files.map(f => ({ path: f.filename, status: f.status, patch: f.patch, additions: f.additions, deletions: f.deletions })),
       ci: req.error ? { error: req.error, failed: [], required: [], running: 0, total: 0 } : {
         failed: checks.filter(c => FAILED.has(c.conclusion)).map(c => ({ name: c.name, url: c.url, required: c.required, ...(c.on ? { on: c.on } : {}) })),
