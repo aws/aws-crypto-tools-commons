@@ -19,6 +19,7 @@ import aws.cryptography.testserver.tests.KnownBugGate;
 import aws.cryptography.testserver.tests.LanguageServerTarget;
 import aws.cryptography.testserver.tests.NotConcurrent;
 import aws.cryptography.testserver.tests.Parts;
+import aws.cryptography.testserver.tests.Stateful;
 import aws.cryptography.testserver.tests.TestClock;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -30,6 +31,7 @@ import java.util.Optional;
 import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.parallel.Isolated;
 
@@ -101,56 +103,67 @@ public class CmcStatefulTest {
     @NotConcurrent(reason = "cryptographic-materials-cache.md: the local CMC is NOT thread safe")
     void singleThreadedCacheFollowsLocalCmcRules(Mpl mpl, Driver driver) {
         hitsAnEntryThatExpiresInAnHour(mpl, driver, singleThreaded());
-        Checker.assertOneAtATimeThenParallel(driver,
-            () -> mpl.materialsCache(singleThreaded()),
-            (run, cache) -> Checker.check(new LocalCmcModel(ENTRY_CAPACITY, followsClock(mpl.languageServer())),
-                runLocal(run, cache, false)));
+        var cache = newCacheEachRun(mpl, singleThreaded());
+        var model = new LocalCmcModel(ENTRY_CAPACITY, followsClock(mpl.languageServer()));
+        // Send random puts, gets, deletes and usage updates, one at a time,
+        // because the local CMC is not thread safe. Every result must match the model.
+        Stateful.of(driver, cache, model).sending(randomCalls(CLOCK_STAYS)).oneAtATimeThenParallel();
     }
 
     @KeyringTest(name = "[cmc] a MultiThreaded cache follows the local CMC rules under parallel calls {0}")
     void multiThreadedCacheFollowsLocalCmcRules(Mpl mpl, Driver driver) {
         hitsAnEntryThatExpiresInAnHour(mpl, driver, multiThreaded());
+        var cache = newCacheEachRun(mpl, multiThreaded());
+        var model = new LocalCmcModel(ENTRY_CAPACITY, followsClock(mpl.languageServer()));
+        // Send random puts, gets, deletes and usage updates, one at a time, then in parallel.
+        // Every result must match the model.
         //= spec/framework/synchronized-local-cryptographic-materials-cache.md#behaviors
         //= type=test
         //# All behaviors MUST be exactly the same as a [Local CMC](local-cryptographic-materials-cache.md),
         //# even if used in a multi-threaded context.
         // parallel calls follow the local CMC rules: succeeds
-        Checker.assertOneAtATimeThenParallel(driver,
-            () -> mpl.materialsCache(multiThreaded()),
-            (run, cache) -> Checker.check(new LocalCmcModel(ENTRY_CAPACITY, followsClock(mpl.languageServer())),
-                runLocal(run, cache, false)));
+        Stateful.of(driver, cache, model).sending(randomCalls(CLOCK_STAYS)).oneAtATimeThenParallel();
     }
 
     @KeyringTest(name = "[cmc] a StormTracking cache tells one caller per grace interval to fetch {0}")
     void stormTrackingCacheFollowsStormTrackingRules(Mpl mpl, Driver driver) {
         hitsAnEntryThatExpiresInAnHour(mpl, driver, stormTracking());
+        var cache = newCacheEachRun(mpl, stormTracking());
+        var model = new StormTrackingCmcModel(ENTRY_CAPACITY, followsClock(mpl.languageServer()),
+            GRACE_PERIOD_MILLIS, GRACE_INTERVAL_MILLIS, FAN_OUT, IN_FLIGHT_TTL_MILLIS);
+        // Send random gets that put on a miss, as a caller that fetches does, and a few deletes and usage updates,
+        // one at a time, then in parallel. A get that waits for another caller's fetch waits until the clock
+        // moves one grace interval. Every result must match the model.
         //= spec/framework/storm-tracking-cryptographic-materials-cache.md#behaviors
         //= type=test
         //# The interface MUST be exactly the same as a [Local CMC](local-cryptographic-materials-cache.md),
         //# even if used in a multi-threaded context, with two exceptions
         // parallel calls follow the local CMC rules, with the storm tracking exceptions: succeeds
-        Checker.assertOneAtATimeThenParallel(withClockSteps(mpl, driver, GRACE_INTERVAL_MILLIS),
-            () -> mpl.materialsCache(stormTracking()),
-            (run, cache) -> Checker.check(
-                new StormTrackingCmcModel(ENTRY_CAPACITY, followsClock(mpl.languageServer()),
-                    GRACE_PERIOD_MILLIS, GRACE_INTERVAL_MILLIS, FAN_OUT, IN_FLIGHT_TTL_MILLIS),
-                runStorm(run, cache, false, GRACE_PERIOD_MILLIS)));
+        Stateful.of(movesTheClockWhileAGetWaits(mpl, driver, GRACE_INTERVAL_MILLIS), cache, model)
+            .sending(randomGetsThatFetch(CLOCK_STAYS, GRACE_PERIOD_MILLIS))
+            .oneAtATimeThenParallel();
     }
 
     @KeyringTest(name = "[cmc] a Default cache tracks storms like a StormTracking cache {0}")
     void defaultCacheFollowsStormTrackingRules(Mpl mpl, Driver driver) {
         hitsAnEntryThatExpiresInAnHour(mpl, driver, defaultCache());
-        Checker.assertOneAtATimeThenParallel(withClockSteps(mpl, driver, DEFAULT_GRACE_INTERVAL_MILLIS),
-            () -> mpl.materialsCache(defaultCache()),
-            (run, cache) -> Checker.check(new DefaultCmcModel(followsClock(mpl.languageServer())),
-                runStorm(run, cache, false, DEFAULT_GRACE_PERIOD_MILLIS)));
+        var cache = newCacheEachRun(mpl, defaultCache());
+        var model = new DefaultCmcModel(followsClock(mpl.languageServer()));
+        // Send random gets that put on a miss, and a few deletes and usage updates, one at a time, then in parallel.
+        // A get that waits for another caller's fetch waits until the clock moves one grace interval.
+        // Every result must match the model.
+        Stateful.of(movesTheClockWhileAGetWaits(mpl, driver, DEFAULT_GRACE_INTERVAL_MILLIS), cache, model)
+            .sending(randomGetsThatFetch(CLOCK_STAYS, DEFAULT_GRACE_PERIOD_MILLIS))
+            .oneAtATimeThenParallel();
     }
 
     @KeyringTest(name = "[cmc] a No cache never returns an entry {0}")
     void noCacheNeverReturnsAnEntry(Mpl mpl, Driver driver) {
-        Checker.assertOneAtATimeThenParallel(driver,
-            () -> mpl.materialsCache(CacheType.builder().no(NoCache.builder().build()).build()),
-            (run, cache) -> Checker.check(new NoCacheModel(), runLocal(run, cache, false)));
+        var cache = newCacheEachRun(mpl, noCache());
+        var model = new NoCacheModel();
+        // Send random puts, gets, deletes and usage updates, one at a time, then in parallel.
+        // Every get must miss.
+        Stateful.of(driver, cache, model).sending(randomCalls(CLOCK_STAYS)).oneAtATimeThenParallel();
     }
 
     // With a moving clock: a server whose MPL reads the real clock fails these, under CUSTOM_CLOCK_BUG.
@@ -158,38 +171,73 @@ public class CmcStatefulTest {
     @KeyringTest(name = "[cmc] a SingleThreaded cache follows the local CMC rules as time moves {0}")
     @NotConcurrent(reason = "cryptographic-materials-cache.md: the local CMC is NOT thread safe")
     void singleThreadedCacheFollowsLocalCmcRulesAsTimeMoves(Mpl mpl, Driver driver) {
-        asTimeMoves(mpl, driver, singleThreaded(), () -> Checker.assertOneAtATimeThenParallel(driver,
-            () -> mpl.materialsCache(singleThreaded()),
-            (run, cache) -> Checker.check(new LocalCmcModel(ENTRY_CAPACITY, true),
-                runLocal(run, cache, true))));
+        theCacheFollowsTheTestClock(mpl, driver, singleThreaded());
+        var cache = newCacheEachRun(mpl, singleThreaded());
+        var model = new LocalCmcModel(ENTRY_CAPACITY, true);
+        // Send random puts, gets, deletes and usage updates while the clock moves, one at a time,
+        // because the local CMC is not thread safe. Every result must match the model.
+        Stateful.of(driver, cache, model).sending(randomCalls(CLOCK_MOVES)).oneAtATimeThenParallel();
     }
 
     @KeyringTest(name = "[cmc] a MultiThreaded cache follows the local CMC rules as time moves {0}")
     void multiThreadedCacheFollowsLocalCmcRulesAsTimeMoves(Mpl mpl, Driver driver) {
-        asTimeMoves(mpl, driver, multiThreaded(), () -> Checker.assertOneAtATimeThenParallel(driver,
-            () -> mpl.materialsCache(multiThreaded()),
-            (run, cache) -> Checker.check(new LocalCmcModel(ENTRY_CAPACITY, true),
-                runLocal(run, cache, true))));
+        theCacheFollowsTheTestClock(mpl, driver, multiThreaded());
+        var cache = newCacheEachRun(mpl, multiThreaded());
+        var model = new LocalCmcModel(ENTRY_CAPACITY, true);
+        // Send random puts, gets, deletes and usage updates while the clock moves,
+        // one at a time, then in parallel. Every result must match the model.
+        Stateful.of(driver, cache, model).sending(randomCalls(CLOCK_MOVES)).oneAtATimeThenParallel();
     }
 
     @KeyringTest(name = "[cmc] a StormTracking cache tracks storms as time moves {0}")
     void stormTrackingCacheFollowsStormTrackingRulesAsTimeMoves(Mpl mpl, Driver driver) {
-        asTimeMoves(mpl, driver, stormTracking(), () -> Checker.assertOneAtATimeThenParallel(
-            withClockSteps(mpl, driver, GRACE_INTERVAL_MILLIS),
-            () -> mpl.materialsCache(stormTracking()),
-            (run, cache) -> Checker.check(
-                new StormTrackingCmcModel(ENTRY_CAPACITY, true, GRACE_PERIOD_MILLIS, GRACE_INTERVAL_MILLIS,
-                    FAN_OUT, IN_FLIGHT_TTL_MILLIS),
-                runStorm(run, cache, true, GRACE_PERIOD_MILLIS))));
+        theCacheFollowsTheTestClock(mpl, driver, stormTracking());
+        var cache = newCacheEachRun(mpl, stormTracking());
+        var model = new StormTrackingCmcModel(ENTRY_CAPACITY, true,
+            GRACE_PERIOD_MILLIS, GRACE_INTERVAL_MILLIS, FAN_OUT, IN_FLIGHT_TTL_MILLIS);
+        // Send random gets that put on a miss, and a few deletes and usage updates, while the clock moves,
+        // one at a time, then in parallel. A get that waits for another caller's fetch waits until the clock
+        // moves one grace interval. Every result must match the model.
+        Stateful.of(movesTheClockWhileAGetWaits(mpl, driver, GRACE_INTERVAL_MILLIS), cache, model)
+            .sending(randomGetsThatFetch(CLOCK_MOVES, GRACE_PERIOD_MILLIS))
+            .oneAtATimeThenParallel();
     }
 
     @KeyringTest(name = "[cmc] a Default cache tracks storms as time moves {0}")
     void defaultCacheFollowsStormTrackingRulesAsTimeMoves(Mpl mpl, Driver driver) {
-        asTimeMoves(mpl, driver, defaultCache(), () -> Checker.assertOneAtATimeThenParallel(
-            withClockSteps(mpl, driver, DEFAULT_GRACE_INTERVAL_MILLIS),
-            () -> mpl.materialsCache(defaultCache()),
-            (run, cache) -> Checker.check(new DefaultCmcModel(true),
-                runStorm(run, cache, true, DEFAULT_GRACE_PERIOD_MILLIS))));
+        theCacheFollowsTheTestClock(mpl, driver, defaultCache());
+        var cache = newCacheEachRun(mpl, defaultCache());
+        var model = new DefaultCmcModel(true);
+        // Send random gets that put on a miss, and a few deletes and usage updates, while the clock moves,
+        // one at a time, then in parallel. A get that waits for another caller's fetch waits until the clock
+        // moves one grace interval. Every result must match the model.
+        Stateful.of(movesTheClockWhileAGetWaits(mpl, driver, DEFAULT_GRACE_INTERVAL_MILLIS), cache, model)
+            .sending(randomGetsThatFetch(CLOCK_MOVES, DEFAULT_GRACE_PERIOD_MILLIS))
+            .oneAtATimeThenParallel();
+    }
+
+    // -----------------------------------------------------------------------
+    // What the tests send
+    // -----------------------------------------------------------------------
+
+    /** For {@link #randomCalls} and {@link #randomGetsThatFetch}: whether the clock moves between waves. */
+    static final boolean CLOCK_STAYS = false;
+    static final boolean CLOCK_MOVES = true;
+
+    /** A new cache of {@code type} for each run, so no run sees another run's entries. */
+    static Supplier<MaterialsCache> newCacheEachRun(Mpl mpl, CacheType type) {
+        return () -> mpl.materialsCache(type);
+    }
+
+    /** {@link #runLocal}'s waves of random puts, gets, deletes and usage updates. */
+    static Stateful.Calls<MaterialsCache, CacheOp, CacheReply> randomCalls(boolean movingClock) {
+        return (run, cache) -> runLocal(run, cache, movingClock);
+    }
+
+    /** {@link #runStorm}'s waves of random gets that put on a miss, and a few deletes and usage updates. */
+    static Stateful.Calls<MaterialsCache, CacheOp, CacheReply> randomGetsThatFetch(boolean movingClock,
+            int gracePeriodMillis) {
+        return (run, cache) -> runStorm(run, cache, movingClock, gracePeriodMillis);
     }
 
     /** Whether {@code target}'s server gives its MPL the test clock. */
@@ -202,8 +250,8 @@ public class CmcStatefulTest {
      * The same driver, moving the clock one grace interval whenever a get is blocked.
      * Each step reaches the server through a get on a No cache, which nothing else uses.
      */
-    static Driver withClockSteps(Mpl mpl, Driver driver, int graceIntervalMillis) {
-        MaterialsCache clockStep = mpl.materialsCache(CacheType.builder().no(NoCache.builder().build()).build());
+    static Driver movesTheClockWhileAGetWaits(Mpl mpl, Driver driver, int graceIntervalMillis) {
+        MaterialsCache clockStep = mpl.materialsCache(noCache());
         return driver.withClockSteps(Duration.ofMillis(graceIntervalMillis), () -> clockStep.get("clock step"));
     }
 
@@ -224,13 +272,13 @@ public class CmcStatefulTest {
     }
 
     /**
-     * Run the checks of a test that moves the clock, after a probe under {@value #CUSTOM_CLOCK_BUG}.
-     * The probe gives a cache of {@code type} an entry that expires in an hour, which a get must return,
-     * and then moves the clock two hours, after which a get must miss.
+     * Before a test that moves the clock, check under {@value #CUSTOM_CLOCK_BUG} that a cache follows it.
+     * A cache of {@code type} gets an entry that expires in an hour, which a get must return,
+     * and then the clock moves two hours, after which a get must miss.
      * A server whose MPL reads its own clock fails one of the two, so the test skips there.
-     * The checks run only after the probe passes, so a failed check is never taken for the known bug.
+     * The test's own checks run only after this passes, so a failed check is never taken for the known bug.
      */
-    static void asTimeMoves(Mpl mpl, Driver driver, CacheType type, Runnable checks) {
+    static void theCacheFollowsTheTestClock(Mpl mpl, Driver driver, CacheType type) {
         KnownBugGate.gateDeclared(CUSTOM_CLOCK_BUG, mpl.languageServer(), () -> {
             TestClock clock = driver.clock();
             MaterialsCache cache = mpl.materialsCache(type);
@@ -250,7 +298,6 @@ public class CmcStatefulTest {
                     + "does not read the test clock: " + got.get());
             }
         });
-        checks.run();
     }
 
     // -----------------------------------------------------------------------
@@ -293,6 +340,10 @@ public class CmcStatefulTest {
                 .entryCapacity(ENTRY_CAPACITY)
                 .build())
             .build();
+    }
+
+    static CacheType noCache() {
+        return CacheType.builder().no(NoCache.builder().build()).build();
     }
 
     // -----------------------------------------------------------------------

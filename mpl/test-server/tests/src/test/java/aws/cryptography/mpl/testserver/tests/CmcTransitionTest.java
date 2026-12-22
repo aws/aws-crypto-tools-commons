@@ -44,7 +44,7 @@ import org.junit.jupiter.api.parallel.Isolated;
  * and one kind of call on that key, like "get".
  * {@link CmcCells} walks each model from the empty cache to find every cell that can be reached,
  * and the shortest list of calls that reaches each one, and saves them under src/test/resources/transition-maps.
- * Each test sends one cell's calls to a new cache, one at a time, then the cell's call,
+ * Each test sends the calls that reach one cell to a new cache, one at a time, then the cell's call,
  * and {@link Checker} checks them against the model.
  * Every call must also match a rule that the spec requires in its state,
  * so a call that the model allows but that leaves the cache in another state fails.
@@ -165,7 +165,7 @@ public class CmcTransitionTest {
         //= type=test
         //# PutCacheEntry MUST mark the key as not in flight.
         // create a new cache entry, mark the key as not in flight: succeeds
-        check(mpl, clock, cell);
+        reachTheCellThenSendItsCall(mpl, clock, cell);
     }
 
     @KeyringTest(name = "[cmc] {0} {1}", inputs = "hits")
@@ -174,7 +174,7 @@ public class CmcTransitionTest {
         //= type=test
         //# The local CMC MUST NOT return any TTL-expired entry.
         // not TTL-expired: succeeds
-        check(mpl, clock, cell);
+        reachTheCellThenSendItsCall(mpl, clock, cell);
     }
 
     @KeyringTest(name = "[cmc] {0} {1}", inputs = "missesWithNoEntry")
@@ -184,7 +184,7 @@ public class CmcTransitionTest {
         //# Any time the storm tracking CMC returns NoSuchEntry from GetCacheEntry,
         //# that key is said to be `in flight` until that same key is written with PutCacheEntry.
         // returns NoSuchEntry: succeeds
-        check(mpl, clock, cell);
+        reachTheCellThenSendItsCall(mpl, clock, cell);
     }
 
     @KeyringTest(name = "[cmc] {0} {1}", inputs = "missesPastTtl")
@@ -195,7 +195,7 @@ public class CmcTransitionTest {
         //# we say that the entry is _TTL-expired_,
         //# and a CMC MUST NOT return the entry to any caller.
         // TTL-expired: fails
-        check(mpl, clock, cell);
+        reachTheCellThenSendItsCall(mpl, clock, cell);
     }
 
     @KeyringTest(name = "[cmc] {0} {1}", inputs = "missesOfAnEvictedEntry")
@@ -205,7 +205,7 @@ public class CmcTransitionTest {
         //# However, before returning, the local CMC MUST evict least-recently used entries
         //# until the number of stored entries does not exceed the entry capacity.
         // least-recently used entry: fails
-        check(mpl, clock, cell);
+        reachTheCellThenSendItsCall(mpl, clock, cell);
     }
 
     @KeyringTest(name = "[cmc] {0} {1}", inputs = "hitsInsideTheGraceInterval")
@@ -217,7 +217,7 @@ public class CmcTransitionTest {
         //#   and the inflight time _is_ [within the grace interval](#within-grace-interval)
         //#   GetCacheEntry MUST return the cache entry.
         // within the grace period, inflight, within the grace interval: succeeds
-        check(mpl, clock, cell);
+        reachTheCellThenSendItsCall(mpl, clock, cell);
     }
 
     @KeyringTest(name = "[cmc] {0} {1}", inputs = "hitsWithTheFanOutFull")
@@ -227,7 +227,7 @@ public class CmcTransitionTest {
         //# - If the number of things inflight is greater than or equal to the [FanOut](#fanout)
         //#   GetCacheEntry MUST return the cache entry.
         // the number of things inflight is greater than or equal to the FanOut: succeeds
-        check(mpl, clock, cell);
+        reachTheCellThenSendItsCall(mpl, clock, cell);
     }
 
     @KeyringTest(name = "[cmc] {0} {1}", inputs = "missesWithTheKeyNotInFlight")
@@ -238,7 +238,7 @@ public class CmcTransitionTest {
         //#   and the key _is not_ inflight
         //#   GetCacheEntry MUST return NoSuchEntry and mark that key as inflight at the current time.
         // within the grace period, not inflight: returns NoSuchEntry
-        check(mpl, clock, cell);
+        reachTheCellThenSendItsCall(mpl, clock, cell);
     }
 
     @KeyringTest(name = "[cmc] {0} {1}", inputs = "missesPastTheGraceInterval")
@@ -250,7 +250,7 @@ public class CmcTransitionTest {
         //#   and the inflight time _is not_ [within the grace interval](#within-grace-interval)
         //#   GetCacheEntry MUST return NoSuchEntry and update the key as inflight at the current time.
         // inflight, not within the grace interval: returns NoSuchEntry
-        check(mpl, clock, cell);
+        reachTheCellThenSendItsCall(mpl, clock, cell);
     }
 
     @KeyringTest(name = "[cmc] {0} {1}", inputs = "failuresPastTheInFlightTtl")
@@ -260,13 +260,13 @@ public class CmcTransitionTest {
         //# - If the key _is_ inflight
         //#   and the time spent so far exceeds the [Inflight TTL](#inflight-ttl), the operation MUST fail.
         // inflight, the time spent so far exceeds the Inflight TTL: fails
-        check(mpl, clock, cell);
+        reachTheCellThenSendItsCall(mpl, clock, cell);
     }
 
     // No spec rule says what DeleteCacheEntry does to the entry, and the model lets it keep or clear the in-flight mark.
     @KeyringTest(name = "[cmc] {0} {1}", inputs = "deletes")
     void deleteRemovesTheEntry(Mpl mpl, TestClock clock, CellCase cell) {
-        check(mpl, clock, cell);
+        reachTheCellThenSendItsCall(mpl, clock, cell);
     }
 
     @KeyringTest(name = "[cmc] {0} {1}", inputs = "updates")
@@ -275,45 +275,49 @@ public class CmcTransitionTest {
         //= type=test
         //# Updating usage metadata SHOULD be atomic.
         // updating usage metadata: succeeds
-        check(mpl, clock, cell);
+        reachTheCellThenSendItsCall(mpl, clock, cell);
     }
 
     // Only the Smithy model's doc says what a No cache does: "Nothing should ever be cached."
     @KeyringTest(name = "[cmc] {0} {1}", inputs = "noCacheCalls")
     void noCacheCachesNothing(Mpl mpl, TestClock clock, CellCase cell) {
-        check(mpl, clock, cell);
+        reachTheCellThenSendItsCall(mpl, clock, cell);
     }
 
     // A clock step is no call to the cache, so it matches no spec rule. The get after it shows the state it moved to.
     @KeyringTest(name = "[cmc] {0} {1}", inputs = "clockSteps")
     void clockStepMovesTheKeyToItsNextState(Mpl mpl, TestClock clock, CellCase cell) {
-        check(mpl, clock, cell);
+        reachTheCellThenSendItsCall(mpl, clock, cell);
     }
 
     // -----------------------------------------------------------------------
     // Running a cell
     // -----------------------------------------------------------------------
 
-    /** Run a cell on {@code mpl}'s server, under the known bug that the server's clock gives it, if any. */
-    static void check(Mpl mpl, TestClock clock, CellCase cell) {
+    /**
+     * Send the calls that reach the cell to a new cache, one at a time, then the cell's call.
+     * Every result must match the model, and each call must match the spec requirement for its state.
+     * A server whose clock gives it a known bug runs the cell under that bug.
+     */
+    static void reachTheCellThenSendItsCall(Mpl mpl, TestClock clock, CellCase cell) {
         LanguageServerTarget server = mpl.languageServer();
         KnownBugDeclarations bugs = KnownBugDeclarations.shared();
         boolean netClock = bugs.exhibits(server.language(), server.majorVersion(), server.repo(), CmcStatefulTest.NET_CLOCK_BUG);
         boolean realClock = bugs.exhibits(server.language(), server.majorVersion(), server.repo(), CmcStatefulTest.CUSTOM_CLOCK_BUG);
         if (netClock && cell.cell().expectsHit()) {
-            KnownBugGate.gateDeclared(CmcStatefulTest.NET_CLOCK_BUG, server, () -> run(mpl, clock, cell, !realClock));
+            KnownBugGate.gateDeclared(CmcStatefulTest.NET_CLOCK_BUG, server, () -> sendTheCellsCalls(mpl, clock, cell, !realClock));
         } else if (realClock && cell.cell().needsClock()) {
             // Some cells whose path moves the clock end in a call that never shows the time, like a put.
             // So the check first shows that the server's MPL does not follow the test clock, which is the bug.
             KnownBugGate.gateDeclared(CmcStatefulTest.CUSTOM_CLOCK_BUG, server, () -> {
                 followsTheTestClock(mpl, clock);
-                run(mpl, clock, cell, false);
+                sendTheCellsCalls(mpl, clock, cell, false);
             });
         } else if (cell.cell().getsAfterAbandonedFetch()) {
             KnownBugGate.gateDeclared(StormTrackingCmcWaitTest.ABANDONED_FETCH_BUG, server,
-                () -> run(mpl, clock, cell, !realClock));
+                () -> sendTheCellsCalls(mpl, clock, cell, !realClock));
         } else {
-            run(mpl, clock, cell, !realClock);
+            sendTheCellsCalls(mpl, clock, cell, !realClock);
         }
     }
 
@@ -321,7 +325,7 @@ public class CmcTransitionTest {
      * Send the cell's calls to a new cache, one at a time, check them with the model, and check that each call
      * matched a rule that the spec requires in its state.
      */
-    static void run(Mpl mpl, TestClock clock, CellCase cellCase, boolean followsClock) {
+    static void sendTheCellsCalls(Mpl mpl, TestClock clock, CellCase cellCase, boolean followsClock) {
         Cell cell = cellCase.cell();
         Model<CacheState, CacheOp, CacheReply> model = cellCase.kind().model.apply(followsClock);
         MaterialsCache cache = mpl.materialsCache(cellCase.kind().type.get());

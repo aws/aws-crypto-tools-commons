@@ -11,6 +11,7 @@ import aws.cryptography.testserver.tests.FeatureDeclarations;
 import aws.cryptography.testserver.tests.FeatureGate;
 import aws.cryptography.testserver.tests.LanguageServerRegistry;
 import aws.cryptography.testserver.tests.LanguageServerTarget;
+import aws.cryptography.testserver.tests.Stateful;
 import aws.cryptography.testserver.tests.TestClock;
 import java.nio.ByteBuffer;
 import java.time.Duration;
@@ -22,6 +23,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.TestInfo;
 import org.junit.jupiter.api.parallel.Isolated;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -69,28 +72,57 @@ class CachingCmmStatefulTest {
     @MethodSource("targets")
     void sharedCacheReusesDataKeysWithinLimits(LanguageServerTarget target, TestInfo test) {
         FeatureGate.require(FEATURES, target);
-        check(target, test, false);
+        withTheTestClock(target, test, driver -> {
+            reusesADataKey(target);
+            var clients = newSharedCacheClientsEachRun(target);
+            var model = new CachingCmmModel(followsClock(target));
+            // Send random encrypts from the three clients, one at a time, then in parallel.
+            // Every data key a message reuses must match the model.
+            Stateful.of(driver, clients, model).sending(randomEncrypts(target, CLOCK_STAYS)).oneAtATimeThenParallel();
+        });
     }
 
     @ParameterizedTest(name = "[caching-stateful] caching CMMs stop reusing a data key after its TTL as time moves {0}")
     @MethodSource("targets")
     void sharedCacheStopsReusingDataKeysAfterTtl(LanguageServerTarget target, TestInfo test) {
         FeatureGate.require(union(FEATURES, "test-clock"), target);
-        check(target, test, true);
+        withTheTestClock(target, test, driver -> {
+            reusesADataKey(target);
+            var clients = newSharedCacheClientsEachRun(target);
+            var model = new CachingCmmModel(followsClock(target));
+            // Send random encrypts from the three clients while the clock moves, one at a time, then in parallel.
+            // Every data key a message reuses must match the model.
+            Stateful.of(driver, clients, model).sending(randomEncrypts(target, CLOCK_MOVES)).oneAtATimeThenParallel();
+        });
     }
 
-    private static void check(LanguageServerTarget target, TestInfo test, boolean movingClock) {
+    /** For {@link #randomEncrypts}: whether the clock moves between waves. */
+    private static final boolean CLOCK_STAYS = false;
+    private static final boolean CLOCK_MOVES = true;
+
+    /** Run {@code run} with a driver for this test method, and a new test clock sent on every request. */
+    private static void withTheTestClock(LanguageServerTarget target, TestInfo test, Consumer<Driver> run) {
         TestClock clock = TestClock.start();
         try (TestClock.Binding binding = clock.bind()) {
-            Driver driver = Driver.forTest(test.getTestMethod().orElseThrow(), clock, target);
-            boolean followsClock = FeatureDeclarations.shared().isSupported(
-                target.language(), target.majorVersion(), target.repo(), "test-clock");
-            reusesADataKey(target);
-            Checker.assertOneAtATimeThenParallel(driver,
-                () -> clients(target),
-                (run, clients) -> Checker.check(new CachingCmmModel(followsClock),
-                    encrypts(run, target, clients, movingClock)));
+            run.accept(Driver.forTest(test.getTestMethod().orElseThrow(), clock, target));
         }
+    }
+
+    /** Whether {@code target}'s server gives its cache the test clock. */
+    private static boolean followsClock(LanguageServerTarget target) {
+        return FeatureDeclarations.shared().isSupported(
+            target.language(), target.majorVersion(), target.repo(), "test-clock");
+    }
+
+    /** New clients on a new shared cache for each run, so no run sees another run's data keys. */
+    private static Supplier<Map<String, String>> newSharedCacheClientsEachRun(LanguageServerTarget target) {
+        return () -> clients(target);
+    }
+
+    /** {@link #encrypts}'s waves of random encrypts. */
+    private static Stateful.Calls<Map<String, String>, Encrypt, String> randomEncrypts(LanguageServerTarget target,
+            boolean movingClock) {
+        return (run, clients) -> encrypts(run, target, clients, movingClock);
     }
 
     /**
