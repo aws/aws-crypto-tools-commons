@@ -225,8 +225,11 @@ async function declaredOn(D, product, date) {
 
 // ---------- one day ----------
 // The rows of one library's test server run: its "all" row and the test server part of each language's row.
+// A run that failed before it ran any test has no cases: its day keeps the run and the declarations, and no
+// test counts, so the graphs show a gap and not a drop to 0.
 function runRows(lib, date, run, results, timings, declared, before) {
-  const all = { date, library: lib, language: "all", run, tests: everyLanguage(results),
+  if (!results.cases.length) results = { ...results, langs: [] };
+  const all = { date, library: lib, language: "all", run, tests: results.cases.length ? everyLanguage(results) : null,
     failing: failingOf(results), built: builtOf(results) };
   all.flaky = flakyOf(before, all);
   const tests = testsByLanguage(results);

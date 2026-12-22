@@ -78,3 +78,9 @@ test("the dashboard's own code runs in Node, with GitHub a stand-in", async () =
   assert.ok(D.Checks.summaries.tests && D.Checks.summaries.coverage && D.Checks.summaries.mutation && D.Checks.summaries.duvet);
   assert.strictEqual((await D.ghJson("repos/x")).url, "https://api.github.com/repos/x");
 });
+
+test("a run that ran no test keeps its result and has no test counts, so a graph shows a gap and not 0", () => {
+  const rows = H.runRows("MPL", "2026-12-02", { id: 2, conclusion: "failure" }, { langs: ["java"], cases: [] }, {}, { java: { bugs: [], unsupported: [] } }, null);
+  assert.deepStrictEqual(rows.map(r => [r.language, r.tests]), [["all", null], ["java", null]]);
+  assert.strictEqual(rows[0].run.conclusion, "failure");
+});
