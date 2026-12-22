@@ -99,7 +99,17 @@ function resultItems(t, links) {
     if (key) same.set(key, i);
     out.push(i);
   }
-  return out.map(({ langs, words, pair, ...i }) => ({ ...i, text: pair || `${P.andList(langs)}: ${words}` }));
+  // Each language's run opens its own page; languages that share a row each get one under it.
+  const runOf = l => ({ kind: "run", id: `${t.id}|${l}` });
+  return out.map(({ langs, words, pair, ...i }) => ({ ...i, text: pair || `${P.andList(langs)}: ${words}`, open: i.open || runOf(langs[0]),
+    ...(langs.length > 1 ? { children: langs.map(l => ({ text: `${l}: ${words}`, state: i.state, open: runOf(l) })) } : {}) }));
+}
+// One test's runs in one language, by "<test id>|<language>": what they did, where they ran, and the entry the
+// test server run's reports gave.
+function runPageOf(links, id) {
+  const at = String(id).lastIndexOf("|"), t = L.get(links, "test", String(id).slice(0, at)), lang = String(id).slice(at + 1);
+  if (!t || !lang) return null;
+  return { id, test: t, lang, result: t.results[lang] || null, run: links.runs[t.lib] || {} };
 }
 // A pair test's runs in one language, by the other side: "rust encrypts, rust decrypts: passes. rust with go and java: skipped,
 // because those don't support the multi feature (MPL#1978)". A pair's counts are [passed, failed, not supported,
@@ -1339,6 +1349,30 @@ const KINDS = [
         return [{ text: `Every test in ${fileName(x.path)}`, sub: testFileCounts(file, links), state: "info", open: { kind: "testfile", id: file.id } }, ...(next ? [(i => ({ ...i, sub: [i.sub, `the next test, at line ${next.line}`].filter(Boolean).join(" · ") }))(testItem(next, links))] : [])]; } },
       { id: "findings", name: "Not caught", panel: 3, when: x => isCode(x.path), items: (x, links) => links.findings.filter(f => f.repo === x.repo && f.file === x.path && (!x.line || f.line === x.line)
         && /^(line-not-run|mutant)/.test(f.kind)).map(findingItem) },
+    ] },
+  // One test's runs in one language.
+  { id: "run", name: "Run",
+    find: (links, id) => runPageOf(links, id),
+    title: x => `${P.testName(x.test)} in ${x.lang}`,
+    within: () => false,
+    relations: [
+      { id: "result", name: "Result", open: true, items: (x, links) => {
+        if (!x.result) return [{ text: `It didn't run in ${x.lang}`, sub: x.run.why || "", state: "none" }];
+        const w = resultOf(x.test, x.lang, links, { full: true }), r = x.result;
+        const counts = ["pass", "fail", "bug", "unsupported", "contract", "partner", "skip"].filter(k => r[k]).map(k => `${r[k]} ${{ pass: "passed", fail: "failed", bug: "skipped for a known bug", unsupported: "not supported", contract: "off for this component", partner: "skipped by its pair", skip: "skipped" }[k]}`);
+        return [{ text: w.words, sub: counts.join(" · "), state: w.state }, ...(r.message ? [{ text: "Its failure", state: "bad", code: String(r.message) }] : []),
+          ...Object.keys(r.bugs || {}).map(b => ({ text: `Known bug: ${b}`, state: "info", open: { kind: "bug", id: b } })),
+          { text: `The test: ${P.testName(x.test)}`, state: "info", open: { kind: "test", id: x.test.id } }];
+      } },
+      { id: "where", name: "Where it ran", open: true, items: x => {
+        const b = (x.run.built || {})[x.lang];
+        return [b ? { text: b.pr ? `Built from ${L.short(b.pr)}` : "Built from main", sub: b.commit ? `at ${String(b.commit).slice(0, 7)}${b.pr && !b.head ? ", not its head" : ""}` : "", state: "info", ...(b.pr ? { open: { kind: "pr", id: b.pr } } : {}) }
+          : { text: `No record of which code ${x.lang} was built from`, state: "none" },
+          x.run.url ? { text: "The test server run", sub: x.run.state === "done" ? "" : x.run.state || "", state: "info", open: { url: x.run.url } } : { text: "No test server run was read", sub: x.run.why || "", state: "none" }];
+      } },
+      { id: "evidence", name: "Evidence", open: true, items: x => [x.result
+        ? { text: "What the run's reports say", sub: "counted from the run's JUnit reports", state: "info", code: JSON.stringify(x.result, null, 2), ...(x.run.url ? { open: { url: x.run.url } } : {}) }
+        : { text: "No report entry", sub: "the run's reports have no result for this test in this language", state: "none" }] },
     ] },
   // A mutation reason of a component: what it says, then each mutant it explains, with the lines around it.
   { id: "reason", name: "Mutation reason",

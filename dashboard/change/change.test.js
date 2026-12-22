@@ -2264,6 +2264,22 @@ function loaderContext(more = {}) {
   return ctx;
 }
 
+test("each language's run of a test has its own page: what it did, where it ran, and the report's entry", () => {
+  const { links, ps } = all();
+  const t = testNamed(links, "failsWhenGeneratorFails");
+  const res = T.viewOf(links, ps, "test", t.id).sections.find(s => s.id === "results");
+  const rows = [...res.shown, ...(res.more ? res.more.items : [])];
+  const java = rows.find(r => /^java/.test(r.text));
+  assert.deepStrictEqual(java.open, { kind: "run", id: `${t.id}|java` });
+  const page = T.viewOf(links, ps, "run", `${t.id}|java`);
+  assert.strictEqual(page.title, `${P.testName(t)} in java`);
+  const result = page.sections.find(s => s.id === "result").shown;
+  assert.deepStrictEqual([result[0].text, result[0].state], ["fails", "bad"]);
+  assert.match(page.sections.find(s => s.id === "evidence").shown[0].code, /"fail": 1/);
+  // A language it didn't run in says so.
+  assert.strictEqual(T.viewOf(links, ps, "run", `${t.id}|python`).sections.find(s => s.id === "result").shown[0].text, "It didn't run in python");
+});
+
 test("each mutation reason has its own page, from its component's: what it says, then each mutant with the lines around it", () => {
   const { links } = all();
   const mutant = (status, reason) => ({ status, reason, file: "mpl/src/a.rs", line: 1, description: "x" });
