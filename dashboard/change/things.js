@@ -446,15 +446,17 @@ function inputItems(t, links) {
   let same = 0;
   while (names.length > 1 && names.every(w => w.length > same + 1 && w[same] === names[0][same])) same++;
   const label = i => bare(i).split(" ").slice(same).join(" ");
-  const rows = t.inputs.map(i => { const cells = langs.map(l => cellOf(i.results[l], links));
-    return { name: label(i), cells,
+  // Each input opens its own page, with each language's result and the report's entry.
+  const rows = t.inputs.map((i, n) => { const cells = langs.map(l => cellOf(i.results[l], links));
+    return { name: label(i), cells, open: { kind: "input", id: `${t.id}|${n}` },
     pairs: i.pairs ? (() => { const ps = Object.values(i.pairs); return `${ps.filter(p => p[0] && !p[1]).length} of ${plural(ps.length, "pair")} pass`; })() : "" }; });
   const fine = rows.filter(r => r.cells.every(c => c.state === "ok")), rest = rows.filter(r => !fine.includes(r));
   const items = [];
   if (rest.length || fine.length < 2) items.push({ text: fine.length > 1 ? `${plural(rest.length, "input")} that ${rest.length === 1 ? "doesn't" : "don't"} pass in every language` : plural(rows.length, "input"), state: rest.some(r => r.cells.some(c => c.state === "bad")) ? "bad" : "info",
     grid: { cols: langs, rows: (fine.length > 1 ? rest : rows) } });
   // Inputs that pass everywhere are one line: a grid of ✓ says no more than its count.
-  if (fine.length > 1) items.push({ text: `${plural(fine.length, "input")} pass in every language`, state: "ok", sub: P.cut(fine.map(r => r.name).join(", "), 200) });
+  if (fine.length > 1) items.push({ text: `${plural(fine.length, "input")} pass in every language`, state: "ok", sub: P.cut(fine.map(r => r.name).join(", "), 200),
+    children: fine.map(r => ({ text: r.name, state: "ok", open: r.open })) });
   return items;
 }
 // Whether the test runs the code under each rule it cites, in each language. The language's duvet test reach report
@@ -1349,6 +1351,24 @@ const KINDS = [
         return [{ text: `Every test in ${fileName(x.path)}`, sub: testFileCounts(file, links), state: "info", open: { kind: "testfile", id: file.id } }, ...(next ? [(i => ({ ...i, sub: [i.sub, `the next test, at line ${next.line}`].filter(Boolean).join(" · ") }))(testItem(next, links))] : [])]; } },
       { id: "findings", name: "Not caught", panel: 3, when: x => isCode(x.path), items: (x, links) => links.findings.filter(f => f.repo === x.repo && f.file === x.path && (!x.line || f.line === x.line)
         && /^(line-not-run|mutant)/.test(f.kind)).map(findingItem) },
+    ] },
+  // One input of a test: its result in each language, its pairs, and the report's entry.
+  { id: "input", name: "Input",
+    find: (links, id) => { const at = String(id).lastIndexOf("|"), t = L.get(links, "test", String(id).slice(0, at)), i = t && (t.inputs || [])[+String(id).slice(at + 1)];
+      return i ? { id, test: t, input: i } : null; },
+    title: x => `${P.testName(x.test)}: ${x.input.name.replace(/^\[[^\]]*\]\s*/, "") || x.input.name}`,
+    within: () => false,
+    relations: [
+      { id: "results", name: "Results", open: true, items: (x, links) => Object.keys(x.input.results).filter(l => l !== "commons").sort().map(l => {
+        const c = cellOf(x.input.results[l], links);
+        return { text: `${l}: ${c.text === "✓" ? "passes" : c.text === "✗" ? "fails" : c.text}`, sub: c.tip || "", state: c.state, open: c.open || { kind: "run", id: `${x.test.id}|${l}` } };
+      }) },
+      { id: "pairs", name: "Pairs", fold: "all", when: x => !!x.input.pairs, items: x => Object.entries(x.input.pairs).map(([k, v]) => {
+        const [a, b] = k.split(">");
+        return { text: `${a} encrypts, ${b} decrypts: ${v[0] ? "passes" : v[1] ? "fails" : v[2] ? "not supported" : "skipped"}`, state: v[0] ? "ok" : v[1] ? "bad" : "info" };
+      }) },
+      { id: "evidence", name: "Evidence", open: true, items: x => [{ text: "What the run's reports say", sub: "counted from the run's JUnit reports", state: "info", code: JSON.stringify(x.input.results, null, 2) },
+        { text: `The test: ${P.testName(x.test)}`, state: "info", open: { kind: "test", id: x.test.id } }] },
     ] },
   // One test's runs in one language.
   { id: "run", name: "Run",

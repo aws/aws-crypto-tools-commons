@@ -2280,6 +2280,18 @@ test("each language's run of a test has its own page: what it did, where it ran,
   assert.strictEqual(T.viewOf(links, ps, "run", `${t.id}|python`).sections.find(s => s.id === "result").shown[0].text, "It didn't run in python");
 });
 
+test("each input of a test has its own page: each language's result, its pairs, and the report's entry", () => {
+  const { links, ps } = all();
+  const t = testNamed(links, "failsWhenGeneratorFails");
+  t.inputs = [{ name: "[1] raw AES", results: { go: { pass: 1, runs: 1 }, rust: { fail: 1, message: "boom" } }, pairs: { "go>rust": [0, 1, 0, 0] } },
+    { name: "[2] KMS", results: { go: { pass: 1 }, rust: { pass: 1 } } }];
+  const grid = T.inputItems(t, links)[0].grid;
+  assert.deepStrictEqual(grid.rows.map(r => r.open), [{ kind: "input", id: `${t.id}|0` }, { kind: "input", id: `${t.id}|1` }]);
+  const page = T.viewOf(links, ps, "input", `${t.id}|0`);
+  assert.deepStrictEqual(page.sections.find(s => s.id === "results").shown.map(i => [i.text, i.state]), [["rust: fails", "bad"], ["go: passes", "ok"]]);
+  assert.deepStrictEqual(page.sections.find(s => s.id === "pairs").shown.map(i => i.text), ["go encrypts, rust decrypts: fails"]);
+});
+
 test("each mutation reason has its own page, from its component's: what it says, then each mutant with the lines around it", () => {
   const { links } = all();
   const mutant = (status, reason) => ({ status, reason, file: "mpl/src/a.rs", line: 1, description: "x" });
