@@ -86,12 +86,23 @@ JAVA_OVERLAY := $(if $(wildcard $(S3EC_JAVA_REPO)),workingTreeOverlay.amazon-s3-
 # ../../../amazon-s3-encryption-client-go. Set it empty to clone instead.
 S3EC_GO_REPO ?= $(abspath $(MAKEFILE_DIR)/../../../amazon-s3-encryption-client-go)
 GO_OVERLAY := $(if $(wildcard $(S3EC_GO_REPO)),workingTreeOverlay.amazon-s3-encryption-client-go=$(S3EC_GO_REPO))
+# ----------------------------------------------------------------------------
+# The languages the overlays above apply to.
+# ----------------------------------------------------------------------------
+# A checkout is on one branch, but the Java repository hosts java on main and
+# java-transition on main-3.x. By default the overlays apply to every language
+# except java-transition, which clones main-3.x, so a sibling Java checkout on
+# main never stands in for the 3.x server. To run a main-3.x checkout as
+# java-transition, pass S3EC_JAVA_REPO=<that checkout> and
+# S3EC_OVERLAY_LANGUAGES=java-transition,python,go,go-transition.
+S3EC_OVERLAY_LANGUAGES ?= java,python,go,go-transition
+OVERLAY_LANGUAGES := $(if $(strip $(PYTHON_OVERLAY)$(JAVA_OVERLAY)$(GO_OVERLAY)),workingTreeLanguages=$(S3EC_OVERLAY_LANGUAGES))
 # Combined orchestrator program args (the orchestrator's default reference
 # implementation, java, is configured). TESTS scopes the JUnit run when set.
 # ORCHESTRATE_ARGS passes extra key=value tokens through, e.g.
 # `make orchestrate ORCHESTRATE_ARGS="languages=python stopAfter=launch"` or
 # `make orchestrate ORCHESTRATE_ARGS="focus=java"`.
-ORCH_ARGS := $(strip $(PYTHON_OVERLAY) $(JAVA_OVERLAY) $(GO_OVERLAY) $(if $(strip $(TESTS)),tests=$(TESTS)) $(ORCHESTRATE_ARGS))
+ORCH_ARGS := $(strip $(PYTHON_OVERLAY) $(JAVA_OVERLAY) $(GO_OVERLAY) $(OVERLAY_LANGUAGES) $(if $(strip $(TESTS)),tests=$(TESTS)) $(ORCHESTRATE_ARGS))
 
 # Makefile-owned scratch directory for temp files. Kept separate from the
 # per-module Gradle `build/` dirs to avoid confusion, and ignored via the

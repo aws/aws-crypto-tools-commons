@@ -2,8 +2,9 @@
   "_comment": [
     "S3EC TestServer commons server-config.json: product + one Configuration_Entry",
     "per Language_Server. The Java and Go servers live in their library",
-    "repositories (amazon-s3-encryption-client-java and amazon-s3-encryption-client-go)",
-    "under test-server/server/; the other S3EC Language_Servers live in",
+    "repositories under test-server/server/: amazon-s3-encryption-client-java (java on",
+    "main, and java-transition, the v3 transition server, on main-3.x) and",
+    "amazon-s3-encryption-client-go (main). The other S3EC Language_Servers live in",
     "amazon-s3-encryption-client-python under test-server/<lang>-v<major>-server/.",
     "Each entry's libraryRepository names the repository of the S3EC library",
     "that server wraps. configPath names the directory, in the server's repository,",
@@ -28,6 +29,24 @@
         "repository": "amazon-s3-encryption-client-java",
         "url": "https://github.com/aws/amazon-s3-encryption-client-java",
         "ref": "main",
+        "path": "test-server/server"
+      }
+    },
+    {
+      "language": "java-transition",
+      "majorVersion": 3,
+      "port": 8094,
+      "configPath": "test-server",
+      "libraryRepository": {
+        "name": "amazon-s3-encryption-client-java",
+        "url": "https://github.com/aws/amazon-s3-encryption-client-java",
+        "branch": "main-3.x",
+        "path": "."
+      },
+      "serverLocation": {
+        "repository": "amazon-s3-encryption-client-java",
+        "url": "https://github.com/aws/amazon-s3-encryption-client-java",
+        "ref": "main-3.x",
         "path": "test-server/server"
       }
     },
