@@ -3444,3 +3444,27 @@ test("the checks file for agents names every red and yellow kind with what it me
   assert.ok(D.includes("### pair-fails") && D.indexOf("### pair-fails") < D.indexOf("## Yellow"), "a pair that fails is red");
   assert.ok(!D.includes("LOCAL_CHECK"), "LOCAL_CHECK is written out as its command");
 });
+
+test("a text that lives in a file says where, so Kiro can edit it in place: a side's comment, a contract exception, a test's code, a bug and a PR", () => {
+  // A side's comment of two lines is the lines it spans, and its value is their words.
+  const body = ["  @KeyringTest", "  void t(Mpl mpl) {", "    // generator fails", "    // with no key: fails", "    mpl.a();", "  }"].join("\n");
+  const [side] = T.scenarioItems({ body, bodyLine: 10, repo: "r", sha: "s", path: "T.java" });
+  assert.deepStrictEqual(side.edit, { value: "generator fails with no key: fails", file: { repo: "r", sha: "s", path: "T.java" }, how: "comment", line: 12, end: 13 });
+  // A contract exception's value is the reason as Java has it, its strings joined, with the section.
+  const empty = ["  @KeyringTest", '  @ContractException(reason = "x.md#a: say \\"no\\", "', '      + "it MUST fail")', "  public void t(Mpl mpl) {", "  }"].join("\n");
+  const [skip] = T.scenarioItems({ body: empty, bodyLine: 1, repo: "r", sha: "s", path: "T.java" });
+  assert.deepStrictEqual(skip.edit, { value: 'x.md#a: say "no", it MUST fail', file: { repo: "r", sha: "s", path: "T.java" }, how: "contract", line: 1, end: 5 });
+  // A known bug: its description in its library's bug-list.json, and its id in every file that names it.
+  const { links, ps } = all();
+  const v = T.viewOf(links, ps, "bug", "go-bug"), b = L.get(links, "bug", "go-bug");
+  assert.deepStrictEqual(v.titleEdit, { value: b.description, file: { repo: C.COMMONS_REPO, sha: "", path: `${C.LIBRARY[b.lib].product}/test-server/config/bug-list.json` }, how: "json", key: "description" });
+  const id = v.sections.find(s => s.id === "id").shown[0];
+  assert.strictEqual(id.edit.how, "rename");
+  assert.strictEqual(id.edit.files.length, 1 + b.configs.length);
+  // An open PR's title and description go to GitHub.
+  const p = links.prs.find(x => x.id === `${RUST}#211`);
+  p.body = "Rust published a new version.";
+  const pv = T.viewOf(links, ps, "pr", p.id);
+  assert.deepStrictEqual(pv.titleEdit, { value: p.title, pr: p.id, field: "title" });
+  assert.deepStrictEqual(pv.sections.find(s => s.id === "body").shown[0].codeEdit, { value: p.body, pr: p.id, field: "body" });
+});
