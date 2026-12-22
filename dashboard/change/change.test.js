@@ -1459,6 +1459,9 @@ test("Ask Kiro's prompt names the problem, its PRs and folders, the steps, and t
   assert.ok(a.prompt.endsWith(A.LAST));
   // A rule with no problem of its own is to review, not to fix.
   assert.match(A.askOf(`rule|${ruleOf(links, Q2).id}`, links, ps).prompt, /^Review this spec requirement in the change #101\./);
+  // A test with nothing to fix asks what it checks and what it misses.
+  const fine = links.tests.find(t => !ps.some(p => p.thing && p.thing.kind === "test" && p.thing.id === t.id) && T.viewOf(links, ps, "test", t.id).problems.length === 0);
+  assert.match(A.askOf(`test|${fine.id}`, links, ps).prompt, /Say in one or two sentences what this test checks\. Then list as warnings what it misses/);
   assert.doesNotMatch(A.askFor({ line: { ...line, text: "ghp_" + "a".repeat(30) } }, links, ps).prompt, /ghp_a/);
 });
 

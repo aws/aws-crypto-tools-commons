@@ -121,9 +121,13 @@ function askFor(what, links, problems, folders = {}) {
   const facts = [["About", v.title], ["Quote", v.quote], ["Problems", capped(v.problems.map(l => l.text))], ["To look at", capped(all)],
     ["Files", placesOf(itemsOf(v), folders)], ["Code", sourceOf(v)], ["PRs", prFacts(links, null, folders)]];
   const fix = v.problems.length > 0;
+  // A test with nothing to fix gets the quick review: what it checks, then what it misses.
+  const review = what.kind === "test"
+    ? ["Say in one or two sentences what this test checks. Then list as warnings what it misses: a case of its spec requirement that it doesn't check, a check that can't fail, or code it doesn't run. Say \"No warnings\" when there are none."]
+    : ["Read it and say whether anything about it is wrong or missing."];
   return { title: P.cut(`${v.name}: ${v.title}`, 80),
     prompt: promptOf(fix ? `Fix what the change ${links.source} gets wrong in this ${v.name.toLowerCase()}.` : `Review this ${v.name.toLowerCase()} in the change ${links.source}.`,
-      facts, fix ? stepsOf(kinds) : ["Read it and say whether anything about it is wrong or missing."], skillsOf(kinds)) };
+      facts, fix ? stepsOf(kinds) : review, fix ? skillsOf(kinds) : what.kind === "test" ? ["test-server-tests"] : skillsOf(kinds)) };
 }
 
 // Line numbers as ranges, like "4-9, 12".
