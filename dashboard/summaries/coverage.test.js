@@ -34,6 +34,20 @@ test("mergeFiles keeps the library's folder and the test server's own code, and 
   assert.deepStrictEqual(t, { total: 4, s: 2, l: 2, b: 3, bt: 4, bs: 1, bl: 1, bb: 2 });
 });
 
+// The MPL's Rust (Dafny) crate holds the Primitives' code too, and its local tests build it from another folder.
+test("a crate shared by two libraries splits by onlyIn, and local files from another folder count with the server's", () => {
+  const C = require("../checks.js");
+  const prim = C.implementationOf("Primitives", "rust-dafny"), mpl = C.implementationOf("MPL", "rust-dafny");
+  const c = { server: lines({ "releases/rust/mpl/src/hmac.rs": { 1: 1, 2: 0 }, "releases/rust/mpl/src/deps/aws_cryptography_primitives/a.rs": { 1: 0 },
+      "releases/rust/mpl/src/kms.rs": { 1: 0, 2: 0 } }), serverBranches: new Map(),
+    local: { files: lines({ "AwsCryptographicMaterialProviders/runtimes/rust/src/kms.rs": { 1: 3 } }), branches: new Map() } };
+  assert.deepStrictEqual(S.mergeFiles(c, "releases/rust/mpl", [], null, prim.onlyIn).map(x => x.f).sort(),
+    ["releases/rust/mpl/src/deps/aws_cryptography_primitives/a.rs", "releases/rust/mpl/src/hmac.rs"]);
+  S.moveLocal(c.local, mpl.localFrom, "releases/rust/mpl");
+  const m = S.mergeFiles(c, "releases/rust/mpl", mpl.notIn.map(p => "releases/rust/mpl/" + p));
+  assert.deepStrictEqual(m.map(x => [x.f, x.total, x.l]), [["releases/rust/mpl/src/kms.rs", 2, 1]]);
+});
+
 test("lines count the library lines either side ran, with the split in the title; the server's code is left out", () => {
   const c = S.cells(data([cov()]), "rust");
   assert.strictEqual(c.lines.state, "part");

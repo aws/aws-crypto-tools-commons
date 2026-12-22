@@ -26,9 +26,11 @@ const CSS = RED.slice(1).map((n, i) => `.sev.r${i + 1} { background: ${mix(red, 
   + ` .scale { font-size: 11px; color: var(--vscode-descriptionForeground, var(--dim)); margin: 2px 0 12px; }`
   + ` .scale span { padding: 0 6px; }`;
 const AMBER_TIP = "A known bug skip, a check this PR's language lacks, a check that couldn't be read, or a count to look at";
+const COUNT_TIP = "A count of a total, like 2 of 15 examples, stops at this shade, even under 25%";
 // The scale, once, small: each red level with the shares it covers, then amber.
 function legendHtml() {
-  const reds = STEPS.map(([under, level], i) => `<span class="sev r${level}">${i ? `${STEPS[i - 1][0]} to ${under - 1}%` : `under ${under}%`}</span>`);
+  const top = countLevelOf(0);
+  const reds = STEPS.map(([under, level], i) => `<span class="sev r${level}"${level === top ? ` title="${COUNT_TIP}"` : ""}>${i ? `${STEPS[i - 1][0]} to ${under - 1}%` : `under ${under}%`}${level === top ? ", or a count under 50%" : ""}</span>`);
   return `<p class="scale">${reds.join("")}<span>${STEPS[STEPS.length - 1][0]}% and up</span> · <span class="sev r4">fails</span><span class="sev a" title="${AMBER_TIP}">needs a look</span></p>`;
 }
 const Severity = { STEPS, levelOf, countLevelOf, classOf, CSS, legendHtml };

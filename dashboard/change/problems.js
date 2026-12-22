@@ -329,7 +329,7 @@ const LABELS = {
     : `skips ${list[0].fields.what} · ${andList(list.map(p => p.fields.langs))}` }),
   "no-run": list => ({ what: "Runs in no language", where: list[0].fields.test }),
   "no-rule": list => count(list) === 1 ? { what: list[0].fields.quote ? "Quotes no spec requirement" : "Cites no spec requirement", where: list[0].fields.test }
-    : { what: `No spec requirement: ${plural(list.reduce((k, p) => k + p.fields.methods, 0), "test")}`, where: "" },
+    : { what: "Tests with no spec requirement", where: `${plural(list.reduce((k, p) => k + p.fields.methods, 0), "test")} cite none` },
   "rule-no-test": list => ({ what: "No test cites a spec requirement", where: list[0].fields.quote }),
   "rule-no-run": list => ({ what: "No test runs a spec requirement", where: list[0].fields.quote }),
   "rule-unsupported": list => ({ what: count(list) === 1 ? "Its new tests aren't supported" : `New tests of ${plural(count(list), "spec requirement")} aren't supported`,
@@ -874,6 +874,9 @@ function linesOf(problems, links) {
     const l = labelOf(x.problems, x.text);
     x.label = l.what; x.where = l.where;
   }
+  // A thing to fix (❌) comes before the things to look at in its group, so none hides under known bugs. The sort is
+  // stable, so the kinds' own order holds within each.
+  out.sort((a, b) => (a.severity !== "bad") - (b.severity !== "bad"));
   // A cause, the field its kind names (cause), is said once, on the first line it is for; a later line is drawn
   // again with it blank. full keeps the whole line, for Ask Kiro, which shows one line with nothing above it.
   const causes = new Set();
@@ -975,7 +978,7 @@ function wordsOf(problems, links) {
   // The read that failed, in words: "the MPL test sources, because GitHub had an error (502); try again".
   const failedRead = p => p.fields.what ? `${p.fields.what}${p.fields.why ? `, because ${p.fields.why}` : ""}` : p.text;
   const reads = !unread.length ? "" : `${plural(unread.length, "thing")} couldn't be read: ${unread.length > 1 ? "like " : ""}${failedRead(unread[0])}`;
-  // also is the parts after the first, apart, so a page that lays them out its own way splits no words.
+  // also holds the parts after the first, so a page can lay them out without splitting text.
   const ackWord = acked ? `${acked} acknowledged` : "";
   if (fix) return { ready: false, words: `${plural(fix, "thing")} to fix${looks}${unread.length ? `; ${reads}` : ""}${ack}`, fix, state, note, also: [lookWords, reads, ackWord].filter(Boolean) };
   if (unread.length) return { ready: false, words: `Nothing to fix in what was read; ${reads}${ack}`, state, note, head: "Nothing to fix in what was read", also: [reads, ackWord].filter(Boolean) };

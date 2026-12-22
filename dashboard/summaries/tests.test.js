@@ -209,3 +209,11 @@ test("citesOf gives a case the method whose display name fits it with the most f
   ];
   assert.deepStrictEqual([...T.citesOf(cases, classes)], [[0, ["spec/framework/aws-kms/aws-kms-keyring.md#initialization"]]]);
 });
+
+test("a component whose every run a server doesn't support is off there, not none ran", () => {
+  const off = T.casesCell({ t: [0, 0, 34, 0, 0], bugRuns: 0, bugs: [] }, "go", "MPL");
+  assert.deepStrictEqual([off.state, off.text], ["cant", "off"]);
+  assert.match(off.title, /34 not supported\nThis test server turns the feature off/);
+  // One run that skipped for another reason isn't the feature being off.
+  assert.strictEqual(T.casesCell({ t: [0, 0, 34, 0, 1], bugRuns: 0, bugs: [] }, "go", "MPL").text, "none ran");
+});

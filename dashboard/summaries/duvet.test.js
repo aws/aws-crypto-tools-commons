@@ -147,8 +147,9 @@ test("reach reports joined keep what they skipped, and whether they named it", (
 
 test("reach on main with only test annotations that cite a spec requirement no code cites says how many, not –", () => {
   const c = D.cells(data("MPL", { rust: { ...done([]), reach: { ...reach([]), skipped: { "no implementation annotation": 5 } } } }), "rust").reach;
-  assert.deepStrictEqual([c.state, c.text], ["warn", "5 no code"]);
+  assert.deepStrictEqual([c.state, c.text], ["warn", "5 tests, no code"]);
   assert.match(c.title, /5 test annotations cite a spec requirement that no .* annotation cites/);
+  assert.doesNotMatch(c.title, /0 of 0/);
   const empty = D.cells(data("MPL", { rust: { ...done([]), reach: reach([]) } }), "rust").reach;
   assert.notStrictEqual(empty.state, "warn");
 });

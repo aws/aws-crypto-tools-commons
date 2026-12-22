@@ -877,16 +877,15 @@ const ruleItem = (r, problems, links = null, keep = null) => {
   const rows = links && !mine.length ? (kept || codebasesOf(links, r.component)).map(cb => { const x = ruleRow(r, cb, links); return x && { ...x, lang: L.codebaseName(cb) }; }).filter(Boolean) : [];
   // A rule some language's row can't call fine is grey (➖), never unmarked: its reason is beside it.
   const rowState = !rows.length ? "info" : rows.some(x => LOOK.has(x.state) || x.state === "bad") ? "warn" : rows.every(x => x.state === "ok") ? "ok" : "none";
-  // A mark that isn't a tick says the language rows it is from, each with its reason, and which languages are
-  // fine: "✅ rust · Dafny: …". A ⚠ is from the rows that need a look; a grey mark from every row that isn't fine.
+  // A mark that isn't a tick says the language rows it is from, each with its reason: "Dafny: …". A ⚠ is from the
+  // rows that need a look; a grey mark from every row that isn't fine. The fine languages are on the rule's own tab.
   const look = x => LOOK.has(x.state) || x.state === "bad", notFine = rows.some(look) ? rows.filter(look) : rows.filter(x => x.state !== "ok");
-  const fine = rows.filter(x => x.state === "ok").map(x => x.lang).filter(Boolean);
-  const why = rowState !== "ok" && !mine.length && notFine.length ? [fine.length && `✅ ${andList(fine)}`, ...notFine.map(x => x.text)].filter(Boolean).join(" · ") : "";
+  const why = rowState !== "ok" && !mine.length && notFine.length ? notFine.map(x => x.text).join(" · ") : "";
   // reason is the words after its section: what is wrong, or which language's row its mark is from.
   const reason = [...mine.map(P.shortOf), why].filter(Boolean).join(" · ");
   // The one reason every row that isn't fine gives, as a field, so a fold of rule items can say it once.
   const whys = [...new Set(notFine.map(x => x.why || ""))], because = !mine.length && rowState === "none" && whys.length === 1 ? whys[0] : "";
-  return { text: sameStart(r, links) ? `${sectionName(r)}: ${quote(r)}` : quote(r), sub: [`${r.spec.split("/").pop()}#${r.section}`, reason].filter(Boolean).join(" · "), reason, why: because,
+  return { text: sameStart(r, links) ? `${sectionName(r)}: ${quote(r)}` : quote(r), sub: reason || `${r.spec.split("/").pop()}#${r.section}`, reason, why: because,
     state: mine.some(p => P.KIND[p.kind].severity === "bad") ? "bad" : mine.length ? "warn" : links ? (!r.touched && rowState === "warn" ? "info" : rowState) : r.touched ? "ok" : "info", open: { kind: "rule", id: r.id } };
 };
 const prUrl = (links, id) => (L.get(links, "pr", id) || {}).url || `https://github.com/${id.replace("#", "/pull/")}`;
@@ -1830,6 +1829,9 @@ const badgeOf = items => { const { fix, look } = countLooks(items); return [fix 
 const UNCOUNTED = new Map(P.GROUPS.filter(g => !g.counts).map(g => [g.id, g.name]));
 const lineModel = x => ({ text: x.text, label: x.label || x.text, where: x.where || "", severity: x.severity, kind: x.kind, group: UNCOUNTED.get(((x.problems || [])[0] || {}).group) || "", open: x.url && (x.thing.kind === "change" || x.thing.kind === "unmeasured") ? { url: x.url } : x.thing, ask: x.id, url: x.url || "",
   tip: (x.langs || []).length ? `Languages: ${x.langs.join(", ")}` : "", pr: x.pr || ((x.problems || [])[0] || {}).pr || "",
+  // Each problem's kind and the PR a fix changes, so a Kiro job started from another change that holds the same PR
+  // shows on this line too (the extension's progress.js).
+  problems: (x.problems || []).map(p => ({ kind: p.kind, pr: p.pr || "", ...(p.fixes ? { fixes: { id: p.fixes.id } } : {}) })),
   // Whether the reader can acknowledge the line, whether it is acknowledged, and whether it came back because its
   // facts changed since (problems.js acknowledge).
   ackable: P.ackable(x.kind), acked: ((x.problems || [])[0] || {}).group === "acked", note: (x.problems || []).some(p => p.ackChanged) ? "changed since you acknowledged it" : "",

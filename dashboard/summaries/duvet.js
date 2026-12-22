@@ -194,7 +194,7 @@ function reachCell(col, pr) {
   const none = ((col.reach.skipped || {})["no implementation annotation"]) || 0;
   const whole = col.reach.mode === "changed" && !col.reach.skippedNamed;
   const noCode = none && !(pr && whole) ? `${C.fmt(none)} cite a spec requirement no code annotates` : "";
-  const title = [`${C.fmt(ok)} of ${C.plural(ok + bad, "checked test annotation")} run their code`,
+  const title = [ok + bad ? `${C.fmt(ok)} of ${C.plural(ok + bad, "checked test annotation")} run their code` : "",
     errors.length ? `${C.plural(errors.length, "test annotation")} no test runs, like ${errorWords(errors[0])}` : "",
     cant ? `${C.plural(cant, "test annotation")} can't be checked: ${col.reach.blind}` : "",
     none ? `${C.plural(none, "test annotation")}${whole ? " of every test, not only this change's," : ""} cite a spec requirement that no ${col.label || "code"} annotation cites, so there is no code to check` : ""].filter(Boolean).join("\n");
@@ -207,7 +207,7 @@ function reachCell(col, pr) {
   const kinds = { [`${C.fmt(cant)} can't check`]: "can't check", [noCode]: "cite a spec requirement no code annotates", [ran]: "reached" };
   const kinded = cell => kinds[cell.sub] ? C.subKind(cell, kinds[cell.sub]) : cell;
   // Test annotations with no code to check, and nothing else, are what the check found: a light amber, not "–".
-  const orphans = () => C.valued({ state: "warn", text: `${C.fmt(none)} no code`, title }, none, "no code");
+  const orphans = () => C.valued({ state: "warn", text: `${C.plural(none, "test")}, no code`, title }, none, "tests, no code");
   if (!pr) return kinded(ok + bad ? { ...C.shareCell(ok, ok + bad, title), sub } : cant ? C.valued({ state: "cant", text: `${C.fmt(cant)} can't check`, sub: noCode, title }, cant, "can't check") : none ? orphans() : C.shareCell(0, 0, title));
   if (bad) return kinded(C.valued({ state: "fail", text: `${C.fmt(bad)} miss their code`, sub, title }, bad, "miss their code"));
   // Some reached and none missed: that passes, and the ones nobody can check are its second line.

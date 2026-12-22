@@ -1117,7 +1117,7 @@ test("a spec requirement's row for each language says what cites it and how its 
     ["warn", "rust: annotation at multi_keyring.rs line 30 · 1 test that cites it runs; a known bug skips some of its runs"]]);
   // The rule as an item elsewhere, like a line's rule, has a ⚠ with the row that gives it beside it.
   const item = T.viewOf(links, P.problemsOf(links), "code", L.lineId(RUST, "mpl/src/keyring/multi_keyring.rs", 31)).sections.find(s => s.id === "rules").shown[0];
-  assert.deepStrictEqual([item.state, item.sub], ["warn", "multi-keyring.md#onencrypt · rust: annotation at multi_keyring.rs line 30 · 1 test that cites it runs; a known bug skips some of its runs"]);
+  assert.deepStrictEqual([item.state, item.sub], ["warn", "rust: annotation at multi_keyring.rs line 30 · 1 test that cites it runs; a known bug skips some of its runs"]);
   // Duvet test reach decides whether the test runs the rule's code: a tick only when it does.
   const rustRow = verdict => { links.reach = [{ codebase: links.codebases.find(c => c.langs.includes("rust")).key, rule: ruleOf(links, Q2).id, verdict, langs: ["rust"], lib: "MPL", path: "x", line: 1, why: "w" }];
     return T.viewOf(links, P.problemsOf(links), "rule", ruleOf(links, Q2).id).sections.find(s => s.id === "langs").shown.concat([]).find(i => /^rust/.test(i.text)) ||
@@ -1167,7 +1167,7 @@ test("a thing's own problems say it without repeating what its title says, and a
   const comp = T.viewOf(links, ps, "component", SPEC).sections.find(s => s.id === "rules");
   const item = [...comp.shown, ...(comp.more ? comp.more.items : [])].find(i => i.open.id === r.id);
   // Its item names every language row that needs a look, each with its reason; Dafny's says it is an old gap.
-  assert.match(item.sub, /· rust: annotation at multi_keyring\.rs line 30 · .* · Dafny: no annotation cites it \(an old gap\)/);
+  assert.match(item.sub, /^rust: annotation at multi_keyring\.rs line 30 · .* · Dafny: no annotation cites it \(an old gap\)/);
   const dfy = "AwsCryptographicMaterialProviders/dafny/AwsCryptographicMaterialProviders/src/Keyrings/MultiKeyring.dfy";
   const e = all({ dafnyFile: dfy, prs: [pr(MPL, 7, { files: [{ path: dfy, status: "modified", patch: "@@ -5,1 +5,1 @@\n-a\n+b" }] })] });
   // The change edits Dafny's code, so the gap is new. Its row says it, red, and Problems don't say it again.
@@ -1772,7 +1772,7 @@ test("a report with no text for a spec still says which spec requirements' secti
   assert.deepStrictEqual([libRow.sub, libRow.state], ["annotations cite 1 of its 2 sections", "info"]);
   // A rule with no tick in a list says which language's row it is from.
   const rules = T.viewOf(links, ps, "component", SPEC).sections.find(s => s.id === "rules"), q1 = [...rules.shown, ...(rules.more ? rules.more.items : [])].find(x => x.open.id === ruleOf(links, Q1).id);
-  assert.deepStrictEqual([q1.state, q1.sub], ["warn", "multi-keyring.md#inputs · Dafny: annotation at Multi.dfy line 5 · its test isn't supported"]);
+  assert.deepStrictEqual([q1.state, q1.sub], ["warn", "Dafny: annotation at Multi.dfy line 5 · its test isn't supported"]);
   // A test's What it checks gives the same reason beside the rule, with no section.
   const t = links.tests.find(x => x.rules.includes(ruleOf(links, Q1).id));
   const checked = T.viewOf(links, ps, "test", t.id).sections.find(s => s.id === "rules").shown.find(x => x.open.id === ruleOf(links, Q1).id);
@@ -3096,11 +3096,11 @@ test("a PR's row in the change's PRs says no draft: the state line does", () => 
   assert.ok(rows.length && rows.every(r => !/draft/.test(`${r.text} ${r.sub || ""}`)), JSON.stringify(rows.map(r => [r.text, r.sub])));
 });
 
-test("a spec requirement in a list whose mark isn't a tick names the languages where it is fine, then the row its mark is from", () => {
+test("a spec requirement in a list whose mark isn't a tick names only the rows its mark is from, not the fine languages", () => {
   const links = build(), ps = P.problemsOf(links);
   const rules = T.viewOf(links, ps, "component", SPEC).sections.find(s => s.id === "rules");
   const q1 = [...rules.shown, ...(rules.more ? rules.more.items : [])].find(x => x.open.id === ruleOf(links, Q1).id);
-  assert.deepStrictEqual([q1.state, q1.sub], ["warn", "multi-keyring.md#inputs · ✅ rust · Dafny: annotation at Multi.dfy line 5 · its test isn't supported"]);
+  assert.deepStrictEqual([q1.state, q1.sub], ["warn", "Dafny: annotation at Multi.dfy line 5 · its test isn't supported"]);
 });
 
 test("a spec requirement that is fine everywhere but whose code reach didn't check for this test is ➖ in What it checks, as What it runs says", () => {
@@ -3528,6 +3528,22 @@ test("a text that lives in a file says where, so Kiro can edit it in place: a si
   assert.deepStrictEqual(pv.sections.find(s => s.id === "body").shown[0].codeEdit, { value: p.body, pr: p.id, field: "body" });
 });
 
+test("the first line's parts keep what to look at and what is acknowledged, when ready and when a rate limit kept the last read", () => {
+  const p = (kind, fields, id, group) => ({ id, kind, fields, group, text: id, thing: { kind: "change", id: "c" }, langs: [], line: 0, end: 0, url: "" });
+  const ps = [p("bug", { bug: "b", name: "B", what: "2 tests", langs: "Go" }, "b1", "new"), p("no-reason", { title: "T", lang: "Go", n: 3 }, "n1", "acked")];
+  const ready = P.verdictOf(ps, { prs: [], unmeasured: [] });
+  assert.deepStrictEqual([ready.head, ready.also], ["Nothing to fix", ["1 thing to look at, in the new code", "1 acknowledged"]]);
+  const kept = P.verdictOf(ps, { prs: [], unmeasured: [{ kind: "read", rate: true, why: "rate limited" }] });
+  assert.deepStrictEqual([kept.head, kept.also, kept.note], ["Nothing to fix when last read", ["1 acknowledged"], "rate limited"]);
+});
+
+test("a thing to fix comes before the known bugs in its group", () => {
+  const p = (kind, fields, id) => ({ id, kind, fields, text: id, thing: { kind: "change", id: "c" }, langs: [], line: 0, end: 0, url: "" });
+  const ls = P.linesOf([p("bug", { bug: "kms-alias", name: "Alias", what: "2 tests", langs: "Go" }, "b1"),
+    p("no-reason", { title: "AWS KMS Keyring", lang: "JavaScript", n: 56 }, "n1")], { prs: [] });
+  assert.deepStrictEqual(ls.map(l => l.kind), ["no-reason", "bug"]);
+});
+
 test("a line's side bar words are what and how many, with where in the grey words; a known bug is its id", () => {
   const p = (kind, fields, more = {}) => ({ kind, fields, langs: [], line: 0, end: 0, ...more });
   assert.deepStrictEqual(P.labelOf([p("no-reason", { title: "AWS KMS Keyring", lang: "JavaScript", n: 56 })], ""), { what: "56 mutants have no reason", where: "JavaScript · AWS KMS Keyring" });
@@ -3535,7 +3551,7 @@ test("a line's side bar words are what and how many, with where in the grey word
     { what: "kms-alias", where: "skips 2 tests · Go and Java" });
   assert.deepStrictEqual(P.labelOf([p("untested", { file: "a.rs" }, { line: 3, end: 5 }), p("untested", { file: "a.rs", condition: "x > 1" }, { line: 9 })], ""),
     { what: "3 lines untested", where: "1 condition · a.rs lines 3–9" });
-  assert.deepStrictEqual(P.labelOf([p("no-rule", { methods: 12 }), p("no-rule", { methods: 0 })], "").what, "No spec requirement: 12 tests");
+  assert.deepStrictEqual(P.labelOf([p("no-rule", { methods: 12 }), p("no-rule", { methods: 0 })], ""), { what: "Tests with no spec requirement", where: "12 tests cite none" });
   // A kind with no words of its own is split at its first ": ", where first.
   assert.deepStrictEqual(P.labelOf([p("spec-old", {})], "rust#1: a reviewer asked for changes"), { what: "A reviewer asked for changes", where: "rust#1" });
   assert.deepStrictEqual(P.labelOf([p("spec-old", {})], "No colon here"), { what: "No colon here", where: "" });

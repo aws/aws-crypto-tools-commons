@@ -26,10 +26,13 @@ const libraryPath = e => (e.libraryRepository.path || ".").replace(/^\.\/?|\/$/g
 // claims (excluded); the test server's own code is kept, marked code, so a page can show it apart.
 // changed, for a PR, is Checks.prChanges' Map: then only the files it changes count, and in each one only
 // the lines it adds or changes. The other lines keep their hits and branches, for the code view.
-function mergeFiles(cov, path = "", excluded = [], changed = null) {
+// only, when given, lists the files and folders inside path that are this library's, for a library whose
+// code is built into another's crate.
+function mergeFiles(cov, path = "", excluded = [], changed = null, only = null) {
   const local = cov.local ? cov.local.files : new Map();
-  const inside = (f, p) => f.startsWith(p + "/");
-  const wanted = f => !excluded.some(p => inside(f, p)) && (!path || inside(f, path) || isServerCode(f)) && (!changed || changed.has(f));
+  const inside = (f, p) => f === p || f.startsWith(p + "/");
+  const mine = f => !only || only.some(p => inside(f, path + "/" + p));
+  const wanted = f => !excluded.some(p => inside(f, p)) && (!path || (inside(f, path) && mine(f)) || isServerCode(f)) && (!changed || changed.has(f));
   const names = new Set([...cov.server.keys(), ...local.keys()].filter(wanted));
   const serverBranches = cov.serverBranches || new Map();
   const localBranches = (cov.local && cov.local.branches) || new Map();
@@ -191,6 +194,16 @@ async function changesFor(source) {
   return pr.repo === C.COMMONS_REPO ? null : { repo: pr.repo, lines: await C.prChanges(pr) };
 }
 
+// The library's own tests can build the same generated code from another folder than the test server does,
+// like the MPL's Rust (Dafny): its tests build AwsCryptographicMaterialProviders/runtimes/rust and its server
+// builds releases/rust/mpl. Renaming the local files from that folder (from) to the server's (to) lets both
+// count the same lines.
+function moveLocal(got, from, to) {
+  const move = m => new Map([...m].map(([f, v]) => [f.startsWith(from + "/") ? to + f.slice(from.length) : f, v]));
+  got.files = move(got.files);
+  got.branches = move(got.branches);
+}
+
 // ---------- loading ----------
 async function loadLibrary(data, onUpdate) {
   const lib = data.lib, source = data.source;
@@ -217,9 +230,11 @@ async function loadLibrary(data, onUpdate) {
         .filter(o => o !== e && repoOf(o) === repoOf(e)).map(libraryPath)
         .filter(p => p && p !== libraryPath(e) && (!libraryPath(e) || p.startsWith(libraryPath(e) + "/")))]));
       const remerge = c => {
+        const impl = C.implementationOf(lib, c.language) || {};
         c.libPath = libPath[c.language] || "";
-        c.files = mergeFiles(c, c.libPath, claimed[c.language] || []);
-        c.changedFiles = changedIn(c) && mergeFiles(c, c.libPath, claimed[c.language] || [], changedIn(c));
+        const not = [...(claimed[c.language] || []), ...(impl.notIn || []).map(p => c.libPath + "/" + p)];
+        c.files = mergeFiles(c, c.libPath, not, null, impl.onlyIn);
+        c.changedFiles = changedIn(c) && mergeFiles(c, c.libPath, not, changedIn(c), impl.onlyIn);
       };
       const list = await serverCoverage(product, data.run, note);
       data.covs = list.map(c => ({ ...c, local: undefined, pendingLocal: true }));
@@ -229,6 +244,7 @@ async function loadLibrary(data, onUpdate) {
         const impl = C.implementationOf(lib, c.language);
         const got = await localCoverageFor(c.repository, c.commit, data.run, impl && impl.coverage, note, impl)
           .catch(err => ({ files: null, missing: [], error: String(err.message || err) }));
+        if (got.files && impl && impl.localFrom) moveLocal(got, impl.localFrom, c.libPath);
         c.local = got.files ? got : null; c.localMissing = got.missing; c.localError = got.error; c.pendingLocal = false;
         remerge(c); onUpdate(data);
       }));
@@ -324,7 +340,7 @@ function cells(data, lang) {
     : `not set up: no ${impl.coverage.join(" or ")} artifact on ${impl.repo} main yet` });
 }
 
-const summary = { load, cells, covOf, mergeFiles, totals, pctText, noBranchTip, isServerCode, libraryPath,
+const summary = { load, cells, covOf, mergeFiles, moveLocal, totals, pctText, noBranchTip, isServerCode, libraryPath,
   serverCoverage, localArtifacts, localCoverageFor, localOnlyCommit };
 if (node) module.exports = summary;
 else C.summaries.coverage = summary;

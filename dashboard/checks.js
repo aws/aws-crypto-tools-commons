@@ -84,6 +84,11 @@ function runFrom(links, lib, lang) {
 const blindWhy = (lib, lang) => (implementationOf(lib, lang) || {}).coverageBlind || `${lang}'s coverage counts no line of the code under those annotations`;
 const dafnyLangs = (lib, repo, prefix, langs, more = {}) => langs.map(lang => ({ lib, lang, repo, dafny: true,
   coverage: [`local-coverage-${prefix}-${lang}`], mutation: [], reach: [], reachWhy: DAFNY_REACH, duvet: SPEC_REPORT, ...more }));
+// The Primitives' Rust (Dafny) code is built into the MPL's crate, releases/rust/mpl. These are its parts
+// there: its generated module and the hand-written code it calls. The Primitives count only these, and the
+// MPL leaves them out (onlyIn and notIn, inside the server's library folder).
+const PRIMITIVES_IN_MPL_RUST = ["src/deps/aws_cryptography_primitives",
+  ...["aes_gcm", "aes_kdf_ctr", "digest", "ecdh", "ecdsa", "hmac", "random", "rsa"].map(f => `src/${f}.rs`)];
 const IMPLEMENTATIONS = [
   { lib: "ESDK", lang: "c", repo: "aws/aws-encryption-sdk-c", coverage: ["local-coverage-c"], mutation: [], reach: [],
     duvetCi: "codebuild.yml", proofsCi: "proof_ci.yml" },
@@ -112,12 +117,14 @@ const IMPLEMENTATIONS = [
     { proofsCi: "daily_ci.yml", proofsJob: "verification \\(AwsCryptographicMaterialProviders,", fuzzCi: "daily_ci.yml" })
     .map(i => ["java", "rust-dafny", "go", "python", "net"].includes(i.lang)
       ? { ...i, mutation: [`mutation-results-mpl-${i.lang}-whole-library`],
-        componentMutation: ["aws-kms-keyring", "raw-aes-keyring"].map(c => `mutation-results-mpl-${i.lang}-${c}`) } : i),
+        componentMutation: ["aws-kms-keyring", "raw-aes-keyring"].map(c => `mutation-results-mpl-${i.lang}-${c}`) } : i)
+    .map(i => i.lang === "rust-dafny" ? { ...i, localFrom: "AwsCryptographicMaterialProviders/runtimes/rust", notIn: PRIMITIVES_IN_MPL_RUST } : i),
   ...dafnyLangs("DB-ESDK", REPO_DBESDK, "dbesdk", ["java", "net", "rust"], { proofsCi: "push.yml", proofsJob: "-ci-verification / verification \\(" }),
   { lib: "Primitives", lang: "rust", repo: REPO_RUST, dirs: ["prim/"], coverage: ["local-coverage-prim"], mutation: ["mutation-results-prim"],
     reach: [], conformance: ["smithy-conformance-prim"], proofs: "prim", linesCi: "library_rust_coverage_report.yml" },
   ...dafnyLangs("Primitives", REPO_MPL, "primitives", ["go", "java", "net", "python", "rust-dafny"],
-    { proofsCi: "daily_ci.yml", proofsJob: "verification \\(AwsCryptographyPrimitives," }).map(i => ({ ...i, duvet: undefined })),
+    { proofsCi: "daily_ci.yml", proofsJob: "verification \\(AwsCryptographyPrimitives," }).map(i => ({ ...i, duvet: undefined }))
+    .map(i => i.lang === "rust-dafny" ? { ...i, onlyIn: PRIMITIVES_IN_MPL_RUST } : i),
   { lib: "S3EC", lang: "go", repo: "aws/amazon-s3-encryption-client-go", coverage: [], mutation: [], reach: [] },
   { lib: "S3EC", lang: "java", repo: "aws/amazon-s3-encryption-client-java", coverage: [], mutation: [], reach: [],
     linesCi: "build.yml", branchesCi: "build.yml" },

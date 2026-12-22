@@ -282,7 +282,10 @@ function todayHtml(ix, picked) {
 // language, each cell filled by how far it is under its bar, as All checks fills it (severity.js). A cell is the
 // newest day that has that number, since only the days the daily job ran have coverage.
 const Severity = typeof module !== "undefined" ? require("../severity.js") : window.Severity;
-const langName = l => ((typeof module !== "undefined" ? require("../checks.js") : window.Checks).langName || (x => x))(l);
+// A language as people say it, like ".NET" for net (checks.js langName). The page may load checks.js after this
+// file, so it is looked up when a name is needed.
+const checksLib = () => typeof module !== "undefined" ? require("../checks.js") : window.Checks;
+const langName = l => checksLib().langName(l);
 const SHARES = [["Line coverage", "lines run", r => r.lines && [r.lines.ran, r.lines.of]], ["Branch coverage", "branch sides run", r => r.branches && [r.branches.ran, r.branches.of]],
   ["Mutation testing", "mutants caught", r => r.mutants && [r.mutants.caught, r.mutants.of, r.mutants.only]], ["Duvet", "spec requirements done", r => r.spec && [r.spec.covered, r.spec.of]]];
 // The counts one check's cell carries (checks.js cellHtml's facts), as a history row keeps them, or null when it
@@ -319,8 +322,8 @@ async function shareRows(C, lib, date, log = () => {}) {
   return Object.values(byLang);
 }
 
-// title is the section's heading: "Newest numbers" over a history, "Main's newest numbers" when they were just read.
-function newestHtml(ix, picked, { title = "Newest numbers" } = {}) {
+function newestHtml(ix, picked) {
+  const title = "Newest numbers";
   const newest = (lib, l, f) => { for (let i = ix.dates.length - 1; i >= 0; i--) { const r = ix.row(ix.dates[i], lib, l), v = r && f(r); if (v && v[1]) return { d: ix.dates[i], n: v[0], of: v[1], only: v[2] }; } return null; };
   let h = "", scale = false, filled = false;
   for (const lib of libsOf(ix, picked)) {

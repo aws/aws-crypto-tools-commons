@@ -142,14 +142,6 @@ function noHistory(words) {
   $("from").innerHTML = "Health · main";
   $("graphs").innerHTML = `<p>➖ ${words}</p>`;
 }
-async function todayOnly() {
-  const date = new Date().toISOString().slice(0, 10);
-  $("newest").innerHTML = `<p class="muted">Reading main's newest numbers…</p>`;
-  const rows = (await Promise.all(Checks.LIBRARIES.map(l => Health.shareRows(Checks, l.name, date).catch(() => [])))).flat();
-  const one = Health.indexOf({ rows });
-  // Each number is main's newest result, which can come from a run days older than today.
-  $("newest").innerHTML = Health.newestHtml(one, one.pairs, { title: "Main's newest numbers" }) || `<p>❌ Couldn't read main's newest numbers.</p>`;
-}
 let resized = null;
 window.addEventListener("resize", () => { clearTimeout(resized); resized = setTimeout(() => ix && draw(), 150); });
 
@@ -159,11 +151,8 @@ window.addEventListener("resize", () => { clearTimeout(resized); resized = setTi
   } catch (e) {
     // GitHub has no history file when the history workflow never ran: that is no history yet, not a failed read.
     noHistory(Checks.notFound(e)
-      ? `<span title="The Dashboard history workflow (.github/workflows/dashboard-history.yml) saves it once a day after it merges to main. Run it with backfill-days 90 to add the past days.">No history yet: the workflow that saves it isn't on main yet.</span>`
+      ? `<span title="The Dashboard history workflow (.github/workflows/dashboard-history.yml) saves it once a day after it merges to main. Run it with backfill-days 90 to add the past days.">No history yet: the workflow that saves it isn't on main yet.</span> All checks has main's newest numbers.`
       : `Couldn't read the history: ${escHtml(Checks.whyOf ? Checks.whyOf(e.message) || e.message : e.message)}`);
-    // With no history file, today's numbers are read now, the way the daily job reads them, so the page still
-    // shows where each library stands.
-    if (Checks.notFound(e)) await todayOnly();
     return;
   }
   ix = Health.indexOf(history);

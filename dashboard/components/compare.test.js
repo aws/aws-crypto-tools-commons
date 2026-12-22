@@ -265,3 +265,9 @@ test("specsOf reads the spec files that added duvet annotations cite, under each
 test("the grid rows whose numbers come from the commons test server run say so, so a cell can say whose run", () => {
   assert.deepStrictEqual(Compare.SUMMARY_ROWS.filter(r => r.run).map(r => r.id), ["mutants", "lines", "branches"]);
 });
+
+test("a language with no test server for the library has no tests cell to set up: –, not a missing check", () => {
+  const cell = Compare.testsCell({ feature: "kms" }, { lang: "javascript", lib: "MPL", noTestServer: "The MPL has no JavaScript test server." },
+    { state: "done", servers: {} });
+  assert.deepStrictEqual(cell, { state: "cant", text: "–", title: "The MPL has no JavaScript test server." });
+});
