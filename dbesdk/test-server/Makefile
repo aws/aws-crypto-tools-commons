@@ -92,7 +92,13 @@ DBESDK_DBE_REPO ?= $(abspath $(MAKEFILE_DIR)/../../../../dbesdk/aws-database-enc
 # is resolved (git clone) from config/server-config.json's Server_Location.
 DBE_OVERLAY := $(if $(wildcard $(DBESDK_DBE_REPO)),workingTreeOverlay.aws-database-encryption-sdk-dynamodb=$(DBESDK_DBE_REPO))
 
-# Combined orchestrator program args: the overlay (if any), a TESTS scope (if
+# The same for the java-native server, which lives in aws-crypto-tools-java: a
+# sibling checkout of that repository replaces the clone of its configured ref.
+# Override with DBESDK_JAVA_NATIVE_REPO=<abs path> when the checkout lives elsewhere.
+DBESDK_JAVA_NATIVE_REPO ?= $(abspath $(MAKEFILE_DIR)/../../../aws-crypto-tools-java)
+JAVA_NATIVE_OVERLAY := $(if $(wildcard $(DBESDK_JAVA_NATIVE_REPO)),workingTreeOverlay.aws-crypto-tools-java=$(DBESDK_JAVA_NATIVE_REPO))
+
+# Combined orchestrator program args: the overlays (if any), a TESTS scope (if
 # set), and any extra key=value tokens passed in ORCHESTRATE_ARGS. When ALL are
 # empty this is empty, and the recipe omits the gradle --args flag entirely —
 # gradle rejects an empty --args="" — matching a plain Commons_Run that clones
@@ -101,7 +107,7 @@ DBE_OVERLAY := $(if $(wildcard $(DBESDK_DBE_REPO)),workingTreeOverlay.aws-databa
 # ORCHESTRATE_ARGS forwards the orchestrator's focus-mode tokens through make,
 # e.g. `make orchestrate ORCHESTRATE_ARGS="languages=rust stopAfter=launch"` to
 # build/launch one server, or `focus=net` to run only the pairs touching net.
-ORCH_ARGS := $(strip $(DBE_OVERLAY) $(if $(strip $(TESTS)),tests=$(TESTS)) $(ORCHESTRATE_ARGS))
+ORCH_ARGS := $(strip $(DBE_OVERLAY) $(JAVA_NATIVE_OVERLAY) $(if $(strip $(TESTS)),tests=$(TESTS)) $(ORCHESTRATE_ARGS))
 
 # Whether `deploy-kms-cdk` should CREATE the GitHub OIDC provider or import the
 # existing one. An AWS account may hold only one OIDC provider per URL

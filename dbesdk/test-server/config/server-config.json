@@ -14,7 +14,10 @@
     "at the product repo, and configPath names the DIRECTORY holding the per-server trio",
     "(server-config.json/feature-config.json/bug-config.json) co-located with the server.",
     "libraryRepository.path is the smithy-dafny runtimes/<lang> directory, so the",
-    "orchestrator transpiles the library from that commit before building the server."
+    "orchestrator transpiles the library from that commit before building the server.",
+    "",
+    "The java-native entry is the native Java DB-ESDK in aws-crypto-tools-java. Nothing is",
+    "transpiled or installed for it: its server is a Gradle build in that repository."
   ],
   "product": "dbesdk",
   "entries": [
@@ -70,6 +73,24 @@
         "url": "git@github.com:aws/aws-database-encryption-sdk-dynamodb.git",
         "ref": "main",
         "path": "test-server/net-v4-server"
+      }
+    },
+    {
+      "language": "java-native",
+      "majorVersion": 5,
+      "port": 8104,
+      "configPath": "dbesdk/test-server",
+      "libraryRepository": {
+        "name": "aws-crypto-tools-java",
+        "url": "git@github.com:aws/aws-crypto-tools-java.git",
+        "branch": "main",
+        "path": "dbesdk"
+      },
+      "serverLocation": {
+        "repository": "aws-crypto-tools-java",
+        "url": "git@github.com:aws/aws-crypto-tools-java.git",
+        "ref": "main",
+        "path": "dbesdk/test-server"
       }
     }
   ]

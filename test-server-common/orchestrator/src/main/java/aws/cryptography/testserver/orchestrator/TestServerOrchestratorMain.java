@@ -10,7 +10,6 @@ import aws.cryptography.testserver.orchestrator.launch.CppShimLaunchPlan;
 import aws.cryptography.testserver.orchestrator.launch.DotnetLaunchPlan;
 import aws.cryptography.testserver.orchestrator.launch.GoLaunchPlan;
 import aws.cryptography.testserver.orchestrator.launch.JavaLaunchPlan;
-import aws.cryptography.testserver.orchestrator.launch.Launcher;
 import aws.cryptography.testserver.orchestrator.launch.LauncherFactory;
 import aws.cryptography.testserver.orchestrator.launch.NodeLaunchPlan;
 import aws.cryptography.testserver.orchestrator.launch.PythonLaunchPlan;
@@ -175,25 +174,31 @@ public final class TestServerOrchestratorMain {
         // rust-dafny reuses RustLaunchPlan: its server is the same cargo
         // build/launch shape, delegating to the Dafny-generated aws-esdk crate.
         String product = set.product();
-        LauncherFactory launchers = LauncherFactory.fromMap(Map.of(
-            "java", (Launcher) new JavaLaunchPlan(
-                orchestratorBuildDir.resolve("launch/java"), modelDir),
-            "python", new PythonLaunchPlan(
-                orchestratorBuildDir.resolve("launch/python"), product),
-            "rust", new RustLaunchPlan(
-                orchestratorBuildDir.resolve("launch/rust"), product),
-            "rust-cpp", new CppShimLaunchPlan(
-                orchestratorBuildDir.resolve("launch/rust-cpp"), product),
-            "javascript", new NodeLaunchPlan(
-                orchestratorBuildDir.resolve("launch/javascript"), product),
-            "c", new CLaunchPlan(
-                orchestratorBuildDir.resolve("launch/c"), product),
-            "net", new DotnetLaunchPlan(
-                orchestratorBuildDir.resolve("launch/net"), product),
-            "rust-dafny", new RustLaunchPlan(
-                orchestratorBuildDir.resolve("launch/rust-dafny"), product),
-            "go", new GoLaunchPlan(
-                orchestratorBuildDir.resolve("launch/go"), product)));
+        // Map.ofEntries, because Map.of takes at most 10 pairs.
+        LauncherFactory launchers = LauncherFactory.fromMap(Map.ofEntries(
+            Map.entry("java", new JavaLaunchPlan(
+                orchestratorBuildDir.resolve("launch/java"), modelDir)),
+            Map.entry("python", new PythonLaunchPlan(
+                orchestratorBuildDir.resolve("launch/python"), product)),
+            Map.entry("rust", new RustLaunchPlan(
+                orchestratorBuildDir.resolve("launch/rust"), product)),
+            Map.entry("rust-cpp", new CppShimLaunchPlan(
+                orchestratorBuildDir.resolve("launch/rust-cpp"), product)),
+            Map.entry("javascript", new NodeLaunchPlan(
+                orchestratorBuildDir.resolve("launch/javascript"), product)),
+            Map.entry("c", new CLaunchPlan(
+                orchestratorBuildDir.resolve("launch/c"), product)),
+            Map.entry("net", new DotnetLaunchPlan(
+                orchestratorBuildDir.resolve("launch/net"), product)),
+            Map.entry("rust-dafny", new RustLaunchPlan(
+                orchestratorBuildDir.resolve("launch/rust-dafny"), product)),
+            Map.entry("go", new GoLaunchPlan(
+                orchestratorBuildDir.resolve("launch/go"), product)),
+            // The native Java DB-ESDK server in aws-crypto-tools-java starts with the
+            // same `./gradlew runServer` as "java". It needs its own name because the
+            // DB-ESDK and MPL configs already use "java" for the Dafny-based server.
+            Map.entry("java-native", new JavaLaunchPlan(
+                orchestratorBuildDir.resolve("launch/java-native"), modelDir))));
 
         // The reference implementation for single-sided Tests: the
         // referenceImplementation=<lang> argument, defaulting to java. The
