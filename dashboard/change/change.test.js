@@ -482,6 +482,13 @@ test("a stateful test's tab links first to its runs on the Stateful runs page's 
   assert.match(V.thingHtml(v), /data-page="stateful-runs" data-params="\{&quot;tab&quot;:&quot;machine&quot;/);
 });
 
+test("a stateful test written with Stateful.of also links first to its runs", () => {
+  const { links, ps } = all();
+  const t = testNamed(links, "mustBeDefined");
+  t.body = "Stateful.of(driver, cache, model).sending(randomCalls(CLOCK_MOVES)).oneAtATimeThenParallel();";
+  assert.strictEqual(T.viewOf(links, ps, "test", t.id).sections[0].id, "flow");
+});
+
 test("a problem line keeps its link, and the change's PR list names one PR as the PR in this change", () => {
   const i = inputs(); i.prs[1].mergeableState = "dirty";
   const links = L.build(i), v = T.viewOf(links, P.problemsOf(links), "change", links.source);
