@@ -308,7 +308,8 @@ async function read(text, progress = () => {}, opts = {}) {
 }
 async function readOnce(text, progress = () => {}, { components: given = [], componentsOf = null, Compare = null, joined = [], partial = null } = {}) {
   progress("Finding the PRs of the change…");
-  const { source, prs: raw, errors = [], above = [] } = await prsOf(text, joined);
+  // The test servers in commons, found before any library's tests are read (checks.js productsReady).
+  const [{ source, prs: raw, errors = [], above = [] }] = await Promise.all([prsOf(text, joined), C.productsReady(text)]);
   if (!raw.length) return null;
   // Each read that fails is a "couldn't read" line, never a smaller change.
   // feeds says whether a problem kind reads the data ("problems") or only view 2 does ("views").
