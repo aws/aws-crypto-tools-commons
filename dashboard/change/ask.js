@@ -139,13 +139,13 @@ const rangesOf = ns => {
 // The review a change gets when it loads, so the chat has read it before the reader types: {title, prompt}. It names
 // the first line, every line of the change view by group, each PR, and each changed file with its full path and the
 // lines the PR changes, so the chat reads files instead of running git.
-// thinks is a file in a PR's clone, or "": the review also writes its verdicts there as JSON, which the Kiro
-// extension reads for its side bar's "✦ Kiro thinks" row. key (reviewKey) says which change and heads they are of.
-// reply: the review ends with that JSON as a ```json block instead, for a Kiro that can't write files.
+// key (reviewKey) says which change and heads the review is of.
+// reply: the review ends with its verdicts as a ```json block, which the Kiro extension reads for its side bar's
+// "✦ Kiro reviewed this change" row and its review page.
 // read: the full paths of the crypto-dev agent's files on what each part of a change is for (READ_FIRST), which the
 // review reads before anything else. Without them, the review names those files.
 const READ_FIRST = ["crypto-tools-parts.md", "crypto-tools-checks.md", "correctness-driven-development.md"];
-function reviewOf(links, problems, folders = {}, { thinks = "", reply = false, read = [] } = {}) {
+function reviewOf(links, problems, folders = {}, { reply = false, read = [] } = {}) {
   const lines = P.groupsOf(problems).flatMap(g => P.linesOf(g.problems, links).map(l => `${g.name}: ${l.text}`));
   const files = links.prs.flatMap(p => links.files.filter(f => f.pr === p.id).map(f => {
     const at = placesOf([{ open: { code: { repo: f.repo, path: f.path } } }], folders)[0];
@@ -170,30 +170,20 @@ function reviewOf(links, problems, folders = {}, { thinks = "", reply = false, r
     "Read .kiro/steering/crypto-tools-change.md in a PR's folder for the tests, spec requirements and results.",
     ...(cited.length ? [
       "For each spec requirement the new tests cite: list every case its words name (each condition, both sides: succeeds and fails, empty, one and many, the limits, and not provided for a MAY), then match each case to a test and its line. Use the change's facts too: whether each test runs the requirement's code, its mutants caught, its branches taken, and whether the fuzz runs vary its inputs.",
-      "Give each of those spec requirements one verdict: Covered (every case has a test, and the facts agree), Gaps (name each case no test checks), or Needs a person (you aren't sure; say why). Never say Covered when you aren't sure."] : []),
-    "Write a short review: what each PR does in one line; what's wrong, worst first, each with its file and line; the spec requirements' verdicts, Needs a person first; and what I should look at myself.",
-    ...((cited.length || added.length) && (thinks || reply) ? [`${reply ? "Then end the review with those verdicts as one ```json block" : `Then write those verdicts to ${thinks} as JSON, and write no other file`}: {"key": "${reviewKey(links)}", "verdicts": [{"rule": "<spec>#<section> as listed above", "quote": "<the spec requirement's words as listed above>", "verdict": "Covered", "Gaps" or "Needs a person", "why": "<one plain sentence; for Gaps, the cases no test checks>", "tests": ["<each test you looked at, by its name as listed above>"]}], "notes": [{"test": "<a new test's name as listed above>", "note": "<one plain sentence on what it misses or gets wrong>"}]}. Give a note only for a new test you have something to say about.`] : []),
+      "Give each of those spec requirements one verdict: Covered (every case has a test, and the facts agree), Missing a case (name each case no test checks), or Needs you (you can't decide; say what I should decide or check). Never say Covered when you aren't sure."] : []),
+    "Write a short review: what each PR does in one line; what's wrong, worst first, each with its file and line; the spec requirements' verdicts, Needs you first; and what I should look at myself.",
+    ...((cited.length || added.length) && reply ? [`Then end the review with those verdicts as one \`\`\`json block: {"key": "${reviewKey(links)}", "verdicts": [{"rule": "<spec>#<section> as listed above", "quote": "<the spec requirement's words as listed above>", "verdict": "Covered", "Missing a case" or "Needs you", "ask": "<for Needs you: one plain line, what I should decide or check, starting Decide: or Check:, like Decide: should Go and Python run the fail case of 'MUST provide an AWS KMS SDK client'?>", "why": "<one plain line: what you couldn't tell, naming the test or the file, like Why: both skip it for known bug go-kms-client, so no test runs that side there.>", "missing": ["<for Missing a case: each case no test checks, in plain words, like no test where the first two EDKs fail>"], "tests": ["<each test you looked at, by its name as listed above>"]}], "notes": [{"test": "<a new test's name as listed above>", "note": "<one plain sentence on what it misses or gets wrong>"}]}. Give a note only for a new test you have something to say about.`] : []),
     "Then stop, and wait for my questions."];
   return { title: P.cut(`Review ${links.source}`, 80), prompt: promptOf(`Review the change ${links.source}, then wait for my questions.`, facts, steps, ["library-pr-review", "test-server-tests"]) };
 }
-// The verdicts a review on load wrote (reviewOf's thinks file), as the side bar shows them: only the spec requirements
-// Kiro says need a person or miss a case, Needs a person first, each with the change's rule when one matches.
-// [] when the file is of another change or heads (key), or isn't what reviewOf asked for.
-const THINKS = { "Needs a person": "needs a person", Gaps: "is missing a case" };
-function thinksOf(json, links, ruleByText) {
-  let j;
-  try { j = typeof json === "string" ? JSON.parse(json) : json; } catch { return []; }
-  if (!j || j.key !== reviewKey(links) || !Array.isArray(j.verdicts)) return [];
-  return j.verdicts.filter(v => v && typeof v.quote === "string" && THINKS[v.verdict])
-    .map(v => { const [spec, section] = String(v.rule || "").split("#");
-      const rule = ruleByText ? ruleByText(links, spec, section, v.quote) : null;
-      return { verdict: v.verdict, says: THINKS[v.verdict], quote: P.cut(P.quoteOf(v.quote), 200), why: String(v.why || "").slice(0, 400), rule: rule ? rule.id : "" }; })
-    .sort((a, b) => (a.verdict === "Needs a person" ? 0 : 1) - (b.verdict === "Needs a person" ? 0 : 1));
-}
-// Kiro's whole review JSON (reviewOf's), for the review page: every verdict worst first (Needs a person, then Gaps,
-// then Covered), each with an id of its own, its spec requirement's id when one matches, and the ids of the tests it
-// names; and notes, Kiro's words on single tests, by test id. null when the JSON is of another change or heads.
-const RANK = { "Needs a person": 0, Gaps: 1, Covered: 2 };
+// Kiro's whole review JSON (reviewOf's), for the review page: every verdict worst first (Needs you, then Missing a
+// case, then Covered), each with an id of its own, Kiro's ask, why and missing cases, its spec requirement's id when
+// one matches, and the ids of the tests it names; and notes, Kiro's words on single tests, by test id. null when the
+// JSON is of another change or heads. A review saved before the verdicts were renamed says Needs a person and Gaps.
+const RANK = { "Needs you": 0, "Missing a case": 1, Covered: 2 };
+const RENAMED = { "Needs a person": "Needs you", Gaps: "Missing a case" };
+// One of Kiro's lines: one line, without the label the page puts before it.
+const lineOf = (text, label) => String(text || "").replace(/\s+/g, " ").trim().replace(new RegExp(`^${label}:\\s*`, "i"), "").slice(0, 300);
 // A short id from text: the same spec requirement gets the same id in every review, so its acknowledgement stays.
 const idOf = text => { let h = 2166136261; for (const ch of String(text)) { h ^= ch.codePointAt(0); h = Math.imul(h, 16777619) >>> 0; } return h.toString(36); };
 function reviewModelOf(json, links, ruleByText) {
@@ -205,12 +195,14 @@ function reviewModelOf(json, links, ruleByText) {
   const testOf = name => { const n = String(name || "").trim(); if (!n) return null;
     const exact = tests.find(t => P.testName(t) === n); if (exact) return exact;
     const ends = tests.filter(t => P.testName(t).endsWith(n) || String(t.name) === n); return ends.length === 1 ? ends[0] : null; };
-  const verdicts = (Array.isArray(j.verdicts) ? j.verdicts : []).filter(v => v && typeof v.quote === "string" && v.verdict in RANK).map(v => {
+  const verdicts = (Array.isArray(j.verdicts) ? j.verdicts : []).map(v => v && { ...v, verdict: RENAMED[v.verdict] || v.verdict })
+    .filter(v => v && typeof v.quote === "string" && v.verdict in RANK).map(v => {
     const [spec, section] = String(v.rule || "").split("#");
     const rule = ruleByText ? ruleByText(links, spec, section, v.quote) : null;
     const named = (Array.isArray(v.tests) ? v.tests : []).map(testOf).filter(Boolean);
-    return { id: idOf(`${v.rule || ""}|${v.quote}`), verdict: v.verdict, says: THINKS[v.verdict] || "is covered", spec: spec || "", section: section || "",
-      quote: P.cut(P.quoteOf(v.quote), 200), why: String(v.why || "").slice(0, 400), rule: rule ? rule.id : "",
+    const missing = (Array.isArray(v.missing) ? v.missing : v.missing ? [v.missing] : []).map(m => lineOf(m, "Missing")).filter(Boolean);
+    return { id: idOf(`${v.rule || ""}|${v.quote}`), verdict: v.verdict, spec: spec || "", section: section || "",
+      quote: P.cut(P.quoteOf(v.quote), 200), ask: lineOf(v.ask, "Ask"), why: lineOf(v.why, "Why"), missing, rule: rule ? rule.id : "",
       tests: [...new Set(named.map(t => t.id))] };
   }).filter((v, i, all) => all.findIndex(x => x.id === v.id) === i).sort((a, b) => RANK[a.verdict] - RANK[b.verdict]);
   const notes = (Array.isArray(j.notes) ? j.notes : []).map(n => n && { test: testOf(n.test), note: String(n.note || "").slice(0, 400) })
@@ -269,7 +261,7 @@ function steeringOf(links, problems, folders = {}, tools = []) {
   return text.join("\n").replace(TOKEN, "[token removed]") + "\n";
 }
 
-const api = { askFor, askOf, whatOf, promptOf, placesOf, reviewOf, reviewKey, reviewModelOf, READ_FIRST, thinksOf, skillLine, steeringOf, MAX_STEERING, LAST, NO_SEARCH, TOKEN };
+const api = { askFor, askOf, whatOf, promptOf, placesOf, reviewOf, reviewKey, reviewModelOf, READ_FIRST, skillLine, steeringOf, MAX_STEERING, LAST, NO_SEARCH, TOKEN };
 if (node) module.exports = api;
 else window.ChangeAsk = api;
 })();

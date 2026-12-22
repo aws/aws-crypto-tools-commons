@@ -1590,10 +1590,11 @@ test("the review on load names the first line, the view's lines, each PR and eac
   assert.match(r.prompt, /\n1\. First read crypto-tools-parts\.md, crypto-tools-checks\.md, correctness-driven-development\.md from the crypto-dev agent's context in full\./);
   const read = A.READ_FIRST.map(n => `/ctx/${n}`);
   assert.ok(A.reviewOf(links, ps, {}, { read }).prompt.includes(`\n1. First read ${read.join(", ")} in full.`));
-  // Each spec requirement the new tests cite gets a verdict, with its tests named; unsure is Needs a person.
+  // Each spec requirement the new tests cite gets a verdict, with its tests named; unsure is Needs you.
   const cited = links.rules.find(x => x.tests.some(id => (L.get(links, "test", id) || {}).added));
   assert.ok(r.prompt.includes(`(${cited.spec}#${cited.section}): `), r.prompt);
-  assert.match(r.prompt, /Covered \(every case has a test, and the facts agree\), Gaps .*, or Needs a person/);
+  assert.match(r.prompt, /Covered \(every case has a test, and the facts agree\), Missing a case .*, or Needs you/);
+  assert.doesNotMatch(r.prompt, /a person/);
   // A moved head is a new review; the same heads are the same review.
   const moved = { ...links, prs: links.prs.map((p, i) => i ? p : { ...p, sha: "0".repeat(40) }) };
   assert.strictEqual(A.reviewKey(links), A.reviewKey({ ...links, prs: [...links.prs].reverse() }));
@@ -3647,28 +3648,6 @@ test("a PR's Summary rows act on themselves: a waited-on review has the review's
   assert.deepStrictEqual(rows({ ...stacked, reviewLater: false })[2].text, "No review needed");
 });
 
-test("the review on load can also write its verdicts to a file, which thinksOf reads back: only what needs a person or misses a case, of this change's heads", () => {
-  const { links, ps } = all();
-  const file = "/w/commons/.kiro/ct-dashboard/kiro-thinks.json";
-  const r = A.reviewOf(links, ps, { [COMMONS]: "/w/commons" }, { thinks: file });
-  assert.ok(r.prompt.includes(`Then write those verdicts to ${file} as JSON, and write no other file: {"key": "${A.reviewKey(links)}"`), r.prompt);
-  assert.ok(!A.reviewOf(links, ps, { [COMMONS]: "/w/commons" }).prompt.includes("kiro-thinks"));
-  // A Kiro that can't write files ends the review with the same JSON instead.
-  const replied = A.reviewOf(links, ps, { [COMMONS]: "/w/commons" }, { reply: true }).prompt;
-  assert.ok(replied.includes(`Then end the review with those verdicts as one \`\`\`json block: {"key": "${A.reviewKey(links)}"`), replied);
-  assert.ok(!replied.includes("write no other file"));
-  const cited = links.rules.find(x => x.tests.some(id => (L.get(links, "test", id) || {}).added));
-  const json = { key: A.reviewKey(links), verdicts: [
-    { rule: `${cited.spec}#${cited.section}`, quote: cited.quote, verdict: "Gaps", why: "No test passes an empty list." },
-    { rule: "x.md#y", quote: "Something else MUST hold.", verdict: "Needs a person", why: "The words are unclear." },
-    { rule: "x.md#y", quote: "Fine.", verdict: "Covered", why: "" }] };
-  const got = A.thinksOf(JSON.stringify(json), links, T.ruleByText);
-  assert.deepStrictEqual(got.map(v => [v.verdict, v.says, !!v.rule]), [["Needs a person", "needs a person", false], ["Gaps", "is missing a case", true]]);
-  assert.strictEqual(got[1].rule, cited.id);
-  // Another change's or heads' verdicts, or a file that isn't JSON, show nothing.
-  assert.deepStrictEqual([A.thinksOf({ ...json, key: "other" }, links), A.thinksOf("not json", links)], [[], []]);
-});
-
 test("Kiro's whole review JSON gives every verdict worst first, each with an id, the tests it looked at, and notes on single tests", () => {
   const { links, ps } = all();
   const added = links.tests.filter(t => t.added);
@@ -3678,15 +3657,24 @@ test("Kiro's whole review JSON gives every verdict worst first, each with an id,
   const prompt = A.reviewOf(links, ps, {}, { reply: true }).prompt;
   assert.ok(prompt.includes(`- ${name}`), prompt);
   assert.ok(prompt.includes('"notes": [{"test":'), prompt);
+  // Kiro writes, per verdict, what the reader should decide or check, why it couldn't, and the cases no test checks.
+  for (const k of ['"ask": "<for Needs you: one plain line', '"why": "<one plain line: what you couldn\'t tell', '"missing": ["<for Missing a case']) assert.ok(prompt.includes(k), prompt);
+  // Without reply, the review asks for no JSON.
+  assert.ok(!A.reviewOf(links, ps, {}).prompt.includes("```json"));
   const cited = links.rules.find(x => x.tests.some(id => (L.get(links, "test", id) || {}).added));
   const json = { key: A.reviewKey(links), verdicts: [
     { rule: "x.md#y", quote: "Fine.", verdict: "Covered", why: "" },
-    { rule: `${cited.spec}#${cited.section}`, quote: cited.quote, verdict: "Gaps", why: "No test passes an empty list.", tests: [name, "no such test"] },
-    { rule: "x.md#y", quote: "Something else MUST hold.", verdict: "Needs a person", why: "Unclear." },
+    { rule: `${cited.spec}#${cited.section}`, quote: cited.quote, verdict: "Missing a case", why: "No test passes an empty list.", missing: ["Missing: no test where the list is empty", ""], tests: [name, "no such test"] },
+    { rule: "x.md#y", quote: "Something else MUST hold.", verdict: "Needs you", ask: "Decide: should Go run\nthe fail case?", why: "Why: Go skips it for known bug go-kms-client." },
     { rule: "x.md#y", quote: "Odd.", verdict: "Maybe", why: "" }],
     notes: [{ test: name, note: "It never checks the error." }, { test: "nope", note: "x" }] };
   const m = A.reviewModelOf(json, links, T.ruleByText);
-  assert.deepStrictEqual(m.verdicts.map(v => v.verdict), ["Needs a person", "Gaps", "Covered"]);
+  assert.deepStrictEqual(m.verdicts.map(v => v.verdict), ["Needs you", "Missing a case", "Covered"]);
+  // Kiro's lines come as one line each, without a label the page adds again.
+  assert.deepStrictEqual([m.verdicts[0].ask, m.verdicts[0].why, m.verdicts[1].missing], ["Decide: should Go run the fail case?", "Go skips it for known bug go-kms-client.", ["no test where the list is empty"]]);
+  // A review saved before the rename still reads, with the new names.
+  const old = A.reviewModelOf({ ...json, verdicts: [{ quote: "Q.", verdict: "Needs a person", why: "w" }, { quote: "R.", verdict: "Gaps", why: "x" }] }, links, T.ruleByText);
+  assert.deepStrictEqual(old.verdicts.map(v => v.verdict), ["Needs you", "Missing a case"]);
   assert.strictEqual(m.verdicts[1].rule, cited.id);
   assert.deepStrictEqual(m.verdicts[1].tests, [t.id]);
   assert.deepStrictEqual(m.notes, [{ test: t.id, note: "It never checks the error." }]);
