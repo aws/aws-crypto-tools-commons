@@ -1547,6 +1547,145 @@
               "method": "mrkAwareAwsKmsKeyIdCompare"
             }
           ]
+        },
+        {
+          "title": "This is another keyring's code",
+          "why": "kms_keyring.ts and its helpers also hold the discovery keyring's code, and this PR tests only the AWS KMS keyring.",
+          "mutants": [
+            {
+              "file": "modules/kms-keyring/src/arn_parsing.ts",
+              "line": 180,
+              "change": "replace && with ||",
+              "method": "isMultiRegionAwsKmsArn",
+              "note": "Only the MRK-aware keyrings ask whether an ARN is a multi-Region key."
+            },
+            {
+              "file": "modules/kms-keyring/src/arn_parsing.ts",
+              "line": 200,
+              "change": "replace the condition with true",
+              "method": "isMultiRegionAwsKmsIdentifier",
+              "note": "Only the MRK-aware multi-keyring asks whether a key ID is a multi-Region key."
+            },
+            {
+              "file": "modules/kms-keyring/src/arn_parsing.ts",
+              "line": 200,
+              "change": "replace the condition with false",
+              "method": "isMultiRegionAwsKmsIdentifier",
+              "note": "Only the MRK-aware multi-keyring asks whether a key ID is a multi-Region key."
+            },
+            {
+              "file": "modules/kms-keyring/src/arn_parsing.ts",
+              "line": 195,
+              "change": "replace the condition with true",
+              "method": "isMultiRegionAwsKmsIdentifier",
+              "note": "Only the MRK-aware multi-keyring asks whether a key ID is a multi-Region key."
+            },
+            {
+              "file": "modules/kms-keyring/src/arn_parsing.ts",
+              "line": 193,
+              "change": "replace the condition with true",
+              "method": "isMultiRegionAwsKmsIdentifier",
+              "note": "Only the MRK-aware multi-keyring asks whether a key ID is a multi-Region key."
+            },
+            {
+              "file": "modules/kms-keyring/src/arn_parsing.ts",
+              "line": 193,
+              "change": "replace the condition with false",
+              "method": "isMultiRegionAwsKmsIdentifier",
+              "note": "Only the MRK-aware multi-keyring asks whether a key ID is a multi-Region key."
+            },
+            {
+              "file": "modules/kms-keyring/src/arn_parsing.ts",
+              "line": 227,
+              "change": "replace === with !==",
+              "method": "mrkAwareAwsKmsKeyIdCompare",
+              "note": "Only the MRK-aware keyring compares key IDs this way."
+            },
+            {
+              "file": "modules/kms-keyring/src/arn_parsing.ts",
+              "line": 227,
+              "change": "replace the condition with false",
+              "method": "mrkAwareAwsKmsKeyIdCompare",
+              "note": "Only the MRK-aware keyring compares key IDs this way."
+            },
+            {
+              "file": "modules/kms-keyring/src/kms_keyring.ts",
+              "line": 117,
+              "change": "replace && with ||",
+              "method": "KmsKeyring.constructor",
+              "note": "Checks the discovery filter."
+            },
+            {
+              "file": "modules/kms-keyring/src/kms_keyring.ts",
+              "line": 121,
+              "change": "replace === with !==",
+              "method": "<anonymous>",
+              "note": "Checks the discovery filter's account IDs."
+            },
+            {
+              "file": "modules/kms-keyring/src/kms_keyring.ts",
+              "line": 121,
+              "change": "delete !",
+              "method": "<anonymous>",
+              "note": "Checks the discovery filter's account IDs."
+            },
+            {
+              "file": "modules/kms-keyring/src/kms_keyring.ts",
+              "line": 121,
+              "change": "delete !",
+              "method": "<anonymous>",
+              "note": "Checks the discovery filter's account IDs."
+            },
+            {
+              "file": "modules/kms-keyring/src/kms_keyring.ts",
+              "line": 121,
+              "change": "replace && with ||",
+              "method": "<anonymous>",
+              "note": "Checks the discovery filter's account IDs."
+            },
+            {
+              "file": "modules/kms-keyring/src/kms_keyring.ts",
+              "line": 198,
+              "change": "replace the condition with true",
+              "method": "KmsKeyring._onEncrypt",
+              "note": "The AWS KMS keyring always has a generator key ID; only the multi-keyring builds a KmsKeyring without one."
+            },
+            {
+              "file": "modules/kms-keyring/src/kms_keyring.ts",
+              "line": 322,
+              "change": "replace the condition with false",
+              "method": "filter",
+              "note": "A keyring with key IDs keeps only encrypted data keys whose provider info is one of its key IDs, so only discovery relies on this check."
+            },
+            {
+              "file": "modules/kms-keyring/src/kms_keyring.ts",
+              "line": 328,
+              "change": "replace the condition with true",
+              "method": "filter",
+              "note": "Runs only in discovery mode."
+            },
+            {
+              "file": "modules/kms-keyring/src/kms_keyring.ts",
+              "line": 350,
+              "change": "replace === with !==",
+              "method": "filter",
+              "note": "Applies the discovery filter."
+            },
+            {
+              "file": "modules/kms-keyring/src/kms_keyring.ts",
+              "line": 351,
+              "change": "replace === with !==",
+              "method": "<anonymous>",
+              "note": "Applies the discovery filter."
+            },
+            {
+              "file": "modules/kms-keyring/src/kms_keyring.ts",
+              "line": 350,
+              "change": "replace && with ||",
+              "method": "filter",
+              "note": "Applies the discovery filter."
+            }
+          ]
         }
       ]
     }
