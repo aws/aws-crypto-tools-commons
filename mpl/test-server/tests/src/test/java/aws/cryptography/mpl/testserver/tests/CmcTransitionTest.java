@@ -130,7 +130,11 @@ public class CmcTransitionTest {
     }
 
     static List<CellCase> missesPastTheGraceInterval() {
-        return cells(Set.of("storm-miss-interval-passed", "storm-miss-no-entry-interval-passed"));
+        return cells(Set.of("storm-miss-interval-passed"));
+    }
+
+    static List<CellCase> missesWithNoEntryPastTheGraceInterval() {
+        return cells(Set.of("storm-miss-no-entry-interval-passed"));
     }
 
     static List<CellCase> failuresPastTheInFlightTtl() {
@@ -248,6 +252,17 @@ public class CmcTransitionTest {
         //#   and the inflight time _is not_ [within the grace interval](#within-grace-interval)
         //#   GetCacheEntry MUST return NoSuchEntry and update the key as inflight at the current time.
         // inflight, not within the grace interval: returns NoSuchEntry
+        check(mpl, clock, cell);
+    }
+
+    @KeyringTest(name = "[cmc] {0} {1}", inputs = "missesWithNoEntryPastTheGraceInterval")
+    void getWithNoEntryPastTheGraceIntervalMisses(Mpl mpl, TestClock clock, CellCase cell) {
+        //= spec/framework/storm-tracking-cryptographic-materials-cache.md#getcacheentry
+        //= type=test
+        //# - If the key _is_ inflight
+        //#   and the current time _is not_ [within the grace interval](#within-grace-interval)
+        //#   GetCacheEntry MUST return NoSuchEntry and update the key as inflight at the current time.
+        // the key _is_ inflight, the current time _is not_ within the grace interval: returns NoSuchEntry
         check(mpl, clock, cell);
     }
 

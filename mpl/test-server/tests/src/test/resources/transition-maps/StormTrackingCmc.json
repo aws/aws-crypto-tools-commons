@@ -572,7 +572,7 @@
     "state" : "no entry, in flight, in-flight TTL passed, fan-out has room",
     "operation" : "get",
     "rules" : [ {
-      "text" : "no entry, in flight, grace interval passed: miss, key in flight again",
+      "text" : "no entry, or an expired or evicted one, in flight, grace interval passed: miss, key in flight again",
       "id" : "storm-miss-no-entry-interval-passed"
     } ],
     "needsClock" : true,
@@ -718,7 +718,7 @@
     "state" : "no entry, in flight, grace interval passed, fan-out has room",
     "operation" : "get",
     "rules" : [ {
-      "text" : "no entry, in flight, grace interval passed: miss, key in flight again",
+      "text" : "no entry, or an expired or evicted one, in flight, grace interval passed: miss, key in flight again",
       "id" : "storm-miss-no-entry-interval-passed"
     } ],
     "needsClock" : true,
@@ -1296,7 +1296,7 @@
     "probe" : {
       "op" : "get",
       "key" : "a",
-      "expect" : [ "miss-expired" ],
+      "expect" : [ "storm-miss-no-entry-interval-passed" ],
       "text" : "get a"
     }
   }, {
@@ -1443,7 +1443,7 @@
     "state" : "no entry, in flight, grace interval passed, fan-out full",
     "operation" : "get",
     "rules" : [ {
-      "text" : "no entry, in flight, grace interval passed: miss, key in flight again",
+      "text" : "no entry, or an expired or evicted one, in flight, grace interval passed: miss, key in flight again",
       "id" : "storm-miss-no-entry-interval-passed"
     } ],
     "needsClock" : true,
@@ -2642,8 +2642,8 @@
     "state" : "expired entry, in flight, in-flight TTL passed, fan-out has room",
     "operation" : "get",
     "rules" : [ {
-      "text" : "past TTL: miss",
-      "id" : "miss-expired"
+      "text" : "no entry, or an expired or evicted one, in flight, grace interval passed: miss, key in flight again",
+      "id" : "storm-miss-no-entry-interval-passed"
     } ],
     "needsClock" : true,
     "expectsHit" : false,
@@ -2668,7 +2668,7 @@
     "call" : {
       "op" : "get",
       "key" : "a",
-      "expect" : [ "miss-expired" ],
+      "expect" : [ "storm-miss-no-entry-interval-passed" ],
       "text" : "get a"
     },
     "probe" : null
@@ -2818,8 +2818,8 @@
     "state" : "expired entry, in flight, grace interval passed, fan-out has room",
     "operation" : "get",
     "rules" : [ {
-      "text" : "past TTL: miss",
-      "id" : "miss-expired"
+      "text" : "no entry, or an expired or evicted one, in flight, grace interval passed: miss, key in flight again",
+      "id" : "storm-miss-no-entry-interval-passed"
     } ],
     "needsClock" : true,
     "expectsHit" : false,
@@ -2843,7 +2843,7 @@
     "call" : {
       "op" : "get",
       "key" : "a",
-      "expect" : [ "miss-expired" ],
+      "expect" : [ "storm-miss-no-entry-interval-passed" ],
       "text" : "get a"
     },
     "probe" : null
@@ -3330,7 +3330,7 @@
     "state" : "no entry, in flight, in-flight TTL passed, fan-out full",
     "operation" : "get",
     "rules" : [ {
-      "text" : "no entry, in flight, grace interval passed: miss, key in flight again",
+      "text" : "no entry, or an expired or evicted one, in flight, grace interval passed: miss, key in flight again",
       "id" : "storm-miss-no-entry-interval-passed"
     } ],
     "needsClock" : true,
@@ -3731,7 +3731,7 @@
     "probe" : {
       "op" : "get",
       "key" : "a",
-      "expect" : [ "storm-miss-before-grace-period" ],
+      "expect" : [ "storm-miss-no-entry-interval-passed" ],
       "text" : "get a"
     }
   }, {
@@ -3935,8 +3935,8 @@
     "state" : "expired entry, in flight, grace interval passed, fan-out full",
     "operation" : "get",
     "rules" : [ {
-      "text" : "past TTL: miss",
-      "id" : "miss-expired"
+      "text" : "no entry, or an expired or evicted one, in flight, grace interval passed: miss, key in flight again",
+      "id" : "storm-miss-no-entry-interval-passed"
     } ],
     "needsClock" : true,
     "expectsHit" : false,
@@ -3966,7 +3966,7 @@
       "op" : "get",
       "key" : "a",
       "millis" : 11000,
-      "expect" : [ "miss-expired" ],
+      "expect" : [ "storm-miss-no-entry-interval-passed" ],
       "text" : "get a, which blocks until the clock moves 11 s"
     },
     "probe" : null
@@ -4132,8 +4132,8 @@
     "state" : "evicted entry, in flight, in-flight TTL passed, fan-out has room",
     "operation" : "get",
     "rules" : [ {
-      "text" : "before the grace period, entry stored but evicted: miss",
-      "id" : "storm-miss-before-grace-period"
+      "text" : "no entry, or an expired or evicted one, in flight, grace interval passed: miss, key in flight again",
+      "id" : "storm-miss-no-entry-interval-passed"
     } ],
     "needsClock" : true,
     "expectsHit" : false,
@@ -4170,7 +4170,7 @@
     "call" : {
       "op" : "get",
       "key" : "a",
-      "expect" : [ "storm-miss-before-grace-period" ],
+      "expect" : [ "storm-miss-no-entry-interval-passed" ],
       "text" : "get a"
     },
     "probe" : null
@@ -4368,8 +4368,8 @@
     "state" : "evicted entry, in flight, grace interval passed, fan-out has room",
     "operation" : "get",
     "rules" : [ {
-      "text" : "before the grace period, entry stored but evicted: miss",
-      "id" : "storm-miss-before-grace-period"
+      "text" : "no entry, or an expired or evicted one, in flight, grace interval passed: miss, key in flight again",
+      "id" : "storm-miss-no-entry-interval-passed"
     } ],
     "needsClock" : true,
     "expectsHit" : false,
@@ -4405,7 +4405,7 @@
     "call" : {
       "op" : "get",
       "key" : "a",
-      "expect" : [ "storm-miss-before-grace-period" ],
+      "expect" : [ "storm-miss-no-entry-interval-passed" ],
       "text" : "get a"
     },
     "probe" : null
@@ -5281,8 +5281,8 @@
     "state" : "expired entry, in flight, in-flight TTL passed, fan-out full",
     "operation" : "get",
     "rules" : [ {
-      "text" : "past TTL: miss",
-      "id" : "miss-expired"
+      "text" : "no entry, or an expired or evicted one, in flight, grace interval passed: miss, key in flight again",
+      "id" : "storm-miss-no-entry-interval-passed"
     } ],
     "needsClock" : true,
     "expectsHit" : false,
@@ -5318,7 +5318,7 @@
       "op" : "get",
       "key" : "a",
       "millis" : 11000,
-      "expect" : [ "miss-expired" ],
+      "expect" : [ "storm-miss-no-entry-interval-passed" ],
       "text" : "get a, which blocks until the clock moves 11 s"
     },
     "probe" : null
@@ -5508,8 +5508,8 @@
     "state" : "evicted entry, in flight, grace interval passed, fan-out full",
     "operation" : "get",
     "rules" : [ {
-      "text" : "before the grace period, entry stored but evicted: miss",
-      "id" : "storm-miss-before-grace-period"
+      "text" : "no entry, or an expired or evicted one, in flight, grace interval passed: miss, key in flight again",
+      "id" : "storm-miss-no-entry-interval-passed"
     } ],
     "needsClock" : true,
     "expectsHit" : false,
@@ -5551,7 +5551,7 @@
       "op" : "get",
       "key" : "a",
       "millis" : 11000,
-      "expect" : [ "storm-miss-before-grace-period" ],
+      "expect" : [ "storm-miss-no-entry-interval-passed" ],
       "text" : "get a, which blocks until the clock moves 11 s"
     },
     "probe" : null
@@ -5765,8 +5765,8 @@
     "state" : "evicted entry, in flight, in-flight TTL passed, fan-out full",
     "operation" : "get",
     "rules" : [ {
-      "text" : "before the grace period, entry stored but evicted: miss",
-      "id" : "storm-miss-before-grace-period"
+      "text" : "no entry, or an expired or evicted one, in flight, grace interval passed: miss, key in flight again",
+      "id" : "storm-miss-no-entry-interval-passed"
     } ],
     "needsClock" : true,
     "expectsHit" : false,
@@ -5814,7 +5814,7 @@
       "op" : "get",
       "key" : "a",
       "millis" : 11000,
-      "expect" : [ "storm-miss-before-grace-period" ],
+      "expect" : [ "storm-miss-no-entry-interval-passed" ],
       "text" : "get a, which blocks until the clock moves 11 s"
     },
     "probe" : null

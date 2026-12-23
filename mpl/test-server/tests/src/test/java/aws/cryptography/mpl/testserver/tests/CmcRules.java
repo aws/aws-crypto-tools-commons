@@ -109,7 +109,8 @@ final class CmcRules {
         "- If the number of things inflight is greater than or equal to the [FanOut](#fanout)\n"
             + "  GetCacheEntry MUST return the cache entry.");
     static final Rule STORM_MISS_NO_ENTRY_INTERVAL_PASSED = Rule.allowed("storm-miss-no-entry-interval-passed",
-        "no entry, in flight, grace interval passed: miss, key in flight again", STORM + "#getcacheentry",
+        "no entry, or an expired or evicted one, in flight, grace interval passed: miss, key in flight again",
+        STORM + "#getcacheentry",
         "- If the key _is_ inflight\n"
             + "  and the current time _is not_ [within the grace interval](#within-grace-interval)\n"
             + "  GetCacheEntry MUST return NoSuchEntry and update the key as inflight at the current time.");
@@ -205,16 +206,19 @@ final class CmcRules {
         if (stored == null) {
             return storm == null ? MISS_NONE : inflight == null ? STORM_MISS_NONE : STORM_MISS_NO_ENTRY_INTERVAL_PASSED;
         }
-        if (model.isTtlExpired(stored, event)) {
-            return MISS_EXPIRED;
-        }
+        boolean expired = model.isTtlExpired(stored, event);
         if (storm == null) {
-            return MISS_EVICTED;
+            return expired ? MISS_EXPIRED : MISS_EVICTED;
         }
-        if (!storm.isWithinGracePeriod(stored, event)) {
-            return STORM_MISS_OTHER;
+        if (!expired && storm.isWithinGracePeriod(stored, event)) {
+            return inflight == null ? STORM_MISS_NOT_IN_FLIGHT : STORM_MISS_INTERVAL_PASSED;
         }
-        return inflight == null ? STORM_MISS_NOT_IN_FLIGHT : STORM_MISS_INTERVAL_PASSED;
+        // The cache may not return an expired or evicted entry, so for a key in flight it has no entry,
+        // and the spec requirement for a key in flight with no entry decides the get.
+        if (inflight != null) {
+            return STORM_MISS_NO_ENTRY_INTERVAL_PASSED;
+        }
+        return expired ? MISS_EXPIRED : STORM_MISS_OTHER;
     }
 
     /** The rule a No cache's call matched, or with {@code after} null, the rule it broke. */
