@@ -303,6 +303,25 @@ function stateOf(st, wait) {
 const kept = new Map();
 // A time like "4:11 PM", in the reader's time zone.
 const clock = ms => new Date(ms).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+// The files that mutants no test catches are in, each at the commit its mutation run tested, so a check's page can
+// show each such line in its file, with the duvet annotations above it: [{repo, sha, path, text}]. m is
+// inputs.mutation.
+const MUTANT_NOT_CAUGHT = new Set(["survived", "not_covered"]);
+async function mutantSourcesOf(m, errors) {
+  const wanted = new Map();
+  for (const { data } of m) for (const r of Object.values((data || {}).mutation || {})) {
+    if (!r || r.status !== "done") continue;
+    for (const p of r.parts || []) {
+      const at = (p.results || {}).summary || {}, repo = at.repository, sha = at.commit;
+      if (!repo || !sha) continue;
+      for (const x of (p.results || {}).mutants || []) if (MUTANT_NOT_CAUGHT.has(x.status) && x.file) wanted.set(`${repo}|${sha}|${x.file}`, { repo, sha, path: x.file });
+    }
+  }
+  const texts = await Promise.all([...wanted.values()].map(w => ghRaw(w.repo, w.path, w.sha).then(text => ({ ...w, text }),
+    // A generated file isn't in git, so many can't be read; their lines show alone, and no count is wrong for it.
+    e => (errors.push({ what: w.path.split("/").pop(), why: plainError(e), raw: rawOf(e), feeds: "none" }), null))));
+  return texts.filter(Boolean);
+}
 // Reads a change. When GitHub's rate limit runs out, the view keeps what it read last, with its time: the
 // answer is that read, with a read error that says so, so every count still says it isn't the whole story.
 async function read(text, progress = () => {}, opts = {}) {
@@ -395,7 +414,7 @@ async function readOnce(text, progress = () => {}, { components: given = [], com
   const mutating = !!(Compare && components.length);
   let left = libs.reduce((n, lib) => n + 1 + (C.LIBRARY[lib].product ? 1 + (C.summaries.fuzz ? 1 : 0) : 0), 0) + (mutating ? 1 : 0);
   const outs = new Map();
-  let mutation;
+  let mutation, mutantSources;
   const join = () => {
     const into = { ...inputs, codebases: [], runs: {}, sources: [], fuzz: {}, coverage: {}, configs: [], readErrors: errors.slice() };
     for (const lib of libs) {
@@ -406,6 +425,7 @@ async function readOnce(text, progress = () => {}, { components: given = [], com
       for (const k of ["localSources", "libSources"]) if (out[k]) (into[k] ??= []).push(...out[k]);
     }
     if (mutation) into.mutation = mutation;
+    if (mutantSources) into.mutantSources = mutantSources;
     return into;
   };
   const emit = () => { if (partial && left > 0) partial({ ...join(), reading: { left } }); };
@@ -413,7 +433,8 @@ async function readOnce(text, progress = () => {}, { components: given = [], com
   emit();
   progress(libs.length ? `Reading ${libs.join(" and ")}'s duvet reports, test server and fuzz runs…` : "Reading the change…");
   const readMutation = mutating ? Promise.all(components.filter(c => !c.fromSpec)
-    .map(async comp => ({ comp, data: await Compare.load(comp, source, () => {}, { mutationOnly: true }) }))).then(m => { mutation = m; ended(); }) : null;
+    .map(async comp => ({ comp, data: await Compare.load(comp, source, () => {}, { mutationOnly: true }) })))
+    .then(async m => { mutantSources = await mutantSourcesOf(m, errors); mutation = m; ended(); }) : null;
   // One library's checks, into out. Its test server part ends after its per-test coverage and sources are read.
   const readLib = async lib => {
     const out = { codebases: [], runs: {}, sources: [], fuzz: {}, coverage: {}, configs: [] };

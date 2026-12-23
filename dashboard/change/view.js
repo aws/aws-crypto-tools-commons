@@ -10,6 +10,8 @@
 const node = typeof module !== "undefined";
 const T = node ? require("./things.js") : window.ChangeThings;
 const A = node ? require("./ask.js") : window.ChangeAsk;
+// The short view of a whole file at a few lines, as Kiro's tabs draw it.
+const FileView = node ? require("../fileview.js") : window.FileView;
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 // `code` in a line's words shows as code.
 const words = s => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>");
@@ -34,6 +36,7 @@ function itemHtml(i) {
     + (i.open && i.open.kind ? askButton(`${i.open.kind}|${i.open.id}`) : "")
     // Code, like a test's source, and a grid, like a test's inputs by language, show under the item.
     + (i.code ? `<pre class="src"><code>${esc(String(i.code).replace(/^\n+|\s+$/g, ""))}</code></pre>` : "")
+    + (i.view ? FileView.html(i.view.lines, i.view) : "")
     // A grid's cells are {text, state, tip, open}, as Kiro's tab draws them (html.js). A row with all is one cell
     // across its languages, and its note is a line under its name.
     + (i.grid ? `<table class="grid-in"><tr><th>${esc(i.grid.head || "Input")}</th>${i.grid.cols.map(c => `<th>${esc(c)}</th>`).join("")}${i.grid.rows.some(r => r.pairs) ? "<th>Pairs</th>" : ""}</tr>`
@@ -114,7 +117,12 @@ function attach(root, { state, show, onMerge }) {
     const { links, problems } = state();
     stack.push([kind, id]);
     show(thingHtml(T.viewOf(links, problems, kind, id), { back: stack.length > 1 }), kind, id, stack.length > 1);
+    // The file views of the thing just shown open scrolled to their lines.
+    if (doc) FileView.fit(doc);
   };
+  // The file views' style, once per page.
+  const doc = typeof document !== "undefined" && document.head ? document : null;
+  if (doc && !doc.getElementById("fileview-style")) doc.head.insertAdjacentHTML("beforeend", `<style id="fileview-style">${FileView.CSS}</style>`);
   root.addEventListener("click", e => {
     const ask = e.target.closest("[data-ask]");
     if (ask) { e.preventDefault(); e.stopPropagation(); return askKiro(ask.dataset.ask, state()); }

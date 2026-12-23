@@ -772,14 +772,18 @@ const braces = t => { const c = t.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)'/g,
 // doesn't end it: the block's own lines are its code. Comments between the annotation and its code are skipped.
 // When the file's text isn't known that far, RULE_REACH lines below the annotation.
 const RULE_REACH = 40;
-function reachEnd(links, repo, path, at) {
-  const line = textAt(links, repo, path);
+const reachEnd = (links, repo, path, at) => reachEndIn(textAt(links, repo, path), at);
+// The same, with line(n) the file's line n, or undefined past what is known.
+function reachEndIn(line, at) {
   let code = false, depth = 0;
   for (let n = at + 1; n <= at + RULE_REACH; n++) {
     const t = line(n);
     if (t === undefined) return at + RULE_REACH;
     if (ANNOTATION.test(t)) { if (code) return n - 1; continue; }
     if (!t.trim() || COMMENT.test(t)) { if (code && depth <= 0) return n - 1; continue; }
+    // The brace that closes the annotated block ends its code. An else after it is the next branch, which a
+    // spec requirement of its own annotates, so the else's line isn't this one's.
+    if (code && depth === 1 && /^\s*\}/.test(t)) return /^\s*\}\s*\S/.test(t) ? n - 1 : n;
     code = true;
     depth += braces(t);
   }
@@ -1732,8 +1736,9 @@ const cellTests = (x, links, pick) => links.tests.filter(t => t.lib === x.lib &&
   .sort((a, b) => P.testName(a).localeCompare(P.testName(b)));
 const cellTest = (t, x, links, state, sub) => ({ text: P.testName(t), sub, state, open: { kind: "test", id: t.id } });
 // A mutation testing cell's mutants: every mutant of the change's components in its library and language, each
-// {comp, repo, m, reasoned}, m being the run's record ({file, line, description, status, reason}) and reasoned
-// whether the component's reasons file explains it. null when no component of the change has a run there.
+// {comp, repo, sha, m, reasoned, why}, m being the run's record ({file, line, description, status, reason,
+// killed_by, tests_run}), repo and sha what the run tested, and reasoned whether the component's reasons file
+// explains it, with why its why sentence. null when no component of the change has a run there.
 const MUTANT_NOT_CAUGHT = new Set(["survived", "not_covered"]);
 function cellMutants(x, links) {
   let out = null;
@@ -1742,24 +1747,106 @@ function cellMutants(x, links) {
     if (!r || r.status !== "done") continue;
     out = out || [];
     for (const p of r.parts || []) {
-      const known = new Set((((p.results || {}).reasons || {}).list || []).map(z => z.title));
-      for (const m of (p.results || {}).mutants || []) if (m.status !== "not_sampled") out.push({ comp, repo: r.repo || "", m, reasoned: known.has(m.reason) });
+      const res = p.results || {}, at = res.summary || {}, whys = new Map(((res.reasons || {}).list || []).map(z => [z.title, z.why || ""]));
+      for (const m of res.mutants || []) if (m.status !== "not_sampled")
+        out.push({ comp, repo: at.repository || r.repo || "", sha: at.commit || "", m, reasoned: whys.has(m.reason), why: whys.get(m.reason) || "" });
     }
   }
   return out;
 }
 const compName = (c, links) => (L.get(links, "component", c.spec) || {}).title || c.name || c.id;
-// One mutant as a line: what it changes, then where, and why no test catches it. It opens its line of code.
-const mutantItem = ({ repo, m }, state) => ({ text: m.description || "a change", state,
-  sub: [`${fileName(m.file)} line ${m.line}`, m.status === "not_covered" ? "no test runs this line" : m.status === "survived" ? "no test fails on it" : ""].filter(Boolean).join(" · "),
-  ...(repo && m.file ? { open: { kind: "code", id: L.lineId(repo, m.file, m.line) } } : {}) });
-// Mutants as lines, by file when there are more than a few, and by component when there is more than one.
-function mutantItems(ms, links, state) {
-  const by = (list, key) => { const g = new Map(); for (const y of list) { const k = key(y); (g.get(k) || g.set(k, []).get(k)).push(y); } return g; };
-  const byFile = list => list.length <= 5 ? list.map(y => mutantItem(y, state))
-    : [...by(list, y => y.m.file)].map(([f, ys]) => ({ text: fileName(f), sub: plural(ys.length, "mutant"), state, folder: true, expand: true, children: ys.sort((a, b) => a.m.line - b.m.line).map(y => mutantItem(y, state)) }));
-  const comps = by(ms, y => y.comp.spec || y.comp.id);
-  return comps.size <= 1 ? byFile(ms) : [...comps].map(([, ys]) => ({ text: compName(ys[0].comp, links), sub: plural(ys.length, "mutant"), state, folder: true, expand: true, children: byFile(ys) }));
+// A file's lines at the commit its mutation run tested, or at the change's read when that is all there is.
+const mutantText = (links, { repo, sha, m }) => (links.mutantSources || {})[`${repo}|${sha}|${m.file}`] || (links.sources || {})[`${repo}|${m.file}`] || null;
+// The duvet annotations of a file: [{line, target, quote}], line being its //= line. A //= line that names a key,
+// like type=test, belongs to the block above it.
+function annotationsIn(text) {
+  const out = [];
+  text.forEach((t, i) => {
+    const at = t.match(/^\s*\/\/=\s*(\S+)/);
+    if (at && !/^[\w-]+=/.test(at[1])) out.push({ line: i + 1, target: at[1], words: [] });
+    const q = t.match(/^\s*\/\/#\s?(.*)$/);
+    if (q && out.length && ANNOTATION.test(text[i - 1] || "")) out[out.length - 1].words.push(q[1]);
+  });
+  return out.map(b => ({ line: b.line, target: b.target, quote: flat(P.quoteOf(b.words.join(" "))) })).filter(b => b.quote);
+}
+// The spec requirements a mutant's line is for: [{key, rule, target, quote}], rule being the change's spec
+// requirement when it is one of them. The duvet report's own annotations come first (rulesAt); else the
+// annotations in the file the run tested whose code the line is in (reachEndIn), each matched to a spec
+// requirement by its words.
+function mutantRules(links, y, text) {
+  const own = rulesAt(links, y.repo, y.m.file, y.m.line).map(o => ({ key: o.rule.id, rule: o.rule }));
+  if (own.length || !text) return own;
+  const line = n => n >= 1 && n <= text.length ? text[n - 1] : undefined;
+  const here = annotationsIn(text).filter(b => b.line <= y.m.line && y.m.line <= reachEndIn(line, b.line));
+  return [...new Map(here.map(b => {
+    const rule = links.rules.find(r => { const q = flat(P.quoteOf(r.quote)); return q && (q === b.quote || (b.quote.length > 20 && q.includes(b.quote))); });
+    return rule ? [rule.id, { key: rule.id, rule }] : [`${b.target}|${b.quote}`, { key: `${b.target}|${b.quote}`, target: b.target, quote: b.quote }];
+  })).values()];
+}
+// The mutants as their lines: [{repo, sha, file, line, mutants, all, text}], mutants the ones of ms on the line and
+// all every mutant of the run on it, caught or not, so a line says which tests catch its other changes.
+function mutantLines(ms, every, links) {
+  const key = y => `${y.repo}|${y.sha}|${y.m.file}|${y.m.line}`, out = new Map();
+  for (const y of ms) (out.get(key(y)) || out.set(key(y), { repo: y.repo, sha: y.sha, file: y.m.file, line: y.m.line, comp: y.comp, mutants: [], all: [], text: mutantText(links, y) }).get(key(y))).mutants.push(y);
+  for (const y of every) { const l = out.get(key(y)); if (l) l.all.push(y); }
+  return [...out.values()];
+}
+const notRun = l => l.mutants.every(y => y.m.status === "not_covered");
+// The tests that run a line: from the change's per-test coverage when it has the line, else from the mutation run,
+// which counts the tests it ran on each mutant and names the one that caught each caught one.
+function mutantLineTests(l, links) {
+  if (notRun(l)) return { words: "No test runs it", tests: [] };
+  const on = (links.testsOnLine[L.lineId(l.repo, l.file, l.line)] || []).map(o => L.get(links, "test", o.test)).filter(Boolean);
+  const caught = l.all.filter(y => y.m.status === "killed");
+  const killers = [...new Map(caught.flatMap(y => [].concat(y.m.killed_by || []).map(k => [k, { t: killerOf(links, k), k, y }]))).values()];
+  const ran = Math.max(0, ...l.mutants.map(y => y.m.tests_run || 0));
+  const n = on.length || ran;
+  const words = n ? `${plural(n, "test")} ${n === 1 ? "runs" : "run"} it, and none fails on ${l.mutants.length === 1 ? "this mutant" : "these mutants"}` : "Tests run it, and none fails on these mutants";
+  const tests = [...new Map([...on.map(t => [t.id, { text: P.testName(t), sub: "runs this line", state: "info", open: { kind: "test", id: t.id } }]),
+    ...killers.map(({ t, k, y }) => [t ? t.id : k, { text: t ? P.testName(t) : String(k).replace(/^.*\[class:(?:[\w$]+\.)*([\w$]+)\]\/\[[\w-]+:([\w$]+).*$/, "$1.$2"),
+      sub: `runs this line, and catches \`${y.m.description || "a change"}\` on it`, state: "info", ...(t ? { open: { kind: "test", id: t.id } } : {}) }])]).values()];
+  return { words, tests };
+}
+// One line with mutants no test catches: where it is, its mutants on one line, the line in its file, and the tests
+// that run it. It opens the line's own page.
+function mutantLineItem(l, links, state) {
+  // The same change at several places on the line, like each && of it, is one name with how many.
+  const t = mutantLineTests(l, links), seen = new Map();
+  for (const y of l.mutants) { const d = y.m.description || y.m.kind || "a change"; seen.set(d, (seen.get(d) || 0) + 1); }
+  const ds = [...seen].map(([d, n]) => `\`${d}\`${n > 1 ? ` at ${n} places` : ""}`);
+  return { text: `${fileName(l.file)} line ${l.line}: ${t.words.charAt(0).toLowerCase()}${t.words.slice(1)}`, state,
+    sub: `${plural(l.mutants.length, "mutant")} no test catches: ${ds.join(", ")}`,
+    ...(l.text ? { view: { lines: l.text, line: l.line, end: l.line } } : l.mutants[0].m.source_line ? { code: l.mutants[0].m.source_line } : {}),
+    ...(l.repo ? { open: { kind: "code", id: L.lineId(l.repo, l.file, l.line) } } : {}),
+    children: t.tests };
+}
+// Lines no test runs first, then by file and line.
+const byLine = (a, b) => (notRun(b) - notRun(a)) || a.file.localeCompare(b.file) || a.line - b.line;
+// The mutants as the star walks to them: one heading per spec requirement, each line of code under it, the lines
+// no test runs first, and the lines no spec requirement is for in their own group at the end.
+function mutantsByRule(ms, every, links, state) {
+  const groups = new Map(), none = [];
+  for (const l of mutantLines(ms, every, links)) {
+    const rs = mutantRules(links, l.mutants[0], l.text);
+    if (!rs.length) none.push(l);
+    for (const r of rs) (groups.get(r.key) || groups.set(r.key, { r, lines: [] }).get(r.key)).lines.push(l);
+  }
+  const count = ls => ls.reduce((n, l) => n + l.mutants.length, 0);
+  const lineWords = ls => `${plural(ls.length, "line")}, ${plural(count(ls), "mutant")} no test catches`;
+  // Spec requirements whose annotations stack over the same lines, like three over one return, are one heading:
+  // the first, then the others under it.
+  const same = new Map();
+  for (const g of groups.values()) { const k = g.lines.map(l => `${l.file}:${l.line}`).sort().join(" "); (same.get(k) || same.set(k, []).get(k)).push(g); }
+  const words = r => r.rule ? quote(r.rule) : `“${P.cut(r.quote, 110)}”`;
+  const out = [...same.values()].map(gs => { const { r, lines } = gs[0], also = gs.slice(1).map(g => words(g.r));
+    return { heading: true, state, lines: lines.sort(byLine), text: words(r),
+      sub: [`${String(r.rule ? r.rule.spec || "" : r.target).split("/").pop()} · ${lineWords(lines)}`, also.length && `the same ${lines.length === 1 ? "line is" : "lines are"} for ${also.join(" and ")}`].filter(Boolean).join(" · "),
+      ...(r.rule ? { open: { kind: "rule", id: r.rule.id } } : {}) }; })
+    .sort((a, b) => (a.lines.some(notRun) ? 0 : 1) - (b.lines.some(notRun) ? 0 : 1) || byLine(a.lines[0], b.lines[0]))
+    .map(({ lines, ...g }) => ({ ...g, children: lines.map(l => mutantLineItem(l, links, state)) }));
+  if (none.length) out.push({ heading: true, state, text: "No spec requirement", sub: `No duvet annotation is above these lines · ${lineWords(none)}`,
+    children: none.sort(byLine).map(l => mutantLineItem(l, links, state)) });
+  return out;
 }
 // What the change's read couldn't read for a check, like a test server run still going: its kind in links.unmeasured.
 const CELL_UNREAD = { tests: "tests", fuzz: "fuzz", duvet: "duvet", reach: "duvet", lines: "lines", branches: "lines" };
@@ -1776,21 +1863,24 @@ KINDS.push({ id: "cell", name: "Check",
     // Another check's problems here are the page's own lines; with none, it says so, so the page is never blank.
     { id: "found", name: "What the change found", when: x => x.row !== "tests" && x.row !== "mutants", items: (x, links, ps) => ps.some(p => !NOT_FIXES.has(p.group) && KIND.cell.within(p, x)) ? []
       : [{ text: "Nothing to fix here", sub: "the change's read found no problem this check counts in this language", state: "ok" }] },
-    // A mutation testing cell: the mutants no test catches with no reason first and open, then those a reason
-    // explains, by reason, then how many the tests catch.
-    { id: "noreason", name: "No reason yet", open: true, fold: "all", when: x => x.row === "mutants",
+    // A mutation testing cell: the mutants no test catches with no reason first and open, by spec requirement, then
+    // those a reason explains, by reason, then how many the tests catch.
+    { id: "noreason", name: "No test catches these, and no reason says why", open: true, fold: "all", when: x => x.row === "mutants",
       items: (x, links) => { const ms = cellMutants(x, links);
         return ms === null ? [{ text: "No mutation run here", sub: "no component of the change has a mutation testing run in this library and language", state: "none" }]
-          : mutantItems(ms.filter(y => MUTANT_NOT_CAUGHT.has(y.m.status) && !y.reasoned), links, "bad"); } },
-    { id: "reasoned", name: "No test catches, with a reason", fold: "folded", when: x => x.row === "mutants",
-      items: (x, links) => { const ms = (cellMutants(x, links) || []).filter(y => MUTANT_NOT_CAUGHT.has(y.m.status) && y.reasoned), g = new Map();
-        for (const y of ms) (g.get(y.m.reason) || g.set(y.m.reason, []).get(y.m.reason)).push(y);
-        return [...g].map(([why, ys]) => ({ text: why, sub: plural(ys.length, "mutant"), state: "ok", folder: true, children: mutantItems(ys, links, "ok") })); } },
+          : ms.some(y => MUTANT_NOT_CAUGHT.has(y.m.status) && !y.reasoned) ? mutantsByRule(ms.filter(y => MUTANT_NOT_CAUGHT.has(y.m.status) && !y.reasoned), ms, links, "bad")
+          : [{ text: ms.some(y => MUTANT_NOT_CAUGHT.has(y.m.status)) ? "Every mutant no test catches has a reason" : "The tests catch every mutant", state: "ok" }]; } },
+    { id: "reasoned", name: "No test catches these, with a reason", fold: "folded", when: x => x.row === "mutants",
+      items: (x, links) => { const ms = cellMutants(x, links) || [], g = new Map();
+        for (const y of ms.filter(z => MUTANT_NOT_CAUGHT.has(z.m.status) && z.reasoned)) (g.get(y.m.reason) || g.set(y.m.reason, []).get(y.m.reason)).push(y);
+        return [...g].map(([title, ys]) => ({ heading: true, text: title, sub: `${ys[0].why ? `${ys[0].why} · ` : ""}${plural(ys.length, "mutant")}`, state: "ok",
+          children: mutantLines(ys, ms, links).sort(byLine).map(l => mutantLineItem(l, links, "info")) })); } },
     { id: "caught", name: "Caught", when: x => x.row === "mutants",
       items: (x, links) => { const ms = cellMutants(x, links);
         if (!ms || !ms.length) return [];
-        const caught = ms.filter(y => !MUTANT_NOT_CAUGHT.has(y.m.status)).length;
-        return [{ text: `The tests catch ${caught} of the ${ms.length} mutants`, state: caught === ms.length ? "ok" : "info" }]; } },
+        // A mutant that doesn't build, or that the run stopped, is neither caught nor missed.
+        const caught = ms.filter(y => y.m.status === "killed").length, missed = ms.filter(y => MUTANT_NOT_CAUGHT.has(y.m.status)).length, other = ms.length - caught - missed;
+        return [{ text: `The tests catch ${caught} of the ${caught + missed} mutants`, sub: other ? `${plural(other, "more mutant")} didn't build or didn't finish` : "", state: missed ? "info" : "ok" }]; } },
     { id: "failing", name: "Failing tests", open: true, fold: "all", when: x => x.row === "tests",
       items: (x, links) => cellTests(x, links, r => r.fail).map(t => { const r = t.results[x.lang];
         return { ...cellTest(t, x, links, "bad", P.runWords(r)), ...(r.message ? { code: String(r.message), wrap: true } : {}) }; }) },

@@ -25,6 +25,8 @@
 //   coverage    by library, the per-test coverage: {rows: [{cls, name, lang, repo, sha, files}]}.
 //   readErrors  the reads that failed: [{what, why, lib, pr}].
 //   mutation    the Problems panel's mutation results, passed through.
+//   mutantSources  the files that mutants no test catches are in, at the commits their runs tested: [{repo, sha,
+//               path, text}]. links.mutantSources has their lines by "repo|sha|path".
 // It answers {source, prs, stale, files, codebases, edited, rules, components, tests, bugs, libraries, findings,
 // reach, unmeasured, measured, testsOnLine, runs, declared, mutation}.
 // Every list holds plain objects with an id, so a view can look any of them up with get().
@@ -812,6 +814,7 @@ function build(inputs) {
     components: [...components.values()].map(c => ({ ...c, codebases: [...c.codebases], readers: [...c.readers] })),
     measured, unreadLines, counted, codeLines: codeLinesOf(inputs.libSources), sources: sourcesOf(inputs.libSources), testsOnLine: Object.fromEntries(linesAt), tests: [...tests.values()], bugs: [...bugs.values()], libraries: [...libraries.values()],
     findings, reach, unmeasured, runs, declared, mutation: inputs.mutation || [],
+    mutantSources: Object.fromEntries((inputs.mutantSources || []).map(f => [`${f.repo}|${f.sha}|${f.path}`, String(f.text).split("\n")])),
     // While read.js still reads the checks: {left}, how many haven't ended. The first line then says "so far".
     ...(inputs.reading ? { reading: inputs.reading } : {}) };
 }
