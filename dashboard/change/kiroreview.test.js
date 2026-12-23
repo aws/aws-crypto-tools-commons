@@ -331,8 +331,8 @@ test("an answered finding about a Test-Server-Override line names each PR of it 
 
 test("the prompt lists comments outside the diff that name a repo, a path or a language", () => {
   const f = R.factsOf({ repo: "o/r", n: 1, sha: "abc", files: [{ path: "Makefile", status: "modified", patch: "@@ -8,1 +8,2 @@\n a\n+b" }] });
-  const text = { Makefile: ["# every server lives in amazon-s3-encryption-client-python", "x", "# plain words", "y", "y", "y", "y", "a", "b"] };
+  const text = { Makefile: ["# every server", "# lives in amazon-s3-encryption-client-python", "x", "# plain words", "y", "y", "y", "a", "b"] };
   const near = R.nearbyOf(f, p => text[p] || null);
-  assert.deepStrictEqual(near.map(x => x.line), [1]);
-  assert.match(R.promptOf({ ...f, nearby: near }), /Makefile:1: # every server lives in amazon-s3-encryption-client-python/);
+  assert.deepStrictEqual(near.map(x => [x.line, x.to]), [[1, 2]]);
+  assert.match(R.promptOf({ ...f, nearby: near }), /Makefile:1-2: every server lives in amazon-s3-encryption-client-python/);
 });

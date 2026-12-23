@@ -144,8 +144,8 @@ function promptOf(facts, { read = [] } = {}) {
     "16. Before you say no CI job runs something, search the workflows (grep -rn in .github/workflows of the clone) and cite the line that comes closest, like the job that runs the same folder's other tests.",
     "17. A count of failing tests comes from the failed job's log. When the change view lists more failures than your finding is about, say which: like 6 of the 14 rust failures.",
     "18. An answered finding's src names every PR and file its answer rests on, like each PR of a Test-Server-Override line.",
-    ...(facts.nearby && facts.nearby.length ? ["19. These comments sit outside the diff and name repos, paths or languages. Check that each still holds after this PR; one this PR makes wrong is a finding (rule 6b):",
-      ...facts.nearby.map(x => `- ${x.path}:${x.line}: ${x.text}`)] : []),
+    ...(facts.nearby && facts.nearby.length ? ["19. These comments of the changed files sit outside the diff and name repos, paths or languages. Read each against what this PR adds: a comment that says where something lives, or which languages there are, and that the new lines contradict is a finding (rule 6b), often a nit, pre: false since this PR makes it wrong.",
+      ...facts.nearby.map(x => `- ${x.path}:${x.line}${x.to > x.line ? `-${x.to}` : ""}: ${x.text}`)] : []),
   ];
   return lines.join("\n").replace(A.TOKEN, "[token removed]");
 }
@@ -419,19 +419,26 @@ async function reviewWith(facts, { ask, more, read, first = [] }) {
   return { ...review, findings: [...merge, ...review.findings.filter(f => !merge.some(m => m.id === f.id))], made: { turns, failed, still, asked, answered } };
 }
 
-// The comments of the changed files outside the diff that name a repo, a path or a language, at most MAX_NEARBY:
-// a comment like "every server lives in the Python repo" that the PR's new lines can make wrong. textOf(path)
-// answers a file's lines at the head.
-const MAX_NEARBY = 20;
+// The comment blocks of the changed files outside the diff that name a repo, a path or a language, at most
+// MAX_NEARBY: a comment like "every server lives in the Python repo" that the PR's new lines can make wrong. A block
+// is a run of comment lines, given whole so its sentence reads whole. textOf(path) answers a file's lines at the head.
+const MAX_NEARBY = 12;
 const COMMENT = /^\s*(#|\/\/|\*|\/\*|<!--|--|;)/;
-const NAMES = /[\w.-]+\/[\w./-]+|\b[a-z0-9]+(?:-[a-z0-9]+){2,}\b|\b(java|python|rust|go|golang|javascript|typescript|dafny|dotnet|\.net|c#|kotlin)\b/i;
+const NAMES = /[\w.-]+\/[\w./<>-]+|\b[a-z0-9]+(?:-[a-z0-9]+){2,}\b|\b(java|python|rust|go|golang|javascript|typescript|dafny|dotnet|\.net|c#|kotlin)\b/i;
 function nearbyOf(facts, textOf) {
   const out = [];
   for (const f of facts.files) {
     const t = textOf(f.path);
     if (!t || f.status === "added" || !f.hunks.length) continue;
-    t.forEach((l, i) => { const n = i + 1;
-      if (out.length < MAX_NEARBY && COMMENT.test(l) && NAMES.test(l) && !f.hunks.some(([a, b]) => n >= a && n <= b)) out.push({ path: f.path, line: n, text: l.trim().slice(0, 200) }); });
+    const inHunk = n => f.hunks.some(([a, b]) => n >= a && n <= b);
+    for (let i = 0; i < t.length && out.length < MAX_NEARBY; i++) {
+      if (!COMMENT.test(t[i]) || inHunk(i + 1)) continue;
+      let k = i;
+      while (k + 1 < t.length && COMMENT.test(t[k + 1]) && !inHunk(k + 2)) k++;
+      const block = t.slice(i, k + 1);
+      if (block.some(l => NAMES.test(l))) out.push({ path: f.path, line: i + 1, to: k + 1, text: block.map(l => l.trim().replace(COMMENT, "").trim()).join(" ").slice(0, 400) });
+      i = k;
+    }
   }
   return out;
 }
