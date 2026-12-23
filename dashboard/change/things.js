@@ -2445,13 +2445,15 @@ function auditStory(r, links, t) {
 const auditHeading = (r, links, t) => ({ text: `${inputWords(r)}, ${runLangWords(r)}`, sub: RESULT_WORDS[r.result] || r.result, heading: true, state: RESULT_STATE[r.result] || "info",
   open: { kind: "trun", id: auditId(r) }, children: auditStory(r, links, t) });
 // A test's runs as a grid: a row per input (and per encrypting language, for a pair test), a column per language.
-// A run that has no file says why: the ESDK keeps only the first 20 passing runs of each test class on each server.
+// A cell with no run file says why under the grid: the ESDK keeps every failing run but only the first 5 passing
+// runs of each test class on each server (TEST-RUNS.md).
 function auditGrid(t, links) {
   const rs = auditsOf(t), pairs = rs.some(r => r.lang.includes(">"));
   const colOf = r => pairs ? r.lang.split(">")[1] : r.lang, rowOf = r => pairs ? `${inputWords(r)} · ${r.lang.split(">")[0]} encrypts` : inputWords(r);
   const cols = [...new Set(rs.map(colOf))].sort(), rows = [...new Set(rs.map(rowOf))];
   const bad = rs.filter(r => r.result === "failed").length;
-  return [{ text: `${plural(rs.length, "run")} with a run file${bad ? `, ${bad} ${bad === 1 ? "fails" : "fail"}` : ""}`, sub: pairs ? "a row per input and encrypting language, a column per decrypting language" : "a row per input, a column per language",
+  const kept = t.lib === "ESDK" ? "; – is a run with no file, as the ESDK keeps every failing run but only 5 passing runs of each test class on each server" : "";
+  return [{ text: `${plural(rs.length, "run")} with a run file${bad ? `, ${bad} ${bad === 1 ? "fails" : "fail"}` : ""}`, sub: (pairs ? "a row per input and encrypting language, a column per decrypting language" : "a row per input, a column per language") + kept,
     heading: true, state: bad ? "bad" : "ok", children: [{ text: "", state: "info", grid: { head: pairs ? "Input, encrypting language" : "Input", across: pairs ? "decrypting language" : "language", cols,
       rows: rows.map(name => ({ name, cells: cols.map(c => { const r = rs.find(x => rowOf(x) === name && colOf(x) === c);
         return r ? { text: RESULT_WORDS[r.result] || r.result, state: RESULT_STATE[r.result] || "info", open: { kind: "trun", id: auditId(r) } } : { text: "–", state: "none" }; }) })) } }] }];
