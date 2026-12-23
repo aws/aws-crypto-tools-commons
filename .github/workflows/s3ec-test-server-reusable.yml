@@ -217,12 +217,20 @@ jobs:
       - name: Set up .NET (the .NET servers)
         # The servers run on .NET 8. The S3EC .NET library on main also targets
         # net10.0 and net11.0, which only the .NET 11 SDK can build, so install
-        # both; dotnet builds with the newest SDK.
+        # both and build with the 11 SDK.
         uses: actions/setup-dotnet@v5
         with:
           dotnet-version: |
             8.0.x
             11.0.x
+      - name: Select the .NET 11 SDK
+        # The CodeBuild image's /codebuild/global.json asks for an SDK it doesn't
+        # have, so pin the 11.0 feature band for everything under the runner
+        # workspace, as the other TestServer workflows pin 8.0.
+        run: |
+          set -euo pipefail
+          printf '{"sdk":{"version":"11.0.100","rollForward":"latestFeature"}}\n' > "$RUNNER_WORKSPACE/global.json"
+          dotnet --version
       - name: Clone GitHub SSH URLs over HTTPS
         # A Test-Server-Override or a later server-config.json entry may use an
         # SSH URL, and the runner has no SSH key.
