@@ -1550,7 +1550,7 @@
         },
         {
           "title": "This is another keyring's code",
-          "why": "kms_keyring.ts and its helpers also hold the discovery keyring's code, and this PR tests only the AWS KMS keyring.",
+          "why": "kms_keyring.ts and arn_parsing.ts also hold the discovery, multi-keyring and MRK keyrings' code, and this PR tests only the AWS KMS keyring.",
           "mutants": [
             {
               "file": "modules/kms-keyring/src/arn_parsing.ts",
@@ -1684,6 +1684,19 @@
               "change": "replace && with ||",
               "method": "filter",
               "note": "Applies the discovery filter."
+            }
+          ]
+        },
+        {
+          "title": "An empty key ID never reaches this check",
+          "why": "The keyring rejects an empty key ID as a noop keyring before it checks the ARN, and the test server only sends strings.",
+          "mutants": [
+            {
+              "file": "modules/kms-keyring/src/arn_parsing.ts",
+              "line": 41,
+              "change": "replace && with ||",
+              "method": "parseAwsKmsKeyArn",
+              "note": "The mutant only differs for an empty or non-string key ID."
             }
           ]
         }
