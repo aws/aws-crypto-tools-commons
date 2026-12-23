@@ -955,6 +955,30 @@ function acknowledge(problems, links, acks = {}) {
   return problems.map(p => to.has(p) ? { ...p, ...to.get(p) } : p);
 }
 
+// The lines of view 1 that a finding f of Kiro's review of the PR pr (links.js's PR id) is about: their ids, so
+// acknowledging either one acknowledges both. problems are as found, before acknowledge. A line is the same thing
+// as the finding when one of its problems is on lines the finding cites in the same repository's file, or is a
+// known bug the finding names by its id, in its words or on the lines it cites. linesAt(path) answers that file's
+// lines at the PR's head, or null.
+function sameAs(problems, links, pr, f, linesAt = () => null) {
+  const q = links.prs.find(p => p.id === pr);
+  if (!q || !f) return [];
+  const where = (f.where || []).filter(w => w && w.path);
+  const text = [f.title, f.why, f.fix, f.say, f.src, ...where.flatMap(w => (linesAt(w.path) || []).slice(w.from - 1, w.to))].join("\n");
+  const names = id => new RegExp(`(^|[^\\w-])${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^\\w-])`).test(text);
+  // The repository, file and lines a problem is on: a test's whole method, else the problem's own lines.
+  const placeOf = p => {
+    const t = p.thing && p.thing.kind === "test" ? L.get(links, "test", p.thing.id) : null;
+    if (t && t.path) return { repo: t.repo || q.repo, path: t.path, from: t.line, to: t.end || t.line };
+    if (!p.file || !p.line) return null;
+    const own = p.pr && links.prs.find(x => x.id === p.pr);
+    return { repo: own ? own.repo : q.repo, path: p.file, from: p.line, to: p.end || p.line };
+  };
+  const on = p => { const at = placeOf(p); return !!at && at.repo === q.repo && where.some(w => w.path === at.path && w.from <= at.to && w.to >= at.from); };
+  const same = p => p.kind === "bug" ? names(p.thing.id) : on(p);
+  return ackLines(problems, links).filter(x => ackable(x.kind) && x.problems.some(same)).map(x => x.id);
+}
+
 function wordsOf(problems, links) {
   const groups = groupsOf(problems);
   // Only a ❌ line is a thing to fix. A ⚠ line, like "8 new tests cite no rule", needs a look: it is listed with
@@ -1006,7 +1030,7 @@ function verdictOf(problems, links) {
   return { ...v, text: fix ? `${not}: ${words}` : words, head: fix ? `${not}: ${head || `${plural(fix, "thing")} to fix`}` : head || words, also };
 }
 
-const api = { labelOf, spaced, shapeOf, ackable, ackOf, acknowledge, fingerprintOf, ranHere, hasComponent, editsComponent, bugSkips, skipsWords, skipsCount, declaredFor, runWords, unmeasuredWords, byContract, citesNoRule, quotesOnly, KINDS: K.problems, KIND, GROUPS, problemsOf, groupOf, groupsOf, stateOf, linesOf, oldGapsOf, gapRule, wordsOf, verdictOf, shortOf, ownOf, mergeAdjacent, testName, resultWords, quoteOf, cut, plural, andList, STATE_WORDS };
+const api = { labelOf, spaced, shapeOf, ackable, ackOf, ackLines, acknowledge, sameAs, fingerprintOf, ranHere, hasComponent, editsComponent, bugSkips, skipsWords, skipsCount, declaredFor, runWords, unmeasuredWords, byContract, citesNoRule, quotesOnly, KINDS: K.problems, KIND, GROUPS, problemsOf, groupOf, groupsOf, stateOf, linesOf, oldGapsOf, gapRule, wordsOf, verdictOf, shortOf, ownOf, mergeAdjacent, testName, resultWords, quoteOf, cut, plural, andList, STATE_WORDS };
 if (node) module.exports = api;
 else window.ChangeProblems = api;
 })();

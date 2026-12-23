@@ -1618,9 +1618,9 @@ const KINDS = [
   { id: "bug", name: "Known bug", list: "bugs",
     // Its title says what it does; its id, which bug-config.json names it by, comes after.
     title: b => b.description || b.id, short: b => b.description || b.id, tab: b => b.id,
-    // Its description is in its library's bug-list.json in commons; its id is there, in each server's
-    // bug-config.json and in the tests that skip for it.
-    titleEdit: b => b.description && bugList(b) ? { value: b.description, file: bugList(b), how: "json", key: "description" } : undefined,
+    // Its description is in its library's bug-list.json in commons, under bugs.<id>; its id is there, in each
+    // server's bug-config.json and in the tests that skip for it.
+    titleEdit: b => b.description && bugList(b) ? { value: b.description, file: bugList(b), how: "json", key: "description", at: ["bugs", b.id] } : undefined,
     // Its Languages rows say what view 1's lines about it say, one language each, so it lists no problems again.
     within: () => false,
     code: (b, links) => bugCode(b, links), why: (b, links) => bugWhy(b, links),
@@ -2746,8 +2746,9 @@ function viewOf(links, problems, kind, id) {
   const k = KIND[kind];
   const x = k && findThing(links, kind, id, problems);
   if (!x) return null;
-  // A problem whose kind says its thing's view has a section for it, like a test's reach, isn't said twice.
-  const mine = problems.filter(p => !NOT_FIXES.has(p.group) && within(k, p, x, links) && !(P.KIND[p.kind].ownSection === kind && p.thing.kind === kind));
+  // A problem whose kind says its thing's view has a section for it, like a test's reach, isn't said twice. An
+  // acknowledged line stays, under Acknowledged, so the thing's page shows it as the change's page does.
+  const mine = problems.filter(p => (!NOT_FIXES.has(p.group) || p.group === "acked") && within(k, p, x, links) && !(P.KIND[p.kind].ownSection === kind && p.thing.kind === kind));
   const lines = P.linesOf(mine, links).map(l => l.problems.length === 1 && l.problems[0].thing.kind === kind && l.problems[0].thing.id === id
     ? { ...l, text: P.shortOf(l.problems[0]) } : l).map(lineModel);
   const sections = k.relations.filter(r => !r.when || r.when(x, links)).map(r => {
