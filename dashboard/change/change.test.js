@@ -2050,6 +2050,23 @@ test("read.js: a change is the same whichever of its PRs is picked, with every o
   } finally { restore(); }
 });
 
+test("read.js: the change's PRs' default branches are asked for at once, and the PRs keep their order", async () => {
+  const commons = { repo: COMMONS, n: 9, pr: ghPr(COMMONS, 9, "```\nTest-Server-Override: aws/aws-crypto-tools-rust#1\n```") };
+  const one = { repo: RUST, n: 1, pr: ghPr(RUST, 1) };
+  const restore = standIn({
+    [`repos/${COMMONS}/pulls/9`]: commons.pr, prsFor: { "#9": [commons, one] },
+    search: [{ repository_url: `https://api.github.com/repos/${MPL}`, number: 2, body: "```\nTest-Server-Override: aws/aws-crypto-tools-commons#9\n```" }],
+    [`repos/${MPL}/pulls/2`]: ghPr(MPL, 2, "```\nTest-Server-Override: aws/aws-crypto-tools-commons#9\n```"),
+  });
+  let open = 0, most = 0;
+  C.defaultBranch = async () => { open++; most = Math.max(most, open); await new Promise(r => setTimeout(r, 20)); open--; return "main"; };
+  try {
+    assert.deepStrictEqual((await R.prsOf("#9")).prs.map(p => `${p.repo}#${p.n}`), [`${COMMONS}#9`, `${RUST}#1`, `${MPL}#2`]);
+    // One for each of the 3 PRs, at the same time; one at a time would be 1.
+    assert.ok(most >= 3, `at most ${most} at once`);
+  } finally { restore(); }
+});
+
 test("read.js: a PR the extension opened for the change is in it at once, before GitHub's search finds it, until it merges", async () => {
   const SPEC = "awslabs/aws-encryption-sdk-specification";
   const commons = { repo: COMMONS, n: 9, pr: ghPr(COMMONS, 9, "```\nTest-Server-Override: aws/aws-crypto-tools-rust#1\n```") };

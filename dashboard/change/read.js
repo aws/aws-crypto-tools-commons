@@ -58,13 +58,25 @@ async function prsOf(text, joined = []) {
   // The open PRs under a PR of the change in its stack merge with it, so they are in the change too, like rust#180
   // and rust#179 under rust#211, or commons #72 under commons #101. over names the PRs of the change each lands with; the test server run builds them
   // from the top PR's branch, which holds their code.
+  // Each repository's default branch and the PR under each PR are asked for at once; the walk below then reads
+  // them in the PRs' order, so the change's PRs keep their order.
+  const unders = new Map();
+  const underOf = (repo, base) => {
+    const k = `${repo}:${base}`;
+    if (!unders.has(k)) unders.set(k, ghJson(`repos/${repo}/pulls?head=${repo.split("/")[0]}:${encodeURIComponent(base)}&state=open&per_page=5`));
+    return unders.get(k);
+  };
+  for (const x of kept) if (x.pr && x.pr.base) {
+    C.defaultBranch(x.repo).catch(() => {});
+    underOf(x.repo, x.pr.base.ref).catch(() => {});
+  }
   for (const x of [...kept]) {
     if (!x.pr || !x.pr.base) continue;
     const branch = await C.defaultBranch(x.repo)
       .catch(e => { errors.push({ what: `${x.repo}'s default branch`, why: plainError(e), raw: rawOf(e), feeds: "problems" }); return null; });
     let base = x.pr.base.ref;
     for (let depth = 0; branch && base !== branch && depth < 6; depth++) {
-      const [under] = await ghJson(`repos/${x.repo}/pulls?head=${x.repo.split("/")[0]}:${encodeURIComponent(base)}&state=open&per_page=5`)
+      const [under] = await underOf(x.repo, base)
         .catch(e => { errors.push({ what: `which PR ${x.repo}'s ${base} is`, why: plainError(e), raw: rawOf(e), feeds: "problems" }); return []; });
       if (!under) break;
       let y = kept.find(z => z.repo === x.repo && z.n === under.number);

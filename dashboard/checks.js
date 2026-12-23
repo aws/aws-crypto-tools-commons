@@ -1085,12 +1085,14 @@ const runsOnCommit = (repo, sha) => memo(`runs:${repo}:${sha}`, () => pages(`rep
 const artifactPage = (repo, page) => memo(`arts:${repo}:${page}`, async () => (await ghJson(`repos/${repo}/actions/artifacts?per_page=100&page=${page}`)).artifacts);
 // Every unexpired artifact the runs on one commit uploaded, newest first, each with its run's id as run.
 // An artifact is made after its run starts, so the repository's list is read from the newest down to the
-// commit's oldest run. When that would take as many calls as one list per run, each run's own list is read.
+// commit's oldest run. A run's own list is small and they are read at once, so the repository's list is read
+// only when it saves at least SAVED calls; else each run's own list is read.
+const SAVED = 5;
 const artifactsOnCommit = (repo, sha) => memo(`sha:${repo}:${sha}`, async () => {
   const runs = await runsOnCommit(repo, sha);
   const newest = list => list.filter(a => !a.expired).sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id);
   const ids = new Set(runs.map(r => r.id)), oldest = runs.every(r => r.created_at) ? runs.map(r => r.created_at).sort()[0] : null;
-  const most = Math.min(runs.length - 1, 10);
+  const most = Math.min(runs.length - SAVED, 10);
   if (oldest && most > 0) {
     const found = new Map();
     const take = arts => {
@@ -1104,7 +1106,8 @@ const artifactsOnCommit = (repo, sha) => memo(`sha:${repo}:${sha}`, async () => 
     const span = Date.parse(first[0].created_at) - Date.parse(first[first.length - 1].created_at);
     const need = span > 0 ? Math.ceil((Date.parse(first[0].created_at) - Date.parse(oldest)) / span) : Infinity;
     if (need <= most) for (let page = 2; page <= most;) {
-      const batch = Array.from({ length: Math.max(1, Math.min(page === 2 ? need - 1 : 2, most - page + 1)) }, (_, i) => page + i);
+      // The guess can fall short by a page, so the first batch reads one more.
+      const batch = Array.from({ length: Math.max(1, Math.min(page === 2 ? need : 2, most - page + 1)) }, (_, i) => page + i);
       page += batch.length;
       for (const arts of await Promise.all(batch.map(n => artifactPage(repo, n)))) if (take(arts)) return newest([...found.values()]);
     }

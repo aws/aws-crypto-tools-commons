@@ -76,7 +76,8 @@ test("a PR's scope splits the code it changes from the other code its CI tested"
 
 test("a commit's artifacts come from the repository's list down to its oldest run, not one list per run", async () => {
   const sha = "8".repeat(40), asked = [];
-  const runs = [80, 81, 82].map(id => ({ id, created_at: `2026-12-1${id - 80}T00:00:00Z` }));
+  // 7 runs: a list for each would be 7 calls, and the repository's list is 1.
+  const runs = [80, 81, 82, 83, 84, 85, 86].map(id => ({ id, created_at: `2026-12-1${Math.min(id - 80, 2)}T00:00:00Z` }));
   // Page 1 holds the newest: another commit's, then this commit's, then older ones. It ends before run 80 began.
   const art = (id, run, day) => ({ id, name: `a${id}`, expired: false, created_at: `2026-12-${day}T01:00:00Z`, workflow_run: { id: run } });
   const page1 = [art(9, 99, 20), art(8, 82, 12), art(7, 81, 11), { ...art(6, 81, 11), expired: true }, art(5, 80, 10),
@@ -97,8 +98,8 @@ test("a commit's artifacts come from the repository's list down to its oldest ru
 
 test("a commit whose oldest run is further back than the runs' own lists would cost reads those lists", async () => {
   const sha = "6".repeat(40), asked = [];
-  // Page 1 spans one day; the oldest of the 4 runs began 20 days before its newest artifact.
-  const runs = [60, 61, 62, 63].map(id => ({ id, created_at: "2026-11-01T00:00:00Z" }));
+  // Page 1 spans one day; the oldest of the 8 runs began 20 days before its newest artifact.
+  const runs = [60, 61, 62, 63, 64, 65, 66, 67].map(id => ({ id, created_at: "2026-11-01T00:00:00Z" }));
   const page1 = Array.from({ length: 100 }, (_, i) => ({ id: 500 + i, name: "x", expired: false, created_at: `2026-11-21T${String(23 - Math.floor(i / 5)).padStart(2, "0")}:00:00Z`, workflow_run: { id: 1 } }));
   page1[99].created_at = "2026-11-20T23:00:00Z";
   const was = global.ghJson;
@@ -111,8 +112,8 @@ test("a commit whose oldest run is further back than the runs' own lists would c
     throw new Error("no reply for " + path);
   };
   try {
-    assert.deepStrictEqual((await C.artifactsOnCommit(RUST, sha)).map(a => a.name), ["a63", "a62", "a61", "a60"]);
-    assert.ok(!asked.some(p => p.includes("page=2")), asked.join("\n"));
+    assert.deepStrictEqual((await C.artifactsOnCommit(RUST, sha)).map(a => a.name), ["a67", "a66", "a65", "a64", "a63", "a62", "a61", "a60"]);
+    assert.ok(asked.some(p => p.includes("artifacts?per_page=100&page=1")) && !asked.some(p => p.includes("page=2")), asked.join("\n"));
   } finally { global.ghJson = was; }
 });
 

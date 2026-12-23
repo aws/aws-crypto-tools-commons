@@ -187,7 +187,7 @@ test("a commit's local coverage artifacts come from the commit's one read of the
   const was = global.ghJson;
   global.ghJson = async path => {
     asked.push(path);
-    if (path === `repos/${repo}/actions/runs?head_sha=${sha}&per_page=100&page=1`) return { workflow_runs: [90, 91].map(id => ({ id, created_at: "2026-12-10T00:00:00Z" })) };
+    if (path === `repos/${repo}/actions/runs?head_sha=${sha}&per_page=100&page=1`) return { workflow_runs: [90, 91, 92, 93, 94, 95, 96].map(id => ({ id, created_at: "2026-12-10T00:00:00Z" })) };
     if (path === `repos/${repo}/actions/artifacts?per_page=100&page=1`)
       return { artifacts: [art(3, "local-coverage-mpl", 91, 12), art(2, "local-coverage-mpl", 90, 11), art(1, "other", 90, 11), ...Array.from({ length: 97 }, (_, i) => art(100 + i, "x", 1, "09"))] };
     throw new Error("no reply for " + path);
