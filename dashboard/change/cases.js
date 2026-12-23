@@ -354,7 +354,7 @@ function walkHtml(w) {
     + `<input type="range" min="0" max="${n - 1}" value="${at}" data-walk-range aria-label="Step"> <span data-walk-at>Step ${at + 1} of ${n}</span></p>`;
   const dots = `<p class="walkdots">${w.steps.map((s, i) => `<a href="#" class="dot ${esc(s.state || "info")}${i === at ? " here" : ""}" data-walk-to="${i}" title="${esc(`${i + 1}. ${s.text}`)}"></a>`).join("")}</p>`;
   const seq = w.sequence ? A().sequenceSvg({ ...w.sequence, lit: w.steps[at].arrow }) : "";
-  const groups = w.groups ? `<ul class="walkgroups">${w.groups.map(g => `<li>${esc(g.text)}<ul>${g.steps.map(i => `<li><a href="#" data-walk-to="${i}">${esc(w.steps[i].text)}</a></li>`).join("")}</ul></li>`).join("")}</ul>` : "";
+  const groups = w.groups ? `<p class="muted">The steps under each comment of the test:</p><ul class="walkgroups">${w.groups.map(g => `<li>${esc(g.text)}<ul>${g.steps.map(i => `<li><a href="#" data-walk-to="${i}">${esc(w.steps[i].text)}</a></li>`).join("")}</ul></li>`).join("")}</ul>` : "";
   const g = w.grid, grid = g ? `<table class="walkgrid"><tr><th>State</th>${g.ops.map(o => `<th>${esc(o)}</th>`).join("")}</tr>`
     + g.states.map(st => `<tr><td>${esc(st)}</td>${g.ops.map(o => { const k = `${st} | ${o}`, h = g.hits[k] || 0;
       return h ? `<td class="hit${k === w.steps[0].cell ? " here" : ""}" data-walk-cell="${esc(k)}" title="${esc(`${plural(h, "call")}: ${k}`)}">${h}</td>` : `<td class="none">–</td>`; }).join("")}</tr>`).join("")

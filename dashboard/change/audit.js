@@ -25,6 +25,16 @@ function textOf(b) {
   return /^[\t\n\r\x20-\x7e\u00a0-\uffff]*$/.test(s) ? s : null;
 }
 
+// A key's provider info: its text; or its text then how many bytes follow, as a raw AES key's name is followed by
+// its tag length, IV length and IV; or its bytes in hex.
+function infoWords(b) {
+  const t = textOf(b);
+  if (t != null) return t;
+  let n = 0;
+  while (n < b.length && b[n] >= 0x20 && b[n] < 0x7f) n++;
+  return n >= 4 ? `${textOf(b.subarray(0, n))}, then ${b.length - n} bytes` : hex(b);
+}
+
 // ---------- the ESDK message format ----------
 // Each algorithm suite by id: its name, its IV and tag sizes, and how many bytes of suite data a v2 header has.
 const SUITES = {
@@ -61,7 +71,7 @@ function parseMessage(b, size = b.length) {
     if (at !== aadEnd) return null;
     for (let n = u16(), i = 0; i < n; i++) {
       const provider = str(u16()), info = take(u16()), key = take(u16());
-      out.keys.push({ provider, info: textOf(info) ?? hex(info), size: key.length });
+      out.keys.push({ provider, info: infoWords(info), size: key.length });
     }
     const type = u8();
     out.contentType = type === 2 ? "framed" : type === 1 ? "not framed" : `type ${type}`;
@@ -199,14 +209,21 @@ function messagesOf(run) {
   });
   return ev.sort((a, b) => a.at - b.at || a.order - b.order || a.i - b.i);
 }
-// Whether the plaintext the test encrypted came back the same: the first Encrypt's plaintext against the last
-// Decrypt's, by hash. null when the run has no such pair.
+// Whether each plaintext the test encrypted came back the same: each Decrypt's plaintext against the plaintext of
+// the Encrypt before it, by hash. null when the run has no such pair.
 function plaintextResult(run) {
-  const enc = run.calls.find(c => c.kind === "server" && /^Encrypt/.test(c.op) && c.input && c.input.plaintext && c.output);
-  const dec = [...run.calls].reverse().find(c => c.kind === "server" && /^Decrypt/.test(c.op) && c.output && c.output.plaintext);
-  if (!enc || !dec) return null;
-  const a = enc.input.plaintext, b = dec.output.plaintext;
-  return { same: a.sha256 && b.sha256 ? a.sha256 === b.sha256 : a.size === b.size && a.text === b.text && a.hex === b.hex, sent: a, back: b, enc, dec };
+  const pairs = [];
+  let enc = null;
+  for (const c of run.calls) {
+    if (c.kind !== "server") continue;
+    if (/^Encrypt/.test(c.op) && c.input && c.input.plaintext && c.output) enc = c;
+    else if (/^Decrypt/.test(c.op) && enc && c.output && c.output.plaintext) { pairs.push({ enc, dec: c }); enc = null; }
+  }
+  if (!pairs.length) return null;
+  const same = (a, b) => a.sha256 && b.sha256 ? a.sha256 === b.sha256 : a.size === b.size && a.text === b.text && a.hex === b.hex;
+  const bad = pairs.find(p => !same(p.enc.input.plaintext, p.dec.output.plaintext));
+  const p = bad || pairs[0];
+  return { same: !bad, sent: p.enc.input.plaintext, back: p.dec.output.plaintext, enc: p.enc, dec: p.dec, pairs: pairs.length };
 }
 // The run's end in words, a state and the message that went wrong, as its last step says it.
 function resultOf(run) {
@@ -217,7 +234,8 @@ function resultOf(run) {
     return { text: "The test fails", sub: run.message, state: "bad", bad };
   }
   if (run.result === "skipped") return { text: "The test skipped this run", sub: run.message, state: "info" };
-  if (p) return p.same ? { text: "The plaintext came back the same", sub: `${blobWords(p.sent)}, from ${langName(p.enc.party)} to ${langName(p.dec.party)}`, state: "ok" }
+  if (p) return p.same ? { text: p.pairs > 1 ? `Each of the ${p.pairs} plaintexts came back the same` : "The plaintext came back the same",
+    sub: `${p.pairs > 1 ? "the first: " : ""}${blobWords(p.sent)}, from ${langName(p.enc.party)} to ${langName(p.dec.party)}`, state: "ok" }
     : { text: "The plaintext came back different", sub: `sent ${blobWords(p.sent)}, got ${blobWords(p.back)}`, state: "bad" };
   if (errs.length) return { text: "The test expected the error that came back", sub: errorWords(errs[errs.length - 1].error), state: "ok" };
   return { text: "The test passes", sub: "every call returned what it checks", state: "ok" };
@@ -245,7 +263,8 @@ function walkOf(run, sourceOf = () => null) {
   // Each scenario comment once, with its steps, in the order they ran.
   const groups = [];
   steps.forEach((s, i) => { if (!s.group) return; const g = groups[groups.length - 1]; if (g && g.text === s.group) g.steps.push(i); else groups.push({ text: s.group, steps: [i] }); });
-  return { steps, sequence, start, groups: groups.length ? groups : null };
+  // One comment over every step says nothing the steps' own lines don't.
+  return { steps, sequence, start, groups: groups.length > 1 ? groups : null };
 }
 
 // ---------- drawing ----------

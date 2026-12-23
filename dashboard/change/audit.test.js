@@ -153,3 +153,13 @@ test("a structure's fields are lines under its field, and a list of structures i
   assert.deepStrictEqual(w.steps[0].parts, [{ text: "materials:", lines: ["algorithmSuiteId: ALG_X", "encryptionContext: a=b", "encryptedDataKeys: 1 item: keyProviderId: aws-kms · ciphertext: 3 bytes, starting 000102"] }]);
   assert.deepStrictEqual(w.steps[1].parts.map(p => p.text), ["keys: none", 'ids: ["k1","k2"]']);
 });
+
+test("each Decrypt's plaintext is checked against the Encrypt before it, and one that differs is named", () => {
+  const other = blob(Buffer.from("other").toString("base64"), "9f");
+  const call = (op, io) => ({ kind: "server", party: "java-v1", op, start: 0, end: 0, ...io });
+  const run = (back) => A.compactRun({ schema: 1, testClass: "a.T", test: "t", displayName: "t java-v1", servers: ["java-v1"], result: "passed", calls: [
+    call("Encrypt", { input: { plaintext: HELLO }, output: { ciphertext: blob("AQ==", "c1") } }), call("Decrypt", { input: {}, output: { plaintext: HELLO } }),
+    call("Encrypt", { input: { plaintext: other }, output: { ciphertext: blob("Ag==", "c2") } }), call("Decrypt", { input: {}, output: { plaintext: back } })] }, "ESDK");
+  assert.deepStrictEqual(A.resultOf(run(other)).text, "Each of the 2 plaintexts came back the same");
+  assert.deepStrictEqual([A.resultOf(run(HELLO)).text, A.resultOf(run(HELLO)).sub], ["The plaintext came back different", "sent “other”, got “hello”"]);
+});

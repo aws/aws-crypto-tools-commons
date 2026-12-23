@@ -2488,7 +2488,7 @@ KINDS.push({ id: "cirun", name: "Test server run",
   relations: [
     { id: "run", name: "The run", open: true, items: (x, links) => {
       const rs = runsOfLib(links, x.lib), bad = rs.filter(r => r.result === "failed").length;
-      return [{ text: x.run.state === "done" ? `${x.run.conclusion === "success" ? "Passed" : x.run.conclusion ? `Ended: ${x.run.conclusion}` : "Ended"} on GitHub` : x.run.state === "ci" ? "CI is still running" : `Not read: ${x.run.why || "no run yet"}`,
+      return [{ text: x.run.state === "done" ? `${x.run.conclusion === "success" ? "Passed" : x.run.conclusion ? `Ended: ${x.run.conclusion}` : "Ran"} on GitHub` : x.run.state === "ci" ? "CI is still running" : `Not read: ${x.run.why || "no run yet"}`,
         sub: ciRunWords(x.run), state: x.run.conclusion === "success" ? "ok" : x.run.state === "ci" ? "ci" : x.run.conclusion ? "bad" : "info" },
         { text: rs.length ? `${plural(rs.length, "run file")}${bad ? `, ${bad} of them ${bad === 1 ? "fails" : "fail"}` : ", none fails"}` : "Its reports hold no run files",
           sub: rs.length ? `in ${andList([...new Set(rs.flatMap(r => r.servers.map(v => v.replace(/-v\d+$/, ""))))].sort())}` : "the run is older than the run files, or its tests wrote none", state: bad ? "bad" : rs.length ? "info" : "none" }];
