@@ -44,11 +44,9 @@ const CASES = [
   ["a severity not in the list", j => { j.findings[1].sev = "major"; }, /isn't one of/],
   ["a title over 12 words", j => { j.findings[1].title = "one two three four five six seven eight nine ten eleven twelve thirteen"; }, /1 to 12 words/],
   ["a title with the code's own names", j => { j.findings[1].title = "The storm-hit-waited case of CmcStatefulTest"; }, /names a reader doesn't know/],
-  ["a blocker that doesn't say what breaks", j => { j.findings[1].sev = "block"; }, /must say in breaks/],
   ["an answered finding with no source", j => { delete j.findings[2].src; }, /must say in src/],
-  ["a comment of more than three sentences", j => { j.findings[1].say = "One. Two. Three. Four."; }, /more than three sentences/],
   ["on naming a part that doesn't exist", j => { j.findings[1].on = ["nope"]; }, /there is no part nope/],
-  ["a pre finding on lines of a new file", j => { j.findings[1].where = [{ path: "test/A.java", from: 24, to: 28 }]; }, /every line it cites is a line this PR adds/],
+  ["a pre finding on lines of a new file", j => { j.findings[1].where = [{ path: "test/A.java", from: 24, to: 28 }]; }, /cites lines this PR adds/],
 ];
 for (const [name, change, want] of CASES) test(`the checks drop ${name}`, () => {
   const j = good(); change(j);
@@ -129,7 +127,7 @@ test("Kiro is asked again once with what failed, and its second answer is kept",
 });
 
 test("what still fails after the one ask again is dropped and counted", async () => {
-  const bad = good(); bad.findings[1].sev = "block";
+  const bad = good(); bad.findings[1].sev = "major";
   const answer = async () => "```json\n" + JSON.stringify(bad) + "\n```";
   const r = await R.reviewWith(facts(), { ask: answer, more: answer, read: p => FILES[p] ? FILES[p].join("\n") : null });
   assert.strictEqual(r.made.turns, 2);
@@ -303,7 +301,7 @@ test("lines are in the diff, partly in it, or out of it", () => {
 test("a pre finding on lines a modified file adds is wrong too; on its other lines it may stand", () => {
   const f = R.factsOf({ repo: "o/r", n: 1, sha: "abc", files: [{ path: "src/Main.java", status: "modified", patch: "@@ -10,2 +10,3 @@\n a\n+b\n c" }] });
   const j = { findings: [{ id: "F1", sev: "nit", pre: true, title: "Old comment", where: [{ path: "src/Main.java", from: 11, to: 11 }], why: "It is wrong." }] };
-  assert.ok(R.checkOf(j, f, textOf).failures.some(x => /line this PR adds/.test(x)));
+  assert.ok(R.checkOf(j, f, textOf).failures.some(x => /lines this PR adds/.test(x)));
   j.findings[0].where = [{ path: "src/Main.java", from: 10, to: 11 }];
   assert.deepStrictEqual(R.checkOf(j, f, textOf).failures.filter(x => /^F1/.test(x)), []);
 });
@@ -335,4 +333,46 @@ test("the prompt lists comments outside the diff that name a repo, a path or a l
   const near = R.nearbyOf(f, p => text[p] || null);
   assert.deepStrictEqual(near.map(x => [x.line, x.to]), [[1, 2]]);
   assert.match(R.promptOf({ ...f, nearby: near }), /Makefile:1-2: every server lives in amazon-s3-encryption-client-python/);
+});
+
+test("a blocker whose comment fails is kept without its comment, and still makes the h1", async () => {
+  const j = good(); j.findings.push({ id: "B9", sev: "block", title: "New tests fail on rust", on: [], where: [{ path: "test/A.java", from: 2, to: 3 }], breaks: "the new tests fail on rust",
+    why: "Six new tests fail.", say: "One. Two. Three. Four." });
+  const r = await R.reviewWith(facts(), { ask: async () => JSON.stringify(j), more: async () => JSON.stringify(j), read: async p => (FILES[p] || null) && FILES[p].join("\n") });
+  const b = r.findings.find(x => x.id === "B9");
+  assert.ok(b && b.say === "");
+  assert.match(R.verdictOf(r.findings), /blocker/i);
+});
+
+test("a blocker that fails another check stays, with what failed noted", () => {
+  const j = good(); j.findings.push({ id: "B9", sev: "block", title: "New tests fail on rust", on: [], where: [{ path: "test/A.java", from: 2, to: 300 }], breaks: "the new tests fail on rust", why: "Six fail." });
+  const b = R.checkOf(j, facts(), textOf, { repair: true }).review.findings.find(x => x.id === "B9");
+  assert.ok(b && b.failed.length && b.where.length === 0);
+});
+
+test("a pre finding that cites one where of only added lines is wrong, even beside an older line", () => {
+  const j = good(); j.findings[1].where = [{ path: "src/Main.java", from: 3, to: 4 }, { path: "test/A.java", from: 1, to: 20 }];
+  assert.ok(check(j).failures.some(x => /^F2: pre is true/.test(x)));
+});
+
+test("a should fix whose fix only rewords is a nit after the ask again", () => {
+  const j = good(); j.findings[0].fix = "Say in the why that the other tests catch them.";
+  assert.ok(check(j).failures.some(x => /^F1: its fix only changes words/.test(x)));
+  assert.strictEqual(R.checkOf(j, facts(), textOf, { repair: true }).review.findings.find(x => x.id === "F1").sev, "nit");
+  j.findings[0].fix = "Add a test that asserts the folder.";
+  assert.ok(!check(j).failures.some(x => /only changes words/.test(x)));
+});
+
+test("a long comment block outside the diff is split into paragraphs, and one that names a repo comes first", () => {
+  const f = R.factsOf({ repo: "o/r", n: 1, sha: "abc", files: [{ path: "Makefile", status: "modified", patch: "@@ -30,1 +30,2 @@\n a\n+b" }] });
+  const head = ["# Build the java and python servers.", "#", ...Array.from({ length: 14 }, (_, i) => `# filler ${i} for java`), "#", "# every server lives in", "# amazon-s3-encryption-client-python", "x"];
+  const near = R.nearbyOf(f, p => p === "Makefile" ? [...head, ...lines(30)] : null);
+  assert.deepStrictEqual([near[0].line, near[0].to], [18, 19]);
+  assert.match(near[0].text, /every server lives in amazon-s3-encryption-client-python/);
+});
+
+test("the CI fact Kiro reads counts skipped checks apart from passed ones", () => {
+  const line = R.ciLineOf({ total: 24, passed: 19, skipped: 5, cancelled: 0, running: 0 }, 0);
+  assert.match(line, /^24 checks: 19 passed, 0 failed, 5 skipped,/);
+  assert.match(line, /skipped check didn't run/);
 });

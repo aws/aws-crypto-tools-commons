@@ -318,7 +318,7 @@ function changedHtml(sums) {
     ...componentBlocks(sums, cols),
     ...others.map(b => ({ lib: b.lib, rows: b.rows.map(r => rowOf(b.lib, cols, r.row, cols.map(l => at(langs, l) < 0 ? { state: "empty" } : r.cells[at(langs, l)]))) })),
   ];
-  const claims = [...sums.flatMap(s => Compare.sameTestsWords(s.others)), ...(same.length ? [`the ${listWords(same)}`] : [])];
+  const claims = [...sums.flatMap(s => Compare.sameTestsWords(s.others)), ...(same.length ? [`the ${listWords(same)} checks`] : [])];
   const words = claims.length ? `Same as ${label}: ${claims.join(", and ")}` : "";
   if (!blocks.length) return `<div class="note">${escHtml(words || `Nothing differs from ${label}.`)}</div>`;
   blocks[blocks.length - 1].rows.push({ fold: `▸ ${words || "Every check"}`, attrs: `data-toggle="all" title="Show every check, on all the code"` });

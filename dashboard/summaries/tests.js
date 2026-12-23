@@ -106,12 +106,12 @@ async function read(data, tell) {
 
 // One cell for a server's totals, in the check's row and in each feature's row. what names the cell in
 // its tooltip, like "rust in MPL" or "raw-aes-keyring on rust".
-function casesCell(x, lang, lib, what = `${lang} in ${lib}`) {
+function casesCell(x, lang, lib, what = x.names ? `${x.names.join(" and ")} in ${lib}` : `${lang} in ${lib}`) {
   const [p, f, gated, , k] = x.t, other = Math.max(k - x.bugRuns, 0);
   const title = `${what}\n${C.countsText([[p, "passed"], [f, "failed"], [x.bugRuns, "skipped for a known bug"],
     [other, "skipped for another reason"], [gated, "not supported"]])}` + (x.bugs.length ? `\nKnown bugs: ${x.bugs.join(", ")}` : "");
   // A cell with known bugs says how many its server has.
-  const sub = x.bugs.length ? { sub: C.plural(x.bugs.length, "known bug") } : {};
+  const sub = x.bugs.length ? { sub: C.plural(x.bugs.length, "known bug") } : x.names ? { sub: `${x.names.length} servers` } : {};
   // The same counts as data, which Kiro's side bar reads (checks.js cellHtml writes them on the cell).
   const facts = { passed: p, failed: f, bugSkips: x.bugRuns, bugs: x.bugs, unsupported: gated, other };
   // No run passed or failed, and most were skipped because the server doesn't support the feature: the feature is
@@ -122,6 +122,16 @@ function casesCell(x, lang, lib, what = `${lang} in ${lib}`) {
   if (f) return C.subKind(C.valued({ state: "fail", text: `${C.fmt(f)} failed`, ...sub, title, facts }, f, "failed"), "known bugs");
   if (x.bugs.length) return C.subKind(C.valued({ state: "warn", text: `${C.fmt(p)} passed`, ...sub, title, facts }, p, "passed"), "known bugs");
   return C.valued({ state: "pass", text: `${C.fmt(p)} passed`, ...sub, title, facts }, p, "passed");
+}
+
+// A language's servers in a run, summed into one: its own, and those named for it that are no column of their own,
+// like go-transition beside go. Their cell names each server, so no server of the run is hidden. null when none.
+function serversFor(data, lang) {
+  const all = (data && data.servers) || {}, names = Object.keys(all).filter(k => k === lang || (k.startsWith(`${lang}-`) && !C.implementationOf(data.lib, k))).sort();
+  if (names.length < 2) return all[lang] || (names.length ? all[names[0]] : null);
+  const t = [0, 0, 0, 0, 0];
+  for (const k of names) all[k].t.forEach((v, i) => { t[i] += v; });
+  return { t, bugRuns: names.reduce((n, k) => n + all[k].bugRuns, 0), bugs: [...new Set(names.flatMap(k => all[k].bugs))].sort(), names };
 }
 
 // ---------- what each server was built from ----------
@@ -310,7 +320,7 @@ C.summaries.tests = {
   // The test server cell of one language: a server in the run gets its cell even when
   // IMPLEMENTATIONS does not list it; a language with code but no server in the run gets stripes.
   cells(data, lang) {
-    const x = data && data.servers && data.servers[lang];
+    const x = serversFor(data, lang);
     // When main's newest run failed, the cell is the last passing run's, and says so: its tooltip, and facts.newer
     // for Kiro's All checks, which says it once over the table.
     const newer = data && data.run && data.run.newer;
@@ -322,7 +332,7 @@ C.summaries.tests = {
     if (data.state === "none") return { tests: { state: "none", text: "", title: data.reason } };
     return { tests: { state: "none", text: "", title: "not in this run" } };
   },
-  serversOf, casesCell, NONE, featuresOf, caseCounts, featureTotals, bugSkips, builtFrom, onMain, whereText, offMainText,
+  serversOf, serversFor, casesCell, NONE, featuresOf, caseCounts, featureTotals, bugSkips, builtFrom, onMain, whereText, offMainText,
   javaTests, nameFit, citesOf, quotesOf, commonsRef, readCitations,
 };
 })();

@@ -37,7 +37,7 @@ const MAX_DIFF = 60000;
 const SEVERITY_RULES = [
   "block: something breaks. Say in breaks what stops working, like 'a call with no key now succeeds'.",
   "should: it is wrong, but it works.",
-  "nit: words, comments or names.",
+  "nit: words, comments or names. A finding whose fix only changes words (a why, a comment, a note, a name) is a nit, whatever it is about.",
   "check: a question that no tool here can answer, like an IAM trust policy or a decision. Its fix says what to check or decide.",
   "answered: a question the tools settled. Its src says where the answer came from: a CI report by name, or the file you read.",
 ];
@@ -142,6 +142,7 @@ function promptOf(facts, { read = [] } = {}) {
     "14. A Test-Server-Override line in the description names PRs of other repos that CI ran with this one: read them with gh (gh pr view, gh api repos/<repo>/contents/<path>?ref=<head>) before you leave a question about them for the reader.",
     "15. Read and search only inside the PR's clone, and use gh for other repos: a search outside it (like grep -r ../) reads every folder here and never ends.",
     "16. Before you say no CI job runs something, search the workflows (grep -rn in .github/workflows of the clone) and cite the line that comes closest, like the job that runs the same folder's other tests.",
+    "16b. Where the PR adds an entry to a list or map, read the comment above that list and check the entry fits what it says the list holds.",
     "17. A count of failing tests comes from the failed job's log. When the change view lists more failures than your finding is about, say which: like 6 of the 14 rust failures.",
     "18. An answered finding's src names every PR and file its answer rests on, like each PR of a Test-Server-Override line.",
     ...(facts.nearby && facts.nearby.length ? ["19. These comments of the changed files sit outside the diff and name repos, paths or languages. Read each against what this PR adds: a comment that says where something lives, or which languages there are, and that the new lines contradict is a finding (rule 6b), often a nit, pre: false since this PR makes it wrong.",
@@ -149,6 +150,12 @@ function promptOf(facts, { read = [] } = {}) {
   ];
   return lines.join("\n").replace(A.TOKEN, "[token removed]");
 }
+
+// The CI fact Kiro reads: each count by name, so a skipped check never reads as one that passed. Counts read are
+// {total, passed, skipped, cancelled, running, error}; passed and skipped are left out when they weren't read.
+const ciLineOf = (ci, failed) => { const has = k => Number.isInteger(ci[k]);
+  return `${ci.total || 0} checks: ${has("passed") ? `${ci.passed} passed, ` : ""}${failed} failed, ${has("skipped") ? `${ci.skipped} skipped, ` : ""}${ci.cancelled || 0} cancelled, ${ci.running || 0} running${ci.error ? ` (${ci.error})` : ""}`
+    + (has("skipped") && ci.skipped ? `. A skipped check didn't run, so it shows nothing passed.` : ""); };
 
 // ---------- the checks ----------
 const words = s => String(s || "").trim().split(/\s+/).filter(Boolean).length;
@@ -203,7 +210,6 @@ function findingFailures(f, facts, textOf, partIds) {
   else if (sentences(f.why) > 1 || words(f.why) > MAX_WHY) out.push(`${id}: its why needs one sentence of ${MAX_WHY} words or fewer`);
   if (f.sev === "block" && words(f.breaks) < 3) out.push(`${id}: a blocker must say in breaks what stops working`);
   if (f.sev === "answered" && !String(f.src || "").trim()) out.push(`${id}: an answered finding must say in src where the answer came from`);
-  if (f.say && sentences(f.say) > 3) out.push(`${id}: say has more than three sentences`);
   const where = Array.isArray(f.where) ? f.where : [];
   if (!where.length && f.sev !== "answered") out.push(`${id}: it cites no lines in where`);
   for (const w of where) {
@@ -213,14 +219,17 @@ function findingFailures(f, facts, textOf, partIds) {
     else if (w.to > t.length) out.push(`${id}: ${w.path} has ${t.length} lines at the head, so lines ${w.from}-${w.to} don't exist`);
   }
   for (const o of Array.isArray(f.on) ? f.on : []) for (const p of String(o).split(">")) if (!partIds.has(p)) out.push(`${id}: on names "${o}", but there is no part ${p}`);
-  if (f.pre === true && preWrong(f, facts)) out.push(`${id}: pre is true, but every line it cites is a line this PR adds, so the problem can't have been there before it: say pre: false`);
+  if (f.pre === true && preWrong(f, facts)) out.push(`${id}: pre is true, but it cites lines this PR adds, so the problem can't have been there before it: say pre: false`);
+  if (f.sev === "should" && wordsOnly(f.fix)) out.push(`${id}: its fix only changes words (a why, a comment or a note), so its sev is nit`);
   if (f.sev === "answered") { const miss = overridesOf(facts.body).filter(r => !String(f.src || "").includes(`#${r.n}`));
     if (miss.length && /override|every pr|all (the |three |two )?prs/i.test(`${f.title} ${f.why}`)) out.push(`${id}: its src must name every PR the answer covers, and it leaves out ${miss.map(r => `${r.repo}#${r.n}`).join(", ")}`); }
   return out;
 }
-// A finding marked pre whose cited lines are all added by this PR.
-const preWrong = (f, facts) => { const ws = (Array.isArray(f.where) ? f.where : []).filter(w => w && w.path && int(w.from) && int(w.to));
-  return ws.length > 0 && ws.every(w => allAdded(facts, w)); };
+// A finding marked pre that cites lines this PR adds: one where of only added lines makes the problem this PR's.
+const preWrong = (f, facts) => (Array.isArray(f.where) ? f.where : []).some(w => w && w.path && int(w.from) && int(w.to) && allAdded(facts, w));
+// A fix that only rewords: "Say in the why that ...", "Reword the comment", "Rename ...". Such a finding is a nit.
+const wordsOnly = fix => { const t = String(fix || "");
+  return /^\s*(say|reword|rephrase|word)\b/i.test(t) || /^\s*rename\s+(the|its|this)\s+(\S+\s+)?(why|comment|comments|note|reason|wording|words|typo|name|title|message|docs?|description)\b/i.test(t) || /^\s*(change|fix|update|correct|write)\s+(the|its|this)\s+(\S+\s+)?(why|comment|comments|note|reason|wording|words|typo|name|title|message|docs?|description)\b/i.test(t); };
 // The PRs a Test-Server-Override line of the description names: [{repo, n}].
 const overridesOf = body => String(body || "").split("\n").filter(l => /Test-Server-Override/i.test(l))
   .flatMap(l => [...l.matchAll(/(?:github\.com\/)?([\w.-]+\/[\w.-]+?)(?:\/pull\/|#)(\d+)/g)].map(m => ({ repo: m[1], n: Number(m[2]) })));
@@ -331,7 +340,15 @@ function checkOf(j, facts, textOf, { repair = false } = {}) {
     const on = mapBad.length ? (g ? [g.id] : []) : (Array.isArray(f && f.on) ? f.on.map(String) : []);
     // After the ask again, a pre that can't be true is set right rather than the finding dropped.
     if (repair && f && f.pre === true && preWrong(f, facts)) { failures.push(`${f.id}: pre is true on lines this PR adds`); f.pre = false; }
+    // A say of more than three sentences is asked for again, then left out: the finding stays without its comment.
+    const sayBad = !!(f && f.say && sentences(f.say) > 3);
+    if (sayBad) failures.push(`${f.id || "a finding"}: say has more than three sentences`);
+    // After the ask again, a reword-only should fix is a nit.
+    if (repair && f && f.sev === "should" && wordsOnly(f.fix)) { failures.push(`${f.id}: its fix only changes words`); f.sev = "nit"; }
     let fails = findingFailures({ ...f, on }, facts, textOf, ids);
+    // A blocker is never dropped: it stays with what failed noted, and only its wheres that exist.
+    const keep = f && f.sev === "block" && fails.length > 0 && !(f.id && seen.has(f.id));
+    if (keep) { failures.push(...fails); f.failed = fails; f.where = (f.where || []).filter(w => w && w.path && int(w.from) && int(w.to) && w.to >= w.from && textOf(w.path) && w.to <= textOf(w.path).length); fails = []; }
     const fixed = repair && titleOnly(fails) ? (fails.some(x => /: its title/.test(x)) ? repairTitle(f.title, facts) : String(f.title)) : "";
     if (fixed) { failures.push(...fails); f.title = fixed; f.why = shortWhy(f.why); fails = []; }
     if (f && f.id && seen.has(f.id)) fails.push(`two findings have the id ${f.id}`);
@@ -342,7 +359,7 @@ function checkOf(j, facts, textOf, { repair = false } = {}) {
     const at = anchorOf(f);
     findings.push({ id: String(f.id), sev: f.sev, title: String(f.title), on, where: (f.where || []).map(w => ({ path: w.path, from: w.from, to: w.to })),
       why: String(f.why), fix: String(f.fix || ""), breaks: String(f.breaks || ""), touches: (Array.isArray(f.touches) ? f.touches : []).map(String),
-      say: String(f.say || ""), suggestion: sf.length || !f.suggestion ? null : { path: f.suggestion.path, from: f.suggestion.from, to: f.suggestion.to, lines: f.suggestion.lines },
+      say: sayBad ? "" : String(f.say || ""), failed: f.failed || [], suggestion: sf.length || !f.suggestion ? null : { path: f.suggestion.path, from: f.suggestion.from, to: f.suggestion.to, lines: f.suggestion.lines },
       pre: f.pre === true, you: f.you === true || f.sev === "check", src: String(f.src || ""), inDiff: inDiff(facts, at), diff: diffOf(facts, at) });
   }
   findings.sort((a, b) => RANK[b.sev] - RANK[a.sev]);
@@ -422,7 +439,9 @@ async function reviewWith(facts, { ask, more, read, first = [] }) {
 // The comment blocks of the changed files outside the diff that name a repo, a path or a language, at most
 // MAX_NEARBY: a comment like "every server lives in the Python repo" that the PR's new lines can make wrong. A block
 // is a run of comment lines, given whole so its sentence reads whole. textOf(path) answers a file's lines at the head.
-const MAX_NEARBY = 12;
+const MAX_NEARBY = 16;
+const BLANK = /^\s*(#|\/\/|\*|;)\s*$/;
+const REPO = /[\w.-]+\/[\w./<>-]+|\b[a-z0-9]+(?:-[a-z0-9]+){2,}\b/;
 const COMMENT = /^\s*(#|\/\/|\*|\/\*|<!--|--|;)/;
 const NAMES = /[\w.-]+\/[\w./<>-]+|\b[a-z0-9]+(?:-[a-z0-9]+){2,}\b|\b(java|python|rust|go|golang|javascript|typescript|dafny|dotnet|\.net|c#|kotlin)\b/i;
 function nearbyOf(facts, textOf) {
@@ -431,16 +450,22 @@ function nearbyOf(facts, textOf) {
     const t = textOf(f.path);
     if (!t || f.status === "added" || !f.hunks.length) continue;
     const inHunk = n => f.hunks.some(([a, b]) => n >= a && n <= b);
-    for (let i = 0; i < t.length && out.length < MAX_NEARBY; i++) {
+    for (let i = 0; i < t.length; i++) {
       if (!COMMENT.test(t[i]) || inHunk(i + 1)) continue;
       let k = i;
       while (k + 1 < t.length && COMMENT.test(t[k + 1]) && !inHunk(k + 2)) k++;
-      const block = t.slice(i, k + 1);
-      if (block.some(l => NAMES.test(l))) out.push({ path: f.path, line: i + 1, to: k + 1, text: block.map(l => l.trim().replace(COMMENT, "").trim()).join(" ").slice(0, 400) });
+      // A long block is split into its paragraphs, at blank comment lines, so a sentence deep in a header reads whole.
+      for (let a = i; a <= k;) {
+        let b = a; while (b < k && !BLANK.test(t[b + 1])) b++;
+        const para = t.slice(a, b + 1).filter(l => !BLANK.test(l));
+        if (para.some(l => NAMES.test(l))) out.push({ path: f.path, line: a + 1, to: b + 1, repo: para.some(l => REPO.test(l)), text: para.map(l => l.trim().replace(COMMENT, "").trim()).join(" ").slice(0, 400) });
+        a = b + 1; while (a <= k && BLANK.test(t[a])) a++;
+      }
       i = k;
     }
   }
-  return out;
+  // Those that name a repo or a path first, since a PR that adds servers or repos makes them wrong most often.
+  return [...out.filter(x => x.repo), ...out.filter(x => !x.repo)].slice(0, MAX_NEARBY).map(({ repo, ...x }) => x);
 }
 // The change view's lines that stop GitHub merging the PR (facts.blocking), as blockers of the review: on the page
 // whatever Kiro wrote, so a PR that can't merge never reads "No blockers". Their ids are B1, B2, ...
@@ -499,8 +524,14 @@ function layoutOf(parts, links) {
   }
   // A column with a link inside it leaves room on its left for the loop.
   const loops = links.filter(l => col[l.from] === col[l.to] && col[l.from] !== undefined);
-  // The gutter holds the loops of the first column and, left of them, their longest word.
-  const own = loops.filter(l => col[l.from] === 0), gutter = own.length ? 50 + 6 * Math.max(...own.map(l => l.verb.length)) : 0;
+  // A part's links of one verb inside its column share one lane: a stub left from its box, a line down the lane, and a
+  // stub into each part it links to, with the verb written once at the stub. Each lane is its own distance out, so a
+  // reader sees which box a line leaves.
+  const laneKey = l => l.from + "|" + l.verb, lanes = new Map();
+  for (const l of loops) { const c = col[l.from], k = laneKey(l); if (!lanes.has(k)) lanes.set(k, [...lanes.keys()].filter(x => col[x.split("|")[0]] === c).length); }
+  // The gutter holds the lanes of the first column and, left of them, their longest word.
+  const own = loops.filter(l => col[l.from] === 0), ownLanes = new Set(own.map(laneKey)).size;
+  const gutter = own.length ? 16 + LANE * Math.min(ownLanes, MAX_LANES) + 6 * Math.max(...own.map(l => l.verb.length)) : 0;
   // A loop's word sits left of its loop, moved down past any word already there.
   const taken = [];
   const free = y => { while (taken.some(t => Math.abs(t - y) < 12)) y += 12; taken.push(y); return y; };
@@ -517,9 +548,11 @@ function layoutOf(parts, links) {
     if (!a || !b) continue;
     const key = `${l.from}>${l.to}`;
     if (a.col === b.col) {
-      // Each loop of a column bulges a little further out, so loops don't sit on each other.
-      const i = loops.filter(k => col[k.from] === a.col).indexOf(l), x = a.x1, lx = x - 14 - 8 * Math.min(i, 4);
-      edges.push({ key, from: l.from, to: l.to, verb: l.verb, kind: "loop", d: `M${x},${a.y} C${lx},${a.y} ${lx},${b.y} ${x},${b.y}`, end: [x, b.y], dir: [1, 0], label: [lx - 2, free((a.y + b.y) / 2 + 4), "end"] });
+      const k = laneKey(l), i = lanes.get(k), x = a.x1, lx = x - 12 - LANE * Math.min(i, MAX_LANES - 1), first = !edges.some(e => e.kind === "loop" && laneKey(e) === k);
+      // Its stub leaves the box a little above the middle and arrives a little below, so lines in and out don't meet.
+      const y1 = a.y - 5, y2 = b.y + 5;
+      edges.push({ key, from: l.from, to: l.to, verb: l.verb, kind: "loop", d: `M${x},${y1} L${lx},${y1} L${lx},${y2} L${x},${y2}`, end: [x, y2], dir: [1, 0],
+        label: [lx - 3, first ? free(y1 + 4) : y1 + 4, "end"], ...(first ? {} : { quiet: true }) });
     } else if (b.col === a.col + 1) {
       const g = `${l.from}|${l.verb}`;
       (groups.get(g) || groups.set(g, []).get(g)).push({ l, key, a, b });
@@ -544,6 +577,8 @@ function layoutOf(parts, links) {
   for (const e of edges) if (!e.badge) e.badge = e.kind === "loop" ? [e.label[0] - 6 * e.verb.length, e.label[1] + 12] : [e.label[0] + 6 * e.verb.length + 4, e.label[1]];
   return { width: W, height, cols, boxes: Object.values(box), edges, stems };
 }
+// How far apart lanes sit, and how many a column has room for before they share the outermost.
+const LANE = 9, MAX_LANES = 6;
 const unit = (x1, y1, x2, y2) => { const n = Math.hypot(x2 - x1, y2 - y1) || 1; return [(x2 - x1) / n, (y2 - y1) / n]; };
 // How many pairs of lines between two columns cross: the order's cost, for the tests.
 function crossingsOf(lay) {
@@ -597,7 +632,7 @@ function verdictOf(findings) {
   return [first, ...(rest.length ? rest : [now.some(f => f.sev === "nit") ? "Only small things." : "Nothing to fix."])].join(" ");
 }
 
-const api = { nearbyOf, addedOf, diffOf, allAdded, overridesOf, summaryBad, suggestionFailures, VERBS, SEV, RANK, KINDS, MAX_CHANGED, SCHEMA, hunksOf, factsOf, blockersOf, modeOf, promptOf, jsonOf, citedOf, anchorOf, inDiff, checkOf, againOf, askPromptOf, answersOf, reviewWith,
+const api = { ciLineOf, nearbyOf, addedOf, diffOf, allAdded, overridesOf, summaryBad, suggestionFailures, VERBS, SEV, RANK, KINDS, MAX_CHANGED, SCHEMA, hunksOf, factsOf, blockersOf, modeOf, promptOf, jsonOf, citedOf, anchorOf, inDiff, checkOf, againOf, askPromptOf, answersOf, reviewWith,
   folderParts, layoutOf, crossingsOf, placeOf, eventOf, summaryOf, postOf, verdictOf, mapFailures };
 if (node) module.exports = api;
 else window.ChangeReview = api;

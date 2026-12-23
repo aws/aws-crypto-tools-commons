@@ -255,7 +255,8 @@ function testsInSource(text) {
     // Its name is the pattern's words; a pattern of no words, like "[cmc]", names its first method.
     const first = same.method.split(", ")[0];
     const words = nameOf(same.name).replace(/^\[[^\]]*\]\s*/, "");
-    same.label = words ? words : `${same.name.replace(/\s*\{\d+\}/g, "").trim()} ${first} and ${same.methods - 1} more`;
+    // "CmcTransitionTest: putCreatesAnEntry and 13 more" read as 14 failures, so it names how many methods.
+    same.label = words ? words : `${same.name.replace(/\s*\{\d+\}/g, "").trim()} ${first} and ${same.methods - 1} more method${same.methods === 2 ? "" : "s"}`;
   }
   return merged;
 }

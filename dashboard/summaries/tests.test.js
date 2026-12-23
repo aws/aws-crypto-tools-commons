@@ -224,3 +224,14 @@ test("a component whose every run a server doesn't support is off there, not non
   assert.strictEqual(T.casesCell({ t: [0, 0, 1, 0, 1], bugRuns: 0, bugs: [] }, "go", "MPL").text, "none ran");
   assert.notStrictEqual(T.casesCell({ t: [0, 0, 5, 0, 2], bugRuns: 2, bugs: ["b"] }, "go", "MPL").text, "off");
 });
+
+// Round 46-6: #130's All checks showed go, java and python while the run had five servers: go-transition and
+// java-transition had no column, so their results were nowhere.
+test("a server named for a language, with no column of its own, is summed into that language's cell and named", () => {
+  const s = (p, f) => ({ t: [p, f, 0, 0, 0], bugRuns: 0, bugs: [] });
+  const data = { lib: "S3EC", state: "done", servers: { go: s(9, 0), "go-transition": s(4, 1), java: s(9, 0) } };
+  const go = T.cells(data, "go").tests;
+  assert.deepStrictEqual([go.state, go.text, go.sub], ["fail", "1 failed", "2 servers"]);
+  assert.match(go.title, /^go and go-transition in S3EC/);
+  assert.strictEqual(T.cells(data, "java").tests.sub, undefined);
+});

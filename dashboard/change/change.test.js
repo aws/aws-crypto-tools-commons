@@ -111,7 +111,7 @@ test("an edit to a helper between two tests marks neither as the change's; an ed
 
 test("methods that share one name pattern are one test of several methods, named by them", () => {
   const src = ["class X {", "  @KeyringTest(name = \"[cmc] {0} {1}\")", "  void a(Mpl m) {}", "  @KeyringTest(name = \"[cmc] {0} {1}\")", "  void b(Mpl m) {}", "}"].join("\n");
-  assert.deepStrictEqual(L.testsInSource(src).map(t => [t.method, t.label, t.methods]), [["a, b", "[cmc] a and 1 more", 2]]);
+  assert.deepStrictEqual(L.testsInSource(src).map(t => [t.method, t.label, t.methods]), [["a, b", "[cmc] a and 1 more method", 2]]);
 });
 
 test("a run's name fits its test's pattern without the last argument, and a contract's test under any features", () => {
@@ -3805,4 +3805,11 @@ test("a check's cell page lists a test server's failing tests, then its known bu
   assert.deepStrictEqual([duvet.problems.length, duvet.sections.map(s => [s.id, s.shown.map(i => i.text)])], [0, [["found", ["Nothing to fix here"]]]]);
   const own = (kind, row, lang = "go") => T.KIND.cell.within({ kind, lib: "MPL", langs: ["go"] }, { row, lib: "MPL", lang });
   assert.deepStrictEqual([own("rule-no-test", "duvet"), own("rule-no-test", "lines"), own("untested", "lines"), own("untested", "lines", "java"), own("fails", "tests")], [true, false, true, false, false]);
+});
+
+// Round 46-6: "Fails in rust · CmcTransitionTest: putCreatesAnEntry and 13 more" read as 14 failures beside
+// Kiro's 6, when 14 was the methods and 6 the runs that failed.
+test("a failing test's line says how many of its runs fail", () => {
+  const p = { kind: "fails", fields: { test: "CmcTransitionTest", lang: "rust", fail: 6, runs: 5041 } };
+  assert.deepStrictEqual(P.labelOf([p], ""), { what: "Fails in rust", where: "CmcTransitionTest · 6 of 5041 runs fail" });
 });

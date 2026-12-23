@@ -190,7 +190,7 @@ async function landsOnRequired(repo, branch) {
 // A check's conclusion that means it failed. A cancelled run didn't fail, it was stopped, but GitHub still
 // blocks a merge on a required check that was cancelled (BLOCKING).
 const FAILED = new Set(L.CHECK_FAILED);
-const CANCELLED = new Set(L.CHECK_CANCELLED);
+const CANCELLED = new Set(L.CHECK_CANCELLED), SKIPPED = new Set(["SKIPPED", "NEUTRAL"]), PASSED = new Set(["SUCCESS"]);
 const BLOCKING = new Set([...FAILED, ...CANCELLED]);
 
 // A PR's pr-findings artifact on its head: {findings, checked, measured}, where checked names the project folders whose
@@ -379,6 +379,7 @@ async function readOnce(text, progress = () => {}, { components: given = [], com
       ci: req.error ? { error: req.error, failed: [], required: [], running: 0, total: 0 } : {
         failed: checks.filter(c => FAILED.has(c.conclusion)).map(c => ({ name: c.name, url: c.url, required: c.required, ...(c.workflow ? { workflow: c.workflow } : {}), ...(c.on ? { on: c.on } : {}) })),
         cancelled: checks.filter(c => CANCELLED.has(c.conclusion)).length, running: req.running, total: checks.length,
+        skipped: checks.filter(c => SKIPPED.has(c.conclusion)).length, passed: checks.filter(c => PASSED.has(c.conclusion)).length,
         required: checks.filter(c => c.required).map(c => ({ name: c.name, url: c.url, conclusion: c.conclusion, ...(c.on ? { on: c.on } : {}) })) },
       wait: await waitOf(p), talk: await talk, findings: findings ? findings.findings : null, checked: findings ? findings.checked : null, measured: findings ? findings.measured : null,
       baseSha: p.pr.base.sha || "" };

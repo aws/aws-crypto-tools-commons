@@ -321,7 +321,9 @@ for (const k of KINDS) Object.assign(k, FOR_AGENTS[k.id] || {});
 const upperFirst = s => String(s).charAt(0).toUpperCase() + String(s).slice(1);
 const count = list => list.length;
 const LABELS = {
-  "fails": list => ({ what: `Fails in ${andList([...new Set(list.map(p => p.fields.lang))])}`, where: list[0].fields.test }),
+  // How many of its runs fail, so a test of several methods never reads as that many failures.
+  "fails": list => ({ what: `Fails in ${andList([...new Set(list.map(p => p.fields.lang))])}`,
+    where: `${list[0].fields.test}${list.length === 1 && list[0].fields.fail && list[0].fields.runs > 1 ? ` · ${list[0].fields.fail} of ${list[0].fields.runs} runs fail` : ""}` }),
   "pair-fails": list => ({ what: count(list) === 1 ? `Fails when ${list[0].fields.a} encrypts and ${list[0].fields.b} decrypts` : `Fails in ${count(list)} language pairs`,
     where: list[0].fields.test }),
   // A known bug is named by its id, which bug-config.json and the PRs name it by; its tab's heading says what it does.
@@ -472,7 +474,7 @@ function problemsOf(links) {
   for (const t of links.tests) for (const [lang, r] of Object.entries(t.results)) {
     if (r.state !== "fail" || lang === "commons" || !mine(t, lang) || pairOnly.has(`${t.id}|${lang}`)) continue;
     add({ kind: "fails", thing: { kind: "test", id: t.id }, where: lang, langs: [lang], lib: t.lib, file: t.path, line: t.line,
-      fields: { test: testName(t), lang }, facts: [["Failure", cut(r.message || "", 400)]] });
+      fields: { test: testName(t), lang, ...(Number.isInteger(r.fail) && r.fail > 0 ? { fail: r.fail, runs: r.runs } : {}) }, facts: [["Failure", cut(r.message || "", 400)]] });
   }
   for (const t of links.tests) if (t.added && t.unitTest && t.results.commons && t.results.commons.state === "fail")
     add({ kind: "fails", thing: { kind: "test", id: t.id }, where: "commons", lib: t.lib, file: t.path, line: t.line, fields: { test: testName(t), lang: "its unit test" } });
