@@ -3805,22 +3805,32 @@ test("a mutation testing cell page walks from each spec requirement to its lines
   assert.strictEqual(T.viewOf(links, P.problemsOf(links), "cell", "mutants|MPL|javascript").sections.find(s => s.id === "noreason").shown[0].text, "Every mutant no test catches has a reason");
 });
 
-test("a check's cell page lists a test server's failing tests, then its known bug skips, then the rest folded", () => {
+test("a check's cell page lists a test server's failing tests, then its known bug skips, then each spec requirement with its tests", () => {
   const { links, ps } = all();
   const view = lang => T.viewOf(links, ps, "cell", `tests|MPL|${lang}`);
   const shape = v => v.sections.map(s => [s.name, s.shown.map(i => [i.state, i.text]), s.more && s.more.label]);
   assert.strictEqual(view("java").title, "Test servers: MPL in Java");
-  assert.deepStrictEqual(shape(view("java")), [["Failing tests", [["bad", "MultiKeyringTest: fails when generator fails"]], null], ["This change's other tests", [], "All 2"]]);
+  assert.deepStrictEqual(shape(view("java")), [["Failing tests", [["bad", "MultiKeyringTest: fails when generator fails"]], null],
+    ["Each spec requirement, its code and its tests", [["bad", "“If the generator keyring fails OnEncrypt, this OnEncrypt MUST also fail.”"],
+      ["none", "“On keyring initialization, a keyring MUST define at least one of the following:”"], ["ok", "No spec requirement"]], null]]);
   assert.strictEqual(view("java").sections[0].shown[0].code, "expected a failure");
   assert.deepStrictEqual(shape(view("go"))[0], ["Skipped for known bugs", [["warn", "MultiKeyringTest: fails when generator fails"]], null]);
   assert.strictEqual(view("go").sections[0].shown[0].sub, "skips for go-bug");
-  assert.deepStrictEqual(shape(view("rust"))[1], ["This change's other tests", [], "All 2, every one fine"]);
+  // Under each spec requirement, its code here, then the tests that cite it, with their results in the language.
+  const walk = v => v.sections.find(s => s.id === "walk").shown;
+  const init = walk(view("java"))[1].children[0];
+  assert.deepStrictEqual([init.text, init.children.map(t => [t.state, t.text, t.sub])], ["Multi.dfy line 5", [["none", "MultiKeyringTest: a keyring must be defined", "not supported"]]]);
+  assert.deepStrictEqual(walk(view("java"))[2].children.map(t => [t.state, t.text, t.sub]), [["ok", "MultiKeyringTest: encrypts and decrypts", "passes"]]);
   // Its tests are its sections, so no problem line says them again.
   assert.strictEqual(view("java").problems.length, 0);
   assert.strictEqual(T.viewOf(links, ps, "cell", "nope|MPL|go"), null);
   // Another check's page lists the change's problems that check counts there, or says there are none.
   const duvet = T.viewOf(links, ps, "cell", "duvet|MPL|go");
-  assert.deepStrictEqual([duvet.problems.length, duvet.sections.map(s => [s.id, s.shown.map(i => i.text)])], [0, [["found", ["Nothing to fix here"]]]]);
+  assert.deepStrictEqual([duvet.problems.length, duvet.sections.map(s => [s.id, s.shown.map(i => [i.state, i.text])])], [0, [["walk", [
+    ["bad", "“If the generator keyring fails OnEncrypt, this OnEncrypt MUST also fail.”"], ["bad", "“The keyring MUST call each child keyring.”"],
+    ["warn", "“On keyring initialization, a keyring MUST define at least one of the following:”"], ["none", "“Users SHOULD examine the keyrings they include.”"]]]]]);
+  // A spec requirement no annotation here cites says so where its code would be, with its tests under that.
+  assert.deepStrictEqual(walk(duvet)[1].children.map(c => [c.state, c.text, c.children.map(t => t.text)]), [["none", "No Dafny annotation cites it", ["No test cites it"]]]);
   const own = (kind, row, lang = "go") => T.KIND.cell.within({ kind, lib: "MPL", langs: ["go"] }, { row, lib: "MPL", lang });
   assert.deepStrictEqual([own("rule-no-test", "duvet"), own("rule-no-test", "lines"), own("untested", "lines"), own("untested", "lines", "java"), own("fails", "tests")], [true, false, true, false, false]);
 });
@@ -3830,4 +3840,92 @@ test("a check's cell page lists a test server's failing tests, then its known bu
 test("a failing test's line says how many of its runs fail", () => {
   const p = { kind: "fails", fields: { test: "CmcTransitionTest", lang: "rust", fail: 6, runs: 5041 } };
   assert.deepStrictEqual(P.labelOf([p], ""), { what: "Fails in rust", where: "CmcTransitionTest · 6 of 5041 runs fail" });
+});
+
+test("a check's page shows each spec requirement's code in a short view of its file, lit to the end of its code", () => {
+  const { links } = all();
+  const a = links.rules.flatMap(r => Object.values(r.code).flat()).find(x => x.path.endsWith("Multi.dfy"));
+  const text = ["module Multi {", "", "  method Make() {", "", "    //= spec/multi-keyring.md#inputs", "    //# On keyring initialization, a keyring MUST define at least one of the following:",
+    "    var g := generator;", "    var c := children;", "", "    return;", "  }", "}"].join("\n");
+  const lines = text.split("\n");
+  const seen = L.build({ ...inputs(), checkSources: [{ repo: a.repo, sha: a.sha, path: a.path, text }] });
+  const at = T.viewOf(seen, P.problemsOf(seen), "cell", "duvet|MPL|go").sections.find(s => s.id === "walk").shown
+    .find(h => /On keyring initialization/.test(h.text)).children[0];
+  // The annotation's line to the last line of the code right under it.
+  assert.deepStrictEqual([at.text, at.view.line, at.view.end, at.view.lines], ["Multi.dfy line 5-8", 5, 8, lines]);
+  // With no text for the file, the code is its place alone.
+  assert.strictEqual(T.viewOf(links, P.problemsOf(links), "cell", "duvet|MPL|go").sections.find(s => s.id === "walk").shown.find(h => /On keyring initialization/.test(h.text)).children[0].view, undefined);
+});
+
+test("a check's page with nothing to read says what it would show, and test vectors that cite no spec requirement group by class", () => {
+  const { links, ps } = all();
+  const first = id => T.viewOf(links, ps, "cell", id).sections.find(s => s.id === "walk").shown.map(i => [i.state, i.text]);
+  assert.deepStrictEqual([first("lines|MPL|go"), first("branches|MPL|go"), first("reach|MPL|go"), first("fuzz|MPL|go")],
+    [[["none", "The change edits no Go library code"]], [["none", "The change edits no Go library code"]], [["none", "No duvet test reach here"]], [["none", "No fuzz run here"]]]);
+  const many = all().links, t = testNamed(many, "encryptsAndDecrypts");
+  many.tests.push(...Array.from({ length: 30 }, (_, i) => ({ ...t, id: `v${i}`, cls: i < 25 ? "TestVectors" : "Other", rules: [], name: `[multi] vector ${i}` })));
+  const none = T.viewOf(many, P.problemsOf(many), "cell", "tests|MPL|java").sections.find(s => s.id === "walk").shown.find(h => h.text === "No spec requirement");
+  assert.deepStrictEqual(none.children.map(c => [c.text, c.sub, c.children.length]), [["MultiKeyringTest", "1 test, every one passes", 1], ["Other", "5 tests, every one passes", 5], ["TestVectors", "25 tests, every one passes", 20]]);
+  // A fuzz case is on the Fuzz check's page, under its fuzz target, and not on the test server's.
+  many.tests.push({ ...t, id: "fz", kind: "fuzz", cls: "KeyringFuzz", rules: [], name: "fuzz: encrypt" });
+  const again = T.viewOf(many, P.problemsOf(many), "cell", "tests|MPL|java").sections.find(s => s.id === "walk").shown.find(h => h.text === "No spec requirement");
+  assert.ok(!again.children.some(c => c.text === "KeyringFuzz"));
+  assert.deepStrictEqual(T.viewOf(many, P.problemsOf(many), "cell", "fuzz|MPL|java").sections.find(s => s.id === "walk").shown.map(h => [h.state, h.text, h.sub, h.children.map(c => c.sub)]),
+    [["ok", "KeyringFuzz", "1 fuzz case", ["passes"]]]);
+});
+
+test("read.js: a check's page reads the code under the change's components' annotations, reach's code and the findings' files, each once", async () => {
+  const asked = [], errors = [];
+  global.ghRaw = async (repo, path, sha) => { asked.push(`${repo}|${sha}|${path}`); if (path === "bad.rs") throw new Error("GitHub 500"); return "text"; };
+  const all = { libSources: [{ repo: RUST, sha: "r1", path: "mpl/src/known.rs" }], prs: [{ repo: RUST, sha: "h1", findings: [{ file: "scripts/config.toml" }, { file: "bad.rs" }] }],
+    codebases: [{ state: "done", ref: "r1", repo: RUST, dir: "mpl", specs: {
+      "framework/kms.md": { reqs: [{ ann: [["C", "src/kms.rs", 3, ""], ["T", "tests/t.rs", 9, ""], ["C", "src/known.rs", 1, ""], ["I", "build/test-server-duvet/mpl.java", 4, ""]] }] },
+      "framework/other.md": { reqs: [{ ann: [["C", "src/other.rs", 3, ""]] }] } },
+      reach: { state: "done", commit: "r2", findings: [{ implementations: [{ path: "mpl/src/kms.rs" }] }] } }] };
+  const out = await R.checkSourcesOf(all, new Set(["framework/kms.md"]), errors);
+  assert.deepStrictEqual(asked, [`${RUST}|r1|mpl/src/kms.rs`, `${RUST}|r2|mpl/src/kms.rs`, `${RUST}|h1|scripts/config.toml`, `${RUST}|h1|bad.rs`]);
+  assert.deepStrictEqual(out.map(f => f.path), ["mpl/src/kms.rs", "mpl/src/kms.rs", "scripts/config.toml"]);
+  assert.deepStrictEqual(errors.map(e => [e.what, e.feeds]), [["bad.rs", "none"]]);
+});
+
+test("line and branch coverage pages walk the changed code by spec requirement, what no test runs first, and Smithy conformance shows each difference at its line", () => {
+  const f = (kind, line, more = {}) => ({ kind, file: "mpl/src/keyring/multi_keyring.rs", line, end_line: line, title: kind, ...more });
+  const patch = "@@ -1,0 +1,8 @@\n" + ["fn a() {", "    let x = 1;", "    if x > 1 {", "        b();", "    }", "}", "", "fn c() { d(); }"].map(l => "+" + l).join("\n");
+  const { links, ps } = all({ rustFiles: [{ path: "mpl/src/keyring/multi_keyring.rs", status: "added", patch }],
+    findings: [f("line-not-run", 4), f("branch-not-taken", 3, { what: "No test makes `x > 1` true.", evidence: { condition: "x > 1", outcome: "true" } }),
+      { kind: "conformance-documented", check: "conformance", file: "scripts/config.toml", line: 2, what: "The Rust name differs from the model name.", why: ["Reason: builders."], evidence: { id: "ns#CreateX" } }] });
+  const walk = id => T.viewOf(links, ps, "cell", id).sections.find(s => s.id === "walk").shown;
+  const shape = id => walk(id).map(h => [h.state, h.text, h.children.map(c => [c.state, c.text, c.sub])]);
+  const SECURITY = "“Users SHOULD examine the keyrings they include.”";
+  const unread = [["none", "multi_keyring.rs line 1", "not measured: no coverage of this file was read"], ["none", "multi_keyring.rs line 8", "not measured: no coverage of this file was read"]];
+  assert.deepStrictEqual(shape("lines|MPL|rust"), [["bad", SECURITY, [["bad", "multi_keyring.rs line 2-4", "No test runs line 4"]]], ["none", "No spec requirement", unread]]);
+  assert.deepStrictEqual(shape("branches|MPL|rust"), [["bad", SECURITY, [["bad", "multi_keyring.rs line 2-4", "No test makes `x > 1` true"]]], ["none", "No spec requirement", unread]]);
+  // When the PR's CI checked its lines and found nothing there, a block says every line runs.
+  links.prs.find(p => p.repo === RUST).checked = { lines: ["mpl"] };
+  assert.deepStrictEqual(walk("lines|MPL|rust")[1].children.map(c => [c.state, c.sub]), [["ok", "every line here runs"], ["ok", "every line here runs"]]);
+  assert.deepStrictEqual(shape("conformance|MPL|rust"), [["warn", "`CreateX`", [["info", "config.toml line 2", "Reason: builders."]]]]);
+  assert.deepStrictEqual(walk("conformance|MPL|go").map(i => i.text), ["No PR of the change is in this language's library"]);
+});
+
+test("the duvet test reach page shows each spec requirement's code that its tests must run, once, with each test and whether it runs it", () => {
+  const x = (state, line) => ({ state, test_annotation: { repository: COMMONS, commit: "s101", path: TEST_FILE, line }, requirement: { target: `spec/${SPEC}#inputs`, quote: Q1 },
+    implementations: [{ path: RS, line: 20, region: [21, 30], lines: [] }] });
+  const links = build({ reach: { state: "done", mode: "changed", findings: [x("ok", 8), x("ok", 10)] } });
+  const v = T.viewOf(links, P.problemsOf(links), "cell", "reach|MPL|rust").sections.find(s => s.id === "walk").shown;
+  assert.deepStrictEqual(v.map(h => [h.state, h.text, h.sub]), [["ok", `“${Q1}”`, "multi-keyring.md · inputs · 2 test annotations"]]);
+  // Both tests must run lines 21-30, so they are under one view of that code.
+  assert.deepStrictEqual(v[0].children.map(c => [c.text, c.children.map(t => t.sub)]), [["multi_keyring.rs line 21-30", ["runs this code", "runs this code"]]]);
+});
+
+test("the proofs page says what proves the code here, and the examples page lists each keyring's example files, the PR's own first", () => {
+  const { links, ps } = all();
+  const walk = id => T.viewOf(links, ps, "cell", id).sections.find(s => s.id === "walk").shown;
+  links.proofs = { MPL: { status: null, dafny: { go: { state: "fail", jobs: 2, failed: 1, run: { url: "https://github.com/x/actions/runs/1", file: "pull.yml" } } } } };
+  assert.deepStrictEqual(walk("proofs|MPL|go").map(i => [i.state, i.text, i.open]), [["bad", "1 of 2 Dafny verification jobs failed in pull.yml.", { url: "https://github.com/x/actions/runs/1" }]]);
+  assert.deepStrictEqual(walk("proofs|MPL|rust").map(i => [i.state, i.text]), [["none", "No Verus proofs of mpl yet."]]);
+  links.examples = { MPL: { state: "done", keyrings: [{ feature: "raw-aes", name: "Raw AES keyring" }, { feature: "aws-kms", name: "AWS KMS keyring" }, { feature: "multi", name: "Multi-keyring" }, { feature: "rsa", name: "Raw RSA keyring" }],
+    cols: { rust: { repo: RUST, ref: "s211", found: { "raw-aes": ["esdk/examples/raw_aes.rs"], "aws-kms": [], multi: [], rsa: [] }, added: ["aws-kms"] } } } };
+  assert.deepStrictEqual(walk("examples|MPL|rust").map(i => [i.state, i.text, i.sub || "", (i.children || []).map(c => c.text)]), [
+    ["bad", "AWS KMS keyring", "this PR adds it · no example", []], ["info", "Raw AES keyring", "1 example file", ["esdk/examples/raw_aes.rs"]],
+    ["none", "No example in Rust: Multi-keyring and Raw RSA keyring", "", []]]);
 });

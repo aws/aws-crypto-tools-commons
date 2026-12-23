@@ -322,6 +322,26 @@ async function mutantSourcesOf(m, errors) {
     e => (errors.push({ what: w.path.split("/").pop(), why: plainError(e), raw: rawOf(e), feeds: "none" }), null))));
   return texts.filter(Boolean);
 }
+// The files a check's page shows code of, each at the commit its check read (links.js checkSources): the code
+// under the duvet annotations of the change's components (specs, their spec files), the code duvet test reach
+// looks at, and the files the PRs' findings are on, like scripts/smithy-conformance/config.toml. A file the read
+// already has at that commit isn't read again. At most CHECK_FILES files are read, so a big change stays quick.
+const CHECK_FILES = 60;
+async function checkSourcesOf(all, specs, errors) {
+  const have = new Set([...(all.libSources || []), ...(all.mutantSources || [])].map(f => `${f.repo}|${f.sha}|${f.path}`)), wanted = new Map();
+  const want = (repo, sha, path) => { const k = `${repo}|${sha}|${path}`; if (repo && sha && path && !have.has(k)) wanted.set(k, { repo, sha, path }); };
+  for (const cb of all.codebases) {
+    if (cb.state !== "done" || !cb.ref) continue;
+    for (const [spec, sp] of Object.entries(cb.specs || {})) if (specs.has(spec)) for (const r of sp.reqs || [])
+      for (const [kind, src] of r.ann || []) if (kind !== "T" && !L.generatedTest(src)) want(cb.repo, cb.ref, L.repoPath(cb.dir, src));
+    if (cb.reach && cb.reach.state === "done") for (const x of cb.reach.findings || []) for (const i of x.implementations || []) want(cb.repo, cb.reach.commit || cb.ref, i.path);
+  }
+  for (const p of all.prs) for (const f of p.findings || []) want(p.repo, p.sha, f.file);
+  const texts = await Promise.all([...wanted.values()].slice(0, CHECK_FILES).map(w => ghRaw(w.repo, w.path, w.sha).then(text => ({ ...w, text }),
+    // A file that can't be read shows its lines alone on the page, and no count is wrong for it.
+    e => (errors.push({ what: w.path.split("/").pop(), why: plainError(e), raw: rawOf(e), feeds: "none" }), null))));
+  return texts.filter(Boolean);
+}
 // Reads a change. When GitHub's rate limit runs out, the view keeps what it read last, with its time: the
 // answer is that read, with a read error that says so, so every count still says it isn't the whole story.
 async function read(text, progress = () => {}, opts = {}) {
@@ -416,12 +436,12 @@ async function readOnce(text, progress = () => {}, { components: given = [], com
   const outs = new Map();
   let mutation, mutantSources;
   const join = () => {
-    const into = { ...inputs, codebases: [], runs: {}, sources: [], fuzz: {}, coverage: {}, configs: [], readErrors: errors.slice() };
+    const into = { ...inputs, codebases: [], runs: {}, sources: [], fuzz: {}, coverage: {}, configs: [], proofs: {}, examples: {}, readErrors: errors.slice() };
     for (const lib of libs) {
       const out = outs.get(lib);
       if (!out) continue;
       for (const k of ["codebases", "sources", "configs"]) into[k].push(...out[k]);
-      for (const k of ["runs", "fuzz", "coverage"]) Object.assign(into[k], out[k]);
+      for (const k of ["runs", "fuzz", "coverage", "proofs", "examples"]) Object.assign(into[k], out[k] || {});
       for (const k of ["localSources", "libSources"]) if (out[k]) (into[k] ??= []).push(...out[k]);
     }
     if (mutation) into.mutation = mutation;
@@ -437,8 +457,12 @@ async function readOnce(text, progress = () => {}, { components: given = [], com
     .then(async m => { mutantSources = await mutantSourcesOf(m, errors); mutation = m; ended(); }) : null;
   // One library's checks, into out. Its test server part ends after its per-test coverage and sources are read.
   const readLib = async lib => {
-    const out = { codebases: [], runs: {}, sources: [], fuzz: {}, coverage: {}, configs: [] };
+    const out = { codebases: [], runs: {}, sources: [], fuzz: {}, coverage: {}, configs: [], proofs: {}, examples: {} };
     const product = C.LIBRARY[lib].product;
+    // The Proofs and Examples checks, for their pages: what proves each language's code, and each keyring's
+    // example files. Their cells come from the side bar's own read, so these don't hold up the first line.
+    const proving = C.summaries.proofs ? C.summaries.proofs.load(lib, source).catch(e => ({ error: plainError(e) })) : null;
+    const exampling = C.summaries.examples ? C.summaries.examples.load(lib, source).catch(e => ({ state: "err", error: plainError(e) })) : null;
     const duvets = Promise.all([C.summaries.duvet.load(lib, source), C.summaries.duvet.load(lib, "")]);
     duvets.then(ended, () => {});
     const fuzzing = product && C.summaries.fuzz ? C.summaries.fuzz.load(lib, source).catch(failed(`the ${lib} fuzz results`, { lib })) : null;
@@ -531,11 +555,16 @@ async function readOnce(text, progress = () => {}, { components: given = [], com
           .map(lang => ({ cls: c.cls, method: c.method, lang, st: c.st, msg: c.msg, bug: ((c.msg || "").match(/^KNOWN BUG (\S+?)(?::|\s|$)/) || [])[1] || "" }))) }
         : { state: fuzz.phase === "running" ? "ci" : fuzz.phase === "error" ? "err" : "none", why: fuzz.reason || fuzz.error || "" };
     }
+    const [proofs, examples] = await Promise.all([proving, exampling]);
+    if (proofs) out.proofs[lib] = { error: proofs.error || null, ref: proofs.ref || null, status: proofs.status || null, dafny: proofs.dafny || {} };
+    if (examples) out.examples[lib] = { state: examples.state, error: examples.error || null, keyrings: examples.keyrings || [],
+      cols: Object.fromEntries(Object.entries(examples.cols || {}).map(([lang, c]) => [lang, { repo: c.repo, ref: c.ref, found: c.found, added: c.added, error: c.error }])) };
     outs.set(lib, out);
     if (product) ended(); else emit();
   };
   await Promise.all([...libs.map(readLib), readMutation]);
   const all = join();
+  all.checkSources = await checkSourcesOf(all, new Set(components.map(c => c.spec).filter(Boolean)), errors);
   // The same array the reads pushed their errors to, so a caller's later push is seen.
   all.readErrors = errors;
   return all;
@@ -544,7 +573,7 @@ async function readOnce(text, progress = () => {}, { components: given = [], com
 // Reads a change and joins it up: links.js's links, or null for main.
 const links = async (text, progress) => { const inputs = await read(text, progress); return inputs && L.build(inputs); };
 
-const api = { read, links, plainError, bugIds, prsOf, commonsOf, namingOf, requiredOf, landsOnRequired, findingsOf, sourcesOf, stateOf, FAILED, CANCELLED, BLOCKING };
+const api = { read, links, checkSourcesOf, plainError, bugIds, prsOf, commonsOf, namingOf, requiredOf, landsOnRequired, findingsOf, sourcesOf, stateOf, FAILED, CANCELLED, BLOCKING };
 if (node) module.exports = api;
 else window.ChangeRead = api;
 })();

@@ -1006,7 +1006,7 @@ function verdictOf(problems, links) {
   return { ...v, text: fix ? `${not}: ${words}` : words, head: fix ? `${not}: ${head || `${plural(fix, "thing")} to fix`}` : head || words, also };
 }
 
-const api = { labelOf, spaced, ackable, ackOf, acknowledge, fingerprintOf, ranHere, hasComponent, editsComponent, bugSkips, skipsWords, skipsCount, declaredFor, runWords, unmeasuredWords, byContract, citesNoRule, quotesOnly, KINDS: K.problems, KIND, GROUPS, problemsOf, groupOf, groupsOf, stateOf, linesOf, oldGapsOf, gapRule, wordsOf, verdictOf, shortOf, ownOf, mergeAdjacent, testName, resultWords, quoteOf, cut, plural, andList, STATE_WORDS };
+const api = { labelOf, spaced, shapeOf, ackable, ackOf, acknowledge, fingerprintOf, ranHere, hasComponent, editsComponent, bugSkips, skipsWords, skipsCount, declaredFor, runWords, unmeasuredWords, byContract, citesNoRule, quotesOnly, KINDS: K.problems, KIND, GROUPS, problemsOf, groupOf, groupsOf, stateOf, linesOf, oldGapsOf, gapRule, wordsOf, verdictOf, shortOf, ownOf, mergeAdjacent, testName, resultWords, quoteOf, cut, plural, andList, STATE_WORDS };
 if (node) module.exports = api;
 else window.ChangeProblems = api;
 })();

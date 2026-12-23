@@ -1848,10 +1848,242 @@ function mutantsByRule(ms, every, links, state) {
     children: none.sort(byLine).map(l => mutantLineItem(l, links, state)) });
   return out;
 }
+// ---------- a check's page: the walk ----------
+// Every check's page walks the way the spec page does: a heading for each spec requirement, its code in a short
+// view of its file, the tests that run that code under it, and each test's result in the page's language. What
+// needs a look comes first; what is fine still shows, so a reader can see what the check looked at.
+
+// A file's lines at a commit, from what the change's read has: the file at that commit, else the library file the
+// read has at the commit its tests ran. null when it has neither.
+const linesAt = (links, repo, sha, path) => (links.checkSources || {})[`${repo}|${sha}|${path}`] || (links.mutantSources || {})[`${repo}|${sha}|${path}`]
+  || (links.sources || {})[`${repo}|${path}`] || null;
+// The duvet report of the cell's library that covers its language, like the MPL's Dafny one for Go.
+const cellCodebase = (x, links) => links.codebases.find(c => c.lib === x.lib && (c.langs || []).includes(x.lang)) || null;
+const WALK_RANK = { bad: 0, warn: 1, ci: 2, none: 3, old: 4, info: 5, ok: 6 };
+const worst = states => states.reduce((a, b) => (WALK_RANK[b] ?? 9) < (WALK_RANK[a] ?? 9) ? b : a, "ok");
+// A test's result in one language, as an item under the code it runs. sub, when given, goes before the result.
+function testResult(t, lang, sub = "") {
+  const r = t.results[lang];
+  const state = !r ? "none" : r.fail ? "bad" : (r.bugs || []).length ? "warn" : P.ranHere(r) ? "ok" : "none";
+  return { text: P.testName(t), state, sub: [sub, r ? P.runWords(r) : `doesn't run in ${C.langName(lang)}`].filter(Boolean).join(" · "), open: { kind: "test", id: t.id } };
+}
+// Code at line `line` of a file as an item: where it is, then the code in its file, lit from line to end (else to
+// the end of the code under an annotation there). With no text for the file, it is its place alone.
+function codeItem(links, { repo, sha, path, line, end }, { text = "", sub = "", state = "info", children = [] } = {}) {
+  const lines = linesAt(links, repo, sha, path);
+  const last = end || (lines ? reachEndIn(n => n >= 1 && n <= lines.length ? lines[n - 1] : undefined, line) : line);
+  return { text: text || `${fileName(path)} line ${line}${last > line ? `-${last}` : ""}`, sub, state,
+    ...(lines ? { view: { lines, line, end: Math.min(last, lines.length) } } : {}), open: code(repo, sha, path, line), children };
+}
+// A spec requirement as a heading over its items, its spec and section in grey.
+const ruleHeading = (r, state, more, children) => ({ heading: true, state, text: quote(r),
+  sub: [`${fileName(r.spec)} · ${r.heading || r.section}`, more].filter(Boolean).join(" · "), open: { kind: "rule", id: r.id }, children });
+// Headings, what needs a look first, then in spec order.
+const byNeed = (links, hs) => { const at = new Map(links.rules.map((r, i) => [r.id, i]));
+  return hs.sort((a, b) => WALK_RANK[a.state] - WALK_RANK[b.state] || (at.get((a.open || {}).id) ?? 1e9) - (at.get((b.open || {}).id) ?? 1e9)); };
+// A spec requirement's code in a codebase: its annotations, each its code in its file, the first with children under it.
+// With none, a line that says so, the children under it.
+function ruleCode(links, r, cb, children, state = "info") {
+  const at = cb ? r.code[cb.key] || [] : [], ex = cb ? (r.exceptions || {})[cb.key] : null;
+  if (ex && ex.length) return [codeItem(links, ex[0], { sub: `an exception: ${P.cut(ex[0].why || "no reason given", 90)}`, state, children })];
+  // A report with no text for the spec has its annotations by section: the nearest one of the section.
+  const near = !at.length && cb ? ((r.sectionCode || {})[cb.key] || [])[0] : null;
+  if (near) return [codeItem(links, near, { sub: "an annotation of its section; the report can't say which of the section's spec requirements it is for", state, children })];
+  if (!at.length) return [{ text: cb ? `No ${L.codebaseName(cb)} annotation cites it` : "No duvet report covers this language", state: "none", children }];
+  return at.map((a, i) => codeItem(links, a, { sub: a.implied || a.kind === "I" ? "an implication: right by how it is built" : "", state, children: i ? [] : children }));
+}
+
+// Test servers: each spec requirement its tests cite, its code, then those tests and their results here. Tests
+// that cite none are their own group at the end.
+function testsWalk(x, links) {
+  const cb = cellCodebase(x, links), by = new Map(), none = [];
+  // Fuzz cases are the Fuzz check's.
+  for (const t of cellTests(x, links, () => true).filter(t => t.kind !== "fuzz")) {
+    const rs = t.rules.map(id => L.get(links, "rule", id)).filter(Boolean);
+    if (!rs.length) none.push(t);
+    for (const r of rs) (by.get(r.id) || by.set(r.id, { r, tests: [] }).get(r.id)).tests.push(t);
+  }
+  const out = byNeed(links, [...by.values()].map(({ r, tests }) => { const ts = tests.map(t => testResult(t, x.lang)), state = worst(ts.map(t => t.state));
+    return ruleHeading(r, state, plural(tests.length, "test"), ruleCode(links, r, cb, ts)); }));
+  if (none.length) { const items = byClass(none, x.lang);
+    out.push({ heading: true, state: worst(items.map(i => i.state)), text: "No spec requirement", sub: `These tests cite no spec requirement · ${plural(none.length, "test")}`, children: items }); }
+  return out;
+}
+// Tests as items by their class, when there are more than a few: a class's tests that need a look, then up to
+// CLASS_SHOWN more, and how many pass. A change of test vectors runs thousands of tests that cite no spec
+// requirement, and the page names each class rather than each test.
+const CLASS_SHOWN = 20;
+function byClass(tests, lang) {
+  const items = tests.map(t => testResult(t, lang));
+  if (items.length <= 8) return items;
+  const by = new Map();
+  tests.forEach((t, i) => (by.get(t.cls) || by.set(t.cls, []).get(t.cls)).push(items[i]));
+  return [...by].map(([cls, list]) => { const look = list.filter(i => LOOK.has(i.state)), rest = list.filter(i => !LOOK.has(i.state)), passing = list.filter(i => i.state === "ok").length;
+    return { text: cls, state: worst(list.map(i => i.state)), sub: `${plural(list.length, "test")}${passing === list.length ? ", every one passes" : `, ${passing} pass`}`,
+      children: [...look, ...rest.slice(0, CLASS_SHOWN)] }; }).sort((a, b) => WALK_RANK[a.state] - WALK_RANK[b.state] || a.text.localeCompare(b.text));
+}
+// Fuzz: each fuzz target, with each of its cases' results here. A fuzz case cites no spec requirement.
+function fuzzWalk(x, links) {
+  const ts = links.tests.filter(t => t.kind === "fuzz" && t.lib === x.lib && t.results[x.lang]);
+  if (!ts.length) return [{ text: "No fuzz run here", sub: "fuzz runs only when CI asks for it", state: "none" }];
+  const by = new Map();
+  for (const t of ts) (by.get(t.cls) || by.set(t.cls, []).get(t.cls)).push(t);
+  return [...by].map(([cls, list]) => { const items = list.map(t => testResult(t, x.lang));
+    return { heading: true, state: worst(items.map(i => i.state)), text: cls, sub: plural(list.length, "fuzz case"), children: items }; })
+    .sort((a, b) => WALK_RANK[a.state] - WALK_RANK[b.state]);
+}
+// Duvet: each spec requirement of the change's components in this report, its annotation's code, then the tests
+// that cite it and their results here.
+function duvetWalk(x, links) {
+  const cb = cellCodebase(x, links);
+  if (!cb) return [{ text: `No duvet report covers ${C.langName(x.lang)}`, state: "none" }];
+  // A spec requirement of the change is this library's when a duvet report of the library has it.
+  const ours = r => [...r.inReport, ...Object.keys(r.code)].some(k => k.startsWith(`${x.lib}|`));
+  const hs = links.rules.filter(r => r.mine && ours(r)).map(r => {
+    const row = ruleRow(r, cb, links);
+    if (!row) return null;
+    const ts = r.tests.map(id => L.get(links, "test", id)).filter(Boolean).filter(t => t.results[x.lang] || t.kind === "local");
+    const kids = ts.map(t => t.kind === "local" ? { text: P.testName(t), sub: "a local test cites it", state: "ok", open: { kind: "test", id: t.id } } : testResult(t, x.lang));
+    if (!ts.length) kids.push({ text: "No test cites it", state: row.state === "ok" ? "info" : row.state });
+    // The row's words past its report's name, less the annotation's place, which the code under it shows.
+    const words = String(row.text).replace(/^[^:]*:\s*/, "").replace(/^(annotation|implication) at \S+ line \d+ · /, "");
+    return ruleHeading(r, row.state, words, ruleCode(links, r, cb, kids));
+  }).filter(Boolean);
+  return hs.length ? byNeed(links, hs) : [{ text: "None of the change's spec requirements is in this duvet report", state: "none" }];
+}
+// Duvet test reach: each spec requirement a test cites, the code under its annotation that the test must run,
+// then the test and whether it runs that code.
+const REACH_WORDS = { reached: "runs this code", missed: "never runs this code", "cant-check": "coverage can't see this code" };
+function reachWalk(x, links) {
+  const cb = cellCodebase(x, links), rs = (links.reach || []).filter(y => cb && y.codebase === cb.key);
+  if (!rs.length) return [{ text: "No duvet test reach here", sub: cb && cb.reach && cb.reach.why ? cb.reach.why : "no reach report for this language", state: "none" }];
+  const by = new Map();
+  for (const y of rs) (by.get(y.rule) || by.set(y.rule, []).get(y.rule)).push(y);
+  return byNeed(links, [...by].map(([id, ys]) => {
+    const r = L.get(links, "rule", id) || { id, spec: String(ys[0].target).replace(/^spec\//, "").split("#")[0], section: String(ys[0].target).split("#")[1] || "", quote: ys[0].quote };
+    // Tests that must run the same code share its one view.
+    const kids = [], byCode = new Map();
+    for (const y of ys) {
+      const state = y.verdict === "reached" ? "ok" : y.verdict === "cant-check" ? "none" : "bad";
+      // The test whose code holds the test annotation, else the annotation's place.
+      const t = links.tests.find(z => z.repo === y.repo && z.path === y.path && z.line <= y.line && y.line <= (z.end || z.line));
+      const words = `${t ? "" : "the test here "}${REACH_WORDS[y.verdict] || y.verdict}${y.why ? ` · ${y.why}` : ""}`;
+      const test = t ? { text: P.testName(t), sub: words, state, open: { kind: "test", id: t.id } }
+        : { text: `${fileName(y.path)} line ${y.line}`, sub: words, state, ...(y.path ? { open: code(y.repo, y.sha, y.path, y.line) } : {}) };
+      for (const g of y.regions || []) {
+        const at = { repo: y.codeRepo, sha: y.codeSha, path: g.path, line: (g.region || [g.line])[0], end: (g.region || [])[1] }, k = `${at.path}|${at.line}|${at.end}`;
+        const had = byCode.get(k);
+        if (had) { had.children.push(test); had.state = worst([had.state, state]); continue; }
+        byCode.set(k, kids[kids.push(codeItem(links, at, { state, children: [test] })) - 1]);
+      }
+      if (!(y.regions || []).length) kids.push(test);
+    }
+    return ruleHeading(r, worst(kids.map(k => k.state)), plural(ys.length, "test annotation"), kids);
+  }));
+}
+
+// Line and branch coverage: the library code the change edits in this language, each block of changed lines in
+// its file under the spec requirement it is for, with the tests that run it. Blocks no test runs, or with a branch
+// side no test takes, first; lines no spec requirement is for in their own group at the end.
+function coverageWalk(x, links, branches) {
+  const fs = links.files.filter(f => f.kind === "library" && f.lib === x.lib && f.lang === x.lang && (f.code || []).length);
+  if (!fs.length) return [{ text: `The change edits no ${C.langName(x.lang)} library code`, state: "none" }];
+  const groups = new Map(), none = { r: null, blocks: [] };
+  for (const f of fs) {
+    const mine = links.findings.filter(g => g.pr === f.pr && g.file === f.path), pr = L.get(links, "pr", f.pr) || {};
+    // What the PR's CI measured: a line no test runs, or a branch side no test takes, is a finding on its line.
+    const missed = n => mine.some(g => (branches ? g.kind === "branch-not-taken" : g.kind === "line-not-run") && g.line <= n && n <= (g.end_line || g.line));
+    const checked = ((pr.checked || {})[branches ? "branches" : "lines"] || []).length > 0;
+    // Consecutive changed lines under one spec requirement are one block.
+    let block = null, key = "";
+    for (const n of [...f.code].sort((a, b) => a - b)) {
+      const rs = rulesAt(links, f.repo, f.path, n), k = rs.map(y => y.rule.id).sort().join(" ");
+      if (!block || k !== key || n - block.end > 3) {
+        block = { f, line: n, end: n, missed: [], checked };
+        key = k;
+        if (!rs.length) none.blocks.push(block);
+        else { const g = groups.get(k) || groups.set(k, { r: rs[0].rule, also: rs.slice(1).map(y => y.rule), blocks: [] }).get(k); g.blocks.push(block); }
+      }
+      block.end = n;
+      if (missed(n)) block.missed.push(n);
+    }
+  }
+  const item = b => {
+    const ts = [...new Set(Array.from({ length: b.end - b.line + 1 }, (_, i) => b.line + i).flatMap(n => (links.testsOnLine[L.lineId(b.f.repo, b.f.path, n)] || [])
+      .filter(o => o.lang === x.lang).map(o => o.test)))].map(id => L.get(links, "test", id)).filter(Boolean);
+    const gaps = branches ? links.findings.filter(g => g.kind === "branch-not-taken" && g.pr === b.f.pr && g.file === b.f.path && b.line <= g.line && g.line <= b.end) : [];
+    const state = b.missed.length ? "bad" : b.checked || ts.length ? "ok" : "none";
+    const sub = b.missed.length ? (branches ? gaps.map(g => { const e = g.evidence || {}; return e.condition ? `No test makes \`${e.condition}\` ${e.outcome || "go the other way"}` : g.what; }).join(" · ")
+      : `No test runs ${b.missed.length === 1 ? `line ${b.missed[0]}` : `${plural(b.missed.length, "line")} of it`}`)
+      : b.checked ? (branches ? "every branch side here runs" : "every line here runs") : ts.length ? "" : "not measured: no coverage of this file was read";
+    return codeItem(links, { repo: b.f.repo, sha: b.f.sha, path: b.f.path, line: b.line, end: b.end }, { sub, state,
+      children: ts.sort((a, c) => P.testName(a).localeCompare(P.testName(c))).map(t => testResult(t, x.lang, "runs these lines")) });
+  };
+  const out = byNeed(links, [...groups.values()].map(g => { const items = g.blocks.map(item);
+    return ruleHeading(g.r, worst(items.map(i => i.state)), [plural(g.blocks.reduce((n, b) => n + b.end - b.line + 1, 0), "line"), g.also.length && `the same lines are for ${g.also.map(quote).join(" and ")}`].filter(Boolean).join(" · "), items); }));
+  if (none.blocks.length) { const items = none.blocks.map(item);
+    out.push({ heading: true, state: worst(items.map(i => i.state)), text: "No spec requirement", sub: "No duvet annotation is above these lines", children: items }); }
+  return out;
+}
+// Smithy conformance: each difference from the Smithy model that the PRs' CI found in this language's library,
+// at its line of the conformance config, with the reason the config gives.
+function conformanceWalk(x, links) {
+  const lib = L.get(links, "library", L.libraryId(x.lib, x.lang));
+  const fs = lib ? links.findings.filter(f => f.check === "conformance" && f.repo === lib.repo) : [];
+  if (!fs.length) return [{ text: lib && lib.from === "pr" ? "The PR's CI found no new difference from the Smithy model" : "No PR of the change is in this language's library", state: lib && lib.from === "pr" ? "ok" : "none" }];
+  return fs.map(f => { const e = f.evidence || {}, pr = L.get(links, "pr", f.pr) || {};
+    return { heading: true, state: f.level === "error" ? "bad" : "warn", text: P.shapeOf(e.id) || f.title, sub: f.what || "",
+      children: [codeItem(links, { repo: f.repo, sha: f.sha || pr.sha, path: f.file, line: f.line || 1, end: f.end_line || f.line || 1 }, { sub: (f.why || []).join(" "), state: "info" })] }; });
+}
+
+// The Proofs check's summary: a page's script tags give it, and in Node it is read here.
+const proofsSummary = () => (C.summaries || {}).proofs || (node ? require("../summaries/proofs.js") : null);
+// Proofs: what proves this language's code, then the library files the change edits there, each in its file. Code
+// built from Dafny is proven by the Dafny verification jobs of its repository's CI; native Rust code by Verus.
+function proofsWalk(x, links) {
+  const impl = C.implementationOf(x.lib, x.lang), data = (links.proofs || {})[x.lib], Pr = proofsSummary();
+  if (!impl || !data || !Pr) return [{ text: "The change's read has no proofs data for this language", state: "none" }];
+  const cell = Pr.cells({ ...data, lib: x.lib, loading: false }, x.lang).proofs, d = (data.dafny || {})[x.lang];
+  const words = String(cell.title || "").split("\n");
+  const state = cell.state === "pass" ? "ok" : cell.state === "fail" ? "bad" : cell.state === "ci" ? "ci" : cell.state === "part" ? "warn" : "none";
+  const edited = links.files.filter(f => f.kind === "library" && f.repo === impl.repo && f.lib === x.lib && (f.code || []).length && (!f.lang || f.lang === x.lang || impl.dafny));
+  const files = edited.map(f => codeItem(links, { repo: f.repo, sha: f.sha, path: f.path, line: Math.min(...f.code), end: Math.min(...f.code) },
+    { text: f.path, sub: `${plural(f.code.length, "changed line")}${impl.dafny ? "; the verification jobs check the whole repository" : ""}`, state: "info" }));
+  return [{ text: words[0] || (cell.state === "none" ? "Nothing proves this code" : "Not read yet"), sub: words.slice(1).join(" · "), state,
+    ...(d && d.run ? { open: { url: d.run.url } } : {}), children: files }];
+}
+// Examples: each keyring of the library, the ones the PR adds first, with its example files in this language.
+function examplesWalk(x, links) {
+  const data = (links.examples || {})[x.lib], col = data && data.cols && data.cols[x.lang];
+  if (!data || data.state === "na") return [{ text: "The examples catalog lists no keyring of this library", state: "none" }];
+  if (data.error || (col && col.error)) return [{ text: "Couldn't read the examples", sub: data.error || col.error, state: "none" }];
+  if (!col || !col.found) return [{ text: "No examples folder for this language", state: "none" }];
+  const added = new Set(col.added || []);
+  // The keyrings with no example that the PR doesn't add are one line that names them.
+  const bare = data.keyrings.filter(k => !(col.found[k.feature] || []).length && !added.has(k.feature));
+  const rest = bare.length ? [{ text: `No example in ${C.langName(x.lang)}: ${andList(bare.map(k => k.name))}`, state: "none" }] : [];
+  return data.keyrings.filter(k => !bare.includes(k)).map(k => { const found = col.found[k.feature] || [], adds = added.has(k.feature);
+    return { heading: true, text: k.name, state: found.length ? (adds ? "ok" : "info") : adds ? "bad" : "none",
+      sub: [adds && "this PR adds it", found.length ? plural(found.length, "example file") : "no example"].filter(Boolean).join(" · "),
+      children: found.map(path => ({ text: path, state: "info", open: code(col.repo, col.ref, path, 1) })) }; })
+    .sort((a, b) => (b.sub.startsWith("this PR") ? 1 : 0) - (a.sub.startsWith("this PR") ? 1 : 0) || WALK_RANK[a.state] - WALK_RANK[b.state]).concat(rest);
+}
 // What the change's read couldn't read for a check, like a test server run still going: its kind in links.unmeasured.
 const CELL_UNREAD = { tests: "tests", fuzz: "fuzz", duvet: "duvet", reach: "duvet", lines: "lines", branches: "lines" };
 const cellUnread = (x, links) => (links.unmeasured || []).filter(u => u.kind === CELL_UNREAD[x.row] && u.lib === x.lib && (!u.lang || u.lang.split(", ").includes(x.lang)))
   .map(u => ({ text: u.state === "ci" ? "CI is still running" : `Not read: ${u.why || "no result yet"}`, state: u.state === "ci" ? "ci" : "none", ...(u.url ? { open: { url: u.url } } : {}) }));
+// Each check's walk: the section's name and its items. Mutation testing has its own sections above.
+const WALKS = {
+  tests: { name: "Each spec requirement, its code and its tests", items: testsWalk },
+  fuzz: { name: "Each fuzz target and its cases", items: fuzzWalk },
+  duvet: { name: "Each spec requirement, its code and its tests", items: duvetWalk },
+  reach: { name: "Each spec requirement, and the code its tests must run", items: reachWalk },
+  lines: { name: "The code the change edits, and the tests that run it", items: (x, links) => coverageWalk(x, links, false) },
+  branches: { name: "The code the change edits, and the tests that run it", items: (x, links) => coverageWalk(x, links, true) },
+  conformance: { name: "Each difference from the Smithy model", items: conformanceWalk },
+  proofs: { name: "What proves this code, and the code the change edits", items: proofsWalk },
+  examples: { name: "Each keyring and its examples", items: examplesWalk },
+};
 KINDS.push({ id: "cell", name: "Check",
   find: (links, id) => { const [row, lib, lang] = String(id).split("|"), r = C.ROW[row];
     return r && lib && lang ? { id, row, lib, lang, name: r.name, page: r.page } : null; },
@@ -1861,7 +2093,7 @@ KINDS.push({ id: "cell", name: "Check",
   relations: [
     { id: "unread", name: "Not read", open: true, fold: "all", items: cellUnread },
     // Another check's problems here are the page's own lines; with none, it says so, so the page is never blank.
-    { id: "found", name: "What the change found", when: x => x.row !== "tests" && x.row !== "mutants", items: (x, links, ps) => ps.some(p => !NOT_FIXES.has(p.group) && KIND.cell.within(p, x)) ? []
+    { id: "found", name: "What the change found", when: x => !WALKS[x.row] && x.row !== "mutants", items: (x, links, ps) => ps.some(p => !NOT_FIXES.has(p.group) && KIND.cell.within(p, x)) ? []
       : [{ text: "Nothing to fix here", sub: "the change's read found no problem this check counts in this language", state: "ok" }] },
     // A mutation testing cell: the mutants no test catches with no reason first and open, by spec requirement, then
     // those a reason explains, by reason, then how many the tests catch.
@@ -1886,10 +2118,9 @@ KINDS.push({ id: "cell", name: "Check",
         return { ...cellTest(t, x, links, "bad", P.runWords(r)), ...(r.message ? { code: String(r.message), wrap: true } : {}) }; }) },
     { id: "bugs", name: "Skipped for known bugs", open: true, fold: "all", when: x => x.row === "tests",
       items: (x, links) => cellTests(x, links, r => !r.fail && r.bugs.length).map(t => cellTest(t, x, links, "warn", `skips for ${andList(t.results[x.lang].bugs)}`)) },
-    // The tests the change is about, not every test the run ran, which the check's line counts.
-    { id: "rest", name: "This change's other tests", fold: "folded", when: x => x.row === "tests",
-      items: (x, links) => cellTests(x, links, r => !r.fail && !r.bugs.length).map(t => { const r = t.results[x.lang];
-        return cellTest(t, x, links, r.pass === r.runs ? "ok" : "info", P.runWords(r)); }) },
+    // The check's own walk (WALKS): from each spec requirement to its code, the tests that run it and their
+    // results, what needs a look first. What is fine shows too, so the page says what the check looked at.
+    { id: "walk", name: x => WALKS[x.row].name, open: true, ordered: true, when: x => !!WALKS[x.row], items: (x, links) => WALKS[x.row].items(x, links) },
   ] });
 for (const k of KINDS) K.add(k);
 const KIND = K.thing;
