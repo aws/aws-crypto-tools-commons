@@ -16,7 +16,7 @@ so the files are part of the `<product>-test-server-reports` artifact. Without t
 
 A file is written for every failing run, up to 200 for each test class on each server.
 `testserver.testRuns.keepPassing` caps the passing and skipped runs written for each test class on each server; 0, the default,
-writes all of them. The ESDK's build sets it to 20, since its tests run thousands of times each.
+writes all of them. The ESDK's build sets it to 5, since its tests run thousands of times each.
 
 ## Where
 

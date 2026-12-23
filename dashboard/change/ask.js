@@ -53,10 +53,12 @@ const prFacts = (links, repos, folders) => links.prs.filter(p => !repos || repos
 // ("repo|path:line"). Children count too.
 function placesOf(items, folders) {
   const out = new Set();
+  // folders null: the prompt goes to a Kiro on another machine, which has its own clones.
+  const away = folders === null;
   const add = (repo, path, line, sha) => {
     if (!repo || !path) return;
-    const dir = dirOf(folders, repo, sha);
-    out.add(dir ? `${String(dir).replace(/\/$/, "")}/${path}${line ? `:${line}` : ""}` : `${path}${line ? ` line ${line}` : ""} in ${repo} (not cloned here)`);
+    const dir = away ? "" : dirOf(folders, repo, sha);
+    out.add(dir ? `${String(dir).replace(/\/$/, "")}/${path}${line ? `:${line}` : ""}` : `${path}${line ? ` line ${line}` : ""} in ${repo}${away ? "" : " (not cloned here)"}`);
   };
   const walk = i => {
     if (!i) return;
@@ -89,19 +91,24 @@ const skillsOf = kinds => [...new Set(kinds.map(k => P.KIND[k].ask).filter(Boole
 
 // The prompt for one problem line, one old-gaps line, or one thing: {title, prompt}, or null.
 // what is {line} (a problem line of problems.js linesOf, with its problems), {old} (an oldGapsOf line), or {kind, id}.
+// A problem line's facts, as promptOf takes them, and the repositories of its PRs.
+function lineFacts(line, links, problems, folders) {
+  const ps = line.problems;
+  const repos = [...new Set(ps.flatMap(p => [p.pr && p.pr.split("#")[0], ...(p.file ? links.files.filter(f => f.path === p.file).map(f => f.repo) : [])]).filter(Boolean))];
+  const v = T.viewOf(links, problems, line.thing.kind, line.thing.id);
+  const facts = [["Problem", line.full || line.text], ["About", v ? v.title : ""], ["Quote", v ? v.quote : ""],
+    ["Each part", ps.length > 1 ? capped(ps.map(p => p.text)) : []],
+    ["File", ps.length === 1 && ps[0].file ? `${ps[0].file}${ps[0].line ? ` line ${ps[0].line}${ps[0].end && ps[0].end !== ps[0].line ? `-${ps[0].end}` : ""}` : ""}` : ""],
+    ["Languages", [...new Set(ps.flatMap(p => p.langs))].join(", ")], ...(ps.length === 1 ? ps[0].facts : []),
+    ["Files", placesOf([...ps.filter(p => p.file).map(p => ({ open: { code: { repo: repoOf(p, links), path: p.file, line: p.line } } })),
+      ...itemsOf(v)], folders)],
+    ["Code", sourceOf(v)]];
+  return { facts, repos };
+}
 function askFor(what, links, problems, folders = {}) {
   if (what.line) {
-    const ps = what.line.problems, kinds = [...new Set(ps.map(p => p.kind))];
-    const repos = [...new Set(ps.flatMap(p => [p.pr && p.pr.split("#")[0], ...(p.file ? links.files.filter(f => f.path === p.file).map(f => f.repo) : [])]).filter(Boolean))];
-    const v = T.viewOf(links, problems, what.line.thing.kind, what.line.thing.id);
-    const facts = [["Problem", what.line.full || what.line.text], ["About", v ? v.title : ""], ["Quote", v ? v.quote : ""],
-      ["Each part", ps.length > 1 ? capped(ps.map(p => p.text)) : []],
-      ["File", ps.length === 1 && ps[0].file ? `${ps[0].file}${ps[0].line ? ` line ${ps[0].line}${ps[0].end && ps[0].end !== ps[0].line ? `-${ps[0].end}` : ""}` : ""}` : ""],
-      ["Languages", [...new Set(ps.flatMap(p => p.langs))].join(", ")], ...(ps.length === 1 ? ps[0].facts : []),
-      ["Files", placesOf([...ps.filter(p => p.file).map(p => ({ open: { code: { repo: repoOf(p, links), path: p.file, line: p.line } } })),
-        ...itemsOf(v)], folders)],
-      ["Code", sourceOf(v)],
-      ["PRs", prFacts(links, repos.length ? repos : null, folders)]];
+    const kinds = [...new Set(what.line.problems.map(p => p.kind))], { facts, repos } = lineFacts(what.line, links, problems, folders);
+    facts.push(["PRs", prFacts(links, repos.length ? repos : null, folders)]);
     return { title: P.cut(what.line.text, 80), prompt: promptOf(`Fix this problem of the change ${links.source}.`, facts, stepsOf(kinds), skillsOf(kinds)) };
   }
   if (what.old) {
@@ -130,6 +137,54 @@ function askFor(what, links, problems, folders = {}) {
   return { title: P.cut(`${v.name}: ${v.title}`, 80),
     prompt: promptOf(fix ? `Fix what the change ${links.source} gets wrong in this ${v.name.toLowerCase()}.` : `Review this ${v.name.toLowerCase()} in the change ${links.source}.`,
       facts, fix ? stepsOf(kinds) : review, fix ? skillsOf(kinds) : what.kind === "test" ? ["test-server-tests"] : skillsOf(kinds)) };
+}
+
+// The groups a fix-all prompt takes: the ones the change view counts as to fix, then the ones to look at.
+const LOOK = new Set(["review", "unmeasured"]);
+// One prompt that fixes the whole change, to paste into a Kiro on another machine, like Kiro Crew on a dev desktop:
+// {count, prompt}. It holds each PR with its branch and head, each line of the change view to fix or to look at with
+// the facts its own Ask Kiro has, and each open finding of Kiro's review. Its files are named by repository and path,
+// not by this machine's folders. ids, when given, are the lines to take, like the boxes checked on a page; findings
+// are Kiro's open findings, {pr, sev, title, why, fix, where: [{path, line, end}]}; login is the reader, whose PRs
+// the other Kiro may push to.
+function fixAllOf(links, problems, { ids = null, findings = [], login = "" } = {}) {
+  const pick = l => !ids || ids.includes(l.id);
+  const lines = P.groupsOf(problems).filter(g => g.counts || LOOK.has(g.id))
+    .flatMap(g => P.linesOf(g.problems, links).filter(pick).map(line => ({ line, look: !g.counts })));
+  const SEVS = { block: "Blocker", should: "Should fix", nit: "Nit", check: "You check" };
+  const open = findings.filter(f => SEVS[f.sev]);
+  const pad = (s, n = 3) => String(s).split("\n").map(x => `${" ".repeat(n)}${x}`).join("\n");
+  const item = (n, { line }) => {
+    const out = [`${n}. ${line.full || line.text}`];
+    for (const [name, value] of lineFacts(line, links, problems, null).facts.slice(1).filter(([k, v]) => !(k === "About" && v === (line.full || line.text)))) {
+      if (Array.isArray(value)) { if (value.length) out.push(pad(`${name}:`), ...value.map(v => pad(`- ${v}`, 5))); }
+      else if (value !== undefined && value !== null && value !== "") out.push(String(value).includes("\n") ? `${pad(`${name}:`)}\n${pad(value, 5)}` : pad(`${name}: ${value}`));
+    }
+    return out.join("\n");
+  };
+  const prName = id => (links.prs.find(p => p.id === id) || {}).name || id;
+  const finding = (n, f) => [`${n}. ${SEVS[f.sev]}, ${prName(f.pr)}: ${f.title}`, ...(f.why ? [pad(`Why: ${f.why}`)] : []), ...(f.fix ? [pad(`${f.sev === "check" ? "Check" : "Fix"}: ${String(f.fix).replace(/^(?:Decide|Check|Fix):\s*/, "")}`)] : []),
+    ...((f.where || []).length ? [pad(`Lines: ${f.where.map(w => `${w.path} line ${w.line}${w.end && w.end !== w.line ? `-${w.end}` : ""}`).join(", ")} in ${String(f.pr).split("#")[0]}`)] : [])].join("\n");
+  const mine = p => !login || !p.author || p.author === login;
+  const prs = links.prs.filter(p => p.state === "open").map(p => `- ${p.name}: ${p.url || `${p.repo}#${p.n}`}, branch ${p.head} at ${String(p.sha || "").slice(0, 7)}, base ${p.base || "main"}${mine(p) ? "" : `, ${p.author}'s PR`}`);
+  const fix = lines.filter(x => !x.look), look = lines.filter(x => x.look);
+  const kinds = [...new Set(lines.flatMap(x => x.line.problems.map(p => p.kind)))];
+  let n = 0;
+  const parts = [`Fix what is left on the change ${links.source}. The Crypto Tools dashboard found each item below in the change's CI${open.length ? " and in Kiro's review" : ""}.`, "",
+    "The change's PRs:", ...prs];
+  if (fix.length) parts.push("", "To fix:", "", fix.map(x => item(++n, x)).join("\n\n"));
+  if (look.length) parts.push("", "To look at (each may need no change; say why when it doesn't):", "", look.map(x => item(++n, x)).join("\n\n"));
+  if (open.length) parts.push("", "Kiro's review:", "", open.map(f => finding(++n, f)).join("\n\n"));
+  const steps = ["For each PR, use a clone of its repository under ~/workplace, or clone it, and work in a git worktree of its branch at origin.",
+    ...new Set(kinds.map(k => P.KIND[k].steps).filter(Boolean)),
+    "Fix each item in the PR it belongs to, in that repository's style. Run the checks its CI runs on what you changed, and fix what fails.",
+    "Commit each fix and push it to its PR's branch as a fast-forward. Before a push, check that the PR has no approval; when it has one, don't push, and tell me.",
+    ...(prs.some(x => /'s PR$/.test(x)) ? ["Never push to a PR that isn't mine: say what its author should change."] : []),
+    "When you are done, list every item by its number: the commit that fixes it, or why you left it."];
+  parts.push("", "How to work:", ...steps.map((s, i) => `${i + 1}. ${s}`));
+  const skills = [...new Set(kinds.map(k => P.KIND[k].ask).filter(Boolean))];
+  if (skills.length) parts.push(skillLine(skills));
+  return { count: n, prompt: parts.join("\n").replace(TOKEN, "[token removed]") };
 }
 
 // Line numbers as ranges, like "4-9, 12".
@@ -317,7 +372,7 @@ function steeringOf(links, problems, folders = {}, tools = []) {
   return text.join("\n").replace(TOKEN, "[token removed]") + "\n";
 }
 
-const api = { internalOf, PLAIN, plainAgainOf, askFor, askOf, whatOf, promptOf, placesOf, reviewOf, reviewKey, reviewModelOf, READ_FIRST, skillLine, steeringOf, MAX_STEERING, LAST, NO_SEARCH, TOKEN };
+const api = { internalOf, PLAIN, plainAgainOf, askFor, askOf, fixAllOf, whatOf, promptOf, placesOf, reviewOf, reviewKey, reviewModelOf, READ_FIRST, skillLine, steeringOf, MAX_STEERING, LAST, NO_SEARCH, TOKEN };
 if (node) module.exports = api;
 else window.ChangeAsk = api;
 })();

@@ -1518,6 +1518,26 @@ test("Ask Kiro's prompt names the problem, its PRs and folders, the steps, and t
   assert.doesNotMatch(A.askFor({ line: { ...line, text: "ghp_" + "a".repeat(30) } }, links, ps).prompt, /ghp_a/);
 });
 
+test("the fix-all prompt holds each PR's branch, each line to fix with its facts, Kiro's open findings, and only the checked lines when asked", () => {
+  const { links, ps } = all();
+  const lines = P.groupsOf(ps).filter(g => g.counts).flatMap(g => P.linesOf(g.problems, links));
+  const f = { pr: links.prs[0].id, sev: "should", title: "A finding", why: "Its why.", fix: "Fix: do it.", where: [{ path: "a.java", line: 3, end: 5 }] };
+  const r = A.fixAllOf(links, ps, { findings: [f, { ...f, sev: "answered", title: "Settled" }], login: links.prs[0].author });
+  for (const p of links.prs.filter(p => p.state === "open")) assert.ok(r.prompt.includes(`branch ${p.head} at ${p.sha.slice(0, 7)}`), p.name);
+  for (const l of lines) assert.ok(r.prompt.includes(l.full || l.text), l.text);
+  // The other machine has its own clones: files are named by repository, and no folder of this one shows.
+  assert.doesNotMatch(r.prompt, /not cloned here|\/w\//);
+  assert.match(r.prompt, /\. Should fix, [^:]+: A finding\n {3}Why: Its why\.\n {3}Fix: do it\.\n {3}Lines: a\.java line 3-5 in /);
+  assert.doesNotMatch(r.prompt, /Settled/);
+  assert.match(r.prompt, /push it to its PR's branch as a fast-forward\. Before a push, check that the PR has no approval/);
+  assert.strictEqual(r.count, lines.length + P.groupsOf(ps).filter(g => ["review", "unmeasured"].includes(g.id)).flatMap(g => P.linesOf(g.problems, links)).length + 1);
+  // Only the checked lines.
+  const one = A.fixAllOf(links, ps, { ids: [lines[0].id] });
+  assert.strictEqual(one.count, 1);
+  assert.ok(one.prompt.includes(lines[0].full || lines[0].text));
+  assert.ok(!lines.slice(1).some(l => one.prompt.includes(`. ${l.full || l.text}\n`)));
+});
+
 test("Ask Kiro's prompt gives each file its full path and the test's code, so the chat searches for nothing", () => {
   const { links, ps } = all();
   const line = P.groupsOf(ps).flatMap(g => P.linesOf(g.problems, links)).find(l => l.kind === "fails");
