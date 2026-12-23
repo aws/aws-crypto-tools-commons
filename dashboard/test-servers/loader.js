@@ -420,12 +420,27 @@ async function scanTestcases(stream, each) {
 }
 const scanXml = (stream, cases, gateLog) => scanTestcases(stream, (attrs, body) => addTestcase(cases, attrs, body, gateLog));
 
+// The downloads and parses of reports that are on their way, by cache key. In Kiro the side bar and the
+// checks page it draws run in two sandboxes that share this map (window.ctReads), so a report both ask for
+// at once is read once. A read leaves the map when it ends, and its result is in the cache by then. When
+// another sandbox's read fails, as when that page stops, this one reads it itself.
+const readsOnTheirWay = (typeof window !== "undefined" && window.ctReads) || new Map();
+function readOnce(key, read) {
+  if (readsOnTheirWay.has(key)) return readsOnTheirWay.get(key).catch(() => readOnce(key, read));
+  const mine = read().finally(() => readsOnTheirWay.delete(key));
+  readsOnTheirWay.set(key, mine);
+  return mine;
+}
+
 async function fetchResults(product, run, progress) {
   // Bump the prefix when the stored shape changes, so old caches are ignored.
   const key = `v6:${run.repo}:${product}:${run.databaseId}`;
   const hit = await cacheGet(key);
   // The cached run would carry the note from when it was cached.
   if (hit) return { ...hit, run };
+  return { ...await readOnce(key, () => readResults(product, run, progress, key)), run };
+}
+async function readResults(product, run, progress, key) {
   const arts = await reportArtifacts(run.repo, run.databaseId, product);
   if (!arts.length) throw new Error(`run ${run.databaseId} has no ${product}-test-server-reports artifact`);
   const cases = new Map();
@@ -539,11 +554,13 @@ async function cachedArtifact(repo, art, progress, parse, prefix = "cov2") {
   const key = `${prefix}:${repo}:${art.id}`;
   const hit = await cacheGet(key);
   if (hit) return hit;
-  progress(`Downloading ${art.name} (${(art.size_in_bytes / 1e6).toFixed(1)} MB)…`);
-  const zip = await (await gh(`repos/${repo}/actions/artifacts/${art.id}/zip`)).arrayBuffer();
-  const value = await parse(zip, zipEntries(zip));
-  await cachePut(key, value);
-  return value;
+  return readOnce(key, async () => {
+    progress(`Downloading ${art.name} (${(art.size_in_bytes / 1e6).toFixed(1)} MB)…`);
+    const zip = await (await gh(`repos/${repo}/actions/artifacts/${art.id}/zip`)).arrayBuffer();
+    const value = await parse(zip, zipEntries(zip));
+    await cachePut(key, value);
+    return value;
+  });
 }
 
 // Local coverage for a commit: the given run's own artifacts (a test server

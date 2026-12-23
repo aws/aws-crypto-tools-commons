@@ -311,6 +311,22 @@ test("a run's test server reports come from one list of the name, shared by ever
   assert.deepStrictEqual(sent, ["repos/a/b/actions/artifacts?name=mpl-test-server-reports&per_page=100", "repos/a/b/actions/runs/7/artifacts?per_page=100"]);
 });
 
+test("two pages in Kiro that want one report at once read it once, and a page whose read stops leaves the other to read it", async () => {
+  const ctReads = new Map();
+  const loader = () => new Function("window", "fetch", "indexedDB", "localStorage", read("loader.js") + "\nreturn { readOnce };")({ ctReads }, null, null, { getItem: () => "" });
+  const side = loader(), page = loader();
+  let reads = 0;
+  const report = async () => { reads++; await new Promise(r => setTimeout(r, 20)); return "parsed"; };
+  assert.deepStrictEqual(await Promise.all([side.readOnce("k", report), page.readOnce("k", report)]), ["parsed", "parsed"]);
+  assert.strictEqual(reads, 1);
+  // The page stops partway, so its read fails; the side bar then reads the report itself.
+  const stopped = page.readOnce("j", async () => { await new Promise(r => setTimeout(r, 10)); throw new Error("The read was stopped."); });
+  const kept = side.readOnce("j", report);
+  await assert.rejects(stopped, /stopped/);
+  assert.strictEqual(await kept, "parsed");
+  assert.strictEqual(ctReads.size, 0);
+});
+
 test("a read GitHub answers 404 off a page is not found by its status, not by its words", async () => {
   const fetch = async () => new Response("Not Found", { status: 404 });
   const indexedDB = { open() { const req = {}; setTimeout(() => { req.error = new Error("no db"); req.onerror && req.onerror(); }, 0); return req; } };
