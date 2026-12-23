@@ -92,7 +92,7 @@ const SCHEMA = `{
     "on": ["<part id, or from>to for a link>"], "where": [{"path": "<repo path>", "from": <line>, "to": <line>}],
     "why": "<one sentence>", "fix": "<one sentence; for check: what to check or decide>", "breaks": "<for block: what stops working>",
     "touches": ["<what else it touches, in plain words>"], "say": "<the review comment, in a reviewer's voice, at most three sentences>",
-    "suggestion": {"path": "<path>", "from": <line>, "to": <line>, "lines": ["<each new line>"]},
+    "suggestion": {"path": "<path>", "from": <line>, "to": <line>, "lines": ["<each new line>"]}, "nosuggestion": "<when a block, should or nit finding in the diff has no suggestion: why, in a few words, like the fix is a new test>",
     "pre": <true when the problem was already there at the base commit>, "you": <true when it needs the reader's call>, "src": "<for answered: where the answer came from>"}],
   "questions": ["<each question you couldn't settle by reading>"]
 }`;
@@ -132,7 +132,7 @@ function promptOf(facts, { read = [] } = {}) {
     "5. Every finding cites lines in where: a path of the PR or of its repo at the head, and lines that exist there. The first where is where its comment goes. A comment can go inline only on lines inside one diff hunk; that's fine either way, the page decides.",
     "6. pre: true only when the problem was already there at the base commit: read the file at the base to say so. A line this PR adds (a + line, or any line of a new file) can't hold a problem from before it, so a finding on added lines is never pre. A line outside the diff hunks is one this PR leaves as it was.",
     "6b. Read the lines around each change too. A comment or line the PR leaves alone that this PR makes wrong, or that was already wrong and now matters more, is a finding; say pre: true when it was wrong before. Check what each changed line depends on: a default, a fallback or an input that the new code now relies on.",
-    "7. A suggestion replaces exactly the lines of the finding's first where, so its path, from and to are that where's, and lines are the new lines. GitHub swaps exactly those lines, so start and end them where whole statements start and end, with brackets that close the way the old lines' do. Give one only when the fix is small and sure.",
+    "7. A suggestion replaces exactly the lines of the finding's first where, so its path, from and to are that where's, and lines are the new lines. GitHub swaps exactly those lines, so start and end them where whole statements start and end, with brackets that close the way the old lines' do. Give one for every block, should or nit finding whose first where is inside a diff hunk and whose fix changes those lines, a comment's words too. When the fix isn't a change to those lines (a new file, a new test, a choice for the reader), give no suggestion and say why in nosuggestion. When the fix offers two ways and one changes those lines, like rewording the comment it cites, suggest that one. Lines outside the diff get no suggestion, since GitHub takes none there.",
     `8. Write for a reader who has never seen this code. ${A.PLAIN}`,
     `9. Titles are 12 words or fewer, in the reader's words. To name something the reader sees on screen, like a tab or a button, quote its label as the PR's code writes it, like the "Retry" button; never make up a name for it. why and fix are one sentence each, of ${MAX_WHY} words or fewer. say is what a reviewer would write on the PR, at most three sentences, and never says Kiro.`,
     "10. Don't report what CI already proves fine, and don't pad: a PR with nothing wrong gets no findings. Never repeat a finding. A value written twice that is the same both times, like a Region a test helper repeats, is no finding unless the two can drift apart and break something: name what breaks.",
@@ -306,6 +306,15 @@ function sameParts(parts) {
   }
   return out;
 }
+// The failure of a finding with a code fix but no suggestion: a blocker, should fix or nit whose comment goes inline
+// (its first where is inside one diff hunk) needs a suggestion that passed its checks, or a nosuggestion saying why
+// its fix isn't a change to those lines. A suggestion that failed its own checks is asked for again by those.
+// "" when it needs none.
+const FIXES = new Set(["block", "should", "nit"]);
+function noSuggestionOf(f, facts) {
+  if (!FIXES.has(f.sev) || !inDiff(facts, anchorOf(f)) || f.suggestion || String(f.nosuggestion || "").trim()) return "";
+  return `${f.id || "a finding"}: its comment goes on lines in the diff, so give a suggestion that changes them, or say in nosuggestion why its fix isn't a change to them`;
+}
 // Checks Kiro's JSON j against the facts. textOf(path) answers a file's lines at the head (citedOf says which to
 // read). Answers {failures, review}: failures say each thing that failed, for againOf; review is what passed, with
 // every failing finding and suggestion dropped and counted, and the map replaced by groups of files when it failed.
@@ -362,10 +371,12 @@ function checkOf(j, facts, textOf, { repair = false } = {}) {
     seen.add(f.id);
     const sf = suggestionFailures(f, facts, textOf);
     if (sf.length) { failures.push(...sf); dropped.push({ id: f.id, title: `the suggestion of “${String(f.title || "a finding")}”`, why: sf[0] }); }
-    const at = anchorOf(f);
+    const at = anchorOf(f), noSugg = noSuggestionOf(f, facts);
+    if (noSugg) failures.push(noSugg);
     findings.push({ id: String(f.id), sev: f.sev, title: String(f.title), on, where: (f.where || []).map(w => ({ path: w.path, from: w.from, to: w.to })),
       why: String(f.why), fix: String(f.fix || ""), breaks: String(f.breaks || ""), touches: (Array.isArray(f.touches) ? f.touches : []).map(String),
       say: sayBad ? "" : String(f.say || ""), failed: f.failed || [], suggestion: sf.length || !f.suggestion ? null : { path: f.suggestion.path, from: f.suggestion.from, to: f.suggestion.to, lines: f.suggestion.lines },
+      nosuggestion: sf.length || !f.suggestion ? String(f.nosuggestion || "") : "",
       pre: f.pre === true, you: f.you === true || f.sev === "check", src: String(f.src || ""), inDiff: inDiff(facts, at), diff: diffOf(facts, at) });
   }
   findings.sort((a, b) => RANK[b.sev] - RANK[a.sev]);
@@ -639,7 +650,7 @@ function verdictOf(findings) {
   return [first, ...(rest.length ? rest : [now.some(f => f.sev === "nit") ? "Only small things." : "Nothing to fix."])].join(" ");
 }
 
-const api = { newPartOf, ciLineOf, nearbyOf, addedOf, diffOf, allAdded, overridesOf, summaryBad, suggestionFailures, VERBS, SEV, RANK, KINDS, MAX_CHANGED, SCHEMA, hunksOf, factsOf, blockersOf, modeOf, promptOf, jsonOf, citedOf, anchorOf, inDiff, checkOf, againOf, askPromptOf, answersOf, reviewWith,
+const api = { noSuggestionOf, newPartOf, ciLineOf, nearbyOf, addedOf, diffOf, allAdded, overridesOf, summaryBad, suggestionFailures, VERBS, SEV, RANK, KINDS, MAX_CHANGED, SCHEMA, hunksOf, factsOf, blockersOf, modeOf, promptOf, jsonOf, citedOf, anchorOf, inDiff, checkOf, againOf, askPromptOf, answersOf, reviewWith,
   folderParts, layoutOf, crossingsOf, placeOf, eventOf, summaryOf, postOf, verdictOf, mapFailures };
 if (node) module.exports = api;
 else window.ChangeReview = api;

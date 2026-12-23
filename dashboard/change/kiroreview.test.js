@@ -56,6 +56,30 @@ for (const [name, change, want] of CASES) test(`the checks drop ${name}`, () => 
   assert.strictEqual(r.review.findings.length, 2);
 });
 
+// A finding with a code fix on lines in the diff needs a suggestion, or a reason it has none; lines outside the diff
+// and questions need neither. The finding stays either way.
+test("a should fix on lines in the diff with no suggestion and no reason asks again, and stays", () => {
+  const j = good(); delete j.findings[0].suggestion;
+  const r = check(j), f = r.review.findings.find(x => x.id === "F1");
+  assert.ok(r.failures.some(x => /F1: its comment goes on lines in the diff, so give a suggestion/.test(x)), r.failures.join("\n"));
+  assert.ok(f);
+});
+test("a finding whose fix isn't a change to its lines keeps the reason it has no suggestion", () => {
+  const j = good(); delete j.findings[0].suggestion; j.findings[0].nosuggestion = "the fix is a new test";
+  const r = check(j);
+  assert.deepStrictEqual(r.failures, []);
+  assert.strictEqual(r.review.findings.find(x => x.id === "F1").nosuggestion, "the fix is a new test");
+});
+test("a finding outside the diff needs no suggestion", () => {
+  const j = good(); delete j.findings[0].suggestion; j.findings[0].where[0] = { path: "test/A.java", from: 75, to: 76 };
+  assert.deepStrictEqual(check(j).failures, []);
+});
+test("the prompt asks for a suggestion on every finding with a code fix in the diff", () => {
+  const p = R.promptOf(facts());
+  assert.match(p, /Give one for every block, should or nit finding whose first where is inside a diff hunk/);
+  assert.match(p, /"nosuggestion"/);
+});
+
 const SUGGESTIONS = [
   ["covers other lines than its comment's", j => { j.findings[0].suggestion.to = 68; }, /exactly the lines of its first where/],
   ["sits outside the diff", j => { j.findings[0].where[0] = { path: "test/A.java", from: 75, to: 76 }; j.findings[0].suggestion = { path: "test/A.java", from: 75, to: 76, lines: ["x"] }; }, /outside the diff/],
@@ -302,7 +326,7 @@ test("lines are in the diff, partly in it, or out of it", () => {
 
 test("a pre finding on lines a modified file adds is wrong too; on its other lines it may stand", () => {
   const f = R.factsOf({ repo: "o/r", n: 1, sha: "abc", files: [{ path: "src/Main.java", status: "modified", patch: "@@ -10,2 +10,3 @@\n a\n+b\n c" }] });
-  const j = { findings: [{ id: "F1", sev: "nit", pre: true, title: "Old comment", where: [{ path: "src/Main.java", from: 11, to: 11 }], why: "It is wrong." }] };
+  const j = { findings: [{ id: "F1", sev: "nit", pre: true, title: "Old comment", where: [{ path: "src/Main.java", from: 11, to: 11 }], why: "It is wrong.", nosuggestion: "the reader picks the words" }] };
   assert.ok(R.checkOf(j, f, textOf).failures.some(x => /lines this PR adds/.test(x)));
   j.findings[0].where = [{ path: "src/Main.java", from: 10, to: 11 }];
   assert.deepStrictEqual(R.checkOf(j, f, textOf).failures.filter(x => /^F1/.test(x)), []);
