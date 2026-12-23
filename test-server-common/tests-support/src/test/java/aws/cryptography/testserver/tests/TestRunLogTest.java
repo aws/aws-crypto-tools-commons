@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.platform.engine.discovery.DiscoverySelectors.selectClass;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -144,6 +145,25 @@ class TestRunLogTest {
         assertSame(out, CLIENT.interceptCall(hook(new Broken()), h -> out));
         TestRunLog.end(run);
         assertEquals(List.of(), run.calls());
+    }
+
+    @Test
+    void aFakeServicesRequestGoesBetweenTheServerCallsAroundIt(@TempDir Path dir) throws Exception {
+        TestRunLog.Run run = started(dir, "aFakeServicesRequestGoesBetweenTheServerCallsAroundIt");
+        Message out = new Message(new byte[0], "out");
+        CLIENT.interceptCall(hook(out), h -> {
+            run.service("MockKms", "Decrypt", Map.of("KeyId", "arn:k"), Map.of("__type", "NotFoundException"), true, System.nanoTime());
+            return out;
+        });
+        TestRunLog.end(run);
+        JsonNode calls = JSON.readTree(TestRunLog.write(run, "passed", null).toFile()).get("calls");
+        assertEquals(List.of("server EncryptMessage", "service Decrypt"),
+            List.of(calls.get(0).get("kind").asText() + " " + calls.get(0).get("op").asText(), calls.get(1).get("kind").asText() + " " + calls.get(1).get("op").asText()));
+        JsonNode kms = calls.get(1);
+        assertEquals("arn:k", kms.get("request").get("KeyId").asText());
+        assertEquals("NotFoundException", kms.get("error").get("__type").asText());
+        // It started after the server call it is inside, and ended before it.
+        assertTrue(calls.get(0).get("start").asDouble() <= kms.get("start").asDouble() && kms.get("end").asDouble() <= calls.get(0).get("end").asDouble());
     }
 
     @Test
