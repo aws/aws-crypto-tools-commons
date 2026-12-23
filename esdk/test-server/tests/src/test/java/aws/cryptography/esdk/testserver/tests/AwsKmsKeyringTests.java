@@ -28,7 +28,6 @@ import aws.cryptography.esdk.testserver.client.model.MultiKeyringConfig;
 import aws.cryptography.esdk.testserver.client.model.RawAesKeyringConfig;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Stream;
@@ -221,19 +220,11 @@ class AwsKmsKeyringTests {
             new Example<>("another partition", discovery("aws-cn", List.of(ACCOUNT)))));
     }
 
-    /**
-     * The message also has a raw RSA encrypted data key, which a discovery keyring must skip.
-     * Raw RSA, not raw AES: the discovery keyring of the ESDKs built from Dafny fails on the raw AES
-     * provider info, which is not UTF-8.
-     */
     @ParameterizedTest(name = "a discovery keyring only decrypts keys that match its discovery filter, not {0} {1}")
     @MethodSource("filtersThatDoNotMatch")
     void discoveryOnlyDecryptsKeysThatMatchFilter(Example<Keyring> otherFilter, LanguageServerTarget languageServer) {
-        Keyring encrypting = multi(EsdkClientConfigs.rawRsaKeyring(), List.of(awsKms(KEY_ARN)));
-        Set<String> features = new HashSet<>(EsdkClientConfigs.featuresOf(config(encrypting)));
-        features.add("aws-kms-discovery");
-        FeatureGate.require(features, languageServer);
-        byte[] ciphertext = EsdkOps.encrypt(languageServer.endpoint(), config(encrypting), PLAINTEXT);
+        FeatureGate.require(Set.of("aws-kms", "aws-kms-discovery"), languageServer);
+        byte[] ciphertext = EsdkOps.encrypt(languageServer.endpoint(), config(awsKms(KEY_ARN)), PLAINTEXT);
 
         // partition and account match: succeeds
         assertDecrypts(languageServer, discovery("aws", List.of(ACCOUNT)), ciphertext);

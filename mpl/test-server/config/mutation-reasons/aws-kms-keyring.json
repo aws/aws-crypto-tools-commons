@@ -1547,6 +1547,19 @@
               "method": "mrkAwareAwsKmsKeyIdCompare"
             }
           ]
+        },
+        {
+          "title": "The references disagree on another provider's encrypted data key",
+          "why": "With a discovery filter, the ESDKs built from Dafny fail on an encrypted data key from another provider, while JavaScript skips it, and aws-kms-discovery-keyring.md doesn't say which is right.",
+          "mutants": [
+            {
+              "file": "modules/kms-keyring/src/kms_keyring.ts",
+              "line": 322,
+              "change": "replace the condition with false",
+              "method": "filter",
+              "note": "A test needs a known bug in the Dafny-built Java, .NET, Go, Python and rust-dafny ESDKs, listed in their bug-config.json files."
+            }
+          ]
         }
       ]
     }
