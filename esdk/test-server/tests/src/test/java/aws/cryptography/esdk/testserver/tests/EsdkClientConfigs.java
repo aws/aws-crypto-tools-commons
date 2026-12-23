@@ -909,7 +909,7 @@ public final class EsdkClientConfigs {
             .build();
     }
 
-    private static Keyring rawRsaKeyring() {
+    static Keyring rawRsaKeyring() {
         return Keyring.builder()
             .rawRsa(RawRsaKeyringConfig.builder()
                 .keyNamespace(KEY_NAMESPACE)
