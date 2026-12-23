@@ -25,6 +25,20 @@ function compactRun(json, lang) {
     clockSteps: (json.clockSteps || []).length,
     failure: json.failure ? { message: String(json.failure.message || "").split("\n")[0], rejected: (json.failure.rejected || []).map(r => ({ call: r.call, rule: r.rule })) } : null };
 }
+// A run file of a random run (mode "one-at-a-time" or "parallel"), like CmcStatefulTest's, cut to what its page
+// shows: each call with what it returned, the order the checker found with each call's rule and cell, and why it
+// failed. A random run's file names its test method, as a fixed run's doesn't.
+const RANDOM = new Set(["one-at-a-time", "parallel"]);
+function compactRandom(json, lang) {
+  if (!json || json.schema !== 1 || !RANDOM.has(json.mode)) return null;
+  const keyOf = c => c.input && c.input.identifier != null ? String(c.input.identifier) : "";
+  return { lang, cls: String(json.testClass || "").split(".").pop(), test: String(json.test || ""), component: json.component || "", mode: json.mode,
+    seed: String(json.seed ?? ""), passed: !!json.passed, waves: json.waves || 0, shrunk: json.shrunk ? { calls: json.shrunk.callsBefore || 0 } : null,
+    calls: (json.calls || []).map(c => ({ id: c.id, wave: c.wave, lane: c.lane, part: c.part || "", op: c.op, key: keyOf(c), result: String(c.result), error: !!c.error })),
+    order: (json.order || []).map(s => ({ call: s.call, rule: s.rule || "", cell: s.cell || "" })),
+    clockSteps: (json.clockSteps || []).map(s => ({ wave: s.wave })),
+    failure: json.failure ? { wave: json.failure.wave, message: String(json.failure.message || "").split("\n")[0], rejected: (json.failure.rejected || []).map(r => ({ call: r.call, rule: r.rule })) } : null };
+}
 // Each model rule of a component, from its run files: id -> {text, target, quote}.
 function rulesOf(json, into = {}) {
   if (!json || !json.component) return into;
@@ -189,7 +203,7 @@ function storyOf(c, links) {
     // The spec requirement is the model rule's own, else the one the test's method cites for its cases.
     { text: `The model says: ${model.text}`, sub: (q => q ? `the spec: “${P.cut(plainQuote(q), 220)}”` : "")(model.quote || (c.group || {}).quote), state: "info", ...(rule ? { open: { kind: "rule", id: rule.id } } : {}) },
     { text: "What each language returned", state: c.state === "bad" ? "bad" : "info", children: said },
-    { text: "Its state machine", sub: "each box is the key's state, each arrow a call; the case's call is the last arrow", state: "info", machine: machineOf(c, data) },
+    { text: "Step through it", sub: "each box is the key's state, each arrow a call; the case's call is the last step", state: "info", walk: caseWalkOf(c, links) },
     { text: "What the test sends", state: "info", code: callsCode(c, data), lang: "java" },
   ];
 }
@@ -217,6 +231,58 @@ function gridsOf(cases, links) {
   return out;
 }
 
+// ---------- random runs ----------
+// A test that sends random calls and checks them against a model, like CmcStatefulTest, has a run file per method,
+// mode and language. Its runs: [{id, lib, method, mode, lang, run (compactRandom's), state}], failing first, or
+// null when it has none.
+const MODE = { "one-at-a-time": "one call at a time", parallel: "each wave's calls at once" };
+const runId = (t, method, mode, lang) => `${t.id}#run#${method}#${mode}#${lang}`;
+function runsOf(t, links) {
+  const data = (links.stateful || {})[t.lib];
+  if (!data || !(data.randoms || []).length) return null;
+  const methods = String(t.method || "").split(", ").filter(Boolean);
+  const out = data.randoms.filter(r => r.cls === t.cls && methods.includes(r.test))
+    .map(r => ({ id: runId(t, r.test, r.mode, r.lang), lib: t.lib, method: r.test, mode: r.mode, lang: r.lang, run: r, state: r.passed ? "ok" : "bad" }))
+    .sort((a, b) => (a.state === "bad" ? 0 : 1) - (b.state === "bad" ? 0 : 1) || a.method.localeCompare(b.method)
+      || Object.keys(MODE).indexOf(a.mode) - Object.keys(MODE).indexOf(b.mode) || a.lang.localeCompare(b.lang));
+  return out.length ? out : null;
+}
+const OP = { Get: "get", Put: "put", Delete: "delete", UpdateUsage: "update the usage of" };
+const callWords = c => `${OP[c.op] || c.op} ${c.key}`.trim();
+const runWaves = r => [...new Set(r.calls.map(c => c.wave))].sort((a, b) => a - b);
+// A run in a few words, for its heading and its grid cell.
+const runResult = x => x.run.passed ? "passes" : `fails in wave ${(x.run.failure ? x.run.failure.wave : 0) + 1}`;
+
+// A run's story as things.js items: what it sent, how it did, its calls to step through, then the rules it hit.
+function runStoryOf(x, links) {
+  const r = x.run, data = links.stateful[x.lib], rules = (data.rules || {})[r.component] || {};
+  const waves = runWaves(r);
+  // The rules the run hit, most first: each is a spec requirement's words, and opens it when it is one.
+  const hits = new Map();
+  for (const s of r.order) if (s.rule) hits.set(s.rule, (hits.get(s.rule) || 0) + 1);
+  const hit = [...hits].sort((a, b) => b[1] - a[1]).map(([id, n]) => {
+    const m = rules[id] || { text: id }, rule = ruleOfModel(links, m);
+    return { text: m.text || id, sub: [plural(n, "call"), m.quote && `the spec: “${P.cut(plainQuote(m.quote), 160)}”`].filter(Boolean).join(" · "), state: "info", ...(rule ? { open: { kind: "rule", id: rule.id } } : {}) };
+  });
+  return [
+    { text: `${plural(r.calls.length, "random call")} on a ${r.component} cache, ${MODE[r.mode] || r.mode}`, sub: [plural(waves.length, "wave"), `seed ${r.seed}`,
+      r.shrunk && `cut down from ${r.shrunk.calls} calls to the fewest that still fail`].filter(Boolean).join(" · "), state: "info" },
+    r.passed ? { text: `${x.lang}: passes`, sub: "every call's result fits the model, in an order the calls could have run in", state: "ok" }
+      : { text: `${x.lang}: ${runResult(x)}`, sub: r.failure ? r.failure.message : "", state: "bad" },
+    { text: "Step through it", sub: "each call in the order the checker found they ran in, with the model rule it fits", state: r.passed ? "info" : "bad", walk: runWalkOf(x, links) },
+    { text: "The model rules it hit", state: "info", children: hit },
+  ];
+}
+// A test's runs as one grid: a row per method and mode, a column per language, each cell opening its run.
+function runsGridOf(runs) {
+  const langs = [...new Set(runs.map(x => x.lang))].sort(), methods = new Set(runs.map(x => x.method));
+  const rows = [...new Set(runs.map(x => `${x.method}|${x.mode}`))].map(k => { const [m, mode] = k.split("|");
+    return { name: methods.size > 1 ? `${m}, ${MODE[mode] || mode}` : MODE[mode] || mode,
+      cells: langs.map(l => { const x = runs.find(y => y.method === m && y.mode === mode && y.lang === l);
+        return x ? { text: runResult(x), state: x.state, open: { kind: "srun", id: x.id } } : { text: "–", state: "none" }; }) }; });
+  return { text: "", grid: { head: "Run", across: "language", cols: langs, rows }, state: "info" };
+}
+
 const plural = (n, w) => `${n} ${n === 1 ? w : `${w}s`}`;
 const andList = xs => xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
 
@@ -231,11 +297,15 @@ function wrapWords(text, width) {
   if (line) out.push(line);
   return out;
 }
+// m.lit, when set, is the arrow to light instead of the last: the states and calls after it aren't drawn yet, as a
+// step of a walk (walkHtml) shows where the key has been so far.
 function machineSvg(m) {
+  if (m.lit != null && m.lit < m.calls.length - 1) return machineSvg({ ...m, states: m.states.slice(0, m.lit + 2), calls: m.calls.slice(0, m.lit + 1), lit: null });
   const W = 170, GAP = 150, PER = 4, H = 80, ROW = 150;
   const rows = Math.ceil(m.states.length / PER), width = Math.min(m.states.length, PER) * (W + GAP) - GAP + 20;
   const pos = m.states.map((_, i) => ({ x: 10 + (i % PER) * (W + GAP), y: 10 + Math.floor(i / PER) * ROW }));
-  let h = `<svg class="casemachine" width="${width}" height="${rows * ROW}" viewBox="0 0 ${width} ${rows * ROW}">`
+  const height = (rows - 1) * ROW + H + 20;
+  let h = `<svg class="casemachine" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`
     + `<defs>${["dim", m.mark].map(k => `<marker id="cm-${k}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="head ${k}"/></marker>`).join("")}</defs>`;
   m.calls.forEach((text, i) => {
     const a = pos[i], b = pos[i + 1], lit = i === m.calls.length - 1, cls = lit ? `arrow lit ${m.mark}` : "arrow";
@@ -255,6 +325,125 @@ function machineSvg(m) {
   });
   return h + `</svg>`;
 }
+// ---------- stepping through ----------
+// A walk steps through a case or a run one call at a time: Back, Next, Play, a slider and a dot per step (a click on
+// a dot goes to its step). Each step shows the key's moves so far with this step's move lit, what the call
+// returned, the model rule it fits, and every key's state. A run's walk also has its cache's grid of states by
+// calls: each step lights its cell, and a click on a cell goes to the next step there. wireWalks makes it go; the
+// page has every step drawn, the first one shown.
+// w: {steps: [{text, before, after, returned, rule, quote, state, cell, machine, keys: [[key, state]]}],
+// grid?: {states, ops, hits: {cell: n}}}
+const WALK_MARK = { ok: "✅ ", bad: "❌ ", warn: "⚠ " };
+function walkStepHtml(s, i) {
+  const lines = [s.before && `The key was: ${esc(s.before)}`, s.rule && `The model says: ${esc(s.rule)}${s.quote ? ` <span class="muted">· the spec: “${esc(s.quote)}”</span>` : ""}`,
+    s.after && `Then the key is: ${esc(s.after)}`, (s.keys || []).length > 1 && `Every key now: ${s.keys.map(([k, st]) => `${esc(k)}: ${esc(st)}`).join(" · ")}`].filter(Boolean);
+  return `<div class="walkstep" data-walk-step data-cell="${esc(s.cell || "")}"${i ? " hidden" : ""}>`
+    + `<p>${WALK_MARK[s.state] || ""}<b>${esc(s.text)}</b>${s.returned ? `: ${esc(s.returned)}` : ""}</p>`
+    + (s.machine ? machineSvg(s.machine) : "") + (lines.length ? `<ul>${lines.map(l => `<li>${l}</li>`).join("")}</ul>` : "") + `</div>`;
+}
+function walkHtml(w) {
+  const n = w.steps.length;
+  if (!n) return "";
+  const bar = `<p class="walkbar"><a href="#" data-walk-go="-1">◀ Back</a> <a href="#" data-walk-go="1">Next ▶</a> <a href="#" data-walk-play>▶ Play</a> `
+    + `<input type="range" min="0" max="${n - 1}" value="0" data-walk-range aria-label="Step"> <span data-walk-at>Step 1 of ${n}</span></p>`;
+  const dots = `<p class="walkdots">${w.steps.map((s, i) => `<a href="#" class="dot ${esc(s.state || "info")}${i ? "" : " here"}" data-walk-to="${i}" title="${esc(`${i + 1}. ${s.text}`)}"></a>`).join("")}</p>`;
+  const g = w.grid, grid = g ? `<table class="walkgrid"><tr><th>State</th>${g.ops.map(o => `<th>${esc(o)}</th>`).join("")}</tr>`
+    + g.states.map(st => `<tr><td>${esc(st)}</td>${g.ops.map(o => { const k = `${st} | ${o}`, h = g.hits[k] || 0;
+      return h ? `<td class="hit${k === w.steps[0].cell ? " here" : ""}" data-walk-cell="${esc(k)}" title="${esc(`${plural(h, "call")}: ${k}`)}">${h}</td>` : `<td class="none">–</td>`; }).join("")}</tr>`).join("")
+    + `</table><p class="muted">Each number counts the run's calls that found their key in that state. This step's is lit. Click a number to go to the next step there.</p>` : "";
+  return `<div class="walk" data-walk>${bar}${dots}${w.steps.map(walkStepHtml).join("")}${grid}</div>`;
+}
+// Makes every walk of doc step: one listener for the whole page, so a walk drawn later steps too. It is a function
+// of doc alone, since Kiro's tab puts its source in the page's script.
+function wireWalks(doc) {
+  const show = (w, i) => {
+    const steps = w.querySelectorAll("[data-walk-step]"), n = steps.length;
+    i = Math.max(0, Math.min(n - 1, i));
+    steps.forEach((s, k) => { s.hidden = k !== i; });
+    w.dataset.at = String(i);
+    const r = w.querySelector("[data-walk-range]");
+    if (r) r.value = String(i);
+    const at = w.querySelector("[data-walk-at]");
+    if (at) at.textContent = `Step ${i + 1} of ${n}`;
+    w.querySelectorAll("[data-walk-to]").forEach(d => d.classList.toggle("here", Number(d.dataset.walkTo) === i));
+    const cell = steps[i] ? steps[i].dataset.cell : "";
+    w.querySelectorAll("[data-walk-cell]").forEach(c => c.classList.toggle("here", c.dataset.walkCell === cell));
+    return i;
+  };
+  const at = w => Number(w.dataset.at || 0), timers = new WeakMap();
+  const stop = w => { clearInterval(timers.get(w)); timers.delete(w); const p = w.querySelector("[data-walk-play]"); if (p) p.textContent = "▶ Play"; };
+  doc.addEventListener("click", e => {
+    const t = e.target.closest && e.target.closest("[data-walk-go], [data-walk-to], [data-walk-cell], [data-walk-play]"), w = t && t.closest("[data-walk]");
+    if (!w) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if ("walkPlay" in t.dataset) {
+      if (timers.has(w)) return stop(w);
+      if (at(w) >= w.querySelectorAll("[data-walk-step]").length - 1) show(w, 0);
+      t.textContent = "❚❚ Pause";
+      return timers.set(w, setInterval(() => { const n = w.querySelectorAll("[data-walk-step]").length; if (show(w, at(w) + 1) >= n - 1) stop(w); }, 900));
+    }
+    stop(w);
+    if (t.dataset.walkGo) return show(w, at(w) + Number(t.dataset.walkGo));
+    if (t.dataset.walkTo) return show(w, Number(t.dataset.walkTo));
+    // A grid cell goes to the next step in its state and call, round to the first.
+    const steps = [...w.querySelectorAll("[data-walk-step]")], hit = steps.map((s, k) => s.dataset.cell === t.dataset.walkCell ? k : -1).filter(k => k >= 0);
+    if (hit.length) show(w, hit.find(k => k > at(w)) ?? hit[0]);
+  }, true);
+  doc.addEventListener("input", e => { const r = e.target.closest && e.target.closest("[data-walk-range]"), w = r && r.closest("[data-walk]"); if (w) { stop(w); show(w, Number(r.value)); } });
+  doc.addEventListener("keydown", e => {
+    const w = e.target.closest && e.target.closest("[data-walk]");
+    if (!w || (e.key !== "ArrowLeft" && e.key !== "ArrowRight") || e.target.matches("[data-walk-range]")) return;
+    e.preventDefault();
+    stop(w);
+    show(w, at(w) + (e.key === "ArrowRight" ? 1 : -1));
+  });
+}
+
+// A case's walk: each step of its path to its state, then its call. What each step returned is from a run of the
+// case, a failing one first; the case's call shows each language's result.
+function caseWalkOf(c, links) {
+  const data = links.stateful[c.lib], rules = (data.rules || {})[c.component] || {}, s = statesOf(c, data), m = machineOf(c, data);
+  const words = k => (k.expect || []).map(id => (rules[id] || {}).text || id).join(" or ");
+  const runs = Object.values(c.langs).map(x => x.run).filter(Boolean).sort((a, b) => Number(a.passed) - Number(b.passed));
+  const sent = c.cell.path.map((k, i) => k.op === "clock step" ? -1 : c.cell.path.slice(0, i).filter(x => x.op !== "clock step").length);
+  const steps = c.cell.path.map((k, i) => ({ text: `${i + 1}. ${k.text}`, before: i ? s.before[i] || "" : "a new cache", after: s.before[i + 1] || (i === c.cell.path.length - 1 ? s.at : ""),
+    returned: sent[i] >= 0 && runs[0] ? returned(runs[0].calls[sent[i]]) : "", rule: words(k), state: "info", cell: s.before[i] ? `${s.before[i]} | ${k.op}` : "", machine: { ...m, lit: i, mark: "step" } }));
+  const model = rules[c.rule] || { text: (c.cell.rules[0] || {}).text || "" };
+  const langs = Object.entries(c.langs).sort((a, b) => ORDER[a[1].state] - ORDER[b[1].state]).map(([l, x]) => `${l} ${x.state === "bad" ? "fails" : x.text}`).join(", ");
+  steps.push({ text: `${steps.length + 1}. The call: ${c.cell.call.text}`, before: s.at, after: s.after, returned: langs, rule: model.text,
+    quote: model.quote ? P.cut(plainQuote(model.quote), 200) : "", state: c.state === "bad" ? "bad" : c.state === "ok" ? "ok" : "info", cell: c.cell.id, machine: { ...m, lit: m.calls.length - 1 } });
+  return { steps };
+}
+
+// A run's walk: each call in the order the checker found, with its key's moves so far, every key's state, and the
+// cache's grid of states by calls. A key's state after a call is the state its next call starts in.
+function runWalkOf(x, links) {
+  const r = x.run, data = links.stateful[x.lib], rules = (data.rules || {})[r.component] || {}, map = (data.maps || {})[r.component];
+  const byId = new Map(r.calls.map(c => [c.id, c])), stateOf = cell => cell ? cell.slice(0, cell.lastIndexOf(" | ")) : "";
+  const order = r.order.map(s => ({ ...s, c: byId.get(s.call), bad: false }));
+  if (r.failure) for (const j of r.failure.rejected || []) { const c = byId.get(j.call); if (c) order.push({ call: j.call, rule: j.rule, cell: "", c, bad: true }); }
+  const known = new Map(), hist = new Map(), hits = {};
+  const steps = order.filter(s => s.c).map((s, i) => {
+    const before = stateOf(s.cell) || known.get(s.c.key) || "", next = order.slice(i + 1).find(y => y.c && y.c.key === s.c.key && y.cell);
+    const after = next ? stateOf(next.cell) : "";
+    if (before) known.set(s.c.key, before);
+    if (s.cell) hits[s.cell] = (hits[s.cell] || 0) + 1;
+    // The key's last few moves, this one lit.
+    const h = (hist.get(s.c.key) || []).concat([{ call: callWords(s.c), from: before || "?" }]).slice(-3);
+    hist.set(s.c.key, h);
+    const machine = { states: [...h.map(y => y.from), after || "?"], calls: h.map(y => y.call), mark: s.bad ? "fail" : "pass" };
+    if (after) known.set(s.c.key, after);
+    const keys = [...known].sort((a, b) => a[0].localeCompare(b[0]));
+    const m = rules[s.rule] || { text: s.rule };
+    return { text: `${i + 1}. wave ${s.c.wave + 1}: ${callWords(s.c)}`, before, after, returned: returned(s.c), rule: s.bad ? `no order of the wave fits it: ${m.text}` : m.text,
+      quote: m.quote ? P.cut(plainQuote(m.quote), 200) : "", state: s.bad ? "bad" : "ok", cell: s.cell, machine, keys };
+  });
+  const seen = Object.keys(hits), ops = (map && map.operations) || [...new Set(seen.map(k => k.slice(k.lastIndexOf(" | ") + 3)))];
+  const states = ((map && map.states) || [...new Set(seen.map(stateOf))]).filter(st => ops.some(o => hits[`${st} | ${o}`]));
+  return { steps, grid: { states, ops: ops.filter(o => states.some(st => hits[`${st} | ${o}`])), hits } };
+}
+
 // The style both draw it with, in the Kiro theme's colors, with plain ones for a page that has no theme.
 const CSS = "svg.casemachine { display: block; max-width: 100%; height: auto; margin: 4px 0 8px; }"
   + " svg.casemachine text { font: 12px var(--vscode-font-family, system-ui, sans-serif); fill: var(--vscode-foreground, currentColor); }"
@@ -263,13 +452,21 @@ const CSS = "svg.casemachine { display: block; max-width: 100%; height: auto; ma
   + " svg.casemachine .lit path { stroke-width: 3.5; } svg.casemachine .lit text { font-weight: 700; }"
   + " svg.casemachine .fail path, svg.casemachine .end.fail rect { stroke: var(--vscode-errorForeground, #f14c4c); } svg.casemachine .head.fail { fill: var(--vscode-errorForeground, #f14c4c); }"
   + " svg.casemachine .pass path, svg.casemachine .end.pass rect { stroke: var(--vscode-testing-iconPassed, #73c991); } svg.casemachine .head.pass { fill: var(--vscode-testing-iconPassed, #73c991); }"
-  + " svg.casemachine .skip path, svg.casemachine .end.skip rect { stroke: var(--vscode-editorWarning-foreground, #cca700); } svg.casemachine .head.skip { fill: var(--vscode-editorWarning-foreground, #cca700); }";
+  + " svg.casemachine .skip path, svg.casemachine .end.skip rect { stroke: var(--vscode-editorWarning-foreground, #cca700); } svg.casemachine .head.skip { fill: var(--vscode-editorWarning-foreground, #cca700); }"
+  + " svg.casemachine .step path, svg.casemachine .end.step rect { stroke: var(--vscode-textLink-foreground, #3794ff); } svg.casemachine .head.step { fill: var(--vscode-textLink-foreground, #3794ff); }"
+  + " .walk { margin: 4px 0 10px; } .walk .walkbar { display: flex; gap: 12px; align-items: center; margin: 4px 0; } .walk .walkbar input { flex: 1; max-width: 360px; }"
+  + " .walk .walkdots { display: flex; flex-wrap: wrap; gap: 3px; margin: 2px 0 6px; } .walk .dot { display: inline-block; width: 9px; height: 9px; border-radius: 2px; background: var(--vscode-descriptionForeground, #888); opacity: 0.6; }"
+  + " .walk .dot.ok { background: var(--vscode-testing-iconPassed, #73c991); } .walk .dot.bad { background: var(--vscode-errorForeground, #f14c4c); } .walk .dot.here { opacity: 1; outline: 2px solid var(--vscode-focusBorder, #007fd4); outline-offset: 1px; }"
+  + " .walk .walkstep ul { margin: 2px 0 6px; } .walk table.walkgrid { border-collapse: collapse; margin: 6px 0; font-size: 12px; } .walk table.walkgrid td, .walk table.walkgrid th { padding: 2px 8px; text-align: left; }"
+  + " .walk table.walkgrid td.hit { cursor: pointer; text-align: center; } .walk table.walkgrid td.none { color: var(--vscode-descriptionForeground, #888); text-align: center; }"
+  + " .walk table.walkgrid td.here { outline: 2px solid var(--vscode-focusBorder, #007fd4); font-weight: 700; }";
 
 const node = typeof module !== "undefined";
 const L = node ? require("./links.js") : window.ChangeLinks;
 // problems.js loads after this file in a page, so its cut is looked up when it is used.
 const P = { cut: (s, n) => (node ? require("./problems.js") : window.ChangeProblems).cut(s, n) };
-const ChangeCases = { plainQuote, compactRun, rulesOf, groupsOf, cellOfName, casesOf, statesOf, storyOf, gridsOf, callsCode, machineOf, machineSvg, CSS };
+const ChangeCases = { plainQuote, compactRun, compactRandom, rulesOf, groupsOf, cellOfName, casesOf, statesOf, storyOf, gridsOf, callsCode, machineOf, machineSvg,
+  runsOf, runStoryOf, runsGridOf, runResult, caseWalkOf, runWalkOf, walkHtml, wireWalks, MODE, CSS };
 if (node) module.exports = ChangeCases;
 else window.ChangeCases = ChangeCases;
 })();

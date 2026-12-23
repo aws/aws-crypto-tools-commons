@@ -40,6 +40,7 @@ function itemHtml(i) {
     + (i.code ? `<pre class="src"><code>${esc(String(i.code).replace(/^\n+|\s+$/g, ""))}</code></pre>` : "")
     + (i.view ? FileView.html(i.view.lines, i.view) : "")
     + (i.machine ? Cases().machineSvg(i.machine) : "")
+    + (i.walk ? Cases().walkHtml(i.walk) : "")
     // A grid's cells are {text, state, tip, open}, as Kiro's tab draws them (html.js). A row with all is one cell
     // across its languages, and its note is a line under its name.
     + (i.grid ? `<table class="grid-in"><tr><th>${esc(i.grid.head || "Input")}</th>${i.grid.cols.map(c => `<th>${esc(c)}</th>`).join("")}${i.grid.rows.some(r => r.pairs) ? "<th>Pairs</th>" : ""}</tr>`
@@ -125,7 +126,11 @@ function attach(root, { state, show, onMerge }) {
   };
   // The file views' style, once per page.
   const doc = typeof document !== "undefined" && document.head ? document : null;
-  if (doc && !doc.getElementById("fileview-style")) doc.head.insertAdjacentHTML("beforeend", `<style id="fileview-style">${FileView.CSS}${Cases() ? Cases().CSS : ""}</style>`);
+  if (doc && !doc.getElementById("fileview-style")) {
+    doc.head.insertAdjacentHTML("beforeend", `<style id="fileview-style">${FileView.CSS}${Cases() ? Cases().CSS : ""}</style>`);
+    // A case's or a run's steps step on this page as in Kiro's tab.
+    if (Cases()) Cases().wireWalks(doc);
+  }
   root.addEventListener("click", e => {
     const ask = e.target.closest("[data-ask]");
     if (ask) { e.preventDefault(); e.stopPropagation(); return askKiro(ask.dataset.ask, state()); }

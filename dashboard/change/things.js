@@ -1419,7 +1419,18 @@ const KINDS = [
         items: (t, links) => { const cs = casesOf(t, links), bad = cs.filter(c => c.state === "bad"), first = bad[0] || cs[0];
           return [caseHeading(first, links), ...(bad.length > 1 ? [{ text: `${plural(bad.length - 1, "more case")} ${bad.length === 2 ? "fails" : "fail"}`, state: "bad",
             children: bad.slice(1).map(c => ({ text: caseName(c), sub: caseChecks(c), state: "bad", open: { kind: "case", id: c.id } })) }] : [])]; } },
+      // A test of several methods whose runs share one name, like CmcTransitionTest's 14: each method opens its own
+      // page, with only its cases.
+      { id: "methods", name: "Its methods", open: true, when: (t, links) => t.methods > 1 && !!casesOf(t, links), items: (t, links) => methodsOf(t, links).map(m => ({
+        text: spaced(m.method), sub: [plural(m.cases.length, "case"), m.bad && `${m.bad} ${m.bad === 1 ? "fails" : "fail"}`, m.group && m.group.quote && `it checks “${P.cut(Cases().plainQuote(m.group.quote), 120)}”`].filter(Boolean).join(" · "),
+        state: m.bad ? "bad" : m.cases.length ? "ok" : "none", open: { kind: "tmethod", id: m.id } })) },
       { id: "cases", name: "Every case", open: true, when: (t, links) => !!casesOf(t, links), items: (t, links) => Cases().gridsOf(casesOf(t, links), links) },
+      // A test that sends random calls checked against a model, like CmcStatefulTest: one run to step through (one
+      // that fails, else the first), then every run, a row per mode and a column per language.
+      { id: "onerun", name: (t, links) => randomRunsOf(t, links).some(x => x.state === "bad") ? "What fails" : "One run", open: true, when: (t, links) => !!randomRunsOf(t, links),
+        items: (t, links) => [runHeading(randomRunsOf(t, links)[0], t, links)] },
+      { id: "runs", name: "Every run", open: true, when: (t, links) => !!randomRunsOf(t, links), items: (t, links) => { const rs = randomRunsOf(t, links), bad = rs.filter(x => x.state === "bad").length;
+        return [{ text: `${plural(rs.length, "run")}${bad ? `, ${bad} ${bad === 1 ? "fails" : "fail"}` : ", every one passes"}`, sub: "a row per mode, a column per language; each opens its run to step through", heading: true, state: bad ? "bad" : "ok", children: [Cases().runsGridOf(rs)] }]; } },
       // A new test that cites no rule, or quotes only text that is no rule, says so once, under its Problems.
       { id: "rules", name: "Spec requirements", panel: 1, open: true, fold: "all", when: t => !P.citesNoRule(t) && !P.quotesOnly(t), items: (t, links, ps) => t.rules.length ? (unseen => t.rules.map(id => { const i = ruleItem(L.get(links, "rule", id), ps, links, ranIn(t, links));
         // A rule whose code reach didn't or can't check for this test is ➖, as What it runs says, and why is said there.
@@ -2369,6 +2380,49 @@ KINDS.push({ id: "case", name: "Case",
     { id: "story", name: "The case", open: true, ordered: true, items: (x, links) => Cases().storyOf(x, links) },
     { id: "test", name: "Its test", open: true, items: (x, links) => [{ text: P.testName(x.test), sub: x.group ? `its method ${x.group.method}` : "", state: "info", open: { kind: "test", id: x.test.id } },
       { text: `Every case of ${x.component}`, sub: "the grid of states and calls on its test's page", state: "info", open: { kind: "test", id: x.test.id } }] },
+  ] });
+// A test's random runs (cases.js runsOf), kept per links like its cases.
+const runMemo = new WeakMap();
+function randomRunsOf(t, links) {
+  const byTest = runMemo.get(links) || runMemo.set(links, new WeakMap()).get(links);
+  if (!byTest.has(t)) byTest.set(t, Cases().runsOf(t, links));
+  return byTest.get(t);
+}
+// A run by its test's words, like "a Default cache tracks storms as time moves", or its method's in a test of several.
+const runLabel = (x, t) => t.methods > 1 ? spaced(x.method) : String(t.name).replace(/^\[[^\]]*\]\s*/, "").replace(/\s*\{\d+\}/g, "").trim() || spaced(x.method);
+const runName = (x, t) => `${runLabel(x, t)}, ${Cases().MODE[x.mode] || x.mode}, in ${x.lang}`;
+const runHeading = (x, t, links) => ({ text: runName(x, t), sub: Cases().runResult(x), heading: true, state: x.state, open: { kind: "srun", id: x.id }, children: Cases().runStoryOf(x, links) });
+KINDS.push({ id: "srun", name: "Stateful run",
+  find: (links, id) => { const t = L.get(links, "test", String(id).split("#run#")[0]), x = t && (randomRunsOf(t, links) || []).find(y => y.id === id);
+    return x ? { ...x, test: t } : null; },
+  title: x => `${x.test.cls}: ${runName(x, x.test)}`, tab: x => `${runLabel(x, x.test)} · ${x.lang}`,
+  within: () => false,
+  relations: [
+    { id: "story", name: "The run", open: true, items: (x, links) => Cases().runStoryOf(x, links) },
+    { id: "test", name: "Its test", open: true, items: x => [{ text: P.testName(x.test), sub: "every run, by mode and language, is on its page", state: "info", open: { kind: "test", id: x.test.id } }] },
+  ] });
+// The methods of a test whose runs share one name, each with its own cases: [{id, method, group, cases, bad, span}].
+function methodsOf(t, links) {
+  const cs = casesOf(t, links) || [], groups = ((links.stateful[t.lib] || {}).groups || {})[t.cls] || [];
+  return String(t.method || "").split(", ").map((method, i) => {
+    const mine = cs.filter(c => c.group && c.group.method === method);
+    return { id: `${t.id}#method#${method}`, method, group: groups.find(g => g.method === method) || null, cases: mine, bad: mine.filter(c => c.state === "bad").length, span: (t.spans || [])[i] };
+  });
+}
+KINDS.push({ id: "tmethod", name: "Test method",
+  find: (links, id) => { const t = L.get(links, "test", String(id).split("#method#")[0]), m = t && methodsOf(t, links).find(y => y.id === id);
+    return m ? { ...m, test: t } : null; },
+  title: x => `${x.test.cls}: ${x.method}`, tab: x => spaced(x.method),
+  within: () => false,
+  code: (x, links) => x.span ? [viewItem(links, { repo: x.test.repo, sha: x.test.sha, path: x.test.path, line: x.span.line, end: x.span.end }, { text: `${fileName(x.test.path)} line ${x.span.line}` })] : [],
+  relations: [
+    { id: "checks", name: "What it checks", open: true, when: x => !!(x.group && x.group.quote), items: x => [{ text: Cases().plainQuote(x.group.quote), sub: plural(x.cases.length, "case"), state: "info" }] },
+    { id: "story", name: x => x.bad ? "What fails" : "One case", open: true, when: x => x.cases.length > 0,
+      items: (x, links) => { const bad = x.cases.filter(c => c.state === "bad"), first = bad[0] || x.cases[0];
+        return [caseHeading(first, links), ...(bad.length > 1 ? [{ text: `${plural(bad.length - 1, "more case")} ${bad.length === 2 ? "fails" : "fail"}`, state: "bad",
+          children: bad.slice(1).map(c => ({ text: caseName(c), state: "bad", open: { kind: "case", id: c.id } })) }] : [])]; } },
+    { id: "cases", name: "Every case", open: true, when: x => x.cases.length > 0, items: (x, links) => Cases().gridsOf(x.cases, links) },
+    { id: "test", name: "Its test", open: true, items: x => [{ text: P.testName(x.test), sub: `its ${x.test.methods} methods share one name in the test report`, state: "info", open: { kind: "test", id: x.test.id } }] },
   ] });
 KINDS.push({ id: "cell", name: "Check",
   find: (links, id) => { const [row, lib, lang] = String(id).split("|"), r = C.ROW[row];

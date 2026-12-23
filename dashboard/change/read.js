@@ -260,34 +260,42 @@ async function sourcesOf(product, sha, classes, changed, errors = []) {
   return out;
 }
 
-// The transition maps and fixed run files of a test server run, for the tests whose cases are a map's cells
-// (cases.js): {maps: {component: map}, rules: {component: {id: rule}}, runs: [cases.js compactRun], groups: {class:
-// cases.js groupsOf}}. The maps are read at the run's commit, as the run read them. tests are the test files.
+// The transition maps and stateful run files of a test server run, for the tests whose cases are a map's cells and
+// the tests that send random calls checked against a model (cases.js): {maps: {component: map}, rules: {component:
+// {id: rule}}, runs: [cases.js compactRun], randoms: [cases.js compactRandom], groups: {class: cases.js groupsOf}}.
+// The maps are read at the run's commit, as the run read them. tests are the test files.
 async function statefulOf(product, run, tests) {
   const arts = await reportArtifacts(run.repo, run.databaseId, product);
   const parts = await Promise.all(arts.map(art => cachedArtifact(run.repo, art, () => {}, async (zip, entries) => {
-    const runs = [], rules = {};
+    const runs = [], randoms = [], rules = {};
     for (const e of entries) {
       const m = e.name.match(/(?:^|\/)stateful-runs\/([^/]+)\/([^/]+\.json)$/);
       if (!m) continue;
       const json = JSON.parse(await zipText(zip, e));
-      const r = Cases().compactRun(json, m[1].replace(/-v\d+$/, ""));
-      if (r) { runs.push(r); Cases().rulesOf(json, rules); }
+      const lang = m[1].replace(/-v\d+$/, ""), r = Cases().compactRun(json, lang), x = r ? null : Cases().compactRandom(json, lang);
+      if (r) runs.push(r);
+      if (x) randoms.push(x);
+      if (r || x) Cases().rulesOf(json, rules);
     }
-    return { runs, rules };
-  }, "cases1")));
+    return { runs, randoms, rules };
+  }, "cases2")));
   // The newest artifact comes first, so it wins when two hold the same run.
-  const seen = new Set(), runs = [], rules = {};
+  const seen = new Set(), runs = [], randoms = [], rules = {};
   for (const p of parts) {
     for (const r of p.runs) { const k = `${r.component}|${r.cell}|${r.lang}`; if (!seen.has(k)) { seen.add(k); runs.push(r); } }
+    for (const r of p.randoms || []) { const k = `random|${r.cls}|${r.test}|${r.mode}|${r.lang}`; if (!seen.has(k)) { seen.add(k); randoms.push(r); } }
     for (const [c, rs] of Object.entries(p.rules)) rules[c] = { ...rs, ...(rules[c] || {}) };
   }
   const maps = {};
-  await Promise.all([...new Set(runs.map(r => r.component))].map(async c => {
-    maps[c] = JSON.parse(await ghRaw(run.repo, `${product}/test-server/tests/src/test/resources/transition-maps/${c}.json`, run.headSha));
+  // A random run's model has a map too when a fixed run used it: its walk's grid takes the map's order of states.
+  // A model with no map, like a test's own, still steps through.
+  await Promise.all([...new Set([...runs, ...randoms].map(r => r.component))].map(async c => {
+    const text = await ghRaw(run.repo, `${product}/test-server/tests/src/test/resources/transition-maps/${c}.json`, run.headSha).catch(() => null);
+    if (text) maps[c] = JSON.parse(text);
+    else if (runs.some(r => r.component === c)) throw new Error(`no transition map for ${c}`);
   }));
   const groups = Object.fromEntries(tests.map(f => [f.path.split("/").pop().replace(/\.java$/, ""), Cases().groupsOf(f.text)]));
-  return { maps, rules, runs, groups };
+  return { maps, rules, runs, randoms, groups };
 }
 
 // The lines each test of a test server run ran, from its per-test coverage: [{cls, name, lang, repo, sha,
@@ -550,8 +558,9 @@ async function readOnce(text, progress = () => {}, { components: given = [], com
         const sha = tests.run.repo === C.COMMONS_REPO ? tests.run.headSha : "main";
         const changed = files.filter(f => f.repo === C.COMMONS_REPO).map(f => f.path);
         out.sources.push(...await sourcesOf(product, sha, new Set(tests.results.cases.map(c => c.c)), changed, errors));
-        // A test that sends one cell of a transition map per case, like CmcTransitionTest: the maps and its run files.
-        const mine = out.sources.filter(f => Cases().groupsOf(f.text).length);
+        // A test that sends one cell of a transition map per case, like CmcTransitionTest, or random calls checked
+        // against a model through a Driver, like CmcStatefulTest: the maps and its run files.
+        const mine = out.sources.filter(f => Cases().groupsOf(f.text).length || /\bDriver\s+\w+\s*[,)]/.test(f.text));
         if (mine.length) {
           const cases = await statefulOf(product, tests.run, mine).catch(failed(`the ${lib} stateful run files`, { lib, feeds: "views" }));
           if (cases) out.stateful = { [lib]: cases };
