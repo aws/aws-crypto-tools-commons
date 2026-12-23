@@ -3921,3 +3921,38 @@ test("the proofs page says what proves the code here, and the examples page list
     ["bad", "AWS KMS keyring", "this PR adds it · no example", []], ["info", "Raw AES keyring", "1 example file", ["esdk/examples/raw_aes.rs"]],
     ["none", "No example in Rust: Multi-keyring and Raw RSA keyring", "", []]]);
 });
+
+// A PR's page for a reviewer: what is wrong, one line each, then what it does by part, then the walk from each spec
+// requirement to its code, its tests and their results, whose rows each open their own page and never fold.
+test("a PR's page says what is wrong, what it does, and walks each spec requirement to its results", () => {
+  const links = build(), ps = P.problemsOf(links);
+  const v = T.viewOf(links, ps, "pr", `${COMMONS}#101`), sec = id => v.sections.find(s => s.id === id);
+  const all = s => [...s.shown, ...(s.more ? s.more.items : [])];
+  // failsWhenGeneratorFails fails in java: its line says so and opens the test.
+  assert.deepStrictEqual(all(sec("wrong")).map(i => [i.text, i.state, i.open.kind]), [["MultiKeyringTest: fails when generator fails: fails", "bad", "test"]]);
+  // Its tests are a part, which says what they reach, and the Files section is gone.
+  const parts = all(sec("parts"));
+  assert.strictEqual(parts[0].text, "Tests");
+  assert.match(parts[0].sub, /cite 2 spec requirements, run in /);
+  assert.ok(!sec("files"));
+  // The walk: Q1 and Q2 as headings, each over its rust code in its file, then its test, then its results.
+  const walk = all(sec("walk"));
+  assert.deepStrictEqual(walk.map(h => [h.heading, h.open.id]).sort(), [[true, ruleOf(links, Q1).id], [true, ruleOf(links, Q2).id]].sort());
+  const q1 = walk.find(h => h.open.id === ruleOf(links, Q1).id), code = q1.children[0];
+  assert.strictEqual(code.open.code.path, "mpl/src/keyring/multi_keyring.rs");
+  const t = code.children[0];
+  assert.deepStrictEqual([t.open.kind, t.keep], ["test", true]);
+  assert.ok(t.children.length && t.children.every(r => r.keep && r.open.kind === "run" && !r.children), JSON.stringify(t.children));
+});
+test("a PR with nothing wrong says so in one line, and a server it adds is a part with the tests that ran in it", () => {
+  const cfg = "s3ec/test-server/config/server-config.json";
+  const i = inputs({ prs: [pr(COMMONS, 130, { files: [{ path: cfg, status: "modified", patch: '@@ -1,1 +1,2 @@\n {\n+  "language": "java-transition",' }] })] });
+  i.runs.S3EC = { ...run([{ c: "RoundTripTests", n: "round-trip", r: [[0, 0, 0, 0, 0], [1, 0, 0, 0, 0]], why: {}, err: {} }]), langs: ["(none)", "java-transition"] };
+  const links = L.build(i), ps = P.problemsOf(links), v = T.viewOf(links, ps, "pr", `${COMMONS}#130`), sec = id => v.sections.find(s => s.id === id);
+  assert.deepStrictEqual(sec("wrong").shown.map(x => [x.text, x.state]), [["Nothing is wrong", "ok"]]);
+  const server = sec("parts").shown.find(x => x.text === "The java-transition server it adds");
+  assert.deepStrictEqual([server.sub, server.open], ["1 test ran in it", { kind: "cell", id: "tests|S3EC|java-transition" }]);
+  const ran = sec("walk").shown.find(h => h.text === "The java-transition server it adds");
+  assert.deepStrictEqual(ran.children[0].children[0].open.kind, "run");
+  assert.strictEqual(sec("walk").name, "What ran it");
+});

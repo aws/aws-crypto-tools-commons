@@ -1174,6 +1174,109 @@ function testFileGrid(x, links) {
     grid: { head: "Test", cols: langs, rows: g.rows.map(({ t, cells, all, note }) => ({ name: nameOf(t), open: { kind: "test", id: t.id }, row: t.id, cells, ...(all ? { all } : {}), ...(note ? { note } : {}) })) } }))];
 }
 
+// ---------- a PR's page for a reviewer ----------
+// A reviewer opens a PR whose checks all pass and wants to know what it does. Its page says first, in one line
+// each, what is wrong, or one line that nothing is. Then what it does: each part of it, like its tests or the
+// servers it adds, with what that part reaches. Then the walk: each spec requirement it touches, that
+// requirement's code in its file, the tests that run it, and each test's results by language. Every row opens
+// its own page, and results that pass stay on the page as links (keep), so a reader can follow any of them.
+
+// The PR's lines that are wrong: its required checks that failed, and its other checks that failed, one line
+// each. With none, and no problem of the PR's own (which the page lists above its sections), one line says so.
+function prWrong(p, links, ps) {
+  const ci = p.ci || {}, out = [];
+  for (const c of (ci.required || []).filter(c => !["SUCCESS", "RUNNING", "SKIPPED", "NEUTRAL"].includes(c.conclusion)))
+    out.push({ text: `Required check ${c.name} failed`, state: "bad", open: { url: c.url || `${p.url}/checks` } });
+  const other = (ci.failed || []).filter(c => !c.required);
+  if (other.length) out.push({ text: `${plural(other.length, "check")} that ${other.length === 1 ? "isn't" : "aren't"} required failed: ${andList(other.map(c => c.name))}`, state: "warn", open: { url: `${p.url}/checks` } });
+  // Its tests that fail, or that run in no language, like one a known bug skips everywhere, one line each.
+  const tests = prTests(p, links).filter(t => Object.keys(t.results).length).map(t => [t, testItem(t, links)]);
+  for (const [t, i] of tests.filter(([, i]) => i.state === "bad"))
+    out.push({ text: `${P.testName(t)}: ${Object.values(t.results).some(r => r.fail) ? "fails" : "runs in no language"}`, sub: (i.parts || []).filter(w => w !== "runs in no language").join(" · "), state: "bad", open: i.open });
+  const own = ps.filter(q => q.pr === p.id && !NOT_FIXES.has(q.group));
+  if (!out.length && !own.length) {
+    const ok = tests.filter(([, i]) => i.state === "ok").length, bugged = tests.filter(([, i]) => i.bug).length;
+    const said = [(ci.required || []).length ? `its ${plural(ci.required.length, "required check")} pass` : "no check failed",
+      tests.length && `${ok} of its ${plural(tests.length, "test")} pass in every language they run in`, bugged && `${bugged} skip somewhere for a known bug`].filter(Boolean).join(" · ");
+    out.push({ text: "Nothing is wrong", sub: said, state: "ok", keep: true, open: { url: `${p.url}/checks` } });
+  }
+  return out;
+}
+// The tests in the PR's own files that it adds or edits.
+const prTests = (p, links) => { const paths = new Set(links.files.filter(f => f.pr === p.id).map(f => f.path));
+  return links.tests.filter(t => t.repo === p.repo && paths.has(t.path) && t.added); };
+// The languages of servers the PR adds to a test server's server-config.json: each "language" its added lines name.
+const prServers = (p, links) => [...new Set(links.files.filter(f => f.pr === p.id && /server-config\.json$/.test(f.path))
+  .flatMap(f => (f.added || []).map(l => (String(l).match(/"language"\s*:\s*"([^"]+)"/) || [])[1]).filter(Boolean)))];
+// The library a server-config.json is of: its product's library, like S3EC for s3ec/test-server/config.
+const serverLib = (p, links) => { const f = links.files.find(f => f.pr === p.id && /server-config\.json$/.test(f.path));
+  const product = f ? f.path.split("/")[0] : "", lib = Object.keys(links.runs).find(k => k.toLowerCase() === product.toLowerCase());
+  return lib || ""; };
+// The spec requirements the PR touches: the ones its tests cite, the ones whose annotations are in its files and
+// the ones whose spec text it changes. In spec order.
+function prRules(p, links) {
+  const paths = new Set(links.files.filter(f => f.pr === p.id).map(f => f.path)), ids = new Set(links.files.filter(f => f.pr === p.id).map(f => f.id));
+  const mine = new Set(prTests(p, links).flatMap(t => t.rules));
+  return links.rules.filter(r => mine.has(r.id) || (r.touched && (ids.has(r.changedInSpec)
+    || [...Object.values(r.code), ...Object.values(r.local || {})].some(list => list.some(a => a.repo === p.repo && paths.has(a.path))))));
+}
+// What the PR does, part by part: its files by what they are (fileGroupsOf), each with what it reaches, then each
+// server it adds. Every part opens its page: its tests' file, its library, its spec, else its diff.
+const PART_FILES = 4;
+function prParts(p, links, ps) {
+  const groups = filesOfPr(links, p, ps).groups, tests = prTests(p, links), rules = prRules(p, links);
+  const langs = [...new Set(tests.flatMap(t => Object.keys(t.results).filter(l => P.ranHere(t.results[l]))))].filter(l => l !== "commons").sort();
+  const libs = [...new Set(links.files.filter(f => f.pr === p.id && f.kind === "library" && f.lib).map(f => `${f.lib}|${f.lang}`))];
+  const comps = [...new Set(rules.map(r => r.component))].map(id => L.get(links, "component", id)).filter(Boolean);
+  const diff = { diff: { pr: p.id } };
+  const reach = {
+    tests: () => [tests.length && plural(tests.length, "test", "tests"), rules.length && `cite ${plural(rules.length, "spec requirement")}`, langs.length && `run in ${andList(langs.map(C.langName))}`].filter(Boolean).join(", "),
+    library: () => libs.length ? `${andList(libs.map(k => k.replace("|", " ")))} code${comps.length ? ` of ${andList(comps.map(c => c.title))}` : ""}` : "",
+    spec: () => comps.length ? `the spec of ${andList(comps.map(c => c.title))}` : "",
+  };
+  const openOf = g => g.id === "tests" && g.children.length === 1 ? g.children[0].open
+    : g.id === "library" && libs.length ? { kind: "library", id: libs[0] }
+    : g.id === "spec" && comps.length ? { kind: "component", id: comps[0].id } : diff;
+  const out = groups.map(g => ({ text: g.text, sub: [g.children.length <= PART_FILES && plural(g.children.length, "file"), (reach[g.id] || (() => ""))()].filter(Boolean).join(" · "), state: g.state === "bad" ? "bad" : "info",
+    // A part of many files folds them under one line, so the parts read as a short map.
+    open: openOf(g), keep: true, children: g.children, ...(g.children.length > PART_FILES ? { foldKids: plural(g.children.length, "file") } : {}) }));
+  const lib = serverLib(p, links), run = links.runs[lib] || {};
+  for (const l of prServers(p, links)) {
+    const ran = links.tests.filter(t => t.lib === lib && P.ranHere(t.results[l]));
+    out.push({ text: `The ${l} server it adds`, sub: ran.length ? `${plural(ran.length, "test")} ran in it` : run.state === "done" ? "no test ran in it" : "its test server run isn't read",
+      state: ran.some(t => t.results[l].fail) ? "bad" : ran.length ? "info" : "warn", keep: true, open: { kind: "cell", id: `tests|${lib}|${l}` } });
+  }
+  return out;
+}
+// A test under the walk: the test, then its results by language, each opening its run, never folded.
+// Its results say what its grey words would, so it has none; languages that share a result are one row, which
+// opens the first one's run, and the run's page names the rest.
+const walkTest = (t, links) => ({ ...testItem(t, links), sub: "", keep: true, children: resultItems(t, links).map(({ children, ...i }) => ({ ...i, keep: true })) });
+// The walk: each spec requirement the PR touches, its code in its file, the tests that run it and their results.
+// The code is the PR's own library's when it edits one, else the first library whose annotation cites it. The
+// tests are the PR's own when it has some, else every test of the change that cites it. Then the PR's tests that
+// cite no spec requirement, and each server it adds with the tests that ran in it.
+function prWalk(p, links) {
+  const mine = prTests(p, links), libs = links.files.filter(f => f.pr === p.id && f.kind === "library" && f.lib).map(f => L.codebaseOf(links, f.lib, f.lang)).filter(Boolean);
+  const cbOf = r => libs.find(cb => (r.code[cb.key] || []).length) || links.codebases.find(cb => (r.code[cb.key] || []).length) || libs[0] || null;
+  const out = byNeed(links, prRules(p, links).map(r => {
+    const own = mine.filter(t => t.rules.includes(r.id)), tests = own.length ? own : r.tests.map(id => L.get(links, "test", id)).filter(Boolean);
+    const ts = tests.map(t => walkTest(t, links)), state = ts.length ? worst(ts.map(t => t.state)) : "warn";
+    const cb = cbOf(r), under = cb ? ruleCode(links, r, cb, ts) : [{ text: "No library's duvet report holds its code", state: "none", children: ts }];
+    return ruleHeading(r, state, ts.length ? plural(ts.length, "test") : "no test cites it", under); }));
+  const none = mine.filter(t => !t.rules.length);
+  if (none.length) { const ts = none.map(t => walkTest(t, links));
+    out.push({ heading: true, state: worst(ts.map(t => t.state)), text: "Tests that cite no spec requirement", sub: plural(ts.length, "test"), children: ts }); }
+  const lib = serverLib(p, links);
+  for (const l of prServers(p, links)) {
+    // Each test, then its result in that server's language, which opens that run.
+    const ts = links.tests.filter(t => t.lib === lib && t.results[l]).map(t => { const r = testResult(t, l);
+      return { text: r.text, state: r.state, open: r.open, keep: true, children: [{ text: `${l}: ${P.runWords(t.results[l])}`, state: r.state, keep: true, open: { kind: "run", id: `${t.id}|${l}` } }] }; });
+    out.push({ heading: true, state: ts.length ? worst(ts.map(t => t.state)) : "warn", text: `The ${l} server it adds`, sub: ts.length ? plural(ts.length, "test") + " ran in it" : "no test ran in it",
+      open: { kind: "cell", id: `tests|${lib}|${l}` }, children: ts }); }
+  return out;
+}
+
 // ---------- the kinds ----------
 const KINDS = [
   { id: "change", name: "Change",
@@ -1636,6 +1739,12 @@ const KINDS = [
       // A row that needs the reader acts on itself (acts): a review that is waited on has the review's actions, a branch
       // behind its base has Update from base, merge conflicts have Fix with Kiro. Each act is a PR action of the Kiro
       // extension's practions.js, or the id of the change's line that Fix with Kiro fixes.
+      // For a reviewer: what is wrong, what the PR does part by part, then the walk from each spec requirement to
+      // its code, its tests and their results.
+      { id: "wrong", name: "What's wrong", fold: "ordered", items: (p, links, ps) => prWrong(p, links, ps) },
+      { id: "parts", name: "What it does", fold: "ordered", when: (p, links) => links.files.some(f => f.pr === p.id), items: (p, links, ps) => prParts(p, links, ps) },
+      { id: "walk", name: (p, links) => prRules(p, links).length ? "From each spec requirement to its results" : "What ran it", fold: "ordered", when: (p, links) => prRules(p, links).length > 0 || prTests(p, links).length > 0 || prServers(p, links).length > 0,
+        items: (p, links) => prWalk(p, links) },
       { id: "summary", name: "Summary", items: (p, links, ps) => {
         const review = { APPROVED: ["Approved", "ok"], CHANGES_REQUESTED: ["Changes requested", "bad"], REVIEW_REQUIRED: ["Waiting for a review", "warn"] }[p.review] || [p.review ? p.review.toLowerCase() : "No review needed", "info"];
         const merge = { dirty: ["Has merge conflicts", "bad"], behind: ["Behind its base branch", "warn"], blocked: ["Blocked by a required check or review", "warn"], clean: ["Merges cleanly", "ok"], unstable: ["Merges, with checks failing that aren't required", "warn"] }[p.mergeableState];
@@ -1666,7 +1775,7 @@ const KINDS = [
         const other = otherFailed(p) ? [otherFailed(p)] : [];
         return [...required, ...other, ...(!required.length ? [{ text: "GitHub requires no check on this PR's base branch", state: "info" }] : [])];
       } },
-      { id: "files", name: "Files", fold: "ordered", items: (p, links, ps) => filesOfPr(links, p, ps).groups },
+      // Its files are under What it does, by part.
       // Its reviews and comments, oldest first; each opens on GitHub.
       { id: "talk", name: "Conversation", fold: "ordered", items: p => p.talk === null ? [{ text: "Couldn't read its reviews and comments", state: "none", open: { url: p.url } }]
         : !(p.talk || []).length ? [{ text: "No reviews or comments yet", state: "info" }]
