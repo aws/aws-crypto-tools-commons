@@ -171,34 +171,8 @@ public final class TestServerOrchestratorMain {
 
         // Per-language subprocess launch plans (Requirements 1.5, 2.7): a
         // language absent from this map aborts the run naming the language.
-        // rust-dafny reuses RustLaunchPlan: its server is the same cargo
-        // build/launch shape, delegating to the Dafny-generated aws-esdk crate.
         String product = set.product();
-        // Map.ofEntries, because Map.of takes at most 10 pairs.
-        LauncherFactory launchers = LauncherFactory.fromMap(Map.ofEntries(
-            Map.entry("java", new JavaLaunchPlan(
-                orchestratorBuildDir.resolve("launch/java"), modelDir)),
-            Map.entry("python", new PythonLaunchPlan(
-                orchestratorBuildDir.resolve("launch/python"), product)),
-            Map.entry("rust", new RustLaunchPlan(
-                orchestratorBuildDir.resolve("launch/rust"), product)),
-            Map.entry("rust-cpp", new CppShimLaunchPlan(
-                orchestratorBuildDir.resolve("launch/rust-cpp"), product)),
-            Map.entry("javascript", new NodeLaunchPlan(
-                orchestratorBuildDir.resolve("launch/javascript"), product)),
-            Map.entry("c", new CLaunchPlan(
-                orchestratorBuildDir.resolve("launch/c"), product)),
-            Map.entry("net", new DotnetLaunchPlan(
-                orchestratorBuildDir.resolve("launch/net"), product)),
-            Map.entry("rust-dafny", new RustLaunchPlan(
-                orchestratorBuildDir.resolve("launch/rust-dafny"), product)),
-            Map.entry("go", new GoLaunchPlan(
-                orchestratorBuildDir.resolve("launch/go"), product)),
-            // The native Java DB-ESDK server in aws-crypto-tools-java starts with the
-            // same `./gradlew runServer` as "java". It needs its own name because the
-            // DB-ESDK and MPL configs already use "java" for the Dafny-based server.
-            Map.entry("java-native", new JavaLaunchPlan(
-                orchestratorBuildDir.resolve("launch/java-native"), modelDir))));
+        LauncherFactory launchers = launchers(orchestratorBuildDir, modelDir, product);
 
         // The reference implementation for single-sided Tests: the
         // referenceImplementation=<lang> argument, defaulting to java. The
@@ -319,6 +293,50 @@ public final class TestServerOrchestratorMain {
 
         // Exit non-zero on any failed result (CI failure semantics, Req 6.4/6.8).
         System.exit(result.succeeded() ? 0 : 1);
+    }
+
+    // ------------------------------------------------------------------
+    // Launch plans
+    // ------------------------------------------------------------------
+
+    /**
+     * The per-language subprocess launch plans, each with its own work
+     * directory under {@code <build>/launch/<language>}. rust-dafny reuses
+     * RustLaunchPlan: its server is the same cargo build/launch shape,
+     * delegating to the Dafny-generated aws-esdk crate. java-transition and
+     * go-transition reuse the Java and Go plans: each runs an older major
+     * version of the same library (an S3EC v3 transition server) next to java
+     * or go, so it needs its own name.
+     */
+    static LauncherFactory launchers(Path orchestratorBuildDir, Path modelDir, String product) {
+        return LauncherFactory.fromMap(Map.ofEntries(
+            Map.entry("java", new JavaLaunchPlan(
+                orchestratorBuildDir.resolve("launch/java"), modelDir)),
+            Map.entry("java-transition", new JavaLaunchPlan(
+                orchestratorBuildDir.resolve("launch/java-transition"), modelDir)),
+            Map.entry("python", new PythonLaunchPlan(
+                orchestratorBuildDir.resolve("launch/python"), product)),
+            Map.entry("rust", new RustLaunchPlan(
+                orchestratorBuildDir.resolve("launch/rust"), product)),
+            Map.entry("rust-cpp", new CppShimLaunchPlan(
+                orchestratorBuildDir.resolve("launch/rust-cpp"), product)),
+            Map.entry("javascript", new NodeLaunchPlan(
+                orchestratorBuildDir.resolve("launch/javascript"), product)),
+            Map.entry("c", new CLaunchPlan(
+                orchestratorBuildDir.resolve("launch/c"), product)),
+            Map.entry("net", new DotnetLaunchPlan(
+                orchestratorBuildDir.resolve("launch/net"), product)),
+            Map.entry("rust-dafny", new RustLaunchPlan(
+                orchestratorBuildDir.resolve("launch/rust-dafny"), product)),
+            Map.entry("go", new GoLaunchPlan(
+                orchestratorBuildDir.resolve("launch/go"), product)),
+            Map.entry("go-transition", new GoLaunchPlan(
+                orchestratorBuildDir.resolve("launch/go-transition"), product)),
+            // The native Java DB-ESDK server in aws-crypto-tools-java starts with the
+            // same `./gradlew runServer` as "java". It needs its own name because the
+            // DB-ESDK and MPL configs already use "java" for the Dafny-based server.
+            Map.entry("java-native", new JavaLaunchPlan(
+                orchestratorBuildDir.resolve("launch/java-native"), modelDir))));
     }
 
     // ------------------------------------------------------------------
