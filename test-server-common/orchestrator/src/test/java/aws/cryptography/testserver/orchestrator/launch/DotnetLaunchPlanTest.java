@@ -7,7 +7,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import aws.cryptography.testserver.orchestrator.config.ConfigurationEntry;
+import aws.cryptography.testserver.orchestrator.source.ComponentId;
 import aws.cryptography.testserver.orchestrator.source.MaterializedSources;
+import aws.cryptography.testserver.orchestrator.source.ResolutionReason;
+import aws.cryptography.testserver.orchestrator.source.SourcePlan;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -15,6 +18,7 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermission;
 import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -54,7 +58,46 @@ class DotnetLaunchPlanTest {
     void build() {
         assertEquals(
             List.of("dotnet", "build", "EsdkTestServer.csproj", "-c", "Release"),
-            DotnetLaunchPlan.buildCommand("dotnet", "EsdkTestServer.csproj"));
+            DotnetLaunchPlan.buildCommand("dotnet", "EsdkTestServer.csproj", Optional.empty()));
+    }
+
+    @Test
+    @DisplayName("a library in another clone is passed to the build as -p:TestServerLibraryDir")
+    void buildWithSeparateLibrary() {
+        assertEquals(
+            List.of("dotnet", "build", "S3ecTestServer.csproj", "-c", "Release",
+                "-p:TestServerLibraryDir=/scratch/clones/amazon-s3-encryption-client-dotnet"),
+            DotnetLaunchPlan.buildCommand("dotnet", "S3ecTestServer.csproj",
+                Optional.of(Path.of("/scratch/clones/amazon-s3-encryption-client-dotnet"))));
+    }
+
+    @Test
+    @DisplayName("the library is separate only when it was materialized under another root than the server")
+    void separateLibrary() {
+        MaterializedSources.Success esdkServer = clone(ComponentId.server("net"),
+            "https://github.com/aws/aws-encryption-sdk", "/scratch/clones/aws-encryption-sdk", "esdk-test-servers/net");
+        MaterializedSources.Success esdkLibrary = clone(ComponentId.library("net"),
+            "https://github.com/aws/aws-encryption-sdk", "/scratch/clones/aws-encryption-sdk", "AwsEncryptionSDK/runtimes/net");
+        assertTrue(DotnetLaunchPlan.separateLibrary(esdkServer, Optional.of(esdkLibrary)).isEmpty(),
+            "a library in the server's own clone is not passed to the build");
+
+        MaterializedSources.Success s3ecServer = clone(ComponentId.server("net"),
+            "https://github.com/aws/aws-crypto-tools-commons", "/scratch/clones/aws-crypto-tools-commons",
+            "s3ec/test-server/servers/net-v4-server");
+        MaterializedSources.Success s3ecLibrary = clone(ComponentId.library("net"),
+            "https://github.com/aws/amazon-s3-encryption-client-dotnet", "/scratch/clones/dotnet", ".");
+        assertEquals(Optional.of(s3ecLibrary), DotnetLaunchPlan.separateLibrary(s3ecServer, Optional.of(s3ecLibrary)),
+            "a library in another clone is passed to the build");
+        assertTrue(DotnetLaunchPlan.separateLibrary(s3ecServer, Optional.empty()).isEmpty(),
+            "no materialized library, nothing to pass");
+    }
+
+    @Test
+    @DisplayName("the build stamp records a separate library's commit after the server's")
+    void stampCommits() {
+        assertEquals("server-commit", DotnetLaunchPlan.stampCommits("server-commit", Optional.empty()));
+        assertEquals("server-commit library-commit",
+            DotnetLaunchPlan.stampCommits("server-commit", Optional.of("library-commit")));
     }
 
     @Test
@@ -186,6 +229,15 @@ class DotnetLaunchPlanTest {
 
     private static ConfigurationEntry netEntry() {
         return new ConfigurationEntry("net", 5, 8097, null, null, null, null);
+    }
+
+    /** A cloned component at {@code <cloneRoot>/<path>}. */
+    private static MaterializedSources.Success clone(ComponentId component, String url, String cloneRoot,
+            String path) {
+        return new MaterializedSources.Success(component,
+            new SourcePlan.Clone(url, "main", path), ResolutionReason.CONFIGURATION_ENTRY,
+            Path.of(cloneRoot).resolve(path).normalize(), "0123456789abcdef0123456789abcdef01234567",
+            "main", null);
     }
 
     @Test

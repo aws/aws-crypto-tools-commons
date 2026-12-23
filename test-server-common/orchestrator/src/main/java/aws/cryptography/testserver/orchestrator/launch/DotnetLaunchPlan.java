@@ -52,7 +52,12 @@ import java.util.stream.Stream;
  *       the same commit.</li>
  *   <li><b>Build the server.</b> The server Makefile's {@code build-server}
  *       recipe: {@code dotnet build EsdkTestServer.csproj -c Release} in the
- *       server directory.</li>
+ *       server directory. When the library was materialized in another clone
+ *       or working tree than the server (the S3EC servers live in another
+ *       repository than their library), the build also gets
+ *       {@code -p:TestServerLibraryDir=<library dir>}, which the server's
+ *       project uses to reference the library, and the build stamp records
+ *       the library's commit too, so a moved library rebuilds the server.</li>
  *   <li><b>Launch.</b> {@code dotnet <server>/bin/Release/net8.0/
  *       EsdkTestServer.dll <port>} via the shared {@link SubprocessLauncher}
  *       (port probe, TCP readiness, process-tree teardown). With
@@ -195,7 +200,16 @@ public final class DotnetLaunchPlan implements Launcher {
         //    All build steps are Dafny-gated: skipped when the stamp shows a
         //    successful build of this exact commit already sits in the
         //    (reused) clone.
-        if (!buildUpToDate(serverDir, server.commit(), server.dirty(),
+        // A library in another clone or working tree than the server (the
+        // S3EC servers live in another repository than their library) is
+        // passed to the build, and its commit joins the build stamp.
+        Optional<MaterializedSources.Success> separateLibrary =
+            separateLibrary(server, sources.successOf(ComponentId.library(language)));
+        String stampCommits = stampCommits(server.commit(),
+            separateLibrary.map(MaterializedSources.Success::commit));
+        Boolean dirty = separateLibrary.map(MaterializedSources.Success::dirty)
+            .filter(Boolean.TRUE::equals).isPresent() ? Boolean.TRUE : server.dirty();
+        if (!buildUpToDate(serverDir, stampCommits, dirty,
                 buildStampName, serverDllRelativePath)) {
             if (dafnyProject.isPresent()) {
                 Path dafnyProjectDir = dafnyProject.get();
@@ -229,8 +243,9 @@ public final class DotnetLaunchPlan implements Launcher {
                 }
             }
             runBuildStep(language, "dotnet build " + csprojName + " -c Release",
-                buildCommand(dotnet, csprojName), serverDir);
-            writeBuildStamp(language, serverDir, server.commit(), buildStampName);
+                buildCommand(dotnet, csprojName, separateLibrary.map(MaterializedSources.Success::directory)),
+                serverDir);
+            writeBuildStamp(language, serverDir, stampCommits, buildStampName);
         }
 
         // 4. Launch: dotnet <server>/bin/Release/net8.0/<Product>TestServer.dll
@@ -278,9 +293,35 @@ public final class DotnetLaunchPlan implements Launcher {
         return DafnyProject.transpileInputs(repoRoot, dafnyProjectDir, REQUIRED_DAFNY_VERSION);
     }
 
-    /** {@code dotnet build <csproj> -c Release} (server directory). */
-    static List<String> buildCommand(String dotnet, String csprojName) {
-        return List.of(dotnet, "build", csprojName, "-c", "Release");
+    /**
+     * {@code dotnet build <csproj> -c Release
+     * [-p:TestServerLibraryDir=<library dir>]} (server directory). A project
+     * that does not use the property ignores it.
+     */
+    static List<String> buildCommand(String dotnet, String csprojName, Optional<Path> libraryDir) {
+        List<String> command = new ArrayList<>(List.of(dotnet, "build", csprojName, "-c", "Release"));
+        libraryDir.ifPresent(dir -> command.add(
+            "-p:TestServerLibraryDir=" + dir.toAbsolutePath().normalize()));
+        return List.copyOf(command);
+    }
+
+    /**
+     * The library when it was materialized under another root (clone or
+     * working tree) than the server; empty when they share one, as the ESDK
+     * server and library do.
+     */
+    static Optional<MaterializedSources.Success> separateLibrary(MaterializedSources.Success server,
+            Optional<MaterializedSources.Success> library) {
+        Path serverRoot = server.root().toAbsolutePath().normalize();
+        return library.filter(lib -> !lib.root().toAbsolutePath().normalize().equals(serverRoot));
+    }
+
+    /**
+     * The commits a build stamp records: the server's, followed by a separate
+     * library's.
+     */
+    static String stampCommits(String serverCommit, Optional<String> separateLibraryCommit) {
+        return separateLibraryCommit.map(commit -> serverCommit + " " + commit).orElse(serverCommit);
     }
 
     /** {@code dotnet <server>/<serverDllRelativePath> <port>}. */

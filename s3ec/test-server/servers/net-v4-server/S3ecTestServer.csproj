@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+    <PropertyGroup>
+        <TargetFramework>net8.0</TargetFramework>
+        <Nullable>enable</Nullable>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+        <RootNamespace>NetV2V3Server</RootNamespace>
+    </PropertyGroup>
+
+    <PropertyGroup>
+        <UseSharedCompilation>false</UseSharedCompilation>
+    </PropertyGroup>
+
+    <!-- TestServerLibraryDir is an amazon-s3-encryption-client-dotnet checkout:
+         the orchestrator passes -p:TestServerLibraryDir=<its clone>. -->
+    <ItemGroup>
+        <ProjectReference Include="$(TestServerLibraryDir)/src/Amazon.Extensions.S3.Encryption.csproj"/>
+    </ItemGroup>
+
+    <ItemGroup>
+        <!-- bin/ and obj/ hold generated sources for each configuration built. -->
+        <Compile Include="**/*.cs" Exclude="bin/**;obj/**" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="8.0.12"/>
+        <PackageReference Include="Swashbuckle.AspNetCore" Version="6.6.2"/>
+    </ItemGroup>
+
+</Project>
