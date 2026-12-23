@@ -1731,6 +1731,36 @@ const CELL_PROBLEMS = { duvet: ["rule-no-test", "rule-no-run", "rule-unsupported
 const cellTests = (x, links, pick) => links.tests.filter(t => t.lib === x.lib && t.results[x.lang] && pick(t.results[x.lang]))
   .sort((a, b) => P.testName(a).localeCompare(P.testName(b)));
 const cellTest = (t, x, links, state, sub) => ({ text: P.testName(t), sub, state, open: { kind: "test", id: t.id } });
+// A mutation testing cell's mutants: every mutant of the change's components in its library and language, each
+// {comp, repo, m, reasoned}, m being the run's record ({file, line, description, status, reason}) and reasoned
+// whether the component's reasons file explains it. null when no component of the change has a run there.
+const MUTANT_NOT_CAUGHT = new Set(["survived", "not_covered"]);
+function cellMutants(x, links) {
+  let out = null;
+  for (const { comp, data } of links.mutation || []) {
+    const r = ((data || {}).mutation || {})[`${x.lib}|${x.lang}`];
+    if (!r || r.status !== "done") continue;
+    out = out || [];
+    for (const p of r.parts || []) {
+      const known = new Set((((p.results || {}).reasons || {}).list || []).map(z => z.title));
+      for (const m of (p.results || {}).mutants || []) if (m.status !== "not_sampled") out.push({ comp, repo: r.repo || "", m, reasoned: known.has(m.reason) });
+    }
+  }
+  return out;
+}
+const compName = (c, links) => (L.get(links, "component", c.spec) || {}).title || c.name || c.id;
+// One mutant as a line: what it changes, then where, and why no test catches it. It opens its line of code.
+const mutantItem = ({ repo, m }, state) => ({ text: m.description || "a change", state,
+  sub: [`${fileName(m.file)} line ${m.line}`, m.status === "not_covered" ? "no test runs this line" : m.status === "survived" ? "no test fails on it" : ""].filter(Boolean).join(" · "),
+  ...(repo && m.file ? { open: { kind: "code", id: L.lineId(repo, m.file, m.line) } } : {}) });
+// Mutants as lines, by file when there are more than a few, and by component when there is more than one.
+function mutantItems(ms, links, state) {
+  const by = (list, key) => { const g = new Map(); for (const y of list) { const k = key(y); (g.get(k) || g.set(k, []).get(k)).push(y); } return g; };
+  const byFile = list => list.length <= 5 ? list.map(y => mutantItem(y, state))
+    : [...by(list, y => y.m.file)].map(([f, ys]) => ({ text: fileName(f), sub: plural(ys.length, "mutant"), state, folder: true, expand: true, children: ys.sort((a, b) => a.m.line - b.m.line).map(y => mutantItem(y, state)) }));
+  const comps = by(ms, y => y.comp.spec || y.comp.id);
+  return comps.size <= 1 ? byFile(ms) : [...comps].map(([, ys]) => ({ text: compName(ys[0].comp, links), sub: plural(ys.length, "mutant"), state, folder: true, expand: true, children: byFile(ys) }));
+}
 // What the change's read couldn't read for a check, like a test server run still going: its kind in links.unmeasured.
 const CELL_UNREAD = { tests: "tests", fuzz: "fuzz", duvet: "duvet", reach: "duvet", lines: "lines", branches: "lines" };
 const cellUnread = (x, links) => (links.unmeasured || []).filter(u => u.kind === CELL_UNREAD[x.row] && u.lib === x.lib && (!u.lang || u.lang.split(", ").includes(x.lang)))
@@ -1744,8 +1774,23 @@ KINDS.push({ id: "cell", name: "Check",
   relations: [
     { id: "unread", name: "Not read", open: true, fold: "all", items: cellUnread },
     // Another check's problems here are the page's own lines; with none, it says so, so the page is never blank.
-    { id: "found", name: "What the change found", when: x => x.row !== "tests", items: (x, links, ps) => ps.some(p => !NOT_FIXES.has(p.group) && KIND.cell.within(p, x)) ? []
+    { id: "found", name: "What the change found", when: x => x.row !== "tests" && x.row !== "mutants", items: (x, links, ps) => ps.some(p => !NOT_FIXES.has(p.group) && KIND.cell.within(p, x)) ? []
       : [{ text: "Nothing to fix here", sub: "the change's read found no problem this check counts in this language", state: "ok" }] },
+    // A mutation testing cell: the mutants no test catches with no reason first and open, then those a reason
+    // explains, by reason, then how many the tests catch.
+    { id: "noreason", name: "No reason yet", open: true, fold: "all", when: x => x.row === "mutants",
+      items: (x, links) => { const ms = cellMutants(x, links);
+        return ms === null ? [{ text: "No mutation run here", sub: "no component of the change has a mutation testing run in this library and language", state: "none" }]
+          : mutantItems(ms.filter(y => MUTANT_NOT_CAUGHT.has(y.m.status) && !y.reasoned), links, "bad"); } },
+    { id: "reasoned", name: "No test catches, with a reason", fold: "folded", when: x => x.row === "mutants",
+      items: (x, links) => { const ms = (cellMutants(x, links) || []).filter(y => MUTANT_NOT_CAUGHT.has(y.m.status) && y.reasoned), g = new Map();
+        for (const y of ms) (g.get(y.m.reason) || g.set(y.m.reason, []).get(y.m.reason)).push(y);
+        return [...g].map(([why, ys]) => ({ text: why, sub: plural(ys.length, "mutant"), state: "ok", folder: true, children: mutantItems(ys, links, "ok") })); } },
+    { id: "caught", name: "Caught", when: x => x.row === "mutants",
+      items: (x, links) => { const ms = cellMutants(x, links);
+        if (!ms || !ms.length) return [];
+        const caught = ms.filter(y => !MUTANT_NOT_CAUGHT.has(y.m.status)).length;
+        return [{ text: `The tests catch ${caught} of the ${ms.length} mutants`, state: caught === ms.length ? "ok" : "info" }]; } },
     { id: "failing", name: "Failing tests", open: true, fold: "all", when: x => x.row === "tests",
       items: (x, links) => cellTests(x, links, r => r.fail).map(t => { const r = t.results[x.lang];
         return { ...cellTest(t, x, links, "bad", P.runWords(r)), ...(r.message ? { code: String(r.message), wrap: true } : {}) }; }) },

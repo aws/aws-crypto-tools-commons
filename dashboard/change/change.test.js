@@ -638,6 +638,8 @@ test("a PR whose checks couldn't be read is never Nothing to fix; what to review
   // Their reasons go in commons, so the line is the commons PR's, on its PR list row.
   const commons = links.prs.find(p => p.repo === COMMONS);
   assert.strictEqual(ps.find(p => p.kind === "no-reason").pr, commons.id);
+  // The line opens the mutation testing page of its library and language, not the component's page.
+  assert.deepStrictEqual(ps.find(p => p.kind === "no-reason").thing, { kind: "cell", id: "mutants|MPL|go" });
   assert.ok(T.prListOf(links, ps).rows.find(r => r.id === commons.id).fixes.some(x => /have no reason/.test(x.text)));
 });
 
@@ -3760,6 +3762,29 @@ test("Kiro's review is told to write for a reader who never saw the test code, a
   const again = A.plainAgainOf({ verdicts: [v] });
   assert.ok(again.startsWith("Some lines of your verdicts use names a reader doesn't know: key-appears, stateful, parallel runs and storm-hit-waited.") && again.includes(`- “${v.quote}”`), again);
   assert.strictEqual(A.plainAgainOf({ verdicts: [{ ...v, unclear: [] }] }), "");
+});
+
+test("a mutation testing cell page lists each mutant with no reason, then the ones a reason explains, then how many are caught", () => {
+  const { links } = all();
+  const at = (file, line, description, status, reason) => ({ file, line, description, status, reason });
+  const ms = [at("src/kms.js", 117, "replace > with >=", "survived"), at("src/kms.js", 40, "remove the call", "not_covered"),
+    at("src/kms.js", 52, "true", "survived", "Equivalent"), at("src/kms.js", 60, "false", "killed")];
+  links.mutation = [{ comp: { spec: "framework/aws-kms/aws-kms-keyring.md", name: "AWS KMS Keyring", implementations: [{ lib: "MPL", lang: "javascript" }] },
+    data: { mutation: { "MPL|javascript": { status: "done", repo: "aws/aws-encryption-sdk-javascript", parts: [{ results: { reasons: { list: [{ title: "Equivalent" }] }, mutants: ms } }] } } } }];
+  const ps = P.problemsOf(links);
+  const line = ps.find(p => p.kind === "no-reason");
+  assert.deepStrictEqual(line.thing, { kind: "cell", id: "mutants|MPL|javascript" });
+  const v = T.viewOf(links, ps, "cell", "mutants|MPL|javascript");
+  // The line itself is the page's problem, with its actions; each mutant is a line under No reason yet, which opens its code.
+  assert.deepStrictEqual(v.problems.map(p => p.kind), ["no-reason"]);
+  const sec = id => v.sections.find(s => s.id === id);
+  assert.deepStrictEqual(sec("noreason").shown.map(i => [i.state, i.text, i.sub]), [["bad", "replace > with >=", "kms.js line 117 · no test fails on it"], ["bad", "remove the call", "kms.js line 40 · no test runs this line"]]);
+  assert.deepStrictEqual(sec("noreason").shown[0].open, { kind: "code", id: L.lineId("aws/aws-encryption-sdk-javascript", "src/kms.js", 117) });
+  assert.deepStrictEqual([sec("reasoned").shown.concat(sec("reasoned").more ? sec("reasoned").more.items : []).map(i => [i.text, i.sub])], [[["Equivalent", "1 mutant"]]]);
+  assert.strictEqual(sec("caught").shown[0].text, "The tests catch 1 of the 4 mutants");
+  assert.ok(!v.sections.some(s => s.id === "found"));
+  // With no run there, the page says so.
+  assert.strictEqual(T.viewOf(links, ps, "cell", "mutants|MPL|go").sections.find(s => s.id === "noreason").shown[0].text, "No mutation run here");
 });
 
 test("a check's cell page lists a test server's failing tests, then its known bug skips, then the rest folded", () => {

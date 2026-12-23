@@ -620,8 +620,10 @@ function problemsOf(links) {
   const reasonsPr = links.prs.find(p => p.repo === C.COMMONS_REPO && p.state === "open");
   for (const { comp, data } of cmp ? links.mutation || [] : []) for (const [key, r] of Object.entries((data || {}).mutation || {})) {
     const cell = cmp.noReasonCell(r) || {}, n = cell.n || 0, [lib, lang] = key.split("|");
-    if (n) add({ kind: "no-reason", thing: { kind: "component", id: comp.spec || comp.id }, where: key, langs: [lang], lib, url: mutationUrl(links, comp), ...(reasonsPr ? { pr: reasonsPr.id } : {}),
-      fields: { title: (get("component", comp.spec) || {}).title || comp.name || comp.id, lang, n, all: (cell.facts || {}).notCaught || 0 } });
+    // It opens the mutation testing page of its library and language, which lists each mutant; the component's page
+    // still lists it (fields.component).
+    if (n) add({ kind: "no-reason", thing: { kind: "cell", id: `mutants|${lib}|${lang}` }, where: key, langs: [lang], lib, url: mutationUrl(links, comp), ...(reasonsPr ? { pr: reasonsPr.id } : {}),
+      fields: { title: (get("component", comp.spec) || {}).title || comp.name || comp.id, lang, n, all: (cell.facts || {}).notCaught || 0, component: comp.spec || comp.id } });
   }
 
   // A test the change adds, or one of a language whose code it edits, that cites a rule but never runs its code,
