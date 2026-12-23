@@ -3,6 +3,7 @@ package aws.cryptography.esdk.testserver.tests;
 import aws.cryptography.testserver.tests.Example;
 import aws.cryptography.testserver.tests.ExampleCases;
 import aws.cryptography.testserver.tests.FeatureGate;
+import aws.cryptography.testserver.tests.KnownBugGate;
 import aws.cryptography.testserver.tests.LanguageServerRegistry;
 import aws.cryptography.testserver.tests.LanguageServerTarget;
 
@@ -28,6 +29,7 @@ import aws.cryptography.esdk.testserver.client.model.MultiKeyringConfig;
 import aws.cryptography.esdk.testserver.client.model.RawAesKeyringConfig;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Stream;
@@ -77,6 +79,10 @@ class AwsKmsKeyringTests {
     @ParameterizedTest(name = "the KMS key ID must be a valid identifier, not {0} {1}")
     @MethodSource("malformedKeyArns")
     void kmsKeyIdMustBeValidIdentifier(Example<String> malformed, LanguageServerTarget languageServer) {
+        //= spec/framework/aws-kms/aws-kms-keyring.md#initialization
+        //= type=test
+        //# The AWS KMS key identifier MUST be [a valid identifier](aws-kms-key-arn.md#a-valid-aws-kms-identifier).
+
         FeatureGate.require(Set.of("aws-kms"), languageServer);
 
         // a valid identifier: succeeds
@@ -95,6 +101,10 @@ class AwsKmsKeyringTests {
     @ParameterizedTest(name = "the KMS key ID may be any valid identifier {0} {1}")
     @MethodSource("rawKmsIdentifiers")
     void kmsKeyIdMayBeAnyValidIdentifier(Example<String> kmsKeyId, LanguageServerTarget languageServer) {
+        //= spec/framework/aws-kms/aws-kms-keyring.md#initialization
+        //= type=test
+        //# The AWS KMS key identifier MUST be [a valid identifier](aws-kms-key-arn.md#a-valid-aws-kms-identifier).
+
         FeatureGate.require(Set.of("aws-kms"), languageServer);
 
         // a valid identifier: succeeds
@@ -104,12 +114,16 @@ class AwsKmsKeyringTests {
     @ParameterizedTest(name = "the AWS KMS multi-keyring key IDs must not be empty {0}")
     @MethodSource("targets")
     void multiKeyringKmsKeyIdsMustNotBeEmpty(LanguageServerTarget languageServer) {
+        //= spec/framework/aws-kms/aws-kms-multi-keyrings.md#aws-kms-multi-keyring
+        //= type=test
+        //# If any of the AWS KMS key identifiers is not a [valid AWS KMS key ARN](aws-kms-key-arn.md#a-valid-aws-kms-arn), this function MUST fail.
+
         FeatureGate.require(Set.of("aws-kms-multi"), languageServer);
 
-        // not empty: succeeds
+        // valid AWS KMS key ARN: succeeds
         assertCreates(languageServer, awsKmsMulti(KEY_ARN, List.of(MRK_ARN)));
 
-        // empty: fails
+        // not a valid AWS KMS key ARN: fails
         assertCreateFails(languageServer, awsKmsMulti(KEY_ARN, List.of("")));
     }
 
@@ -123,12 +137,19 @@ class AwsKmsKeyringTests {
     @MethodSource("accountIdsThatMatchNothing")
     void discoveryFilterAccountIdsMustNotBeEmpty(Example<List<String>> accountIds,
                                                  LanguageServerTarget languageServer) {
+        //= spec/framework/aws-kms/aws-kms-discovery-keyring.md#initialization
+        //= type=test
+        //# If the discovery filter has an empty set of accounts, initialization MUST fail.
+        //= spec/framework/aws-kms/aws-kms-discovery-keyring.md#initialization
+        //= type=test
+        //# If the discovery filter's set of accounts contains an empty string, initialization MUST fail.
+
         FeatureGate.require(Set.of("aws-kms-discovery"), languageServer);
 
-        // not empty: succeeds
+        // set of accounts not empty: succeeds
         assertCreates(languageServer, discovery("aws", List.of(ACCOUNT)));
 
-        // empty: fails
+        // empty set of accounts, or set of accounts contains an empty string: fails
         assertCreateFails(languageServer, discovery("aws", accountIds.value()));
     }
 
@@ -142,12 +163,19 @@ class AwsKmsKeyringTests {
     @ParameterizedTest(name = "the MRK multi-keyring key IDs must not be related multi-Region keys, not {0} {1}")
     @MethodSource("relatedMrks")
     void mrkMultiKeyringKeyIdsMustNotBeRelatedMrks(Example<String> child, LanguageServerTarget languageServer) {
+        //= spec/framework/aws-kms/aws-kms-mrk-are-unique.md#implementation
+        //= type=test
+        //# If any duplicate multi-region resource ids exist,
+        //# this function MUST yield an error
+        //# that includes all identifiers with duplicate resource ids
+        //# not only the first duplicate found.
+
         FeatureGate.require(Set.of("aws-kms-mrk-multi"), languageServer);
 
-        // unrelated multi-Region keys: succeeds
+        // zero duplicate resource ids: succeeds
         assertCreates(languageServer, awsKmsMrkMulti(MRK_ARN, List.of(KMS.mrk2Arn())));
 
-        // related multi-Region keys: fails
+        // duplicate multi-region resource ids exist: fails
         assertCreateFails(languageServer, awsKmsMrkMulti(MRK_ARN, List.of(child.value())));
     }
 
@@ -164,9 +192,18 @@ class AwsKmsKeyringTests {
     @MethodSource("keyIdsThatAreNotRelatedMrks")
     void mrkMultiKeyringMayHaveKeyIdsThatAreNotRelatedMrks(Example<List<String>> keyIds,
                                                            LanguageServerTarget languageServer) {
+        //= spec/framework/aws-kms/aws-kms-mrk-are-unique.md#implementation
+        //= type=test
+        //# If the list does not contain any [multi-Region keys](aws-kms-key-arn.md#identifying-an-aws-kms-multi-region-key)
+        //# this function MUST exit successfully.
+        //= spec/framework/aws-kms/aws-kms-mrk-are-unique.md#implementation
+        //= type=test
+        //# If there are zero duplicate resource ids between the multi-region keys,
+        //# this function MUST exit successfully
+
         FeatureGate.require(Set.of("aws-kms-mrk-multi"), languageServer);
 
-        // not related multi-Region keys: succeeds
+        // no multi-Region keys, or zero duplicate resource ids: succeeds
         assertCreates(languageServer, awsKmsMrkMulti(keyIds.value().get(0), keyIds.value().subList(1, 2)));
     }
 
@@ -184,15 +221,20 @@ class AwsKmsKeyringTests {
     @ParameterizedTest(name = "OnEncrypt with a data key encrypts it with the KMS key {0} {1}")
     @MethodSource("kmsChildKeyrings")
     void onEncryptWithDataKeyEncryptsIt(Example<Keyring> child, LanguageServerTarget languageServer) {
+        //= spec/framework/aws-kms/aws-kms-keyring.md#onencrypt
+        //= type=test
+        //# If the input [encryption materials](../structures.md#encryption-materials) do contain a plaintext data key,
+        //# OnEncrypt MUST attempt to encrypt the plaintext data key using the configured AWS KMS key identifier.
+
         Keyring withChild = multi(rawAes(), List.of(child.value()));
         FeatureGate.require(EsdkClientConfigs.featuresOf(config(withChild)), languageServer);
         Keyring withoutChild = multi(rawAes(), List.of());
 
-        // with the AWS KMS keyring: succeeds
+        // encryption materials contain a plaintext data key: succeeds
         byte[] ciphertext = EsdkOps.encrypt(languageServer.endpoint(), config(withChild), PLAINTEXT);
         assertDecrypts(languageServer, awsKms(KEY_ARN), ciphertext);
 
-        // without the AWS KMS keyring: fails
+        // no AWS KMS keyring encrypts the plaintext data key: fails
         byte[] rawAesOnly = EsdkOps.encrypt(languageServer.endpoint(), config(withoutChild), PLAINTEXT);
         assertDecryptFails(languageServer, awsKms(KEY_ARN), rawAesOnly);
     }
@@ -204,13 +246,17 @@ class AwsKmsKeyringTests {
     @ParameterizedTest(name = "OnDecrypt only decrypts encrypted data keys of the configured KMS key {0}")
     @MethodSource("targets")
     void onDecryptOnlyDecryptsConfiguredKey(LanguageServerTarget languageServer) {
+        //= spec/framework/aws-kms/aws-kms-keyring.md#ondecrypt
+        //= type=test
+        //# - The provider info MUST match the configured AWS KMS key identifier.
+
         FeatureGate.require(Set.of("aws-kms"), languageServer);
         byte[] ciphertext = EsdkOps.encrypt(languageServer.endpoint(), config(awsKms(KEY_ARN)), PLAINTEXT);
 
-        // provider info is the configured KMS key: succeeds
+        // provider info matches the configured AWS KMS key identifier: succeeds
         assertDecrypts(languageServer, awsKms(KEY_ARN), ciphertext);
 
-        // provider info is another KMS key: fails
+        // provider info does not match the configured AWS KMS key identifier: fails
         assertDecryptFails(languageServer, awsKms(MRK_ARN), ciphertext);
     }
 
@@ -223,26 +269,67 @@ class AwsKmsKeyringTests {
     @ParameterizedTest(name = "a discovery keyring only decrypts keys that match its discovery filter, not {0} {1}")
     @MethodSource("filtersThatDoNotMatch")
     void discoveryOnlyDecryptsKeysThatMatchFilter(Example<Keyring> otherFilter, LanguageServerTarget languageServer) {
+        //= spec/framework/aws-kms/aws-kms-discovery-keyring.md#ondecrypt
+        //= type=test
+        //# - If a discovery filter is configured, its partition and the provider info partition MUST match.
+        //= spec/framework/aws-kms/aws-kms-discovery-keyring.md#ondecrypt
+        //= type=test
+        //# - If a discovery filter is configured, its set of accounts MUST contain the provider info account.
+
         FeatureGate.require(Set.of("aws-kms", "aws-kms-discovery"), languageServer);
         byte[] ciphertext = EsdkOps.encrypt(languageServer.endpoint(), config(awsKms(KEY_ARN)), PLAINTEXT);
 
-        // partition and account match: succeeds
+        // partition matches, and set of accounts contains the provider info account: succeeds
         assertDecrypts(languageServer, discovery("aws", List.of(ACCOUNT)), ciphertext);
 
-        // partition or account does not match: fails
+        // partition does not match, or set of accounts does not contain the provider info account: fails
         assertDecryptFails(languageServer, otherFilter.value(), ciphertext);
+    }
+
+    /**
+     * The message's first encrypted data key is a raw AES one, whose provider info is not an AWS KMS ARN or UTF-8.
+     * A discovery filter is configured, so the keyring reads the provider info of each AWS KMS encrypted data key.
+     */
+    @ParameterizedTest(name = "a discovery keyring skips another provider's encrypted data key {0}")
+    @MethodSource("targets")
+    void discoverySkipsOtherProvidersDataKey(LanguageServerTarget languageServer) {
+        //= spec/framework/aws-kms/aws-kms-discovery-keyring.md#ondecrypt
+        //= type=test
+        //# If an encrypted data key's provider ID does not match “aws-kms”,
+        //# OnDecrypt MUST NOT fail because of that encrypted data key's provider info.
+
+        Keyring encrypting = multi(rawAes(), List.of(awsKms(KEY_ARN)));
+        Set<String> features = new HashSet<>(EsdkClientConfigs.featuresOf(config(encrypting)));
+        features.add("aws-kms-discovery");
+        FeatureGate.require(features, languageServer);
+        byte[] ciphertext = EsdkOps.encrypt(languageServer.endpoint(), config(encrypting), PLAINTEXT);
+
+        // first encrypted data key's provider ID does not match “aws-kms”, second's matches the discovery filter: succeeds
+        KnownBugGate.gateDeclared("aws-kms-discovery-keyring-fails-on-other-provider-info", languageServer,
+            () -> assertDecrypts(languageServer, discovery("aws", List.of(ACCOUNT)), ciphertext));
+
+        // first encrypted data key's provider ID does not match “aws-kms”, second's does not match the discovery filter: fails
+        assertDecryptFails(languageServer, discovery("aws", List.of(OTHER_ACCOUNT)), ciphertext);
     }
 
     @ParameterizedTest(name = "an MRK-aware keyring decrypts with a single-Region key that is identical {0}")
     @MethodSource("targets")
     void mrkKeyringDecryptsIdenticalSingleRegionKey(LanguageServerTarget languageServer) {
+        //= spec/framework/aws-kms/aws-kms-mrk-keyring.md#ondecrypt
+        //= type=test
+        //# - The the function [AWS KMS MRK Match for Decrypt](aws-kms-mrk-match-for-decrypt.md#implementation)
+        //# called with the configured AWS KMS key identifier and the provider info MUST return `true`.
+        //= spec/framework/aws-kms/aws-kms-mrk-match-for-decrypt.md#implementation
+        //= type=test
+        //# If both identifiers are identical, this function MUST return `true`.
+
         FeatureGate.require(Set.of("aws-kms-mrk"), languageServer);
         byte[] ciphertext = EsdkOps.encrypt(languageServer.endpoint(), config(awsKmsMrk(KEY_ARN)), PLAINTEXT);
 
-        // identical: succeeds
+        // both identifiers are identical: succeeds
         assertDecrypts(languageServer, awsKmsMrk(KEY_ARN), ciphertext);
 
-        // not identical and not a multi-Region key: fails
+        // not identical, and not a multi-Region key: fails
         assertDecryptFails(languageServer, awsKmsMrk(withRegion(KEY_ARN, OTHER_REGION)), ciphertext);
     }
 
@@ -262,7 +349,8 @@ class AwsKmsKeyringTests {
     }
 
     private static void assertDecrypts(LanguageServerTarget languageServer, Keyring keyring, byte[] ciphertext) {
-        assertArrayEquals(PLAINTEXT, EsdkOps.decrypt(languageServer.endpoint(), config(keyring), ciphertext),
+        assertArrayEquals(PLAINTEXT,
+            assertDoesNotThrow(() -> EsdkOps.decrypt(languageServer.endpoint(), config(keyring), ciphertext)),
             "decrypt with " + keyring + " must return the plaintext (" + languageServer + ")");
     }
 
