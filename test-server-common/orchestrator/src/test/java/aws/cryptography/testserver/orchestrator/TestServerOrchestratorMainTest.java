@@ -13,6 +13,7 @@ import aws.cryptography.testserver.orchestrator.launch.Launcher;
 import aws.cryptography.testserver.orchestrator.launch.LauncherFactory;
 import aws.cryptography.testserver.orchestrator.launch.NodeLaunchPlan;
 import aws.cryptography.testserver.orchestrator.launch.PythonLaunchPlan;
+import aws.cryptography.testserver.orchestrator.launch.RubyLaunchPlan;
 import aws.cryptography.testserver.orchestrator.launch.RustLaunchPlan;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
@@ -46,6 +47,8 @@ class TestServerOrchestratorMainTest {
         expected.put("rust-dafny", RustLaunchPlan.class);
         expected.put("go", GoLaunchPlan.class);
         expected.put("go-transition", GoLaunchPlan.class);
+        expected.put("ruby", RubyLaunchPlan.class);
+        expected.put("ruby-transition", RubyLaunchPlan.class);
         expected.put("java-native", JavaLaunchPlan.class);
 
         LauncherFactory launchers = launchers(buildDir);
@@ -58,7 +61,7 @@ class TestServerOrchestratorMainTest {
     }
 
     @Test
-    @DisplayName("java-transition and go-transition get their own copies of the Java and Go launch plans")
+    @DisplayName("java-transition, go-transition, and ruby-transition get their own copies of their launch plans")
     void transitionLanguagesGetTheirOwnPlans(@TempDir Path buildDir) {
         LauncherFactory launchers = launchers(buildDir);
         assertNotSame(launchers.launcherFor("java").orElseThrow(),
@@ -67,5 +70,8 @@ class TestServerOrchestratorMainTest {
         assertNotSame(launchers.launcherFor("go").orElseThrow(),
             launchers.launcherFor("go-transition").orElseThrow(),
             "go-transition builds in its own work directory");
+        assertNotSame(launchers.launcherFor("ruby").orElseThrow(),
+            launchers.launcherFor("ruby-transition").orElseThrow(),
+            "ruby-transition runs from its own work directory");
     }
 }
