@@ -39,8 +39,10 @@ function itemHtml(i) {
     // Code, like a test's source, and a grid, like a test's inputs by language, show under the item.
     + (i.code ? `<pre class="src"><code>${esc(String(i.code).replace(/^\n+|\s+$/g, ""))}</code></pre>` : "")
     + (i.view ? FileView.html(i.view.lines, i.view) : "")
-    + (i.machine ? Cases().machineSvg(i.machine) : "")
     + (i.walk ? Cases().walkHtml(i.walk) : "")
+    // A failing run's text for Kiro, to select and copy; and what no run records yet, named under a grey fold.
+    + (i.copy ? `<details open><summary>The text it copies</summary><pre class="src"><code>${esc(i.copy)}</code></pre></details>` : "")
+    + (i.notRecorded ? `<ul>${i.notRecorded.map(x => `<li><small>${esc(x)}</small></li>`).join("")}</ul>` : "")
     // A grid's cells are {text, state, tip, open}, as Kiro's tab draws them (html.js). A row with all is one cell
     // across its languages, and its note is a line under its name.
     + (i.grid ? `<table class="grid-in"><tr><th>${esc(i.grid.head || "Input")}</th>${i.grid.cols.map(c => `<th>${esc(c)}</th>`).join("")}${i.grid.rows.some(r => r.pairs) ? "<th>Pairs</th>" : ""}</tr>`

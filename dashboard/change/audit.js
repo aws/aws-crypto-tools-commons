@@ -2,8 +2,9 @@
 // (test-server-common/tests-support/TEST-RUNS.md): every call it sent to a language server and what came back, and
 // every request MockKms answered. This file cuts a run file to what its page shows (compactRun), reads an ESDK
 // message's parts from its bytes (parseMessage), and turns a run into a walk to step through (walkOf): one step per
-// message, each lighting its arrow in a sequence diagram of the test, the servers and the fake services
-// (sequenceSvg), with the message's payload under it.
+// call, each lighting its arrow in a graph of the test's parts (flowOf, flowSvg): the test, each language's server,
+// the fake services, the values the test handed from one call to the next and the outside services the inputs name
+// but no call reaches; partAt says what a part is and holds at a step.
 //
 // read.js reads the run files (runFilesOf), links.js puts each on its test, and things.js draws its page.
 // This file has no DOM code and no GitHub reads.
@@ -121,12 +122,13 @@ function compactBlob(b, size, sha256) {
   const text = textOf(b), message = text == null ? parseMessage(b, size) : null;
   return { blob: true, size, sha256, ...(text != null ? { text: text.length > 300 ? `${text.slice(0, 300)}…` : text } : { hex: hex(b, 0, Math.min(b.length, 32)) }), ...(message ? { message } : {}) };
 }
-// A run file, cut to what its page shows, or null for a file of another schema.
-function compactRun(json, lib) {
+// A run file, cut to what its page shows, or null for a file of another schema. file is its name under
+// test-runs/, like "java-v1+go-v1/RawAesKeyringTest.onEncryptOnDecryptRoundTrip.4.json".
+function compactRun(json, lib, file = "") {
   if (!json || json.schema !== 1 || !Array.isArray(json.calls)) return null;
   const { name, lang } = nameOf(json.displayName);
   return { lib, cls: String(json.testClass || "").split(".").pop(), method: String(json.test || ""), display: String(json.displayName || ""), name, lang,
-    servers: (json.servers || []).map(String), result: String(json.result || ""), message: String(json.message || "").slice(0, 600),
+    ...(file ? { file } : {}), servers: (json.servers || []).map(String), result: String(json.result || ""), message: String(json.message || "").slice(0, 600),
     calls: json.calls.map(c => ({ kind: c.kind, party: String(c.party || ""), op: String(c.op || ""), start: +c.start || 0, end: +c.end || 0,
       ...(c.line ? { line: c.line, file: String(c.file || "") } : {}), ...(c.input !== undefined ? { input: compactValue(c.input) } : {}), ...(c.request !== undefined ? { input: compactValue(c.request) } : {}),
       ...(c.output !== undefined ? { output: compactValue(c.output) } : {}), ...(c.error !== undefined ? { error: compactValue(c.error) } : {}) })) };
@@ -197,18 +199,7 @@ function scenarioAt(lines, line) {
   return "";
 }
 
-// ---------- a run as a walk ----------
-// A run's messages in order: each server call is a request from the test and its response, each service request
-// one from the server that was waiting on it (the call it falls in) and its reply.
-function messagesOf(run) {
-  const calls = run.calls, ev = [];
-  calls.forEach((c, i) => {
-    let from = "The test";
-    if (c.kind === "service") { const host = calls.filter(x => x.kind === "server" && x.start <= c.start && c.start <= x.end).pop() || calls.find(x => x.kind === "server"); from = host ? host.party : "The test"; }
-    ev.push({ at: c.start, order: 0, i, c, from, to: c.party, request: true }, { at: c.end, order: 1, i, c, from: c.party, to: from, request: false });
-  });
-  return ev.sort((a, b) => a.at - b.at || a.order - b.order || a.i - b.i);
-}
+// ---------- a run's end ----------
 // Whether each plaintext the test encrypted came back the same: each Decrypt's plaintext against the plaintext of
 // the Encrypt before it, by hash. null when the run has no such pair.
 function plaintextResult(run) {
@@ -240,58 +231,202 @@ function resultOf(run) {
   if (errs.length) return { text: "The test expected the error that came back", sub: errorWords(errs[errs.length - 1].error), state: "ok" };
   return { text: "The test passes", sub: "every call returned what it checks", state: "ok" };
 }
-// A run as a walk (cases.js walkHtml): its sequence diagram, a step per message lighting its arrow, and the
-// result last. A failing run opens at the message that went wrong. sourceOf(file name) gives the lines of the
-// test's source file a call was sent from, for the scenario comment it is under, or null.
-function walkOf(run, sourceOf = () => null) {
-  const msgs = messagesOf(run), end = resultOf(run);
-  const parties = ["The test", ...new Set(msgs.flatMap(m => [m.from, m.to]).filter(p => p !== "The test"))];
-  const scenario = c => c.kind === "server" && c.line ? scenarioAt(sourceOf(c.file), c.line) : "";
-  // A service's request falls under the scenario of the server call it is in.
-  const under = msgs.map(m => m.c.kind === "server" ? scenario(m.c) : (() => { const host = run.calls.filter(x => x.kind === "server" && x.start <= m.c.start && m.c.start <= x.end).pop(); return host ? scenario(host) : ""; })());
-  const steps = msgs.map((m, k) => {
-    const c = m.c, server = c.kind === "server", wrong = end.bad === c && !m.request;
-    const label = m.request ? c.op : server ? (c.error ? `error: ${c.error.type || "error"}` : `${c.op} result`) : (c.error ? "error reply" : "reply");
-    const parts = m.request ? fieldParts(c.input) : c.error ? [{ text: server ? errorWords(c.error) : serviceError(c.error) }, ...(server && c.error.fields ? fieldParts(c.error.fields).filter(p => !/^message:/.test(p.text)) : [])] : fieldParts(c.output);
-    return { text: `${k + 1}. ${langName(m.from)} → ${langName(m.to)}: ${label}`, arrow: k, group: under[k],
-      sub: m.request && server && c.line ? `sent from line ${c.line} of the test` : "", parts,
-      state: wrong ? "bad" : c.error && !m.request ? (run.result === "failed" ? "warn" : "info") : "ok" };
+// ---------- a run as a flow ----------
+// A run's flow: a box per part of the test (the test, each language's server, each fake service, each value the
+// test handed from one call to another, and each outside service the inputs name but no call reaches) and a step
+// per call, from its caller to the part it calls. cases.js walkHtml draws it: the graph with the step's arrow and
+// boxes lit, the steps under it, and the picked part on the right.
+const LIBS = { MPL: "Material Providers Library", ESDK: "AWS Encryption SDK", "DB-ESDK": "AWS Database Encryption SDK", primitives: "cryptographic primitives" };
+const LANGS = { java: "Java", python: "Python", go: "Go", net: ".NET", rust: "Rust", "rust-dafny": "Rust built from Dafny", js: "JavaScript", c: "C", "rust-cpp": "C++ over Rust" };
+const langOf = party => LANGS[langName(party)] || langName(party);
+// A field's name in words: "encryptedDataKeys" -> "encrypted data keys"; a list's item drops its plural s.
+const fieldName = k => String(k).replace(/\[\d+\]$/, "").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase().replace(/s$/, (s, i, all) => /\[\d+\]$/.test(k) && !/ss$/.test(all) ? "" : s);
+// Values worth following from call to call: blobs and structures, never plain strings or numbers. -> [{path, key, v}]
+function valuesIn(v, path = "", out = [], depth = 0) {
+  if (!v || typeof v !== "object" || depth > 4) return out;
+  if (v.blob) { out.push({ path, key: `b:${v.sha256 || `${v.size}:${v.hex || v.text || ""}`}`, v }); return out; }
+  if (Array.isArray(v)) { v.forEach((x, i) => valuesIn(x, `${path}[${i}]`, out, depth + 1)); return out; }
+  if (path && Object.keys(v).length >= 2) out.push({ path, key: `o:${JSON.stringify(v)}`, v });
+  for (const [k, x] of Object.entries(v)) valuesIn(x, path ? `${path}.${k}` : k, out, depth + 1);
+  return out;
+}
+// Each value a call returned that a later call was sent: the test handed it on. A value inside another one the test
+// handed on the same way is part of that one. -> [{name, path, made: call index, used: [call index], v}]
+function recordsOf(calls) {
+  const out = [];
+  calls.forEach((c, i) => {
+    if (c.kind !== "server" || !c.output) return;
+    const found = [];
+    for (const o of valuesIn(c.output)) {
+      const used = calls.map((d, j) => j > i && d.kind === "server" && valuesIn(d.input).some(x => x.key === o.key) ? j : -1).filter(j => j >= 0);
+      if (!used.length || found.some(f => o.path.startsWith(`${f.path}.`) || o.path.startsWith(`${f.path}[`))) continue;
+      found.push({ name: fieldName(o.path.split(".").pop()), path: o.path, made: i, used, v: o.v });
+    }
+    out.push(...found);
   });
-  steps.push({ text: `${steps.length + 1}. ${end.text}`, sub: end.sub, state: end.state, parts: [], arrow: null, group: "" });
-  const start = end.bad ? Math.max(0, msgs.findIndex(m => m.c === end.bad && !m.request)) : 0;
-  const sequence = { parties: parties.map(langName), arrows: msgs.map(m => ({ from: parties.indexOf(m.from), to: parties.indexOf(m.to), label: m.request ? m.c.op : m.c.error ? "error" : "result", error: !m.request && !!m.c.error })) };
+  return out.slice(0, 6);
+}
+// The outside services the inputs name: a KMS key, a DynamoDB table, an S3 bucket. -> [{kind, name, steps}]
+function outsidesOf(calls) {
+  const by = new Map();
+  const walk = (v, k, i) => {
+    if (typeof v === "string") {
+      const what = /^arn:aws:kms:/.test(v) ? "KMS key" : /tablename$/i.test(k) ? "DynamoDB table" : /^bucket(name)?$/i.test(k) ? "S3 bucket" : "";
+      if (what) { const x = by.get(`${what}|${v}`) || by.set(`${what}|${v}`, { kind: what, name: v, steps: [] }).get(`${what}|${v}`); if (!x.steps.includes(i)) x.steps.push(i); }
+      return;
+    }
+    if (v && typeof v === "object" && !v.blob) for (const [j, x] of Object.entries(v)) walk(x, Array.isArray(v) ? k : j, i);
+  };
+  calls.forEach((c, i) => { if (c.kind === "server") walk(c.input, "", i); });
+  // One box per kind: a run that names three KMS keys has one KMS box listing them.
+  const kinds = new Map();
+  for (const x of by.values()) (kinds.get(x.kind) || kinds.set(x.kind, []).get(x.kind)).push(x);
+  return [...kinds].map(([kind, xs]) => ({ kind, names: xs.map(x => x.name), steps: [...new Set(xs.flatMap(x => x.steps))].sort((a, b) => a - b) }));
+}
+const SERVICE_OF = { "KMS key": /kms/i, "DynamoDB table": /dynamo|ddb/i, "S3 bucket": /s3/i };
+// A call's input and output in a few words, for its line in the steps.
+function shortWords(v) {
+  if (v == null) return "";
+  if (v.blob) return blobWords(v);
+  if (typeof v !== "object") return String(v);
+  const es = Object.entries(v);
+  if (!es.length) return "nothing";
+  const s = es.map(([k, x]) => `${k} ${x && x.blob ? blobWords(x) : x && typeof x === "object" ? (Array.isArray(x) ? plural(x.length, "item") : "{…}") : String(x)}`).join(", ");
+  return s.length > 140 ? `${s.slice(0, 140)}…` : s;
+}
+function flowOf(run, sourceOf = () => null) {
+  const calls = run.calls, end = resultOf(run);
+  const hostOf = c => calls.filter(x => x.kind === "server" && x.start <= c.start && c.start <= x.end).pop() || calls.find(x => x.kind === "server");
+  const scenario = c => c && c.kind === "server" && c.line ? scenarioAt(sourceOf(c.file), c.line) : "";
+  const records = recordsOf(calls), services = [...new Set(calls.filter(c => c.kind === "service").map(c => c.party))];
+  const outsides = outsidesOf(calls).filter(o => !services.some(s => SERVICE_OF[o.kind].test(s)));
+  const servers = [...new Set([...run.servers, ...calls.filter(c => c.kind === "server").map(c => c.party)])];
+  // Three columns: the test; the servers and the values the test handed on; the services.
+  const parts = [{ id: "test", label: "the test", sub: run.cls, col: 0 }];
+  servers.forEach(s => parts.push({ id: `srv:${s}`, label: `${s} server`, sub: `${LIBS[run.lib] ? `${run.lib}, ` : ""}${langOf(s)}`, col: 1, party: s }));
+  records.forEach((r, k) => parts.push({ id: `rec:${k}`, label: r.name, sub: "held by the test", col: 1, record: r }));
+  services.forEach(s => parts.push({ id: `svc:${s}`, label: s, sub: /^mock/i.test(s) ? "a fake service" : "a service", col: 2, party: s }));
+  outsides.forEach((o, k) => parts.push({ id: `out:${k}`, label: o.kind === "KMS key" ? "KMS" : o.kind, sub: "no call recorded", col: 2, dashed: true, outside: o }));
+  const W = [200, 240, 230], X = [10, 290, 610];
+  for (const col of [0, 1, 2]) {
+    const mine = parts.filter(p => p.col === col), H = 54, GAP = col === 0 ? 0 : 26;
+    mine.forEach((p, k) => Object.assign(p, { x: X[col], y: 10 + k * (H + GAP) + (col === 0 ? 60 : 0), w: W[col], h: H }));
+  }
+  const steps = calls.map((c, i) => {
+    const server = c.kind === "server", from = server ? "test" : `srv:${(hostOf(c) || { party: "" }).party}`, to = server ? `srv:${c.party}` : `svc:${c.party}`;
+    const made = records.findIndex(r => r.made === i), used = records.map((r, k) => r.used.includes(i) ? k : -1).filter(k => k >= 0);
+    const bad = end.bad === c;
+    const got = c.error ? (server ? errorWords(c.error) : serviceError(c.error)) : shortWords(c.output);
+    const marks = {};
+    if (made >= 0) marks[`rec:${made}`] = "new";
+    for (const k of used) marks[`rec:${k}`] = "handed on";
+    const notes = Object.fromEntries(records.map((r, k) => [`rec:${k}`, i < r.made ? "not made yet" : i === r.made ? `made at step ${r.made + 1}` : `from step ${r.made + 1}`]));
+    return { n: i + 1, call: i, from, to, label: c.op, sent: shortWords(c.input), got, bad, error: !!c.error, main: made >= 0 ? `rec:${made}` : to, marks, notes,
+      group: server ? scenario(c) : scenario(hostOf(c)), line: server && c.line ? c.line : 0 };
+  });
+  return { parts, steps, records, outsides, servers, services, end };
+}
+
+// A run as a walk (cases.js walkHtml): a step per call, each lighting its arrow and boxes in the run's flow, and the
+// result last. A failing run opens at the call that went wrong. sourceOf(file name) gives the lines of the test's
+// source file a call was sent from, for the scenario comment it is under, or null.
+function walkOf(run, sourceOf = () => null) {
+  const flow = flowOf(run, sourceOf), end = flow.end, name = id => (flow.parts.find(p => p.id === id) || { label: id }).label;
+  const steps = flow.steps.map((f, k) => {
+    const c = run.calls[f.call], server = c.kind === "server";
+    const errParts = c.error ? [{ text: `got ${server ? errorWords(c.error) : serviceError(c.error)}` }, ...(server && c.error.fields ? fieldParts(c.error.fields).filter(p => !/^message:/.test(p.text)) : [])] : [];
+    const parts = [...fieldParts(c.input).map(p => ({ ...p, text: `sent ${p.text}` })), ...(c.error ? errParts : fieldParts(c.output).map(p => ({ ...p, text: `got ${p.text}` })))];
+    return { text: `${k + 1}. ${name(f.from)} → ${name(f.to)}: ${c.op}`, arrow: k, group: f.group, flow: f,
+      sub: f.line ? `sent from line ${f.line} of the test` : "", parts,
+      state: f.bad ? "bad" : c.error ? (run.result === "failed" ? "warn" : "info") : "ok" };
+  });
+  steps.push({ text: `${steps.length + 1}. ${end.text}`, sub: end.sub, state: end.state, parts: [], arrow: null, group: "", flow: { main: "test", marks: {}, notes: {}, end: true } });
+  const start = end.bad ? Math.max(0, run.calls.indexOf(end.bad)) : 0;
   // Each scenario comment once, with its steps, in the order they ran.
   const groups = [];
   steps.forEach((s, i) => { if (!s.group) return; const g = groups[groups.length - 1]; if (g && g.text === s.group) g.steps.push(i); else groups.push({ text: s.group, steps: [i] }); });
   // One comment over every step says nothing the steps' own lines don't.
-  return { steps, sequence, start, groups: groups.length > 1 ? groups : null };
+  return { steps, flow, run, start, groups: groups.length > 1 ? groups : null };
 }
 
-// ---------- drawing ----------
-// The parties as lanes left to right, a line down from each, and an arrow per message top to bottom. Each arrow
-// has data-walk-arrow, so a walk's step lights its own (cases.js wireWalks). seq.lit, when set, is lit at first.
-// cases.js CSS styles it.
-const esc = s => String(s ?? "").replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
-function sequenceSvg(seq) {
-  // A lane is wide enough for the longest label between two neighbors, at about 7 pixels a character.
-  const longest = Math.max(0, ...seq.arrows.map((a, k) => `${k + 1}. ${a.label}`.length / Math.max(1, Math.abs(a.to - a.from))));
-  const LANE = Math.max(150, Math.ceil(longest * 7 + 24)), TOP = 34, ROW = 30, n = seq.parties.length, width = n * LANE, height = TOP + seq.arrows.length * ROW + 16;
-  const x = i => LANE / 2 + i * LANE;
-  let h = `<svg class="runseq" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`
-    + `<defs>${["dim", "lit", "err"].map(k => `<marker id="rs-${k}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="head ${k}"/></marker>`).join("")}</defs>`;
-  seq.parties.forEach((p, i) => { h += `<g class="lane"><text x="${x(i)}" y="16" text-anchor="middle">${esc(p)}</text><path d="M${x(i)},24 L${x(i)},${height - 6}"/></g>`; });
-  seq.arrows.forEach((a, k) => {
-    const y = TOP + k * ROW + 12, x1 = x(a.from), x2 = x(a.to), dir = x2 > x1 ? -1 : 1;
-    const lit = seq.lit === k, cls = `arrow${a.error ? " err" : ""}${lit ? " lit" : ""}`;
-    h += `<g class="${cls}" data-walk-arrow="${k}"><path d="M${x1},${y} L${x2 + dir * 2},${y}" marker-end="url(#rs-${a.error ? "err" : "dim"})"/>`
-      + `<text x="${(x1 + x2) / 2}" y="${y - 5}" text-anchor="middle">${esc(`${k + 1}. ${a.label}`)}</text></g>`;
-  });
+// A part of a flow at step i, for the right side: what it is in one sentence, its properties at that step, the
+// calls it took part in so far, and for a value the test handed on, the path its data took.
+// -> {title, about, props: [{text, sub}], calls: [{text, sub, state, here}], later, path: [{name, text, sub, reached, step}]}
+function partAt(flow, run, id, i) {
+  const p = flow.parts.find(x => x.id === id);
+  if (!p) return null;
+  const st = flow.steps[Math.min(i, flow.steps.length - 1)], last = i >= flow.steps.length;
+  const touches = s => s.from === id || s.to === id || (s.marks || {})[id];
+  const mine = flow.steps.filter((s, j) => j <= i && touches(s)).slice(-8), later = flow.steps.filter((s, j) => j > i && touches(s)).length;
+  const calls = mine.map(s => ({ text: `${s.n}. ${s.label}${s.marks[id] === "new" ? ": made here" : s.marks[id] === "handed on" ? ": handed on here" : ""}`,
+    sub: [s.sent && `sent ${s.sent}`, s.got && `got ${s.got}`].filter(Boolean).join(" · "), state: s.bad ? "bad" : s === st && !last ? "here" : "done" }));
+  const out = { title: p.label, about: "", props: [], calls, later, path: [] };
+  if (id === "test") {
+    out.about = `The test ${run.cls}.${run.method}. It calls ${andWords(flow.servers.map(s => `the ${s} server`))} and checks what comes back.`;
+    if (last) out.props.push({ text: flow.end.text, sub: flow.end.sub || "", state: flow.end.state });
+  } else if (p.party && id.startsWith("srv:")) {
+    out.about = `The ${p.party} test server. It runs the ${LIBS[run.lib] || run.lib} for ${langOf(p.party)} and answers the test's calls.`;
+  } else if (p.party) {
+    out.about = /^mock/i.test(p.party) ? `${p.party}, the test's fake of an AWS service. The server sends it the requests it would send to AWS, and the run records each one.` : `${p.party}, a service the server calls.`;
+  } else if (p.outside) {
+    const o = p.outside;
+    out.about = `${o.names.length === 1 ? `The ${o.kind} ${o.names[0]}` : `${plural(o.names.length, o.kind)}`}, named in the input of ${o.steps.length === 1 ? `step ${o.steps[0] + 1}` : `steps ${o.steps.map(s => s + 1).join(", ")}`}. The run file records no call to it: it holds only the test's calls to the servers${flow.services.length ? ` and ${andWords(flow.services)}'s requests` : ""}.`;
+    out.props = o.names.map(n => ({ text: n }));
+  } else if (p.record) {
+    const r = p.record, mk = run.calls[r.made];
+    out.about = i < r.made ? `The ${r.name} the ${mk.party} server returns at step ${r.made + 1}. It doesn't exist yet.`
+      : `The ${r.name} the ${mk.party} server returned at step ${r.made + 1}, which the test sent on at ${r.used.length === 1 ? `step ${r.used[0] + 1}` : `steps ${r.used.map(u => u + 1).join(", ")}`}.`;
+    if (i >= r.made) out.props = r.v.message ? [{ text: blobWords(r.v) }, ...messageLines(r.v.message).map(text => ({ text }))]
+      : r.v.blob ? [{ text: blobWords(r.v), sub: r.v.sha256 ? `sha256 ${String(r.v.sha256).slice(0, 12)}…` : "" }]
+      : fieldParts(r.v).map(x => ({ text: x.text, sub: (x.lines || []).join(" · ") }));
+    out.path = [{ name: "made", text: `${mk.party} returned it from ${mk.op}`, sub: r.path, step: r.made + 1, reached: i >= r.made },
+      ...r.used.map(u => ({ name: "handed on", text: `the test sent it to ${run.calls[u].party}'s ${run.calls[u].op}`, sub: "the same bytes", step: u + 1, reached: i >= u }))];
+  }
+  return out;
+}
+const andWords = xs => xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
+
+// The flow's graph at a step: a box per part, one arrow per pair of parts that call each other, numbered by its
+// steps; the step's arrow lit (red when its call went wrong), its two boxes lit, the picked part framed. Each box has
+// data-flow-part, so a click picks it (cases.js wireWalks). step is null for the result step: nothing is lit.
+// Text cut to a box's width, at about 6.6 pixels a character.
+const fit = (t, px) => { const n = Math.max(4, Math.floor(px / 6.6)); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
+function flowSvg(flow, step) {
+  const at = Object.fromEntries(flow.parts.map(p => [p.id, p]));
+  const W = Math.max(...flow.parts.map(p => p.x + p.w)) + 20, H = Math.max(...flow.parts.map(p => p.y + p.h)) + 20;
+  const lit = step && !step.end ? new Set([step.from, step.to]) : new Set(), main = step ? step.main : "test";
+  let h = `<svg class="flow" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><defs>${["dim", "lit", "err"].map(k => `<marker id="fl-${k}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="head ${k}"/></marker>`).join("")}</defs>`;
+  const center = p => [p.x + p.w / 2, p.y + p.h / 2];
+  const edge = (p, [tx, ty]) => { const [cx, cy] = center(p), dx = tx - cx, dy = ty - cy; if (!dx && !dy) return [cx, cy];
+    const t = Math.min(dx ? (p.w / 2) / Math.abs(dx) : Infinity, dy ? (p.h / 2) / Math.abs(dy) : Infinity); return [cx + dx * t, cy + dy * t]; };
+  const groups = new Map();
+  flow.steps.forEach(s => { const k = `${s.from}>${s.to}`; (groups.get(k) || groups.set(k, { s, ns: [] }).get(k)).ns.push(s.n); });
+  for (const { s, ns } of groups.values()) {
+    const a = at[s.from], b = at[s.to];
+    if (!a || !b) continue;
+    const ca = center(a), cb = center(b), len = Math.hypot(cb[0] - ca[0], cb[1] - ca[1]) || 1;
+    const ctl = [(ca[0] + cb[0]) / 2 - (cb[1] - ca[1]) / len * 22, (ca[1] + cb[1]) / 2 + (cb[0] - ca[0]) / len * 22];
+    const [x1, y1] = edge(a, ctl), [x2, y2] = edge(b, ctl), on = !!step && ns.includes(step.n), bad = on && step.bad;
+    const label = on ? `${step.n}. ${step.label.length > 30 ? `${step.label.slice(0, 29)}…` : step.label}${ns.length > 1 ? ` · ${ns.length} calls in all` : ""}` : ns.length > 4 ? `${ns.length} calls` : ns.join(", ");
+    h += `<g class="arrow${on ? " lit" : ""}${bad ? " err" : ""}"><path d="M${x1.toFixed(1)},${y1.toFixed(1)} Q${ctl[0].toFixed(1)},${ctl[1].toFixed(1)} ${x2.toFixed(1)},${y2.toFixed(1)}" marker-end="url(#fl-${bad ? "err" : on ? "lit" : "dim"})"/>`
+      + `<text x="${((x1 + 2 * ctl[0] + x2) / 4 + 4).toFixed(1)}" y="${((y1 + 2 * ctl[1] + y2) / 4 - 4).toFixed(1)}">${esc(label)}</text></g>`;
+  }
+  for (const p of flow.parts) {
+    const mark = step && (step.marks || {})[p.id], note = step && (step.notes || {})[p.id];
+    const cls = ["frame", lit.has(p.id) ? "on" : "", step && step.bad && p.id === step.to ? "bad" : "", p.dashed ? "dashed" : ""].filter(Boolean).join(" ");
+    h += `<g class="box${p.id === main ? " picked" : ""}" data-flow-part="${esc(p.id)}"><rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="6" class="${cls}"/>`
+      + `<rect x="${p.x - 4}" y="${p.y - 4}" width="${p.w + 8}" height="${p.h + 8}" rx="8" class="pick"/>`
+      + `<text x="${p.x + 9}" y="${p.y + 17}" class="${lit.has(p.id) ? "on" : ""}">${esc(fit(p.label, p.w - (mark ? 90 : 18)))}</text>`
+      + `<text x="${p.x + 9}" y="${p.y + 33}" class="sub">${esc(fit(String(note || p.sub || ""), p.w - 18))}</text>`
+      + (mark ? `<text x="${p.x + p.w - 8}" y="${p.y + 17}" text-anchor="end" class="mark">● ${esc(mark)}</text>` : "") + `</g>`;
+  }
   return `${h}</svg>`;
 }
 
+const esc = s => String(s ?? "").replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
 
 const node = typeof module !== "undefined";
-const ChangeAudit = { parseMessage, nameOf, compactRun, compactValue, scenarioAt, messagesOf, plaintextResult, resultOf, walkOf, sequenceSvg, messageLines };
+const ChangeAudit = { parseMessage, nameOf, compactRun, compactValue, scenarioAt, plaintextResult, resultOf, flowOf, walkOf, partAt, flowSvg, messageLines, recordsOf, outsidesOf, errorWords };
 if (node) module.exports = ChangeAudit;
 else window.ChangeAudit = ChangeAudit;
 })();

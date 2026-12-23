@@ -273,21 +273,22 @@ async function statefulOf(product, run, tests) {
   const parts = await Promise.all(arts.map(art => cachedArtifact(run.repo, art, () => {}, async (zip, entries) => {
     const runs = [], randoms = [], rules = {}, testRuns = [];
     for (const e of entries) {
-      if (/(?:^|\/)test-runs\/[^/]+\/[^/]+\.json$/.test(e.name)) {
-        const t = Audit().compactRun(JSON.parse(await zipText(zip, e)), product);
+      const f = e.name.match(/(?:^|\/)test-runs\/([^/]+\/[^/]+\.json)$/);
+      if (f) {
+        const t = Audit().compactRun(JSON.parse(await zipText(zip, e)), product, f[1]);
         if (t) testRuns.push(t);
         continue;
       }
       const m = e.name.match(/(?:^|\/)stateful-runs\/([^/]+)\/([^/]+\.json)$/);
       if (!m) continue;
       const json = JSON.parse(await zipText(zip, e));
-      const lang = m[1].replace(/-v\d+$/, ""), r = Cases().compactRun(json, lang), x = r ? null : Cases().compactRandom(json, lang);
+      const lang = m[1].replace(/-v\d+$/, ""), file = `${m[1]}/${m[2]}`, r = Cases().compactRun(json, lang, file), x = r ? null : Cases().compactRandom(json, lang, file);
       if (r) runs.push(r);
       if (x) randoms.push(x);
       if (r || x) Cases().rulesOf(json, rules);
     }
     return { runs, randoms, rules, testRuns };
-  }, "cases3")));
+  }, "cases4")));
   // The newest artifact comes first, so it wins when two hold the same run.
   const seen = new Set(), runs = [], randoms = [], rules = {}, testRuns = [];
   for (const p of parts) {

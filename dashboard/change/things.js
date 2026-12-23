@@ -1414,6 +1414,8 @@ const KINDS = [
     componentsOf: (t, links) => t.rules.map(id => (L.get(links, "rule", id) || {}).component).filter(Boolean),
     code: (t, links) => testCode(t, links), why: (t, links) => testWhy(t, links),
     relations: [
+      // What its runs say of it, and what they don't record yet.
+      { id: "signals", name: "Is this test any good", open: true, fold: "ordered", when: t => t.kind !== "local" && !t.unitTest, items: (t, links) => testSignals(t, links) },
       // A test that sends one cell of a transition map per case (cases.js), like CmcTransitionTest, starts with a
       // case's story: the one that fails, else its first. Then every case, a grid per cache, each cell its story.
       { id: "story", name: (t, links) => casesOf(t, links).some(c => c.state === "bad") ? "What fails" : "One case", open: true, when: (t, links) => !!casesOf(t, links),
@@ -2385,6 +2387,8 @@ KINDS.push({ id: "case", name: "Case",
   tab: x => `${x.cell.call.text}, ${x.cell.state}`,
   within: () => false,
   relations: [
+    { id: "kiro", name: "For Kiro", open: true, when: x => x.state === "bad", items: (x, links) => [caseWrong(x, links).kiro] },
+    { id: "wrong", name: "What went wrong", open: true, fold: "ordered", when: x => x.state === "bad", items: (x, links) => caseWrong(x, links).wrong },
     { id: "checks", name: "What its test checks", open: true, when: x => !!caseChecks(x), items: x => [{ text: Cases().plainQuote(x.group.quote), sub: `${x.group.method} sends this case`, state: "info" }] },
     { id: "story", name: "The case", open: true, ordered: true, items: (x, links) => Cases().storyOf(x, links) },
     { id: "test", name: "Its test", open: true, items: (x, links) => [{ text: P.testName(x.test), sub: x.group ? `its method ${x.group.method}` : "", state: "info", open: { kind: "test", id: x.test.id } },
@@ -2407,6 +2411,8 @@ KINDS.push({ id: "srun", name: "Stateful run",
   title: x => `${x.test.cls}: ${runName(x, x.test)}`, tab: x => `${runLabel(x, x.test)} · ${x.lang}`,
   within: () => false,
   relations: [
+    { id: "kiro", name: "For Kiro", open: true, when: x => x.state === "bad", items: (x, links) => [srunWrong(x, links).kiro] },
+    { id: "wrong", name: "What went wrong", open: true, fold: "ordered", when: x => x.state === "bad", items: (x, links) => srunWrong(x, links).wrong },
     { id: "story", name: "The run", open: true, items: (x, links) => Cases().runStoryOf(x, links) },
     { id: "test", name: "Its test", open: true, items: x => [{ text: P.testName(x.test), sub: "every run, by mode and language, is on its page", state: "info", open: { kind: "test", id: x.test.id } }] },
   ] });
@@ -2437,9 +2443,9 @@ const sourceOfRun = (t, links) => name => {
 function auditStory(r, links, t) {
   const end = Audit().resultOf(r), w = Audit().walkOf(r, sourceOfRun(t, links));
   return [
-    { text: `${r.display}`, sub: [`${plural(r.calls.length, "call")} between ${andList(w.sequence.parties)}`, r.servers.length > 1 ? `servers ${r.servers.join(", ")}` : ""].filter(Boolean).join(" · "), state: "info" },
+    { text: `${r.display}`, sub: [`${plural(r.calls.length, "call")} between ${andList(w.flow.parts.filter(p => p.id === "test" || p.party).map(p => p.label))}`, r.servers.length > 1 ? `servers ${r.servers.join(", ")}` : ""].filter(Boolean).join(" · "), state: "info" },
     { text: end.text, sub: end.sub || "", state: end.state },
-    { text: "Step through it", sub: "each message in the order it was sent, with what it carried", state: end.state === "bad" ? "bad" : "info", walk: w },
+    { text: "Step through it", sub: "each call lit on the graph of the test's parts, with what it sent and got; click a box to see that part", state: end.state === "bad" ? "bad" : "info", walk: w },
   ];
 }
 const auditHeading = (r, links, t) => ({ text: `${inputWords(r)}, ${runLangWords(r)}`, sub: RESULT_WORDS[r.result] || r.result, heading: true, state: RESULT_STATE[r.result] || "info",
@@ -2466,11 +2472,159 @@ KINDS.push({ id: "trun", name: "Test run",
   title: x => `${x.cls}: ${inputWords(x)}, ${runLangWords(x)}`, tab: x => `${P.cut(inputWords(x), 40)} · ${x.lang}`,
   within: () => false,
   relations: [
+    { id: "kiro", name: "For Kiro", open: true, when: x => x.result === "failed", items: (x, links) => [trunWrong(x, links).kiro] },
+    { id: "wrong", name: "What went wrong", open: true, fold: "ordered", when: x => x.result === "failed", items: (x, links) => trunWrong(x, links).wrong },
     { id: "story", name: "The run", open: true, items: (x, links) => auditStory(x, links, x.test) },
     { id: "test", name: "Its test", open: true, items: x => [
       ...(x.test ? [{ text: P.testName(x.test), sub: "every run of it, by input and language, is on its page", state: "info", open: { kind: "test", id: x.test.id } }] : []),
       { text: `${x.cls}.${x.method}`, sub: "every run of this test method in the test server run", state: "info", open: { kind: "tname", id: `${x.lib}|${x.cls}|${x.method}` } }] },
   ] });
+
+// ---------- signals: is a test any good, and what went wrong in a failing run ----------
+// Each signal is one line from what a run already records: the test's calls and what came back, MockKms's
+// requests, the model's state after each call, the result in each language, known bug skips, the spec
+// requirements a test cites, and failures that share an error. What no run records yet is named once, in a grey
+// line, so a reader knows it is missing.
+const NOT_RECORDED = ["the servers' own calls to KMS, DynamoDB and S3", "each check the test made, with what it expected and what it got",
+  "its results in past CI runs", "a command that runs just this run again"];
+const notRecorded = (xs = NOT_RECORDED) => ({ text: "Not recorded yet", notRecorded: xs, state: "none" });
+// The flows of a test's runs, kept per links like its cases.
+const flowMemo = new WeakMap();
+const flowOfRun = (links, r) => { const m = flowMemo.get(links) || flowMemo.set(links, new WeakMap()).get(links); if (!m.has(r)) m.set(r, Audit().flowOf(r)); return m.get(r); };
+// The languages a test passes, fails and skips for a known bug in, as one line each.
+function resultSignals(t, links) {
+  const langs = Object.keys(t.results || {}).filter(l => l !== "commons").sort();
+  const by = { bad: [], ok: [], bug: [] };
+  for (const l of langs) { const x = resultOf(t, l, links), bugs = (t.results[l] || {}).bugs || []; if (x.state === "bad") by.bad.push(l); else if (bugs.length) by.bug.push([l, bugs]); else if (x.state === "ok") by.ok.push(l); }
+  const out = [];
+  if (by.bad.length) out.push({ text: `It fails in ${P.andList(by.bad)}`, state: "bad", open: { kind: "run", id: `${t.id}|${by.bad[0]}` } });
+  if (by.ok.length) out.push({ text: `It passes in ${P.andList(by.ok)}`, state: "ok" });
+  for (const id of [...new Set(by.bug.flatMap(([, b]) => b))]) out.push({ text: `Known bug ${id} skips it in ${P.andList(by.bug.filter(([, b]) => b.includes(id)).map(([l]) => l))}`, state: "warn", open: { kind: "bug", id } });
+  return out;
+}
+// A failing case's error: what its failing language's cache returned to its call, or that it failed before it.
+const caseError = c => { const x = Object.entries(c.langs).find(([, y]) => y.state === "bad"); if (!x) return null;
+  const run = x[1].run, last = run && run.calls[run.calls.length - 1];
+  return { lang: x[0], text: last ? (last.error ? P.cut(String(last.result).replace(/^threw\s+/, "threw "), 140) : `returned ${P.cut(last.result, 60)}`) : "failed", run }; };
+// The failing cases of a test grouped by their error: [{error, lang, cases}], the largest group first.
+function sameFailures(cases) {
+  const by = new Map();
+  for (const c of cases.filter(x => x.state === "bad")) { const e = caseError(c); if (!e) continue; const k = `${e.lang}|${e.text}`; (by.get(k) || by.set(k, { error: e.text, lang: e.lang, cases: [] }).get(k)).cases.push(c); }
+  return [...by.values()].sort((a, b) => b.cases.length - a.cases.length);
+}
+// What a group of cases' states share, like "in flight, in-flight TTL passed": the parts every one names.
+const sharedParts = cases => { const sets = cases.map(c => new Set(c.cell.state.split(", "))); return [...sets[0]].filter(p => sets.every(s => s.has(p))).join(", "); };
+const sameFailureItem = (g, links, but = null) => {
+  const others = g.cases.filter(c => c !== but), smallest = [...others].sort((a, b) => a.cell.path.length - b.cell.path.length)[0];
+  return others.length ? { text: `${but ? "The same failure in" : "One failure in"} ${plural(others.length, `${but ? "more " : ""}${g.lang} case`)}: the call ${g.error}`, state: "bad",
+    sub: [sharedParts(g.cases) && `each with the key ${sharedParts(g.cases)}`, smallest && `smallest: ${caseName(smallest)}, ${plural(smallest.cell.path.length + 1, "call")}`].filter(Boolean).join(" · "),
+    children: others.slice(0, 12).map(c => ({ text: caseName(c), state: "bad", open: { kind: "case", id: c.id } })) } : null;
+};
+// A test's signals, for its page's "Is this test any good".
+function testSignals(t, links) {
+  const out = [];
+  out.push(t.rules.length ? { text: `It cites ${plural(t.rules.length, "spec requirement")}`, state: "ok" }
+    : (t.unknownRules || []).length ? { text: `Its ${plural(t.unknownRules.length, "test annotation")} quote text that is no spec requirement the change read`, state: "warn" }
+    : { text: "It cites no spec requirement", state: "warn" });
+  out.push(...resultSignals(t, links));
+  const runs = auditsOf(t);
+  if (runs.length) {
+    const pairs = runs.filter(r => r.lang.includes(">")).length, kms = runs.reduce((n, r) => n + r.calls.filter(c => c.kind === "service").length, 0);
+    out.push({ text: `${plural(runs.length, "run file")} record each call it sent a server and what came back`, state: "ok", open: { kind: "trun", id: auditId(runs[0]) } });
+    if (pairs) out.push({ text: `${plural(pairs, "run")} hand data from one language to another`, sub: "one language makes it, another reads it", state: "ok" });
+    if (kms) out.push({ text: `Its runs record ${plural(kms, "request")} to ${P.andList([...new Set(runs.flatMap(r => r.calls.filter(c => c.kind === "service").map(c => c.party)))])}`, state: "ok" });
+    // An outside service the inputs name that no run file records a call to.
+    const outside = new Map();
+    for (const r of runs.slice(0, 40)) for (const o of flowOfRun(links, r).outsides) for (const n of o.names) outside.set(`${o.kind}|${n}`, { kind: o.kind, name: n });
+    for (const o of outside.values()) out.push({ text: `It names the ${o.kind} ${o.name}, and no run file records a call to it`, sub: "the run files hold the test's calls to the servers, not the servers' calls to AWS", state: "info" });
+  } else if (t.kind !== "local" && !t.unitTest && !casesOf(t, links) && !randomRunsOf(t, links)) out.push({ text: "No run file records its calls", sub: "its test server run has no run files for it", state: "none" });
+  const cs = casesOf(t, links), rs = randomRunsOf(t, links);
+  if (cs) {
+    out.push({ text: `${plural(cs.length, "case")} each check one call against a model of the spec requirements`, sub: "each case's page has the model's state after each call beside what each language returned", state: "ok" });
+    for (const g of sameFailures(cs).slice(0, 3)) out.push(sameFailureItem(g, links));
+  }
+  if (rs) out.push({ text: `${plural(rs.length, "random run")} check every call against a model of the spec requirements`,
+    sub: rs.some(x => x.state === "bad") ? `${plural(rs.filter(x => x.state === "bad").length, "run")} found a call no order fits` : "every call's result fits the model", state: rs.some(x => x.state === "bad") ? "bad" : "ok" });
+  out.push(notRecorded(cs || rs ? NOT_RECORDED.filter(x => !/each check the test made/.test(x)) : NOT_RECORDED));
+  return out.filter(Boolean);
+}
+// The run file's path in its report, for a reader who opens it.
+const runFilePath = (lib, file, dir) => file ? `${{ MPL: "mpl", ESDK: "esdk", "DB-ESDK": "dbesdk", primitives: "primitives" }[lib] || String(lib).toLowerCase()}/test-server/tests/build/test-results/${dir}/${file}` : "";
+// "Copy for Kiro": the failing run in plain text, one fact a line, from the lines of What went wrong.
+const kiroItem = lines => ({ text: "Copy for Kiro", sub: "plain text for an agent: the call that went wrong, what it sent and got, and the run file", state: "info", copy: lines.filter(Boolean).join("\n") });
+// What went wrong in a failing test run, and the text for Kiro.
+function trunWrong(r, links) {
+  const t = r.test, w = Audit().walkOf(r), bad = w.steps.find(s => s.state === "bad"), f = bad && bad.flow, n = w.flow.steps.length;
+  const c = f ? r.calls[f.call] : null, out = [];
+  if (c) out.push({ text: `Step ${f.n} of ${n}: ${c.op} to ${c.party} ${c.error ? `threw ${Audit().errorWords(c.error)}` : "returned what the test doesn't expect"}`, state: "bad",
+    children: bad.parts.map(p => ({ text: p.text, sub: (p.lines || []).join(" · "), state: "info" })) });
+  if (r.message) out.push({ text: `The test says: ${P.cut(r.message, 300)}`, state: "bad" });
+  const same = (t ? auditsOf(t) : []).filter(x => x.display !== r.display && x.name === r.name);
+  if (same.length) out.push({ text: "The same input in other languages", sub: same.map(x => `${x.lang.replace(">", " to ")} ${RESULT_WORDS[x.result] || x.result}`).join(", "), state: same.some(x => x.result === "failed") ? "warn" : "info",
+    children: same.slice(0, 12).map(x => auditItem(x)) });
+  const errOf = x => { const e = x.calls.find(y => y.error); return e ? `${e.op}|${e.error.type}|${e.error.message}` : x.message; }, mine = errOf(r);
+  const alike = (t ? auditsOf(t) : []).filter(x => x.display !== r.display && x.result === "failed" && errOf(x) === mine);
+  if (alike.length) out.push({ text: `The same error in ${plural(alike.length, "more run")}`, state: "bad", children: alike.slice(0, 12).map(x => auditItem(x)) });
+  for (const l of langsOfRun(r)) for (const id of ((t && t.results[l]) || {}).bugs || []) out.push({ text: `Known bug ${id} skips this test in ${l}`, state: "warn", open: { kind: "bug", id } });
+  const rules = t ? t.rules.map(id => L.get(links, "rule", id)).filter(Boolean) : [];
+  if (rules.length) out.push({ text: `The spec requirements it cites: ${plural(rules.length, "one")}`, state: "info", children: rules.map(x => ({ text: quote(x), state: "info", open: { kind: "rule", id: x.id } })) });
+  const file = runFilePath(r.lib, r.file, "test-runs");
+  if (file) out.push({ text: `Run file: ${file}`, state: "info" });
+  const kiro = [`${r.cls}.${r.method} fails: ${runLangWords(r)} (${links.source || "the change"}).`, `Input: ${r.name}.`,
+    c && `First wrong step: ${f.n} of ${n}, ${c.op} to the ${c.party} server${c.line ? `, sent from ${c.file} line ${c.line}` : ""}.`,
+    c && `Sent: ${f.sent || "nothing"}.`, c && `Got: ${f.got || "nothing"}.`, r.message && `The test says: ${r.message}`,
+    same.length && `The same input: ${same.map(x => `${x.lang.replace(">", " to ")} ${RESULT_WORDS[x.result] || x.result}`).join(", ")}.`,
+    alike.length && `The same error in ${plural(alike.length, "more run")}: ${alike.slice(0, 5).map(x => `${inputWords(x)} ${runLangWords(x)}`).join("; ")}.`,
+    ...rules.slice(0, 3).map(x => `Spec requirement it cites: ${x.spec}#${x.section}, ${fullQuote(x)}`), file && `Run file: ${file}.`];
+  return { kiro: kiroItem(kiro), wrong: [...out, notRecorded(NOT_RECORDED.filter(x => !/past CI/.test(x)))] };
+}
+// What went wrong in a failing random run, and the text for Kiro.
+function srunWrong(x, links) {
+  const r = x.run, t = x.test, rules = ((links.stateful[x.lib] || {}).rules || {})[r.component] || {}, out = [];
+  const byId = new Map(r.calls.map(c => [c.id, c])), rej = ((r.failure || {}).rejected || [])[0], c = rej && byId.get(rej.call), m = rej && (rules[rej.rule] || { text: rej.rule });
+  if (r.failure) out.push({ text: `Wave ${r.failure.wave + 1} of ${r.waves || r.failure.wave + 1}: no order of its calls fits the model`, sub: r.failure.message, state: "bad" });
+  if (c) out.push({ text: `The first call that differs: ${Cases().callWords(c)} ${c.error ? "threw" : "returned"} ${P.cut(String(c.result).replace(/^threw\s+/, ""), 120)}`, sub: `the model expects: ${m.text}`, state: "bad" });
+  if (m && m.quote) out.push({ text: `The spec requirement: “${P.cut(Cases().plainQuote(m.quote), 220)}”`, state: "info", ...(m.target ? { sub: m.target } : {}) });
+  const others = (randomRunsOf(t, links) || []).filter(y => y !== x && y.method === x.method && y.id !== x.id);
+  const same = others.filter(y => y.mode === x.mode);
+  if (same.length) out.push({ text: `This run in every language: ${same.map(y => `${y.lang} ${Cases().runResult(y)}`).join(", ")}`, state: same.some(y => y.state === "bad") ? "warn" : "info",
+    children: same.map(y => ({ text: `${y.lang}: ${Cases().runResult(y)}`, state: y.state, open: { kind: "srun", id: y.id } })) });
+  const alike = others.filter(y => y.state === "bad" && y.run.failure && rej && ((y.run.failure.rejected || [])[0] || {}).rule === rej.rule);
+  if (alike.length) out.push({ text: `The same failure in ${plural(alike.length, "more run")}`, sub: `no order fits a call the model expects to follow “${m.text}”`, state: "bad",
+    children: alike.map(y => ({ text: `${Cases().MODE[y.mode] || y.mode}, in ${y.lang}`, state: "bad", open: { kind: "srun", id: y.id } })) });
+  for (const id of ((t.results[x.lang] || {}).bugs || [])) out.push({ text: `Known bug ${id} skips this test in ${x.lang}`, state: "warn", open: { kind: "bug", id } });
+  const file = runFilePath(x.lib, r.file, "stateful-runs");
+  if (file) out.push({ text: `Run file: ${file}`, state: "info" });
+  const kiro = [`${r.cls}.${r.test} fails in ${x.lang}, ${Cases().MODE[r.mode] || r.mode} (${links.source || "the change"}).`, `Cache: ${r.component}, seed ${r.seed}, ${plural(r.calls.length, "call")}.`,
+    r.failure && `First wrong wave: ${r.failure.wave + 1}: ${r.failure.message}`, c && `First call that differs: ${Cases().callWords(c)}; actual: ${c.result}; expected: ${m.text}.`,
+    m && m.quote && `Spec requirement: ${m.target ? `${m.target}, ` : ""}“${Cases().plainQuote(m.quote)}”`, same.length && `This run in other languages: ${same.map(y => `${y.lang} ${Cases().runResult(y)}`).join(", ")}.`,
+    file && `Run file: ${file}.`];
+  return { kiro: kiroItem(kiro), wrong: [...out, notRecorded(NOT_RECORDED.filter(y => !/each check|past CI/.test(y)))] };
+}
+// What went wrong in a failing case, and the text for Kiro.
+function caseWrong(c, links) {
+  const data = links.stateful[c.lib], rules = (data.rules || {})[c.component] || {}, e = caseError(c), out = [];
+  const model = rules[c.rule] || { text: (c.cell.rules[0] || {}).text || "" }, n = c.cell.path.length + 1, quoteOf = model.quote || (c.group || {}).quote;
+  if (e) out.push({ text: `Step ${n} of ${n}: ${c.cell.call.text}: ${e.lang}'s cache ${e.text}`, sub: `the model expects: ${model.text}`, state: "bad" });
+  if (e && e.run && e.run.failure) out.push({ text: `The checker says: ${e.run.failure.message}`, state: "bad" });
+  if (quoteOf) out.push({ text: `The spec requirement: “${P.cut(Cases().plainQuote(quoteOf), 220)}”`, sub: model.quote ? "the model's own" : "the one its test method cites; the model's rule cites none", state: model.quote ? "info" : "warn" });
+  const langs = Object.entries(c.langs).filter(([l]) => !e || l !== e.lang);
+  const byWords = new Map();
+  for (const [l, y] of langs) { const w = `${y.state === "bad" ? "fails" : y.text}${y.bug ? ` (${y.bug})` : ""}`; (byWords.get(w) || byWords.set(w, []).get(w)).push(l); }
+  if (langs.length) out.push({ text: `This case in every other language: ${[...byWords].map(([w, ls]) => `${P.andList(ls)} ${w}`).join("; ")}`, state: "info" });
+  const g = e && sameFailures(casesOf(c.test, links) || []).find(x => x.cases.some(y => y.id === c.id)), same = g && sameFailureItem(g, links, g.cases.find(y => y.id === c.id));
+  if (same) out.push(same);
+  for (const id of [...new Set(Object.values(c.langs).map(y => y.bug).filter(Boolean))])
+    out.push({ text: `Known bug ${id} skips it in ${P.andList(Object.entries(c.langs).filter(([, y]) => y.bug === id).map(([l]) => l))}`, state: "warn", open: { kind: "bug", id } });
+  const file = e && e.run ? runFilePath(c.lib, e.run.file, "stateful-runs") : "";
+  if (file) out.push({ text: `Run file: ${file}`, state: "info" });
+  const kiro = [`${c.test.cls} case ${c.component}, ${c.cell.id}, fails in ${e ? e.lang : "a language"} (${links.source || "the change"}).`,
+    `Steps: ${[...c.cell.path, c.cell.call].map((k, i) => `${i + 1}. ${k.text}`).join("; ")}.`, e && `First wrong step: ${n} of ${n}, ${c.cell.call.text}.`,
+    `Expected: ${model.text}.`, e && `Actual: ${e.text}.`, quoteOf && `Spec requirement${model.quote ? "" : " its test method cites"}: “${Cases().plainQuote(quoteOf)}”`,
+    langs.length && `Other languages: ${[...byWords].map(([w, ls]) => `${P.andList(ls)} ${w}`).join("; ")}.`,
+    same && `${same.text}${same.sub ? `; ${same.sub}` : ""}.`, file && `Run file: ${file}.`];
+  return { kiro: kiroItem(kiro), wrong: [...out, notRecorded(NOT_RECORDED.filter(y => !/each check|past CI/.test(y)))] };
+}
 
 // ---------- one test server CI run ----------
 // A library's test server run, from its run files: its GitHub run, then every test it ran by test class and method,
