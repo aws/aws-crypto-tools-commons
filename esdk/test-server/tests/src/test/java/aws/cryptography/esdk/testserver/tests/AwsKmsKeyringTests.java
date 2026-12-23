@@ -290,7 +290,7 @@ class AwsKmsKeyringTests {
      * The message's first encrypted data key is a raw AES one, whose provider info is not an AWS KMS ARN or UTF-8.
      * A discovery filter is configured, so the keyring reads the provider info of each AWS KMS encrypted data key.
      */
-    @ParameterizedTest(name = "a discovery keyring skips another provider's encrypted data key {0}")
+    @ParameterizedTest(name = "a discovery keyring skips an encrypted data key of another provider {0}")
     @MethodSource("targets")
     void discoverySkipsOtherProvidersDataKey(LanguageServerTarget languageServer) {
         //= spec/framework/aws-kms/aws-kms-discovery-keyring.md#ondecrypt
