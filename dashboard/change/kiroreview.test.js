@@ -222,6 +222,8 @@ test("the prompt asks for the verb whose meaning is true, offers defines, and gi
   const p = R.promptOf(facts());
   assert.match(p, /defines: A says what the second part must do/);
   assert.match(p, /when none is, leave the link out/);
+  // Round 46-7: "The fake KMS client repeats a Region the tests already define" was noise.
+  assert.match(p, /A value written twice that is the same both times[^.]*is no finding unless the two can drift apart/);
   assert.doesNotMatch(p, /v3 code/);
   assert.match(p, /--log-failed/);
   assert.match(p, /Test-Server-Override/);
@@ -375,4 +377,17 @@ test("the CI fact Kiro reads counts skipped checks apart from passed ones", () =
   const line = R.ciLineOf({ total: 24, passed: 19, skipped: 5, cancelled: 0, running: 0 }, 0);
   assert.match(line, /^24 checks: 19 passed, 0 failed, 5 skipped,/);
   assert.match(line, /skipped check didn't run/);
+});
+
+// Round 46-7: "The new run file unit tests run in no CI job" filed under "Already there before this PR".
+test("a pre finding about a part whose files this PR adds is wrong, wherever its lines are, and is set right after the ask again", () => {
+  const j = good(); j.findings[1].on = ["t"];
+  assert.ok(check(j).failures.some(x => /^F2: pre is true, but it is about Test, whose files this PR adds/.test(x)));
+  assert.strictEqual(R.checkOf(j, facts(), textOf, { repair: true }).review.findings.find(x => x.id === "F2").pre, false);
+  j.findings[1].on = ["wf"];
+  assert.ok(!check(j).failures.some(x => /^F2: pre is true/.test(x)));
+});
+
+test("Kiro's questions are answered with a why that says what goes wrong, not what Kiro searched", () => {
+  assert.match(R.askPromptOf(["q"]), /The why says what goes wrong if nobody checks; leave out what you searched/);
 });

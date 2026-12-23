@@ -135,7 +135,7 @@ function promptOf(facts, { read = [] } = {}) {
     "7. A suggestion replaces exactly the lines of the finding's first where, so its path, from and to are that where's, and lines are the new lines. GitHub swaps exactly those lines, so start and end them where whole statements start and end, with brackets that close the way the old lines' do. Give one only when the fix is small and sure.",
     `8. Write for a reader who has never seen this code. ${A.PLAIN}`,
     `9. Titles are 12 words or fewer, in the reader's words. To name something the reader sees on screen, like a tab or a button, quote its label as the PR's code writes it, like the "Retry" button; never make up a name for it. why and fix are one sentence each, of ${MAX_WHY} words or fewer. say is what a reviewer would write on the PR, at most three sentences, and never says Kiro.`,
-    "10. Don't report what CI already proves fine, and don't pad: a PR with nothing wrong gets no findings. Never repeat a finding.",
+    "10. Don't report what CI already proves fine, and don't pad: a PR with nothing wrong gets no findings. Never repeat a finding. A value written twice that is the same both times, like a Region a test helper repeats, is no finding unless the two can drift apart and break something: name what breaks.",
     "11. Put each question you can't settle by reading in questions; don't guess an answer. A question you did settle is an answered finding with its src.",
     mode === "reviewer" ? "12. This is someone else's PR: findings are for the reader to comment on, not for you to fix. Leave out nits about lines this PR doesn't change, unless this PR makes them wrong (rule 6b): those stay, with pre: true." : "12. This is the reader's own PR: findings are for them to fix.",
     "13. A check that failed: read its job's log (gh run view <run id> --job <job id> --log-failed, from its URL) and name the failing tests before you judge it or leave it for the reader. A test this PR adds or changes that fails is a blocker.",
@@ -199,7 +199,7 @@ const unquoted = (title, facts) => { const on = labelsOf(facts);
   return String(title || "").replace(/["“]([^"”]{2,60})["”]/g, (all, x) => on.has(x.toLowerCase()) ? "" : all); };
 
 // One finding's failures. textOf(path) answers the file's lines at the head, or null when it isn't there.
-function findingFailures(f, facts, textOf, partIds) {
+function findingFailures(f, facts, textOf, partIds, parts = []) {
   const out = [], id = f && f.id ? f.id : "a finding";
   if (!f || typeof f !== "object") return ["a finding isn't an object"];
   if (!(f.sev in SEV)) out.push(`${id}: sev "${f.sev}" isn't one of ${Object.keys(SEV).join(", ")}`);
@@ -220,6 +220,7 @@ function findingFailures(f, facts, textOf, partIds) {
   }
   for (const o of Array.isArray(f.on) ? f.on : []) for (const p of String(o).split(">")) if (!partIds.has(p)) out.push(`${id}: on names "${o}", but there is no part ${p}`);
   if (f.pre === true && preWrong(f, facts)) out.push(`${id}: pre is true, but it cites lines this PR adds, so the problem can't have been there before it: say pre: false`);
+  else if (f.pre === true && newPartOf(f, facts, parts)) out.push(`${id}: pre is true, but it is about ${newPartOf(f, facts, parts).name}, whose files this PR adds, so the problem can't have been there before it: say pre: false`);
   if (f.sev === "should" && wordsOnly(f.fix)) out.push(`${id}: its fix only changes words (a why, a comment or a note), so its sev is nit`);
   if (f.sev === "answered") { const miss = overridesOf(facts.body).filter(r => !String(f.src || "").includes(`#${r.n}`));
     if (miss.length && /override|every pr|all (the |three |two )?prs/i.test(`${f.title} ${f.why}`)) out.push(`${id}: its src must name every PR the answer covers, and it leaves out ${miss.map(r => `${r.repo}#${r.n}`).join(", ")}`); }
@@ -227,6 +228,11 @@ function findingFailures(f, facts, textOf, partIds) {
 }
 // A finding marked pre that cites lines this PR adds: one where of only added lines makes the problem this PR's.
 const preWrong = (f, facts) => (Array.isArray(f.where) ? f.where : []).some(w => w && w.path && int(w.from) && int(w.to) && allAdded(facts, w));
+// The changed part a finding is on whose files this PR adds every one of: a problem about it is this PR's, wherever
+// its lines are (like "the new tests run in no CI job", cited at the workflow that leaves them out).
+const newPartOf = (f, facts, parts) => { const added = p => { const f2 = facts.files.find(x => x.path === p); return !!f2 && f2.status === "added"; };
+  const ids = new Set((Array.isArray(f.on) ? f.on : []).flatMap(o => String(o).split(">")));
+  return (parts || []).find(p => ids.has(p.id) && p.kind === "changed" && (p.paths || []).length && p.paths.every(added)) || null; };
 // A fix that only rewords: "Say in the why that ...", "Reword the comment", "Rename ...". Such a finding is a nit.
 const wordsOnly = fix => { const t = String(fix || "");
   return /^\s*(say|reword|rephrase|word)\b/i.test(t) || /^\s*rename\s+(the|its|this)\s+(\S+\s+)?(why|comment|comments|note|reason|wording|words|typo|name|title|message|docs?|description)\b/i.test(t) || /^\s*(change|fix|update|correct|write)\s+(the|its|this)\s+(\S+\s+)?(why|comment|comments|note|reason|wording|words|typo|name|title|message|docs?|description)\b/i.test(t); };
@@ -339,13 +345,13 @@ function checkOf(j, facts, textOf, { repair = false } = {}) {
     const g = mapBad.length && f && anchorOf(f) && parts.find(p => p.paths.includes(anchorOf(f).path));
     const on = mapBad.length ? (g ? [g.id] : []) : (Array.isArray(f && f.on) ? f.on.map(String) : []);
     // After the ask again, a pre that can't be true is set right rather than the finding dropped.
-    if (repair && f && f.pre === true && preWrong(f, facts)) { failures.push(`${f.id}: pre is true on lines this PR adds`); f.pre = false; }
+    if (repair && f && f.pre === true && (preWrong(f, facts) || newPartOf({ ...f, on }, facts, parts))) { failures.push(`${f.id}: pre is true on what this PR adds`); f.pre = false; }
     // A say of more than three sentences is asked for again, then left out: the finding stays without its comment.
     const sayBad = !!(f && f.say && sentences(f.say) > 3);
     if (sayBad) failures.push(`${f.id || "a finding"}: say has more than three sentences`);
     // After the ask again, a reword-only should fix is a nit.
     if (repair && f && f.sev === "should" && wordsOnly(f.fix)) { failures.push(`${f.id}: its fix only changes words`); f.sev = "nit"; }
-    let fails = findingFailures({ ...f, on }, facts, textOf, ids);
+    let fails = findingFailures({ ...f, on }, facts, textOf, ids, parts);
     // A blocker is never dropped: it stays with what failed noted, and only its wheres that exist.
     const keep = f && f.sev === "block" && fails.length > 0 && !(f.id && seen.has(f.id));
     if (keep) { failures.push(...fails); f.failed = fails; f.where = (f.where || []).filter(w => w && w.path && int(w.from) && int(w.to) && w.to >= w.from && textOf(w.path) && w.to <= textOf(w.path).length); fails = []; }
@@ -375,7 +381,8 @@ const againOf = failures => [`Some of your answer failed the page's checks:`, ..
 // The follow-up for Kiro's questions: answer each from the CI facts first, then by reading, else leave it for the reader.
 const askPromptOf = questions => [`Before the reader sees them, settle these questions you asked:`, ...questions.map((q, i) => `${i + 1}. ${q}`),
   "First look in what CI ran and showed (listed at the start) and read a failed job's log with gh, then the PRs a Test-Server-Override line names with gh, then the files in the clone. Answer one ```json block: {\"findings\": [...]} in the same finding schema, one per question:"
-  + " sev answered with src naming the CI report or the file you read, or sev check when neither settles it, with fix saying what the reader should check or decide. Cite the lines the answer rests on in where."].join("\n");
+  + " sev answered with src naming the CI report or the file you read, or sev check when neither settles it, with fix saying what the reader should check or decide. Cite the lines the answer rests on in where."
+  + " The why says what goes wrong if nobody checks; leave out what you searched and what you didn't find."].join("\n");
 
 // Kiro's answers to its questions (askPromptOf's JSON j), checked like its findings and added to review: answered
 // ones as Answered, the rest as You check. Answers {failures, review}.
@@ -387,7 +394,7 @@ function answersOf(review, j, facts, textOf) {
     let id = String(f.id || ""); while (!id || taken.has(id)) id = `Q${++n}`;
     taken.add(id);
     const sev = f.sev === "answered" ? "answered" : "check", on = (Array.isArray(f.on) ? f.on.map(String) : []).filter(o => o.split(">").every(p => ids.has(p)));
-    const fails = findingFailures({ ...f, id, sev, on }, facts, textOf, ids);
+    const fails = findingFailures({ ...f, id, sev, on }, facts, textOf, ids, review.parts);
     if (fails.length) { failures.push(...fails); dropped.push({ id, title: String(f.title || ""), why: fails[0] }); continue; }
     const at = anchorOf(f);
     findings.push({ id, sev, title: String(f.title), on, where: (f.where || []).map(w => ({ path: w.path, from: w.from, to: w.to })), why: String(f.why), fix: String(f.fix || ""),
@@ -632,7 +639,7 @@ function verdictOf(findings) {
   return [first, ...(rest.length ? rest : [now.some(f => f.sev === "nit") ? "Only small things." : "Nothing to fix."])].join(" ");
 }
 
-const api = { ciLineOf, nearbyOf, addedOf, diffOf, allAdded, overridesOf, summaryBad, suggestionFailures, VERBS, SEV, RANK, KINDS, MAX_CHANGED, SCHEMA, hunksOf, factsOf, blockersOf, modeOf, promptOf, jsonOf, citedOf, anchorOf, inDiff, checkOf, againOf, askPromptOf, answersOf, reviewWith,
+const api = { newPartOf, ciLineOf, nearbyOf, addedOf, diffOf, allAdded, overridesOf, summaryBad, suggestionFailures, VERBS, SEV, RANK, KINDS, MAX_CHANGED, SCHEMA, hunksOf, factsOf, blockersOf, modeOf, promptOf, jsonOf, citedOf, anchorOf, inDiff, checkOf, againOf, askPromptOf, answersOf, reviewWith,
   folderParts, layoutOf, crossingsOf, placeOf, eventOf, summaryOf, postOf, verdictOf, mapFailures };
 if (node) module.exports = api;
 else window.ChangeReview = api;
