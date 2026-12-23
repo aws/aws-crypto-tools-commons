@@ -98,8 +98,10 @@ async function prsOf(text, joined = []) {
 // The open PRs whose Override line names commons PR n: [{repo, n, pr}], found with GitHub's search and kept
 // only when their own line names it.
 // A failed search throws, so the change is never read smaller than it is.
+// A spec PR is in its spec repository's organization, like awslabs, so the search covers those too.
 async function namingOf(n) {
-  const q = encodeURIComponent(`"${C.COMMONS_REPO.split("/")[1]}#${n}" is:pr is:open org:${C.COMMONS_REPO.split("/")[0]}`);
+  const orgs = [...new Set([C.COMMONS_REPO, ...C.SPEC_REPOS].map(r => r.split("/")[0]))].map(o => `org:${o}`).join(" ");
+  const q = encodeURIComponent(`"${C.COMMONS_REPO.split("/")[1]}#${n}" is:pr is:open ${orgs}`);
   const found = await C.pages(`search/issues?q=${q}`, "items", 3);
   // A full third page may have left results out, so the change isn't known in full.
   if (found.length >= 300) throw new Error("GitHub's search found more than 300 PRs that name it");

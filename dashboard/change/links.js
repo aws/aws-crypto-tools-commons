@@ -131,7 +131,7 @@ function localTestAt(text, path, line) {
 // language ships, the test server's own code or config, or something else, like CI.
 // Library code is a source file that an implementation's code folders hold.
 function fileKind(repo, path, impl) {
-  if (/\.md$/.test(path) && /(^|\/)(spec|specification|aws-encryption-sdk-specification|specs)\//.test(path)) return "spec";
+  if (/\.md$/.test(path) && (C.SPEC_REPOS.includes(repo) || /(^|\/)(spec|specification|aws-encryption-sdk-specification|specs)\//.test(path))) return "spec";
   if (repo === C.COMMONS_REPO && /\/test-server\/tests\//.test(path)) return "test server test";
   if (impl && C.isLibraryCode(path)) return "library";
   if (/(^|\/)tests?\/|_test\.\w+$|\.test\.\w+$|Test\.java$/.test(path)) return "test";
@@ -615,6 +615,9 @@ function build(inputs) {
       const near = !exact && q ? here.map(r => [r, overlap(r.quote, a.quote)]).filter(([, n]) => n >= REWORDED).sort((x, y) => y[1] - x[1])[0] : null;
       const rule = exact || (near && near[0]);
       if (rule) { if (!t.rules.includes(rule.id)) t.rules.push(rule.id); if (!rule.tests.includes(t.id)) rule.tests.push(t.id); if (exact) rule.asIs = true; else { (t.reworded ??= []).push(rule.id); reword(rule, a.quote); } }
+      // A rule that a spec PR of the change adds is in no report until a library's duvet report reads that PR.
+      else if (q && files.some(f => f.kind === "spec" && f.path.endsWith(spec) && letters(f.added.join(" ")).includes(q)))
+        (t.specRules ??= []).push({ target: a.target, quote: a.quote || "" });
       else {
         (t.unknownRules ??= []).push(a.target); (t.unknownQuotes ??= []).push(a.quote || "");
         // A report read the spec, so the words are known to be no rule of it.

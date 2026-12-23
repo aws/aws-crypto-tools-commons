@@ -55,7 +55,7 @@ const quotesOnly = t => t.isNew && !t.unitTest && !t.rules.length && t.notRules 
 // A test server test the change adds or edits that cites no rule, itself or through a model class it uses.
 // A unit test of commons's own code calls no language's server, so it has no spec rule to cite.
 // Only a test the change adds counts; an old test it edits isn't the change's to annotate.
-const citesNoRule = t => t.isNew && !t.unitTest && !t.rules.length && !(t.unknownRules || []).length && t.kind !== "fuzz" && t.kind !== "local" && !byContract(t);
+const citesNoRule = t => t.isNew && !t.unitTest && !t.rules.length && !(t.unknownRules || []).length && !(t.specRules || []).length && t.kind !== "fuzz" && t.kind !== "local" && !byContract(t);
 const STATE_WORDS = { pass: "passes", mixed: "passes some runs", fail: "fails", bug: "skipped for a known bug", unsupported: "not supported", contract: "doesn't apply here",
   skip: "skipped", "not run": "not run" };
 // Whether a test ran in a language in a way that runs its rules: a run passed or failed there, and, for a pair

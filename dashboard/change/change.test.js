@@ -389,6 +389,20 @@ test("a test that quotes a newer wording of a spec requirement cites that spec r
   assert.deepStrictEqual(P.problemsOf(links).find(p => p.kind === "no-rule").thing, { kind: "test", id: testNamed(links, "failsWhenGeneratorFails").id });
 });
 
+test("a test that quotes a spec requirement a spec PR of the change adds cites a spec requirement, though no report holds it yet", () => {
+  const NEW = "If the generator keyring is missing, this OnEncrypt MUST fail at once.";
+  const spec = pr("awslabs/aws-encryption-sdk-specification", 333, { files: [{ path: SPEC, status: "modified", patch: `@@ -1,1 +1,2 @@\n line\n+${NEW}` }] });
+  const i = inputs({ prs: [spec] });
+  i.sources[0].text = SOURCE.replace(`//# ${Q2}`, `//# ${NEW}`);
+  const links = L.build(i), t = testNamed(links, "failsWhenGeneratorFails");
+  assert.deepStrictEqual(t.specRules.map(x => x.quote), [NEW]);
+  assert.ok(!P.problemsOf(links).some(p => p.kind === "no-rule"), texts(links, P.problemsOf(links)).join("\n"));
+  // The same words with no spec PR are no spec requirement.
+  const none = inputs();
+  none.sources[0].text = i.sources[0].text;
+  assert.ok(P.problemsOf(L.build(none)).some(p => p.kind === "no-rule"));
+});
+
 test("a run says what it built each language from: the PR its Override line names, at the commit it built", () => {
   const i = inputs();
   i.prs[1].named = true;
