@@ -2,6 +2,7 @@ package aws.cryptography.mpl.testserver.tests;
 
 import aws.cryptography.mpl.testserver.client.client.MPLTestServerClient;
 import aws.cryptography.testserver.tests.TestClock;
+import aws.cryptography.testserver.tests.TestRunLog;
 import aws.cryptography.testserver.tests.TestServerClientCache;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -46,6 +47,7 @@ public final class MplTestServerClients {
             .endpoint(endpoint.toString())
             .transport(new JavaHttpClientTransport(HttpClient.newHttpClient(), REQUEST_TIMEOUT))
             .addInterceptor(TestClock.interceptor())
+            .addInterceptor(TestRunLog.interceptor(endpoint))
             .build();
     }
 }

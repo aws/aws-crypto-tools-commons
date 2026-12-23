@@ -2340,6 +2340,7 @@ test("read.js: every read that fails is recorded: a test source, pr-findings, pe
   global.ghRaw = async () => { throw new Error("GitHub 500 for a file"); };
   global.perTestCoverage = async () => { throw new Error("GitHub 500 for coverage"); };
   global.resolveRun = async () => { throw new Error("GitHub 504 for runs"); };
+  global.reportArtifacts = async () => { throw new Error("GitHub 500 for the reports"); };
   try {
     const inputs = await R.read("#9");
     const got = inputs.readErrors.map(e => [e.what, e.why, e.feeds]).sort();
@@ -2349,6 +2350,7 @@ test("read.js: every read that fails is recorded: a test source, pr-findings, pe
       ["multi_keyring.rs", "GitHub had an error (500); try again", "none"],
       ["rust#2's pr-findings", "GitHub had an error (500); try again", "problems"],
       ["the MPL fuzz results", "GitHub had an error (502); try again", "problems"],
+      ["the MPL run files", "GitHub had an error (500); try again", "views"],
       ["the MPL test server run of rust#2", "GitHub had an error (504); try again", "problems"],
       ["the commons test server run's per-test coverage", "GitHub had an error (500); try again", "views"]]);
     // rust#2 is named by commons#9's Override line; commons#9 itself isn't.
@@ -2357,7 +2359,7 @@ test("read.js: every read that fails is recorded: a test source, pr-findings, pe
     global.resolveRun = async () => { throw Object.assign(new Error("x"), { none: true, ended: { words: "failed to start", url: "u" } }); };
     const again = (await R.read("#9")).readErrors.find(e => e.what === "rust#2's own test server run");
     assert.deepStrictEqual([again.why, again.none, again.feeds], ["failed to start, so its per-test coverage isn't read", true, "views"]);
-  } finally { Object.assign(C.summaries, saved); restore(); }
+  } finally { Object.assign(C.summaries, saved); restore(); delete global.reportArtifacts; }
 });
 
 test("read.js: partial gets the PRs at once and a library only once all its checks have ended, with how many are left", async () => {

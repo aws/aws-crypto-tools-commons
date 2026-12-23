@@ -43,8 +43,9 @@ const L = node ? require("./links.js") : window.ChangeLinks;
 const P = node ? require("./problems.js") : window.ChangeProblems;
 const C = node ? require("../checks.js") : window.Checks;
 const K = node ? require("./kinds.js") : window.ChangeKinds;
-// cases.js loads after this file in a page, so it is looked up when it is used.
+// cases.js and audit.js load after this file in a page, so they are looked up when they are used.
 const Cases = () => node ? require("./cases.js") : window.ChangeCases;
+const Audit = () => node ? require("./audit.js") : window.ChangeAudit;
 
 const fileName = p => String(p).split("/").pop();
 // A test that checks a run of calls against a model (tests-support's Stateful or Checker), so it writes run files.
@@ -1431,6 +1432,11 @@ const KINDS = [
         items: (t, links) => [runHeading(randomRunsOf(t, links)[0], t, links)] },
       { id: "runs", name: "Every run", open: true, when: (t, links) => !!randomRunsOf(t, links), items: (t, links) => { const rs = randomRunsOf(t, links), bad = rs.filter(x => x.state === "bad").length;
         return [{ text: `${plural(rs.length, "run")}${bad ? `, ${bad} ${bad === 1 ? "fails" : "fail"}` : ", every one passes"}`, sub: "a row per mode, a column per language; each opens its run to step through", heading: true, state: bad ? "bad" : "ok", children: [Cases().runsGridOf(rs)] }]; } },
+      // Every test's runs, from its run files (audit.js): one to step through message by message, the failing one
+      // first, then each run, a row per input and a column per language or pair.
+      { id: "audit", name: t => auditsOf(t).some(r => r.result === "failed") ? "A failing run, message by message" : "One run, message by message", open: true,
+        when: t => auditsOf(t).length > 0, items: (t, links) => [auditHeading(auditsOf(t)[0], links, t)] },
+      { id: "audits", name: "Every run", open: true, when: t => auditsOf(t).length > 0, items: (t, links) => auditGrid(t, links) },
       // A new test that cites no rule, or quotes only text that is no rule, says so once, under its Problems.
       { id: "rules", name: "Spec requirements", panel: 1, open: true, fold: "all", when: t => !P.citesNoRule(t) && !P.quotesOnly(t), items: (t, links, ps) => t.rules.length ? (unseen => t.rules.map(id => { const i = ruleItem(L.get(links, "rule", id), ps, links, ranIn(t, links));
         // A rule whose code reach didn't or can't check for this test is ➖, as What it runs says, and why is said there.
@@ -1564,10 +1570,13 @@ const KINDS = [
         const b = (x.run.built || {})[x.lang];
         return [b ? { text: b.pr ? `Built from ${L.short(b.pr)}` : "Built from main", sub: b.commit ? `at ${String(b.commit).slice(0, 7)}${b.pr && !b.head ? ", not its head" : ""}` : "", state: "info", ...(b.pr ? { open: { kind: "pr", id: b.pr } } : {}) }
           : { text: `No record of which code ${x.lang} was built from`, state: "none" },
-          x.run.url ? { text: "The test server run", sub: x.run.state === "done" ? "" : x.run.state || "", state: "info", open: { url: x.run.url } } : { text: "No test server run was read", sub: x.run.why || "", state: "none" }];
+          x.run.state === "done" ? { text: "The test server run", sub: "every test it ran, and each run's messages", state: "info", open: { kind: "cirun", id: x.test.lib } }
+            : x.run.url ? { text: "The test server run", sub: x.run.state || "", state: "info", open: { url: x.run.url } } : { text: "No test server run was read", sub: x.run.why || "", state: "none" }];
       } },
+      { id: "audits", name: "Its runs, message by message", open: true, when: x => auditsOf(x.test).some(r => langsOfRun(r).includes(x.lang)),
+        items: (x, links) => auditsOf(x.test).filter(r => langsOfRun(r).includes(x.lang)).map(r => auditItem(r)) },
       { id: "evidence", name: "Evidence", open: true, items: x => [x.result
-        ? { text: "What the run's reports say", sub: "counted from the run's JUnit reports", state: "info", code: JSON.stringify(x.result, null, 2), ...(x.run.url ? { open: { url: x.run.url } } : {}) }
+        ? { text: "What the run's reports say", sub: "counted from the run's JUnit reports", state: "info", code: JSON.stringify(x.result, null, 2), open: { kind: "cirun", id: x.test.lib } }
         : { text: "No report entry", sub: "the run's reports have no result for this test in this language", state: "none" }] },
     ] },
   // A mutation reason of a component: what it says, then each mutant it explains, with the lines around it.
@@ -1696,7 +1705,7 @@ const KINDS = [
         const b = (run.built || {})[x.lang];
         const from = !b ? "" : b.pr ? `built from ${L.short(b.pr)}${b.head ? "" : ` at ${b.commit.slice(0, 7)}, not its head ${((L.get(links, "pr", b.pr) || {}).sha || "").slice(0, 7)}`}` : `built from main at ${b.commit.slice(0, 7)}`;
         return [{ text: total ? `${C.fmt(by.pass)} of ${C.fmt(total)} ${total === 1 ? "run" : "runs"} pass${words.length ? `, ${words.map(([n, w]) => `${C.fmt(n)} ${w}`).join(", ")}` : ""}` : "no test ran",
-          state: by.fail ? "bad" : "info", open: run.url ? { url: run.url } : undefined, sub: from }];
+          state: by.fail ? "bad" : "info", open: { kind: "cirun", id: x.lib }, sub: from }];
       } },
       { id: "failing", name: "Failing tests", items: (x, links) => links.tests.filter(t => t.lib === x.lib && (t.results[x.lang] || {}).state === "fail").map(t => testItem(t, links)) },
       // A bug the change's problems name is under Problems, so it isn't listed again. The bugs of components outside
@@ -2401,6 +2410,110 @@ KINDS.push({ id: "srun", name: "Stateful run",
     { id: "story", name: "The run", open: true, items: (x, links) => Cases().runStoryOf(x, links) },
     { id: "test", name: "Its test", open: true, items: x => [{ text: P.testName(x.test), sub: "every run, by mode and language, is on its page", state: "info", open: { kind: "test", id: x.test.id } }] },
   ] });
+// ---------- a test's runs, message by message ----------
+// A run file's id: its library, its test class and its display name, which names its input and its languages.
+const auditId = r => `${r.lib}|${r.cls}|${r.display}`;
+const RESULT_RANK = { failed: 0, skipped: 1, passed: 2 };
+// A test's run files, the failing ones first.
+const auditsOf = t => (t.testRuns || []).slice().sort((a, b) => RESULT_RANK[a.result] - RESULT_RANK[b.result] || a.name.localeCompare(b.name) || a.lang.localeCompare(b.lang));
+// The languages a run's results count it under: each side of a pair.
+const langsOfRun = r => [...new Set(String(r.lang).split(">"))];
+const runLangWords = r => String(r.lang).includes(">") ? (([a, b]) => `${a} encrypts, ${b} decrypts`)(r.lang.split(">")) : `in ${r.lang || "no server"}`;
+const RESULT_WORDS = { passed: "passes", failed: "fails", skipped: "skipped" };
+const RESULT_STATE = { passed: "ok", failed: "bad", skipped: "info" };
+// An input's name past its test's own words, like "AES-256" of "[raw-aes] round trip AES-256".
+const inputWords = r => String(r.name).replace(/^\[[^\]]*\]\s*/, "") || r.name;
+const auditItem = (r, sub = "") => ({ text: `${inputWords(r)}, ${runLangWords(r)}: ${RESULT_WORDS[r.result] || r.result}`, sub: sub || plural(r.calls.length, "call"),
+  state: RESULT_STATE[r.result] || "info", open: { kind: "trun", id: auditId(r) } });
+// The lines of a test's source file by its file name, for the scenario comment each call is under: the test's own
+// file or, for a shared test, its contract's.
+const sourceOfRun = (t, links) => name => {
+  for (const at of [t, t && t.contractAt].filter(Boolean)) if (at.path && fileName(at.path) === name) { const ls = links.testSources[`${at.repo}|${at.sha}|${at.path}`]; if (ls) return ls; }
+  const f = Object.entries(links.testSources || {}).find(([k]) => k.endsWith(`/${name}`));
+  return f ? f[1] : null;
+};
+// A run's story: what it is, how it ended, then its messages to step through.
+function auditStory(r, links, t) {
+  const end = Audit().resultOf(r), w = Audit().walkOf(r, sourceOfRun(t, links));
+  return [
+    { text: `${r.display}`, sub: [`${plural(r.calls.length, "call")} between ${andList(w.sequence.parties)}`, r.servers.length > 1 ? `servers ${r.servers.join(", ")}` : ""].filter(Boolean).join(" · "), state: "info" },
+    { text: end.text, sub: end.sub || "", state: end.state },
+    { text: "Step through it", sub: "each message in the order it was sent, with what it carried", state: end.state === "bad" ? "bad" : "info", walk: w },
+  ];
+}
+const auditHeading = (r, links, t) => ({ text: `${inputWords(r)}, ${runLangWords(r)}`, sub: RESULT_WORDS[r.result] || r.result, heading: true, state: RESULT_STATE[r.result] || "info",
+  open: { kind: "trun", id: auditId(r) }, children: auditStory(r, links, t) });
+// A test's runs as a grid: a row per input (and per encrypting language, for a pair test), a column per language.
+// A run that has no file says why: the ESDK keeps only the first 20 passing runs of each test class on each server.
+function auditGrid(t, links) {
+  const rs = auditsOf(t), pairs = rs.some(r => r.lang.includes(">"));
+  const colOf = r => pairs ? r.lang.split(">")[1] : r.lang, rowOf = r => pairs ? `${inputWords(r)} · ${r.lang.split(">")[0]} encrypts` : inputWords(r);
+  const cols = [...new Set(rs.map(colOf))].sort(), rows = [...new Set(rs.map(rowOf))];
+  const bad = rs.filter(r => r.result === "failed").length;
+  return [{ text: `${plural(rs.length, "run")} with a run file${bad ? `, ${bad} ${bad === 1 ? "fails" : "fail"}` : ""}`, sub: pairs ? "a row per input and encrypting language, a column per decrypting language" : "a row per input, a column per language",
+    heading: true, state: bad ? "bad" : "ok", children: [{ text: "", state: "info", grid: { head: pairs ? "Input, encrypting language" : "Input", across: pairs ? "decrypting language" : "language", cols,
+      rows: rows.map(name => ({ name, cells: cols.map(c => { const r = rs.find(x => rowOf(x) === name && colOf(x) === c);
+        return r ? { text: RESULT_WORDS[r.result] || r.result, state: RESULT_STATE[r.result] || "info", open: { kind: "trun", id: auditId(r) } } : { text: "–", state: "none" }; }) })) } }] }];
+}
+const runOfAudit = (links, id) => { const [lib, cls] = String(id).split("|"), display = String(id).slice(`${lib}|${cls}|`.length);
+  return ((links.testRuns || {})[lib] || []).find(r => r.cls === cls && r.display === display) || null; };
+const testOfAudit = (links, r) => links.tests.find(t => t.lib === r.lib && (t.testRuns || []).some(x => x.cls === r.cls && x.display === r.display)) || null;
+KINDS.push({ id: "trun", name: "Test run",
+  find: (links, id) => { const r = runOfAudit(links, id); return r ? { ...r, id, lib: r.lib || String(id).split("|")[0], test: testOfAudit(links, r) } : null; },
+  title: x => `${x.cls}: ${inputWords(x)}, ${runLangWords(x)}`, tab: x => `${P.cut(inputWords(x), 40)} · ${x.lang}`,
+  within: () => false,
+  relations: [
+    { id: "story", name: "The run", open: true, items: (x, links) => auditStory(x, links, x.test) },
+    { id: "test", name: "Its test", open: true, items: x => [
+      ...(x.test ? [{ text: P.testName(x.test), sub: "every run of it, by input and language, is on its page", state: "info", open: { kind: "test", id: x.test.id } }] : []),
+      { text: `${x.cls}.${x.method}`, sub: "every run of this test method in the test server run", state: "info", open: { kind: "tname", id: `${x.lib}|${x.cls}|${x.method}` } }] },
+  ] });
+
+// ---------- one test server CI run ----------
+// A library's test server run, from its run files: its GitHub run, then every test it ran by test class and method,
+// the ones with a failing run first. A test method opens its runs (tname), and each run its messages (trun).
+const runsOfLib = (links, lib) => (links.testRuns || {})[lib] || [];
+function methodsOfLib(links, lib) {
+  const by = new Map();
+  for (const r of runsOfLib(links, lib)) { const k = `${r.cls}|${r.method}`; (by.get(k) || by.set(k, { cls: r.cls, method: r.method, runs: [] }).get(k)).runs.push(r); }
+  return [...by.values()].map(m => ({ ...m, failed: m.runs.filter(r => r.result === "failed").length }));
+}
+const ciRunWords = run => [run.id ? `run ${run.id}` : "", run.sha ? `at ${String(run.sha).slice(0, 7)}` : "", run.branch ? `on ${run.branch}` : "",
+  run.at ? `started ${String(run.at).replace("T", " ").replace(/:\d\dZ$/, " UTC")}` : ""].filter(Boolean).join(" · ");
+KINDS.push({ id: "cirun", name: "Test server run",
+  find: (links, id) => { const run = links.runs[id]; return run ? { id, lib: id, run } : null; },
+  title: x => `The ${x.lib} test server run`, tab: x => `${x.lib} test server run`,
+  within: () => false,
+  relations: [
+    { id: "run", name: "The run", open: true, items: (x, links) => {
+      const rs = runsOfLib(links, x.lib), bad = rs.filter(r => r.result === "failed").length;
+      return [{ text: x.run.state === "done" ? `${x.run.conclusion === "success" ? "Passed" : x.run.conclusion ? `Ended: ${x.run.conclusion}` : "Ended"} on GitHub` : x.run.state === "ci" ? "CI is still running" : `Not read: ${x.run.why || "no run yet"}`,
+        sub: ciRunWords(x.run), state: x.run.conclusion === "success" ? "ok" : x.run.state === "ci" ? "ci" : x.run.conclusion ? "bad" : "info" },
+        { text: rs.length ? `${plural(rs.length, "run file")}${bad ? `, ${bad} of them ${bad === 1 ? "fails" : "fail"}` : ", none fails"}` : "Its reports hold no run files",
+          sub: rs.length ? `in ${andList((x.run.langs || []).slice().sort())}` : "the run is older than the run files, or its tests wrote none", state: bad ? "bad" : rs.length ? "info" : "none" }];
+    } },
+    { id: "tests", name: "Every test it ran", open: true, fold: "all", when: (x, links) => runsOfLib(links, x.lib).length > 0, items: (x, links) => {
+      const ms = methodsOfLib(links, x.lib), classes = [...new Set(ms.map(m => m.cls))];
+      const failedIn = c => ms.filter(m => m.cls === c).reduce((n, m) => n + m.failed, 0);
+      return classes.sort((a, b) => (failedIn(a) ? 0 : 1) - (failedIn(b) ? 0 : 1) || a.localeCompare(b)).map(c => {
+        const mine = ms.filter(m => m.cls === c).sort((a, b) => (a.failed ? 0 : 1) - (b.failed ? 0 : 1) || a.method.localeCompare(b.method)), n = mine.reduce((k, m) => k + m.runs.length, 0);
+        return { text: c, sub: `${plural(n, "run")}${failedIn(c) ? `, ${failedIn(c)} ${failedIn(c) === 1 ? "fails" : "fail"}` : ""}`, heading: true, state: failedIn(c) ? "bad" : "ok",
+          children: mine.map(m => ({ text: spaced(m.method), sub: `${plural(m.runs.length, "run")}${m.failed ? `, ${m.failed} ${m.failed === 1 ? "fails" : "fail"}` : ""}`,
+            state: m.failed ? "bad" : "ok", open: { kind: "tname", id: `${x.lib}|${m.cls}|${m.method}` } })) };
+      });
+    } },
+  ] });
+// A test method in a test server run: each of its runs, by input and language, the failing ones first.
+KINDS.push({ id: "tname", name: "Test method's runs",
+  find: (links, id) => { const [lib, cls, method] = String(id).split("|"), runs = runsOfLib(links, lib).filter(r => r.cls === cls && r.method === method);
+    return runs.length ? { id, lib, cls, method, runs: runs.sort((a, b) => RESULT_RANK[a.result] - RESULT_RANK[b.result] || a.name.localeCompare(b.name) || a.lang.localeCompare(b.lang)) } : null; },
+  title: x => `${x.cls}: ${spaced(x.method)}`, tab: x => spaced(x.method),
+  within: () => false,
+  relations: [
+    { id: "runs", name: x => `Its ${plural(x.runs.length, "run")}`, open: true, items: x => x.runs.map(r => auditItem(r)) },
+    { id: "run", name: "The test server run", open: true, items: x => [{ text: `Every test in the ${x.lib} test server run`, state: "info", open: { kind: "cirun", id: x.lib } }] },
+  ] });
+
 // The methods of a test whose runs share one name, each with its own cases: [{id, method, group, cases, bad, span}].
 function methodsOf(t, links) {
   const cs = casesOf(t, links) || [], groups = ((links.stateful[t.lib] || {}).groups || {})[t.cls] || [];

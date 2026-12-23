@@ -13,8 +13,9 @@
 const node = typeof module !== "undefined";
 const C = node ? require("../checks.js") : window.Checks;
 const L = node ? require("./links.js") : window.ChangeLinks;
-// cases.js loads after this file in a page, so it is looked up when it is used.
+// cases.js and audit.js load after this file in a page, so they are looked up when they are used.
 const Cases = () => node ? require("./cases.js") : window.ChangeCases;
+const Audit = () => node ? require("./audit.js") : window.ChangeAudit;
 
 // The open commons PR that a language PR's Override line names, as a PR box value like "#127", or "".
 async function commonsOf(text) {
@@ -262,13 +263,19 @@ async function sourcesOf(product, sha, classes, changed, errors = []) {
 
 // The transition maps and stateful run files of a test server run, for the tests whose cases are a map's cells and
 // the tests that send random calls checked against a model (cases.js): {maps: {component: map}, rules: {component:
-// {id: rule}}, runs: [cases.js compactRun], randoms: [cases.js compactRandom], groups: {class: cases.js groupsOf}}.
+// {id: rule}}, runs: [cases.js compactRun], randoms: [cases.js compactRandom], groups: {class: cases.js groupsOf}},
+// and every test's run files, each test's calls and what came back: testRuns: [audit.js compactRun].
 // The maps are read at the run's commit, as the run read them. tests are the test files.
 async function statefulOf(product, run, tests) {
   const arts = await reportArtifacts(run.repo, run.databaseId, product);
   const parts = await Promise.all(arts.map(art => cachedArtifact(run.repo, art, () => {}, async (zip, entries) => {
-    const runs = [], randoms = [], rules = {};
+    const runs = [], randoms = [], rules = {}, testRuns = [];
     for (const e of entries) {
+      if (/(?:^|\/)test-runs\/[^/]+\/[^/]+\.json$/.test(e.name)) {
+        const t = Audit().compactRun(JSON.parse(await zipText(zip, e)), product);
+        if (t) testRuns.push(t);
+        continue;
+      }
       const m = e.name.match(/(?:^|\/)stateful-runs\/([^/]+)\/([^/]+\.json)$/);
       if (!m) continue;
       const json = JSON.parse(await zipText(zip, e));
@@ -277,11 +284,12 @@ async function statefulOf(product, run, tests) {
       if (x) randoms.push(x);
       if (r || x) Cases().rulesOf(json, rules);
     }
-    return { runs, randoms, rules };
-  }, "cases2")));
+    return { runs, randoms, rules, testRuns };
+  }, "cases3")));
   // The newest artifact comes first, so it wins when two hold the same run.
-  const seen = new Set(), runs = [], randoms = [], rules = {};
+  const seen = new Set(), runs = [], randoms = [], rules = {}, testRuns = [];
   for (const p of parts) {
+    for (const r of p.testRuns || []) { const k = `test|${r.cls}|${r.display}`; if (!seen.has(k)) { seen.add(k); testRuns.push(r); } }
     for (const r of p.runs) { const k = `${r.component}|${r.cell}|${r.lang}`; if (!seen.has(k)) { seen.add(k); runs.push(r); } }
     for (const r of p.randoms || []) { const k = `random|${r.cls}|${r.test}|${r.mode}|${r.lang}`; if (!seen.has(k)) { seen.add(k); randoms.push(r); } }
     for (const [c, rs] of Object.entries(p.rules)) rules[c] = { ...rs, ...(rules[c] || {}) };
@@ -295,7 +303,7 @@ async function statefulOf(product, run, tests) {
     else if (runs.some(r => r.component === c)) throw new Error(`no transition map for ${c}`);
   }));
   const groups = Object.fromEntries(tests.map(f => [f.path.split("/").pop().replace(/\.java$/, ""), Cases().groupsOf(f.text)]));
-  return { maps, rules, runs, randoms, groups };
+  return { maps, rules, runs, randoms, groups, testRuns };
 }
 
 // The lines each test of a test server run ran, from its per-test coverage: [{cls, name, lang, repo, sha,
@@ -479,12 +487,12 @@ async function readOnce(text, progress = () => {}, { components: given = [], com
   const outs = new Map();
   let mutation, mutantSources;
   const join = () => {
-    const into = { ...inputs, codebases: [], runs: {}, sources: [], fuzz: {}, coverage: {}, configs: [], proofs: {}, examples: {}, stateful: {}, readErrors: errors.slice() };
+    const into = { ...inputs, codebases: [], runs: {}, sources: [], fuzz: {}, coverage: {}, configs: [], proofs: {}, examples: {}, stateful: {}, testRuns: {}, readErrors: errors.slice() };
     for (const lib of libs) {
       const out = outs.get(lib);
       if (!out) continue;
       for (const k of ["codebases", "sources", "configs"]) into[k].push(...out[k]);
-      for (const k of ["runs", "fuzz", "coverage", "proofs", "examples", "stateful"]) Object.assign(into[k], out[k] || {});
+      for (const k of ["runs", "fuzz", "coverage", "proofs", "examples", "stateful", "testRuns"]) Object.assign(into[k], out[k] || {});
       for (const k of ["localSources", "libSources"]) if (out[k]) (into[k] ??= []).push(...out[k]);
     }
     if (mutation) into.mutation = mutation;
@@ -536,7 +544,8 @@ async function readOnce(text, progress = () => {}, { components: given = [], com
         // What each language's library was built from, from the run's resolution record.
         const built = (tests.results.built || []).filter(b => String(b.component).startsWith("library:")).map(b => ({ lang: b.component.split(":")[1],
           repo: b.repository.includes("/") ? b.repository : `aws/${b.repository}`, ref: b.reference, commit: b.commit }));
-        Object.assign(run, { repo: tests.run.repo, sha: tests.run.headSha, note: tests.run.note || "", langs: tests.results.langs, cases: tests.results.cases, built,
+        Object.assign(run, { repo: tests.run.repo, sha: tests.run.headSha, id: tests.run.databaseId || 0, at: tests.run.createdAt || "", conclusion: tests.run.conclusion || "",
+          branch: tests.run.branch || "", note: tests.run.note || "", langs: tests.results.langs, cases: tests.results.cases, built,
           bugCatalog: tests.decl.bugCatalog, servers: tests.decl.servers.map(s => ({ language: s.language, repo: s.repo, bugPath: s.bugPath,
             featurePath: String(s.bugPath || "").replace(/bug-config\.json$/, "feature-config.json"), bugs: s.bugs || [], unsupported: s.unsupported || [], supported: s.supported || [] })) });
         // Each server's bug-config.json and feature-config.json at the head and base of each PR of the change in
@@ -559,12 +568,12 @@ async function readOnce(text, progress = () => {}, { components: given = [], com
         const changed = files.filter(f => f.repo === C.COMMONS_REPO).map(f => f.path);
         out.sources.push(...await sourcesOf(product, sha, new Set(tests.results.cases.map(c => c.c)), changed, errors));
         // A test that sends one cell of a transition map per case, like CmcTransitionTest, or random calls checked
-        // against a model through a Driver, like CmcStatefulTest: the maps and its run files.
+        // against a model through a Driver, like CmcStatefulTest: the maps and its run files. Every test's run
+        // files, its calls and what came back, are in the same reports.
         const mine = out.sources.filter(f => Cases().groupsOf(f.text).length || /\bDriver\s+\w+\s*[,)]/.test(f.text));
-        if (mine.length) {
-          const cases = await statefulOf(product, tests.run, mine).catch(failed(`the ${lib} stateful run files`, { lib, feeds: "views" }));
-          if (cases) out.stateful = { [lib]: cases };
-        }
+        const cases = await statefulOf(product, tests.run, mine).catch(failed(`the ${lib} run files`, { lib, feeds: "views" }));
+        if (cases && mine.length) out.stateful = { [lib]: cases };
+        if (cases) out.testRuns = { [lib]: cases.testRuns };
         // A language's own CI runs the test server too, and only there does its server write per-test coverage,
         // so each language PR's run adds its rows.
         const runs = [tests.run, ...(await Promise.all(raw.filter(p => p.repo !== tests.run.repo && C.IMPLEMENTATIONS.some(i => i.repo === p.repo && i.lib === lib))

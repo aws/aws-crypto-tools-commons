@@ -68,8 +68,8 @@ dependencies {
 tasks.withType<Test>().configureEach {
     useJUnitPlatform {
         includeEngines("jqwik", "junit-jupiter")
-        // FeatureGateLogTest runs these through its own launcher.
-        excludeTags("feature-gate-log-fixture")
+        // FeatureGateLogTest and TestRunLogTest run these through their own launchers.
+        excludeTags("feature-gate-log-fixture", "test-run-log-fixture")
     }
     testLogging {
         events("passed", "skipped", "failed")

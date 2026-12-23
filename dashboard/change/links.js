@@ -543,7 +543,8 @@ function build(inputs) {
       from[b.lang] = pr ? pr.name : "main";
       built[b.lang] = { pr: pr ? pr.id : "", commit: b.commit || "", head: !!pr && pr.sha === b.commit };
     }
-    runs[lib] = { state: run.state, why: run.why || "", url: run.url || "", langs: (run.langs || []).filter(l => l !== "(none)"), from, built };
+    runs[lib] = { state: run.state, why: run.why || "", url: run.url || "", langs: (run.langs || []).filter(l => l !== "(none)"), from, built,
+      repo: run.repo || "", sha: run.sha || "", id: run.id || 0, at: run.at || "", conclusion: run.conclusion || "", branch: run.branch || "" };
     // A second PR of the change in a repository the run built from another PR: its tests didn't run.
     // A PR under the built PR in its stack is built with it.
     for (const p of prs) {
@@ -646,6 +647,11 @@ function build(inputs) {
         }
       }
     }
+  }
+  // Each test's run files (read.js statefulOf, audit.js compactRun), on the test whose run they are.
+  for (const [lib, rs] of Object.entries(inputs.testRuns || {})) for (const r of rs) {
+    const id = caseTest.get(`${r.cls}\u0000${r.name}`), t = id && tests.get(id);
+    if (t) (t.testRuns ??= []).push({ ...r, lib });
   }
   // Fuzz cases are tests too: one per class and method, with a result in each language. No fuzz run is not a
   // gap, since fuzz runs only when CI asks for it; a run still going, or one that couldn't be read, is.
@@ -825,6 +831,8 @@ function build(inputs) {
     proofs: inputs.proofs || {}, examples: inputs.examples || {},
     // The transition maps and fixed run files of the tests whose cases are a map's cells (read.js statefulOf), by library.
     stateful: inputs.stateful || {},
+    // Every test's run files, by library, for the page of a whole test server run.
+    testRuns: inputs.testRuns || {},
     checkSources: Object.fromEntries((inputs.checkSources || []).map(f => [`${f.repo}|${f.sha}|${f.path}`, String(f.text).split("\n")])),
     testSources: Object.fromEntries((inputs.sources || []).map(f => [`${f.repo}|${f.sha}|${f.path}`, String(f.text).split("\n")])),
     // While read.js still reads the checks: {left}, how many haven't ended. The first line then says "so far".

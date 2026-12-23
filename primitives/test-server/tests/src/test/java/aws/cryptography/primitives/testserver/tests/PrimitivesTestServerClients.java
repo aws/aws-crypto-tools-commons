@@ -2,6 +2,7 @@ package aws.cryptography.primitives.testserver.tests;
 
 import aws.cryptography.primitives.testserver.client.client.PrimitivesTestServerClient;
 import aws.cryptography.testserver.tests.TestClock;
+import aws.cryptography.testserver.tests.TestRunLog;
 import aws.cryptography.testserver.tests.TestServerClientCache;
 import java.net.URI;
 import java.util.function.Supplier;
@@ -41,6 +42,7 @@ public final class PrimitivesTestServerClients {
             .endpoint(endpoint.toString())
             .transport(new JavaHttpClientTransport())
             .addInterceptor(TestClock.interceptor())
+            .addInterceptor(TestRunLog.interceptor(endpoint))
             .build();
     }
 }

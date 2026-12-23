@@ -334,24 +334,32 @@ function machineSvg(m) {
 // w: {steps: [{text, before, after, returned, rule, quote, state, cell, machine, keys: [[key, state]]}],
 // grid?: {states, ops, hits: {cell: n}}}
 const WALK_MARK = { ok: "✅ ", bad: "❌ ", warn: "⚠ " };
-function walkStepHtml(s, i) {
+// A step of a test run (audit.js walkOf) has no state machine: it lights its arrow of the walk's sequence diagram
+// (arrow), says where it came from (sub), and lists its message's fields (parts: [{text, lines}]).
+function walkStepHtml(s, i, shown = 0) {
   const lines = [s.before && `The key was: ${esc(s.before)}`, s.rule && `The model says: ${esc(s.rule)}${s.quote ? ` <span class="muted">· the spec: “${esc(s.quote)}”</span>` : ""}`,
-    s.after && `Then the key is: ${esc(s.after)}`, (s.keys || []).length > 1 && `Every key now: ${s.keys.map(([k, st]) => `${esc(k)}: ${esc(st)}`).join(" · ")}`].filter(Boolean);
-  return `<div class="walkstep" data-walk-step data-cell="${esc(s.cell || "")}"${i ? " hidden" : ""}>`
-    + `<p>${WALK_MARK[s.state] || ""}<b>${esc(s.text)}</b>${s.returned ? `: ${esc(s.returned)}` : ""}</p>`
+    s.after && `Then the key is: ${esc(s.after)}`, (s.keys || []).length > 1 && `Every key now: ${s.keys.map(([k, st]) => `${esc(k)}: ${esc(st)}`).join(" · ")}`,
+    ...(s.parts || []).map(p => `${esc(p.text)}${(p.lines || []).length ? `<ul>${p.lines.map(l => `<li>${esc(l)}</li>`).join("")}</ul>` : ""}`)].filter(Boolean);
+  return `<div class="walkstep" data-walk-step data-cell="${esc(s.cell || "")}" data-arrow="${s.arrow ?? ""}"${i !== shown ? " hidden" : ""}>`
+    + `<p>${WALK_MARK[s.state] || ""}<b>${esc(s.text)}</b>${s.returned ? `: ${esc(s.returned)}` : ""}${s.sub ? ` <span class="muted">· ${esc(s.sub)}</span>` : ""}</p>`
+    + (s.group ? `<p class="muted">Under “${esc(s.group)}”</p>` : "")
     + (s.machine ? machineSvg(s.machine) : "") + (lines.length ? `<ul>${lines.map(l => `<li>${l}</li>`).join("")}</ul>` : "") + `</div>`;
 }
+// A test run's walk (audit.js walkOf) also has sequence, its diagram, drawn once above its steps; start, the step it
+// opens at; and groups, the test's scenario comments, each listing its steps.
 function walkHtml(w) {
-  const n = w.steps.length;
+  const n = w.steps.length, at = Math.max(0, Math.min(n - 1, w.start || 0));
   if (!n) return "";
   const bar = `<p class="walkbar"><a href="#" data-walk-go="-1">◀ Back</a> <a href="#" data-walk-go="1">Next ▶</a> <a href="#" data-walk-play>▶ Play</a> `
-    + `<input type="range" min="0" max="${n - 1}" value="0" data-walk-range aria-label="Step"> <span data-walk-at>Step 1 of ${n}</span></p>`;
-  const dots = `<p class="walkdots">${w.steps.map((s, i) => `<a href="#" class="dot ${esc(s.state || "info")}${i ? "" : " here"}" data-walk-to="${i}" title="${esc(`${i + 1}. ${s.text}`)}"></a>`).join("")}</p>`;
+    + `<input type="range" min="0" max="${n - 1}" value="${at}" data-walk-range aria-label="Step"> <span data-walk-at>Step ${at + 1} of ${n}</span></p>`;
+  const dots = `<p class="walkdots">${w.steps.map((s, i) => `<a href="#" class="dot ${esc(s.state || "info")}${i === at ? " here" : ""}" data-walk-to="${i}" title="${esc(`${i + 1}. ${s.text}`)}"></a>`).join("")}</p>`;
+  const seq = w.sequence ? A().sequenceSvg({ ...w.sequence, lit: w.steps[at].arrow }) : "";
+  const groups = w.groups ? `<ul class="walkgroups">${w.groups.map(g => `<li>${esc(g.text)}<ul>${g.steps.map(i => `<li><a href="#" data-walk-to="${i}">${esc(w.steps[i].text)}</a></li>`).join("")}</ul></li>`).join("")}</ul>` : "";
   const g = w.grid, grid = g ? `<table class="walkgrid"><tr><th>State</th>${g.ops.map(o => `<th>${esc(o)}</th>`).join("")}</tr>`
     + g.states.map(st => `<tr><td>${esc(st)}</td>${g.ops.map(o => { const k = `${st} | ${o}`, h = g.hits[k] || 0;
       return h ? `<td class="hit${k === w.steps[0].cell ? " here" : ""}" data-walk-cell="${esc(k)}" title="${esc(`${plural(h, "call")}: ${k}`)}">${h}</td>` : `<td class="none">–</td>`; }).join("")}</tr>`).join("")
     + `</table><p class="muted">Each number counts the run's calls that found their key in that state. This step's is lit. Click a number to go to the next step there.</p>` : "";
-  return `<div class="walk" data-walk>${bar}${dots}${w.steps.map(walkStepHtml).join("")}${grid}</div>`;
+  return `<div class="walk" data-walk data-at="${at}">${bar}${dots}${seq}${w.steps.map((s, i) => walkStepHtml(s, i, at)).join("")}${grid}${groups}</div>`;
 }
 // Makes every walk of doc step: one listener for the whole page, so a walk drawn later steps too. It is a function
 // of doc alone, since Kiro's tab puts its source in the page's script.
@@ -368,6 +376,8 @@ function wireWalks(doc) {
     w.querySelectorAll("[data-walk-to]").forEach(d => d.classList.toggle("here", Number(d.dataset.walkTo) === i));
     const cell = steps[i] ? steps[i].dataset.cell : "";
     w.querySelectorAll("[data-walk-cell]").forEach(c => c.classList.toggle("here", c.dataset.walkCell === cell));
+    const arrow = steps[i] ? steps[i].dataset.arrow : "";
+    w.querySelectorAll("[data-walk-arrow]").forEach(a => a.classList.toggle("lit", arrow !== "" && a.dataset.walkArrow === arrow));
     return i;
   };
   const at = w => Number(w.dataset.at || 0), timers = new WeakMap();
@@ -459,12 +469,23 @@ const CSS = "svg.casemachine { display: block; max-width: 100%; height: auto; ma
   + " .walk .dot.ok { background: var(--vscode-testing-iconPassed, #73c991); } .walk .dot.bad { background: var(--vscode-errorForeground, #f14c4c); } .walk .dot.here { opacity: 1; outline: 2px solid var(--vscode-focusBorder, #007fd4); outline-offset: 1px; }"
   + " .walk .walkstep ul { margin: 2px 0 6px; } .walk table.walkgrid { border-collapse: collapse; margin: 6px 0; font-size: 12px; } .walk table.walkgrid td, .walk table.walkgrid th { padding: 2px 8px; text-align: left; }"
   + " .walk table.walkgrid td.hit { cursor: pointer; text-align: center; } .walk table.walkgrid td.none { color: var(--vscode-descriptionForeground, #888); text-align: center; }"
-  + " .walk table.walkgrid td.here { outline: 2px solid var(--vscode-focusBorder, #007fd4); font-weight: 700; }";
+  + " .walk table.walkgrid td.here { outline: 2px solid var(--vscode-focusBorder, #007fd4); font-weight: 700; }"
+  // A test run's sequence diagram (audit.js sequenceSvg).
+  + "svg.runseq { display: block; max-width: 100%; height: auto; margin: 4px 0 8px; }"
+  + " svg.runseq text { font: 12px var(--vscode-font-family, system-ui, sans-serif); fill: var(--vscode-foreground, currentColor); }"
+  + " svg.runseq .lane path { stroke: var(--vscode-descriptionForeground, #888); stroke-dasharray: 3 3; fill: none; }"
+  + " svg.runseq .lane text { font-weight: 700; }"
+  + " svg.runseq .arrow path { stroke: var(--vscode-descriptionForeground, #888); stroke-width: 1.5; fill: none; } svg.runseq .head.dim { fill: var(--vscode-descriptionForeground, #888); }"
+  + " svg.runseq .arrow.err path { stroke: var(--vscode-errorForeground, #f14c4c); } svg.runseq .head.err { fill: var(--vscode-errorForeground, #f14c4c); }"
+  + " svg.runseq .arrow.lit path { stroke: var(--vscode-textLink-foreground, #3794ff); stroke-width: 3.5; } svg.runseq .arrow.lit text { font-weight: 700; fill: var(--vscode-textLink-foreground, #3794ff); }"
+  + " .walk ul.walkgroups { margin: 4px 0 8px; } .walk ul.walkgroups ul { margin: 0; }";
 
 const node = typeof module !== "undefined";
 const L = node ? require("./links.js") : window.ChangeLinks;
 // problems.js loads after this file in a page, so its cut is looked up when it is used.
 const P = { cut: (s, n) => (node ? require("./problems.js") : window.ChangeProblems).cut(s, n) };
+// audit.js draws a test run's sequence diagram; it may load after this file in a page.
+const A = () => node ? require("./audit.js") : window.ChangeAudit;
 const ChangeCases = { plainQuote, compactRun, compactRandom, rulesOf, groupsOf, cellOfName, casesOf, statesOf, storyOf, gridsOf, callsCode, machineOf, machineSvg,
   runsOf, runStoryOf, runsGridOf, runResult, caseWalkOf, runWalkOf, walkHtml, wireWalks, MODE, CSS };
 if (node) module.exports = ChangeCases;
