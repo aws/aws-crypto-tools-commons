@@ -48,6 +48,7 @@ const CASES = [
   ["an answered finding with no source", j => { delete j.findings[2].src; }, /must say in src/],
   ["a comment of more than three sentences", j => { j.findings[1].say = "One. Two. Three. Four."; }, /more than three sentences/],
   ["on naming a part that doesn't exist", j => { j.findings[1].on = ["nope"]; }, /there is no part nope/],
+  ["a pre finding on lines of a new file", j => { j.findings[1].where = [{ path: "test/A.java", from: 24, to: 28 }]; }, /every line it cites is a line this PR adds/],
 ];
 for (const [name, change, want] of CASES) test(`the checks drop ${name}`, () => {
   const j = good(); change(j);
@@ -285,4 +286,53 @@ test("a why of more than one sentence is asked for again, then cut to its first 
   const answer = async () => "```json\n" + JSON.stringify(bad) + "\n```";
   const r = await R.reviewWith(facts(), { ask: answer, more: answer, read: p => FILES[p] ? FILES[p].join("\n") : null });
   assert.strictEqual(r.findings.find(x => x.id === "F1").why, "It only checks that two objects differ.");
+});
+
+test("the added lines of a patch are its + lines, counted in the new file", () => {
+  assert.deepStrictEqual(R.addedOf("@@ -10,4 +10,6 @@\n a\n-b\n+B\n+C\n c\n+D\n d"), [[11, 12], [14, 14]]);
+});
+
+test("lines are in the diff, partly in it, or out of it", () => {
+  const f = facts();
+  assert.strictEqual(R.diffOf(f, { path: "wf/run.yml", from: 4, to: 6 }), "in");
+  assert.strictEqual(R.diffOf(f, { path: "wf/run.yml", from: 20, to: 30 }), "partly");
+  assert.strictEqual(R.diffOf(f, { path: "wf/run.yml", from: 30, to: 32 }), "out");
+  assert.strictEqual(R.placeOf({ where: [{ path: "wf/run.yml", from: 20, to: 30 }] }, f).diff, "partly");
+});
+
+test("a pre finding on lines a modified file adds is wrong too; on its other lines it may stand", () => {
+  const f = R.factsOf({ repo: "o/r", n: 1, sha: "abc", files: [{ path: "src/Main.java", status: "modified", patch: "@@ -10,2 +10,3 @@\n a\n+b\n c" }] });
+  const j = { findings: [{ id: "F1", sev: "nit", pre: true, title: "Old comment", where: [{ path: "src/Main.java", from: 11, to: 11 }], why: "It is wrong." }] };
+  assert.ok(R.checkOf(j, f, textOf).failures.some(x => /line this PR adds/.test(x)));
+  j.findings[0].where = [{ path: "src/Main.java", from: 10, to: 11 }];
+  assert.deepStrictEqual(R.checkOf(j, f, textOf).failures.filter(x => /^F1/.test(x)), []);
+});
+
+test("after the ask again, a pre that can't be true is set to false and the finding stays", () => {
+  const j = good(); j.findings[1].where = [{ path: "test/A.java", from: 24, to: 28 }];
+  const r = R.checkOf(j, facts(), textOf, { repair: true });
+  const f = r.review.findings.find(x => x.id === "F2");
+  assert.ok(f && f.pre === false);
+});
+
+test("a summary that says rule or cell fails, and after the ask again says spec requirement and case", () => {
+  const j = good(); j.summary = "Tests each rule of the spec, one fixed test per cell.";
+  assert.ok(check(j).failures.some(x => /the summary uses names/.test(x)));
+  assert.strictEqual(R.checkOf(j, facts(), textOf, { repair: true }).review.summary, "Tests each spec requirement of the spec, one fixed test per case.");
+});
+
+test("an answered finding about a Test-Server-Override line names each PR of it in src", () => {
+  const f = R.factsOf({ repo: "o/r", n: 7, title: "x", sha: "abc1234def", body: "Test-Server-Override: o/a#1 o/b#2, https://github.com/o/c/pull/3", files: facts().files });
+  const j = good(); j.findings[2] = { id: "A1", sev: "answered", title: "Every PR in Test-Server-Override is open", on: [], where: [], why: "All open.", src: "gh pr view of o/a#1 and o/b#2" };
+  assert.ok(R.checkOf(j, f, textOf).failures.some(x => /leaves out o\/c#3/.test(x)));
+  j.findings[2].src = "gh pr view of o/a#1, o/b#2 and o/c#3";
+  assert.deepStrictEqual(R.checkOf(j, f, textOf).failures, []);
+});
+
+test("the prompt lists comments outside the diff that name a repo, a path or a language", () => {
+  const f = R.factsOf({ repo: "o/r", n: 1, sha: "abc", files: [{ path: "Makefile", status: "modified", patch: "@@ -8,1 +8,2 @@\n a\n+b" }] });
+  const text = { Makefile: ["# every server lives in amazon-s3-encryption-client-python", "x", "# plain words", "y", "y", "y", "y", "a", "b"] };
+  const near = R.nearbyOf(f, p => text[p] || null);
+  assert.deepStrictEqual(near.map(x => x.line), [1]);
+  assert.match(R.promptOf({ ...f, nearby: near }), /Makefile:1: # every server lives in amazon-s3-encryption-client-python/);
 });

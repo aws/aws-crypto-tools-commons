@@ -15,7 +15,7 @@ const VERBS = {
   starts: "starts the second part",
   tests: "is a test of the second part",
   launches: "starts the second part as a server",
-  adds: "adds the second part to the test server or the config",
+  adds: "adds the second part, like a server, a test, a job or a setting",
   defines: "says what the second part must do, like an operation every server must serve",
   "picks code": "chooses which code the second part builds from",
   configures: "sets the second part's options",
@@ -53,13 +53,26 @@ function hunksOf(patch) {
   }
   return out;
 }
+// The lines a file's patch adds: [[from, to]] in the new file's lines, the runs of "+" lines.
+function addedOf(patch) {
+  const out = [];
+  let n = 0;
+  for (const l of String(patch || "").split("\n")) {
+    const h = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(l);
+    if (h) { n = Number(h[1]); continue; }
+    if (!n || l.startsWith("\\")) continue;
+    if (l.startsWith("+")) { const last = out[out.length - 1]; if (last && last[1] === n - 1) last[1] = n; else out.push([n, n]); n++; }
+    else if (!l.startsWith("-")) n++;
+  }
+  return out;
+}
 // The facts of one PR for its review: pr is links.js's PR (with files from GitHub, each {path, status, patch, adds,
 // drops}), viewer the signed-in login, ci and problems the change view's lines about it, folder its clone at head.
 // blocking are the change view's lines that stop GitHub merging the PR, like a merge conflict: each is a blocker of
 // the review (blockersOf), whatever Kiro says.
 function factsOf(pr, { viewer = "", ci = [], problems = [], blocking = [], folder = "", body = "" } = {}) {
   const files = (pr.files || []).map(f => ({ path: f.path || f.filename, status: f.status || "", adds: f.adds ?? f.additions, drops: f.drops ?? f.deletions,
-    patch: f.patch || "", hunks: f.hunks || hunksOf(f.patch) }));
+    patch: f.patch || "", hunks: f.hunks || hunksOf(f.patch), added: f.added || addedOf(f.patch) }));
   return { repo: pr.repo, n: pr.n, name: pr.name || `${pr.repo.split("/").pop()}#${pr.n}`, title: pr.title || "", body: String(body || pr.body || ""),
     author: pr.author || "", viewer, head: pr.sha || "", base: pr.baseSha || "", baseRef: pr.base || "", headRef: pr.head || "", folder, files,
     ci: [...ci], problems: [...problems], blocking: [...blocking].map(String) };
@@ -85,7 +98,7 @@ const SCHEMA = `{
 }`;
 const and = xs => xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
 // The diff for the prompt: whole patches while they fit in MAX_DIFF, then only each file's changed lines.
-function diffOf(files) {
+function diffText(files) {
   let left = MAX_DIFF;
   return files.map(f => {
     const head = `--- ${f.path} (${f.status}, +${f.adds ?? "?"} -${f.drops ?? "?"}, diff hunks at lines ${f.hunks.map(([a, b]) => a === b ? a : `${a}-${b}`).join(", ") || "none"})`;
@@ -107,7 +120,7 @@ function promptOf(facts, { read = [] } = {}) {
     "", `What CI ran and showed:`, ...(facts.ci.length ? facts.ci.map(x => `- ${x}`) : ["- nothing read"]),
     ...((facts.blocking || []).length ? ["", "What stops GitHub merging it (the page lists these as blockers already; don't repeat them):", ...facts.blocking.map(x => `- ${x}`)] : []),
     ...(facts.problems.length ? ["", "What the change view already found:", ...facts.problems.slice(0, 40).map(x => `- ${x}`)] : []),
-    "", `The PR's ${facts.files.length} changed files and their diff:`, diffOf(facts.files),
+    "", `The PR's ${facts.files.length} changed files and their diff:`, diffText(facts.files),
     "", "The JSON schema:", SCHEMA,
     "", "Rules:",
     `1. ${read.length ? `First read ${and(read)} in full: they say what each part of a change is for.` : "Read the files the PR changes before you judge them."}`,
@@ -117,7 +130,7 @@ function promptOf(facts, { read = [] } = {}) {
     `3. Each link's verb is one of: ${Object.keys(VERBS).join(", ")}. A link from A to B with verb V reads "A V B". ${Object.entries(VERBS).map(([v, m]) => `${v}: A ${m}`).join("; ")}. Pick the verb whose meaning is true of the two parts; when none is, leave the link out.`,
     `4. Severities: ${SEVERITY_RULES.join(" ")}`,
     "5. Every finding cites lines in where: a path of the PR or of its repo at the head, and lines that exist there. The first where is where its comment goes. A comment can go inline only on lines inside one diff hunk; that's fine either way, the page decides.",
-    "6. pre: a line outside the diff hunks is unchanged by this PR. Read the diff to judge whether the problem was already there before this PR; say pre: true when it was.",
+    "6. pre: true only when the problem was already there at the base commit: read the file at the base to say so. A line this PR adds (a + line, or any line of a new file) can't hold a problem from before it, so a finding on added lines is never pre. A line outside the diff hunks is one this PR leaves as it was.",
     "6b. Read the lines around each change too. A comment or line the PR leaves alone that this PR makes wrong, or that was already wrong and now matters more, is a finding; say pre: true when it was wrong before. Check what each changed line depends on: a default, a fallback or an input that the new code now relies on.",
     "7. A suggestion replaces exactly the lines of the finding's first where, so its path, from and to are that where's, and lines are the new lines. GitHub swaps exactly those lines, so start and end them where whole statements start and end, with brackets that close the way the old lines' do. Give one only when the fix is small and sure.",
     `8. Write for a reader who has never seen this code. ${A.PLAIN}`,
@@ -128,6 +141,11 @@ function promptOf(facts, { read = [] } = {}) {
     "13. A check that failed: read its job's log (gh run view <run id> --job <job id> --log-failed, from its URL) and name the failing tests before you judge it or leave it for the reader. A test this PR adds or changes that fails is a blocker.",
     "14. A Test-Server-Override line in the description names PRs of other repos that CI ran with this one: read them with gh (gh pr view, gh api repos/<repo>/contents/<path>?ref=<head>) before you leave a question about them for the reader.",
     "15. Read and search only inside the PR's clone, and use gh for other repos: a search outside it (like grep -r ../) reads every folder here and never ends.",
+    "16. Before you say no CI job runs something, search the workflows (grep -rn in .github/workflows of the clone) and cite the line that comes closest, like the job that runs the same folder's other tests.",
+    "17. A count of failing tests comes from the failed job's log. When the change view lists more failures than your finding is about, say which: like 6 of the 14 rust failures.",
+    "18. An answered finding's src names every PR and file its answer rests on, like each PR of a Test-Server-Override line.",
+    ...(facts.nearby && facts.nearby.length ? ["19. These comments sit outside the diff and name repos, paths or languages. Check that each still holds after this PR; one this PR makes wrong is a finding (rule 6b):",
+      ...facts.nearby.map(x => `- ${x.path}:${x.line}: ${x.text}`)] : []),
   ];
   return lines.join("\n").replace(A.TOKEN, "[token removed]");
 }
@@ -150,6 +168,17 @@ const int = x => Number.isInteger(x) && x > 0;
 const anchorOf = f => { const w = (f.where || [])[0]; return w ? { path: w.path, from: w.from, to: w.to } : null; };
 // Whether lines sit inside one diff hunk of their file.
 const inDiff = (facts, at) => !!at && ((facts.files.find(f => f.path === at.path) || {}).hunks || []).some(([a, b]) => at.from >= a && at.to <= b);
+// Where lines sit against the diff: "in" inside one hunk, so a comment can go on them; "partly" when some of them are
+// in a hunk and some aren't; "out" when none of them is in the diff, so this PR leaves them as they were.
+const diffOf = (facts, at) => { if (!at) return "out"; if (inDiff(facts, at)) return "in";
+  const hs = (facts.files.find(f => f.path === at.path) || {}).hunks || [];
+  return hs.some(([a, b]) => at.from <= b && at.to >= a) ? "partly" : "out"; };
+// Whether every one of these lines is a line this PR adds: a problem on them can't have been there before it.
+const allAdded = (facts, at) => { const f = facts.files.find(x => x.path === at.path); if (!f) return false;
+  if (f.status === "added") return true;
+  const add = f.added || [];
+  for (let i = at.from; i <= at.to; i++) if (!add.some(([a, b]) => i >= a && i <= b)) return false;
+  return true; };
 // The names a title may hold: those of the PR's title, description and paths. Others are the code's own names.
 // "known bug" is the dashboard's own word, which a reader knows, joined or not.
 const allowedOf = facts => [facts.title, facts.body, ...facts.files.map(f => f.path), "known-bug known-bugs"].join("\n");
@@ -184,8 +213,22 @@ function findingFailures(f, facts, textOf, partIds) {
     else if (w.to > t.length) out.push(`${id}: ${w.path} has ${t.length} lines at the head, so lines ${w.from}-${w.to} don't exist`);
   }
   for (const o of Array.isArray(f.on) ? f.on : []) for (const p of String(o).split(">")) if (!partIds.has(p)) out.push(`${id}: on names "${o}", but there is no part ${p}`);
+  if (f.pre === true && preWrong(f, facts)) out.push(`${id}: pre is true, but every line it cites is a line this PR adds, so the problem can't have been there before it: say pre: false`);
+  if (f.sev === "answered") { const miss = overridesOf(facts.body).filter(r => !String(f.src || "").includes(`#${r.n}`));
+    if (miss.length && /override|every pr|all (the |three |two )?prs/i.test(`${f.title} ${f.why}`)) out.push(`${id}: its src must name every PR the answer covers, and it leaves out ${miss.map(r => `${r.repo}#${r.n}`).join(", ")}`); }
   return out;
 }
+// A finding marked pre whose cited lines are all added by this PR.
+const preWrong = (f, facts) => { const ws = (Array.isArray(f.where) ? f.where : []).filter(w => w && w.path && int(w.from) && int(w.to));
+  return ws.length > 0 && ws.every(w => allAdded(facts, w)); };
+// The PRs a Test-Server-Override line of the description names: [{repo, n}].
+const overridesOf = body => String(body || "").split("\n").filter(l => /Test-Server-Override/i.test(l))
+  .flatMap(l => [...l.matchAll(/(?:github\.com\/)?([\w.-]+\/[\w.-]+?)(?:\/pull\/|#)(\d+)/g)].map(m => ({ repo: m[1], n: Number(m[2]) })));
+// The words of the summary a reader doesn't know: the same check as a title's.
+const summaryBad = (text, facts) => A.internalOf(String(text || ""), { quote: allowedOf(facts), plain: facts.title });
+// The summary with the words that fail most often put in the reader's words; "" when it still fails.
+const repairSummary = (text, facts) => { const t = String(text || "").replace(/\brules\b/g, "spec requirements").replace(/\brule\b/g, "spec requirement")
+  .replace(/\bcells\b/g, "cases").replace(/\bcell\b/g, "case"); return summaryBad(t, facts).length ? "" : t; };
 // A suggestion's failures: it replaces exactly the comment's lines, inside the diff, and changes them.
 function suggestionFailures(f, facts, textOf) {
   const s = f.suggestion, at = anchorOf(f), id = f.id || "a finding";
@@ -286,6 +329,8 @@ function checkOf(j, facts, textOf, { repair = false } = {}) {
     // On a map that failed, a finding sits on the group of its first file.
     const g = mapBad.length && f && anchorOf(f) && parts.find(p => p.paths.includes(anchorOf(f).path));
     const on = mapBad.length ? (g ? [g.id] : []) : (Array.isArray(f && f.on) ? f.on.map(String) : []);
+    // After the ask again, a pre that can't be true is set right rather than the finding dropped.
+    if (repair && f && f.pre === true && preWrong(f, facts)) { failures.push(`${f.id}: pre is true on lines this PR adds`); f.pre = false; }
     let fails = findingFailures({ ...f, on }, facts, textOf, ids);
     const fixed = repair && titleOnly(fails) ? (fails.some(x => /: its title/.test(x)) ? repairTitle(f.title, facts) : String(f.title)) : "";
     if (fixed) { failures.push(...fails); f.title = fixed; f.why = shortWhy(f.why); fails = []; }
@@ -298,10 +343,13 @@ function checkOf(j, facts, textOf, { repair = false } = {}) {
     findings.push({ id: String(f.id), sev: f.sev, title: String(f.title), on, where: (f.where || []).map(w => ({ path: w.path, from: w.from, to: w.to })),
       why: String(f.why), fix: String(f.fix || ""), breaks: String(f.breaks || ""), touches: (Array.isArray(f.touches) ? f.touches : []).map(String),
       say: String(f.say || ""), suggestion: sf.length || !f.suggestion ? null : { path: f.suggestion.path, from: f.suggestion.from, to: f.suggestion.to, lines: f.suggestion.lines },
-      pre: f.pre === true, you: f.you === true || f.sev === "check", src: String(f.src || ""), inDiff: inDiff(facts, at) });
+      pre: f.pre === true, you: f.you === true || f.sev === "check", src: String(f.src || ""), inDiff: inDiff(facts, at), diff: diffOf(facts, at) });
   }
   findings.sort((a, b) => RANK[b.sev] - RANK[a.sev]);
-  const verdict = String(j.verdict || ""), summary = String(j.summary || "");
+  const verdict = String(j.verdict || "");
+  let summary = String(j.summary || "");
+  const sb = summaryBad(summary, facts);
+  if (sb.length) { failures.push(`the summary uses names a reader doesn't know: ${sb.join(", ")}. Say "spec requirement", never "rule", and say what happens, not the test code's names`); if (repair) summary = repairSummary(summary, facts); }
   return { failures, review: { verdict, summary, parts, links, findings, mapChecked: !mapBad.length, questions: (Array.isArray(j.questions) ? j.questions : []).map(String).filter(Boolean), dropped } };
 }
 // The follow-up that sends the failures back to Kiro once.
@@ -327,7 +375,7 @@ function answersOf(review, j, facts, textOf) {
     const at = anchorOf(f);
     findings.push({ id, sev, title: String(f.title), on, where: (f.where || []).map(w => ({ path: w.path, from: w.from, to: w.to })), why: String(f.why), fix: String(f.fix || ""),
       breaks: "", touches: (Array.isArray(f.touches) ? f.touches : []).map(String), say: String(f.say || ""), suggestion: null, pre: f.pre === true, you: sev === "check",
-      src: String(f.src || ""), inDiff: inDiff(facts, at), asked: true });
+      src: String(f.src || ""), inDiff: inDiff(facts, at), diff: diffOf(facts, at), asked: true });
   }
   findings.sort((a, b) => RANK[b.sev] - RANK[a.sev]);
   return { failures, review: { ...review, findings, dropped, questions: [] } };
@@ -338,10 +386,13 @@ function answersOf(review, j, facts, textOf) {
 // conversation. read(path) answers a file's text at the head, or null. Answers the review with how it was made:
 // {..., made: {turns, failed: [first failures], still: [failures after the retry], asked, answered}}.
 async function reviewWith(facts, { ask, more, read, first = [] }) {
+  facts = { ...facts };
   const cache = new Map();
   const load = async paths => { for (const p of paths) if (!cache.has(p)) { let t = null; try { t = await read(p); } catch { t = null; } cache.set(p, t === null || t === undefined ? null : String(t).replace(/\n$/, "").split("\n")); } };
   const textOf = p => cache.get(p) || null;
   const checked = async text => { const j = jsonOf(text); await load(citedOf(j)); return checkOf(j, facts, textOf); };
+  await load(facts.files.filter(f => f.status !== "removed").map(f => f.path));
+  facts = { ...facts, nearby: nearbyOf(facts, textOf) };
   let turns = 1, r = await checked(await ask(promptOf(facts, { read: first })));
   const failed = r.failures;
   if (r.failures.length) { turns++; const j2 = jsonOf(await more(againOf(r.failures))); await load(citedOf(j2)); const again = checkOf(j2, facts, textOf, { repair: true }); if (again.review) r = again; }
@@ -368,6 +419,22 @@ async function reviewWith(facts, { ask, more, read, first = [] }) {
   return { ...review, findings: [...merge, ...review.findings.filter(f => !merge.some(m => m.id === f.id))], made: { turns, failed, still, asked, answered } };
 }
 
+// The comments of the changed files outside the diff that name a repo, a path or a language, at most MAX_NEARBY:
+// a comment like "every server lives in the Python repo" that the PR's new lines can make wrong. textOf(path)
+// answers a file's lines at the head.
+const MAX_NEARBY = 20;
+const COMMENT = /^\s*(#|\/\/|\*|\/\*|<!--|--|;)/;
+const NAMES = /[\w.-]+\/[\w./-]+|\b[a-z0-9]+(?:-[a-z0-9]+){2,}\b|\b(java|python|rust|go|golang|javascript|typescript|dafny|dotnet|\.net|c#|kotlin)\b/i;
+function nearbyOf(facts, textOf) {
+  const out = [];
+  for (const f of facts.files) {
+    const t = textOf(f.path);
+    if (!t || f.status === "added" || !f.hunks.length) continue;
+    t.forEach((l, i) => { const n = i + 1;
+      if (out.length < MAX_NEARBY && COMMENT.test(l) && NAMES.test(l) && !f.hunks.some(([a, b]) => n >= a && n <= b)) out.push({ path: f.path, line: n, text: l.trim().slice(0, 200) }); });
+  }
+  return out;
+}
 // The change view's lines that stop GitHub merging the PR (facts.blocking), as blockers of the review: on the page
 // whatever Kiro wrote, so a PR that can't merge never reads "No blockers". Their ids are B1, B2, ...
 const blockersOf = facts => (facts.blocking || []).map((text, i) => ({ id: `B${i + 1}`, sev: "block", title: text, on: [], where: [], why: "GitHub won't merge the PR until this is fixed.",
@@ -491,7 +558,7 @@ function placeOf(f, facts) {
   const at = anchorOf(f);
   if (!at) return { inline: false, at: null, url: "" };
   const url = `https://github.com/${facts.repo}/blob/${facts.head}/${at.path}#L${at.from}${at.to !== at.from ? `-L${at.to}` : ""}`;
-  return { inline: inDiff(facts, at), at, url };
+  return { inline: inDiff(facts, at), diff: diffOf(facts, at), at, url };
 }
 const linesWords = at => at.from === at.to ? `line ${at.from}` : `lines ${at.from}-${at.to}`;
 // The event Kiro picks: Request changes only for a blocker, Approve only with no findings, else Comment.
@@ -523,7 +590,7 @@ function verdictOf(findings) {
   return [first, ...(rest.length ? rest : [now.some(f => f.sev === "nit") ? "Only small things." : "Nothing to fix."])].join(" ");
 }
 
-const api = { suggestionFailures, VERBS, SEV, RANK, KINDS, MAX_CHANGED, SCHEMA, hunksOf, factsOf, blockersOf, modeOf, promptOf, jsonOf, citedOf, anchorOf, inDiff, checkOf, againOf, askPromptOf, answersOf, reviewWith,
+const api = { nearbyOf, addedOf, diffOf, allAdded, overridesOf, summaryBad, suggestionFailures, VERBS, SEV, RANK, KINDS, MAX_CHANGED, SCHEMA, hunksOf, factsOf, blockersOf, modeOf, promptOf, jsonOf, citedOf, anchorOf, inDiff, checkOf, againOf, askPromptOf, answersOf, reviewWith,
   folderParts, layoutOf, crossingsOf, placeOf, eventOf, summaryOf, postOf, verdictOf, mapFailures };
 if (node) module.exports = api;
 else window.ChangeReview = api;

@@ -453,8 +453,9 @@ test("while checks are still read, the first line says what it has so far and ho
   j.codebases = [];
   j.reading = { left: 1 };
   const l2 = L.build(j), v2 = P.verdictOf(P.problemsOf(l2), l2);
-  assert.deepStrictEqual([v2.ready, v2.text], [false, "Nothing to fix so far · still reading 1 check"]);
-  assert.match(V.verdictHtml(T.changeOf(l2, P.problemsOf(l2)), "#101"), /^<div class="verdict reading"><i class="spin"><\/i> Nothing to fix so far/);
+  assert.strictEqual(v2.ready, false);
+  assert.match(v2.text, /^Reading \d+ PRs? · still reading 1 check$/);
+  assert.match(V.verdictHtml(T.changeOf(l2, P.problemsOf(l2)), "#101"), /^<div class="verdict reading"><i class="spin"><\/i> Reading \d+ PRs?/);
 });
 
 test("drafts, reviews and stacked PRs are the PRs' state: one grey line under Nothing to fix, never counted", () => {
@@ -3766,11 +3767,11 @@ test("a check's cell page lists a test server's failing tests, then its known bu
   const view = lang => T.viewOf(links, ps, "cell", `tests|MPL|${lang}`);
   const shape = v => v.sections.map(s => [s.name, s.shown.map(i => [i.state, i.text]), s.more && s.more.label]);
   assert.strictEqual(view("java").title, "Test servers: MPL in Java");
-  assert.deepStrictEqual(shape(view("java")), [["Failing tests", [["bad", "MultiKeyringTest: fails when generator fails"]], null], ["The other tests", [], "All 2"]]);
+  assert.deepStrictEqual(shape(view("java")), [["Failing tests", [["bad", "MultiKeyringTest: fails when generator fails"]], null], ["This change's other tests", [], "All 2"]]);
   assert.strictEqual(view("java").sections[0].shown[0].code, "expected a failure");
   assert.deepStrictEqual(shape(view("go"))[0], ["Skipped for known bugs", [["warn", "MultiKeyringTest: fails when generator fails"]], null]);
   assert.strictEqual(view("go").sections[0].shown[0].sub, "skips for go-bug");
-  assert.deepStrictEqual(shape(view("rust"))[1], ["The other tests", [], "All 2, every one fine"]);
+  assert.deepStrictEqual(shape(view("rust"))[1], ["This change's other tests", [], "All 2, every one fine"]);
   // Its tests are its sections, so no problem line says them again.
   assert.strictEqual(view("java").problems.length, 0);
   assert.strictEqual(T.viewOf(links, ps, "cell", "nope|MPL|go"), null);

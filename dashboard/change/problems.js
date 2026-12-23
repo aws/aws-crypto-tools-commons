@@ -983,7 +983,8 @@ function wordsOf(problems, links) {
   // While checks are still read, the line says what it has so far and how much is left, never that it is ready.
   if (links.reading) {
     const still = `still reading ${plural(links.reading.left, "check")}`;
-    const head = fix ? `${fix} to fix` : "Nothing to fix so far";
+    // With nothing found yet the line says what it reads, since "Nothing to fix" could be untrue for a while.
+    const head = fix ? `${fix} to fix` : `Reading ${plural(Math.max(1, links.prs.filter(p => p.state === "open").length), "PR")}`;
     return { ready: false, reading: true, words: [head, lookWords, unread.length && reads, ackWord, still].filter(Boolean).join(" · "), fix, state, note, head,
       also: [lookWords, unread.length && reads, ackWord, still].filter(Boolean) };
   }

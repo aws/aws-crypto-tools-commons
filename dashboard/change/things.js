@@ -1751,7 +1751,8 @@ KINDS.push({ id: "cell", name: "Check",
         return { ...cellTest(t, x, links, "bad", P.runWords(r)), ...(r.message ? { code: String(r.message), wrap: true } : {}) }; }) },
     { id: "bugs", name: "Skipped for known bugs", open: true, fold: "all", when: x => x.row === "tests",
       items: (x, links) => cellTests(x, links, r => !r.fail && r.bugs.length).map(t => cellTest(t, x, links, "warn", `skips for ${andList(t.results[x.lang].bugs)}`)) },
-    { id: "rest", name: "The other tests", fold: "folded", when: x => x.row === "tests",
+    // The tests the change is about, not every test the run ran, which the check's line counts.
+    { id: "rest", name: "This change's other tests", fold: "folded", when: x => x.row === "tests",
       items: (x, links) => cellTests(x, links, r => !r.fail && !r.bugs.length).map(t => { const r = t.results[x.lang];
         return cellTest(t, x, links, r.pass === r.runs ? "ok" : "info", P.runWords(r)); }) },
   ] });
