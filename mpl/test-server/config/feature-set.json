@@ -39,6 +39,7 @@
   "features": [
     "raw-aes",
     "aws-kms",
+    "aws-kms-discovery",
     "hierarchical",
     "default-cmm",
     "static-keyring"

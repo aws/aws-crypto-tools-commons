@@ -19,6 +19,18 @@
     "aws-kms-keyring-skips-alias-arn-provider-info": {
       "description": "AWS KMS keyring OnDecrypt skips an aws-kms encrypted data key whose provider info is an alias ARN, instead of failing",
       "ticketId": null
+    },
+    "aws-kms-discovery-keyring-accepts-missing-kms-client": {
+      "description": "CreateAwsKmsDiscoveryKeyring builds a keyring when no KMS client is given",
+      "ticketId": null
+    },
+    "aws-kms-discovery-keyring-checks-provider-info-before-provider-id": {
+      "description": "AWS KMS discovery keyring OnDecrypt fails on an encrypted data key for another provider whose provider info is not a key ARN, instead of skipping it",
+      "ticketId": null
+    },
+    "aws-kms-discovery-keyring-matches-only-a-filter-of-one-account": {
+      "description": "AWS KMS discovery keyring OnDecrypt skips every encrypted data key when its discovery filter has more than one account, because it checks that the accounts are a prefix of the provider info account instead of containing it",
+      "ticketId": null
     }
   }
 }
