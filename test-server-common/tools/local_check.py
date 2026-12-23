@@ -6,7 +6,8 @@
 Usage:
   local_check.py [--repo <checkout>] [--base <git ref>] [--commons <checkout>] [--results <dir>]
                  [--out <findings.json>] [--only <step>]... [--skip <step>]...
-                 [--mutation-args "<mutate.py args>"] [--reach-args "<duvet_test_reach.py args>"] [--list]
+                 [--mutation-args "<mutate.py args>"] [--reach-args "<duvet_test_reach.py args>"]
+                 [--pr <owner/repo#N>] [--list]
 
 The branch is the checkout's working tree, uncommitted and untracked files too, against its merge base
 with --base (default: origin/main). Each step runs the tool a CI job runs and writes its output into
@@ -25,6 +26,10 @@ The steps, each only where it applies:
   mutation     mutate.py --changed-since the merge base, with --mutation-args (CI: Mutation testing). It
                needs a built server and per-test coverage, so it runs only when given its arguments.
   reach        duvet_test_reach.py --changed-since the merge base, with --reach-args (CI: duvet test reach).
+  change       with --pr, the dashboard's own list of what is wrong with that open PR's change
+               (dashboard/change/cli.js, from --commons or this checkout): the same lines the change page
+               shows, from the PR's CI on GitHub, not from this working tree. They go in findings.json's
+               "change", and a "bad" line is red.
 A step that can't run here, like mutation with no arguments, is listed in findings.json's "missing", as CI
 lists a check it read no results of. Folders already in --results, like artifacts downloaded from a CI run,
 are read too.
@@ -289,6 +294,7 @@ def main(argv=None):
     parser.add_argument("--mutation-args", default="")
     parser.add_argument("--reach-args", default="")
     parser.add_argument("--exclude", action="append", default=[], help="a glob of files the line checks leave out")
+    parser.add_argument("--pr", help="an open PR, owner/repo#N, whose change the dashboard's checks read from GitHub")
     parser.add_argument("--list", action="store_true", help="print the steps and stop")
     args = parser.parse_args(argv)
 
@@ -324,6 +330,9 @@ def main(argv=None):
         f["links"].update({"dashboard": pr.dashboard(pf.DASHBOARD), "ci": "", "ci_name": name})
         data["findings"].insert(0, f)
     data["missing"] += missing
+    change = change_lines(args.pr, ctx["commons"] or root, missing) if args.pr else []
+    data["change"] = change
+    data["missing"] = list(dict.fromkeys(data["missing"] + missing))
     data["local"] = {"results": str(results), "log": str(log), "steps": [s[1] for s in steps if s[2] is not None]}
     args.out.write_text(json.dumps(data, indent=1) + "\n")
     red = [f for f in data["findings"] if f["level"] == "block"]
@@ -331,9 +340,27 @@ def main(argv=None):
     for f in red:
         where = f"{f['file']}:{f['line']} " if f["file"] and f["line"] else f"{f['file']} " if f["file"] else ""
         print(f"  red: {where}{f['title']}: {f['what']}", file=sys.stderr)
+    for line in change:
+        if line["severity"] in ("bad", "warn"):
+            print(f"  {'red' if line['severity'] == 'bad' else 'yellow'}: {args.pr}: {line['text']}", file=sys.stderr)
     for m in data["missing"]:
         print(f"  not checked: {m}", file=sys.stderr)
-    return 1 if red else 0
+    return 1 if red or any(line["severity"] == "bad" for line in change) else 0
+
+
+def change_lines(pr, commons, missing):
+    """The change page's lines for pr, from the dashboard's own code (dashboard/change/cli.js)."""
+    cli = commons / "dashboard" / "change" / "cli.js"
+    if not cli.exists():
+        missing.append(f"the dashboard's checks of {pr}: {cli} isn't there; pass --commons")
+        return []
+    done = subprocess.run(["node", str(cli), pr, "--json"], capture_output=True, text=True)
+    if done.returncode not in (0, 1):
+        missing.append(f"the dashboard's checks of {pr}: {(done.stderr.strip().splitlines() or ['cli.js failed'])[-1]}")
+        return []
+    read = json.loads(done.stdout)
+    missing += [f"the dashboard couldn't read {e['what']}: {e['why']}" for e in read["read_errors"]]
+    return read["lines"]
 
 
 if __name__ == "__main__":

@@ -30,6 +30,8 @@ jobs:
         run: node --test dashboard/all-checks/side.test.js
       - name: A change's problems, and what each thing is related to
         run: node --test dashboard/change/change.test.js
+      - name: The change problems command loads the page's scripts
+        run: node --test dashboard/change/cli.test.js
       - name: A test's cases, each a cell of a transition map, and their stories
         run: node --test dashboard/change/cases.test.js
       - name: A test run, message by message, and the page of a whole test server run
