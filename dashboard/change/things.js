@@ -2632,8 +2632,9 @@ function viewOf(links, problems, kind, id) {
   const k = KIND[kind];
   const x = k && findThing(links, kind, id, problems);
   if (!x) return null;
-  // A problem whose kind says its thing's view has a section for it, like a test's reach, isn't said twice.
-  const mine = problems.filter(p => !NOT_FIXES.has(p.group) && within(k, p, x, links) && !(P.KIND[p.kind].ownSection === kind && p.thing.kind === kind));
+  // A problem whose kind says its thing's view has a section for it, like a test's reach, isn't said twice. An
+  // acknowledged line stays, under Acknowledged, so the thing's page shows it as the change's page does.
+  const mine = problems.filter(p => (!NOT_FIXES.has(p.group) || p.group === "acked") && within(k, p, x, links) && !(P.KIND[p.kind].ownSection === kind && p.thing.kind === kind));
   const lines = P.linesOf(mine, links).map(l => l.problems.length === 1 && l.problems[0].thing.kind === kind && l.problems[0].thing.id === id
     ? { ...l, text: P.shortOf(l.problems[0]) } : l).map(lineModel);
   const sections = k.relations.filter(r => !r.when || r.when(x, links)).map(r => {

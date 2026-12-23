@@ -4035,3 +4035,32 @@ test("read.js: a node's page reads the first files of code each PR changes", asy
   await R.checkSourcesOf({ prs: [{ repo: RUST, sha: "h1", files }], codebases: [] }, new Set(), []);
   assert.deepStrictEqual(asked, ["h1|src/a.rs", "h1|src/m0.rs", "h1|src/m1.rs", "h1|src/m2.rs", "h1|src/m3.rs", "h1|src/m4.rs"]);
 });
+
+test("a finding of Kiro's review is the same thing as a line when it cites the line's lines in the same repository, or names its known bug", () => {
+  const links = { prs: [{ id: `${COMMONS}#72`, repo: COMMONS, sha: "h" }, { id: `${RUST}#9`, repo: RUST, sha: "r" }],
+    tests: [{ id: "mpl|KmsTest|getsKey", repo: COMMONS, path: "t/KmsTest.java", line: 40, end: 60 }] };
+  const ps = [
+    { id: "b", kind: "bug", group: "new", thing: { kind: "bug", id: "rust-kms-no-key-id" }, langs: ["rust"], fields: { bug: "rust-kms-no-key-id", what: "2 tests", langs: "rust", pr: "" }, text: "Known bug rust-kms-no-key-id skips 2 tests, in rust" },
+    { id: "u", kind: "untested", group: "new", thing: { kind: "code", id: "x" }, pr: `${RUST}#9`, file: "src/kms.rs", line: 10, end: 12, langs: [], fields: {}, text: "kms.rs lines 10-12: no test runs them" },
+    { id: "f", kind: "fails", group: "new", thing: { kind: "test", id: "mpl|KmsTest|getsKey" }, file: "t/KmsTest.java", line: 40, langs: ["go"], fields: {}, text: "KmsTest fails in go" },
+  ];
+  const f = (where, title = "") => ({ title, why: "", where });
+  // A test's line is its whole method: lines 50-52 are inside it.
+  assert.deepStrictEqual(P.sameAs(ps, links, `${COMMONS}#72`, f([{ path: "t/KmsTest.java", from: 50, to: 52 }])), ["f"]);
+  assert.deepStrictEqual(P.sameAs(ps, links, `${RUST}#9`, f([{ path: "src/kms.rs", from: 12, to: 20 }])), ["u"]);
+  // The same path in another repository is another file.
+  assert.deepStrictEqual(P.sameAs(ps, links, `${COMMONS}#72`, f([{ path: "src/kms.rs", from: 12, to: 20 }])), []);
+  // A known bug, named in the finding's words or on the lines it cites; a longer id is another bug.
+  assert.deepStrictEqual(P.sameAs(ps, links, `${COMMONS}#72`, f([], "Bug rust-kms-no-key-id has no ticket")), ["b"]);
+  assert.deepStrictEqual(P.sameAs(ps, links, `${COMMONS}#72`, f([{ path: "bug-list.json", from: 2, to: 2 }]), () => ["{", '  "rust-kms-no-key-id": {']), ["b"]);
+  assert.deepStrictEqual(P.sameAs(ps, links, `${COMMONS}#72`, f([], "rust-kms-no-key-id-2 is new")), []);
+});
+
+test("an acknowledged line stays on its thing's page, under Acknowledged", () => {
+  const links = build();
+  const t = links.tests.filter(x => x.kind !== "local" && !x.unitTest)[0];
+  Object.assign(t, { isNew: true, added: true, rules: [], unknownRules: [] });
+  const raw = P.problemsOf(links), line = P.groupsOf(raw).flatMap(g => P.linesOf(g.problems, links)).find(l => l.problems.some(p => p.kind === "no-rule" && p.thing.id === t.id));
+  const v = T.viewOf(links, P.acknowledge(raw, links, P.ackOf(raw, links, [line.id])), "test", t.id);
+  assert.deepStrictEqual(v.problems.filter(x => x.ask === line.id).map(x => [x.acked, x.group]), [[true, "Acknowledged"]]);
+});
