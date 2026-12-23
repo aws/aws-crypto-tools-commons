@@ -3479,6 +3479,8 @@ test("a test file's grid drops a language no test of it runs, says so once, make
   for (const t of mine) for (const l of langs.slice(1)) t.results[l] = { ...t.results[l], runs: 2, pass: 2, fail: 0, unsupported: 0, bug: 0, bugs: [], state: "pass", ran: true };
   let g = grid();
   assert.deepStrictEqual([g[0].grid, g[0].text], [undefined, `Not supported in ${gone}`]);
+  // Round 46-4: the steering file threw on the grid's "Not supported" line, which has no grid.
+  assert.match(A.steeringOf(links, P.problemsOf(links)), new RegExp(`${kept} passes`));
   assert.ok(g.filter(x => x.grid).every(x => !x.grid.cols.includes(gone) && x.grid.cols.includes(kept)));
   const many = langs.length > 2;
   assert.ok(g.filter(x => x.grid).flatMap(x => x.grid.rows).every(r => many ? r.all && r.all.state === "ok" : !r.all));

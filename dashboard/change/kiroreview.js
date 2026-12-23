@@ -119,12 +119,12 @@ function promptOf(facts, { read = [] } = {}) {
     "5. Every finding cites lines in where: a path of the PR or of its repo at the head, and lines that exist there. The first where is where its comment goes. A comment can go inline only on lines inside one diff hunk; that's fine either way, the page decides.",
     "6. pre: a line outside the diff hunks is unchanged by this PR. Read the diff to judge whether the problem was already there before this PR; say pre: true when it was.",
     "6b. Read the lines around each change too. A comment or line the PR leaves alone that this PR makes wrong, or that was already wrong and now matters more, is a finding; say pre: true when it was wrong before. Check what each changed line depends on: a default, a fallback or an input that the new code now relies on.",
-    "7. A suggestion replaces exactly the lines of the finding's first where, so its path, from and to are that where's, and lines are the new lines. Give one only when the fix is small and sure.",
+    "7. A suggestion replaces exactly the lines of the finding's first where, so its path, from and to are that where's, and lines are the new lines. GitHub swaps exactly those lines, so start and end them where whole statements start and end, with brackets that close the way the old lines' do. Give one only when the fix is small and sure.",
     `8. Write for a reader who has never seen this code. ${A.PLAIN}`,
-    "9. Titles are 12 words or fewer, in the reader's words. why and fix are one sentence each. say is what a reviewer would write on the PR, at most three sentences, and never says Kiro.",
+    `9. Titles are 12 words or fewer, in the reader's words. To name something the reader sees on screen, like a tab or a button, quote its label as the PR's code writes it, like the "Retry" button; never make up a name for it. why and fix are one sentence each, of ${MAX_WHY} words or fewer. say is what a reviewer would write on the PR, at most three sentences, and never says Kiro.`,
     "10. Don't report what CI already proves fine, and don't pad: a PR with nothing wrong gets no findings. Never repeat a finding.",
     "11. Put each question you can't settle by reading in questions; don't guess an answer. A question you did settle is an answered finding with its src.",
-    mode === "reviewer" ? "12. This is someone else's PR: findings are for the reader to comment on, not for you to fix. Leave out nits about lines this PR doesn't change." : "12. This is the reader's own PR: findings are for them to fix.",
+    mode === "reviewer" ? "12. This is someone else's PR: findings are for the reader to comment on, not for you to fix. Leave out nits about lines this PR doesn't change, unless this PR makes them wrong (rule 6b): those stay, with pre: true." : "12. This is the reader's own PR: findings are for them to fix.",
     "13. A check that failed: read its job's log (gh run view <run id> --job <job id> --log-failed, from its URL) and name the failing tests before you judge it or leave it for the reader. A test this PR adds or changes that fails is a blocker.",
     "14. A Test-Server-Override line in the description names PRs of other repos that CI ran with this one: read them with gh (gh pr view, gh api repos/<repo>/contents/<path>?ref=<head>) before you leave a question about them for the reader.",
     "15. Read and search only inside the PR's clone, and use gh for other repos: a search outside it (like grep -r ../) reads every folder here and never ends.",
@@ -134,6 +134,8 @@ function promptOf(facts, { read = [] } = {}) {
 
 // ---------- the checks ----------
 const words = s => String(s || "").trim().split(/\s+/).filter(Boolean).length;
+// A why is one sentence a reader takes in at once.
+const MAX_WHY = 30;
 const sentences = s => (String(s || "").trim().match(/[^.!?]+[.!?]+(\s|$)|[^.!?]+$/g) || []).filter(x => x.trim()).length;
 // The JSON of Kiro's answer: its ```json block, else the whole text when it is JSON. null when there is none.
 function jsonOf(text) {
@@ -152,15 +154,24 @@ const inDiff = (facts, at) => !!at && ((facts.files.find(f => f.path === at.path
 // "known bug" is the dashboard's own word, which a reader knows, joined or not.
 const allowedOf = facts => [facts.title, facts.body, ...facts.files.map(f => f.path), "known-bug known-bugs"].join("\n");
 
+// The labels a reader sees on screen: the quoted strings on the PR's added lines, like "Input space" in a list of
+// tabs. A title may name one in quotes, as the code writes it, since the reader finds it by those words.
+const labelsOf = facts => new Set(facts.files.flatMap(f => String(f.patch || "").split("\n").filter(l => l.startsWith("+"))
+  .flatMap(l => [...l.matchAll(/"([^"\n]{2,60})"|'([^'\n]{2,60})'/g)].map(m => (m[1] || m[2]).toLowerCase()))));
+// The title without the quoted labels it may hold.
+const unquoted = (title, facts) => { const on = labelsOf(facts);
+  return String(title || "").replace(/["“]([^"”]{2,60})["”]/g, (all, x) => on.has(x.toLowerCase()) ? "" : all); };
+
 // One finding's failures. textOf(path) answers the file's lines at the head, or null when it isn't there.
 function findingFailures(f, facts, textOf, partIds) {
   const out = [], id = f && f.id ? f.id : "a finding";
   if (!f || typeof f !== "object") return ["a finding isn't an object"];
   if (!(f.sev in SEV)) out.push(`${id}: sev "${f.sev}" isn't one of ${Object.keys(SEV).join(", ")}`);
   if (!f.title || words(f.title) > 12) out.push(`${id}: its title needs 1 to 12 words`);
-  const bad = A.internalOf(f.title, { quote: allowedOf(facts), plain: facts.title });
-  if (bad.length) out.push(`${id}: its title uses names a reader doesn't know: ${bad.join(", ")}`);
+  const bad = A.internalOf(unquoted(f.title, facts), { quote: allowedOf(facts), plain: facts.title });
+  if (bad.length) out.push(`${id}: its title uses names a reader doesn't know: ${bad.join(", ")}. A label the reader sees on screen may stay, in quotes as the PR's code writes it`);
   if (!f.why) out.push(`${id}: it has no why`);
+  else if (sentences(f.why) > 1 || words(f.why) > MAX_WHY) out.push(`${id}: its why needs one sentence of ${MAX_WHY} words or fewer`);
   if (f.sev === "block" && words(f.breaks) < 3) out.push(`${id}: a blocker must say in breaks what stops working`);
   if (f.sev === "answered" && !String(f.src || "").trim()) out.push(`${id}: an answered finding must say in src where the answer came from`);
   if (f.say && sentences(f.say) > 3) out.push(`${id}: say has more than three sentences`);
@@ -185,7 +196,25 @@ function suggestionFailures(f, facts, textOf) {
   const t = textOf(s.path) || [], old = t.slice(s.from - 1, s.to);
   if (old.length !== s.to - s.from + 1) return [`${id}: its suggestion's lines don't exist at the head`];
   if (old.join("\n") === s.lines.join("\n")) return [`${id}: its suggestion changes nothing`];
+  // GitHub swaps exactly these lines. In code, a range that starts or ends inside a statement, or new lines whose
+  // brackets don't close the way the old ones do, break the file. In Markdown or YAML a line that starts with "-"
+  // or ":" goes on from nothing, so only code is checked.
+  if (!CODE.test(s.path)) return [];
+  const goesOn = l => /^\s*(\.(?!\.)|\)|\]|\}\s*[,)]|\+(?!\+)|&&|\|\||\?|:(?!:)|,)/.test(l || "");
+  if (goesOn(t[s.to])) return [`${id}: its suggestion ends inside a statement: line ${s.to + 1} goes on from line ${s.to}, so end it where the statement ends`];
+  if (goesOn(t[s.from - 1])) return [`${id}: its suggestion starts inside a statement: line ${s.from} goes on from line ${s.from - 1}, so start it where the statement starts`];
+  if (bracketsOf(old) !== bracketsOf(s.lines)) return [`${id}: its suggestion's brackets don't open and close the way the lines it replaces do`];
   return [];
+}
+const CODE = /\.(js|mjs|cjs|ts|tsx|html|java|kt|kts|gradle|rs|go|cs|c|cc|cpp|h|hpp|py|smithy|dfy)$/;
+// How many more brackets a block of code opens than it closes, outside strings and line comments.
+function bracketsOf(lines) {
+  let n = 0;
+  for (const l of lines) {
+    const code = l.replace(/\\./g, "").replace(/"[^"]*"|'[^']*'|`[^`]*`/g, "").replace(/\/\/.*$/, "");
+    for (const ch of code) n += "([{".includes(ch) ? 1 : ")]}".includes(ch) ? -1 : 0;
+  }
+  return n;
 }
 // The map's failures: every changed file in exactly one changed part, each link between parts that exist, with a
 // listed verb, and at most MAX_CHANGED changed parts when the PR has more files than that.
@@ -227,9 +256,12 @@ function sameParts(parts) {
 function repairTitle(title, facts) {
   const t = String(title || "").replace(/\b([a-z]+(?:-[a-z]+)+)\b/g, w => w.replace(/-/g, " ")).replace(/\b([A-Za-z]*[a-z])([A-Z][A-Za-z0-9]*)\b/g, (w) => w.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase())
     .replace(/\b([a-z0-9]+(?:_[a-z0-9]+)+)\b/g, w => w.replace(/_/g, " ")).split(/\s+/).filter(Boolean).slice(0, 12).join(" ").replace(/[,;:]$/, "");
-  return t && !A.internalOf(t, { quote: allowedOf(facts), plain: facts.title }).length ? t : "";
+  return t && !A.internalOf(unquoted(t, facts), { quote: allowedOf(facts), plain: facts.title }).length ? t : "";
 }
-const titleOnly = fails => fails.length > 0 && fails.every(x => /: its title (needs 1 to 12 words|uses names a reader doesn't know)/.test(x));
+const titleOnly = fails => fails.length > 0 && fails.every(x => /: its (title (needs 1 to 12 words|uses names a reader doesn't know)|why needs one sentence)/.test(x));
+// A why cut to its first sentence and MAX_WHY words, for the answer after the ask again.
+const shortWhy = why => { const first = String(why).trim().split(/(?<=[.!?])\s+(?=[A-Z])/)[0], w = first.split(/\s+/);
+  return w.length > MAX_WHY ? `${w.slice(0, MAX_WHY).join(" ").replace(/[,;:]$/, "")}…` : first; };
 // repair: the answer after the one ask again, whose findings that fail only for their title keep a repaired title
 // (repairTitle) rather than go, so a real finding isn't lost for its words.
 function checkOf(j, facts, textOf, { repair = false } = {}) {
@@ -255,13 +287,13 @@ function checkOf(j, facts, textOf, { repair = false } = {}) {
     const g = mapBad.length && f && anchorOf(f) && parts.find(p => p.paths.includes(anchorOf(f).path));
     const on = mapBad.length ? (g ? [g.id] : []) : (Array.isArray(f && f.on) ? f.on.map(String) : []);
     let fails = findingFailures({ ...f, on }, facts, textOf, ids);
-    const fixed = repair && titleOnly(fails) ? repairTitle(f.title, facts) : "";
-    if (fixed) { failures.push(...fails); f.title = fixed; fails = []; }
+    const fixed = repair && titleOnly(fails) ? (fails.some(x => /: its title/.test(x)) ? repairTitle(f.title, facts) : String(f.title)) : "";
+    if (fixed) { failures.push(...fails); f.title = fixed; f.why = shortWhy(f.why); fails = []; }
     if (f && f.id && seen.has(f.id)) fails.push(`two findings have the id ${f.id}`);
     if (fails.length) { failures.push(...fails); dropped.push({ id: (f && f.id) || "", title: (f && f.title) || "", why: fails[0] }); continue; }
     seen.add(f.id);
     const sf = suggestionFailures(f, facts, textOf);
-    if (sf.length) { failures.push(...sf); dropped.push({ id: f.id, title: `the suggestion of ${f.id}`, why: sf[0] }); }
+    if (sf.length) { failures.push(...sf); dropped.push({ id: f.id, title: `the suggestion of “${String(f.title || "a finding")}”`, why: sf[0] }); }
     const at = anchorOf(f);
     findings.push({ id: String(f.id), sev: f.sev, title: String(f.title), on, where: (f.where || []).map(w => ({ path: w.path, from: w.from, to: w.to })),
       why: String(f.why), fix: String(f.fix || ""), breaks: String(f.breaks || ""), touches: (Array.isArray(f.touches) ? f.touches : []).map(String),
@@ -367,12 +399,13 @@ function folderParts(files) {
 const W = 700, ROW = 56, TOP = 34;
 const COLS = { 3: [[4, 236], [360, 540], [584, 696]], 2: [[4, 260], [440, 696]], 1: [[4, 360]] };
 const plural = t => /s$/.test(t) ? t : /y$/.test(t) ? `${t.slice(0, -1)}ies` : `${t}s`;
-// The middle column's head, for what is in it: "SERVERS IT ADDS" when every part is a server that a link adds.
+// The middle column's head, for what is in it: "SERVERS IT ADDS" when every part is a server that a link adds,
+// "SERVERS AND JOBS IT AFFECTS" for two kinds of part (a type's last word, so the head fits its column).
 function headOf(kind, parts, links) {
   if (kind === "changed") return "CHANGED IN THIS PR";
   if (kind === "proof") return "PROOF";
   const types = [...new Set(parts.map(p => p.type).filter(Boolean))], ins = links.filter(l => parts.some(p => p.id === l.to)).map(l => l.verb);
-  const what = types.length === 1 ? plural(types[0]) : "what";
+  const what = types.length === 1 ? plural(types[0]) : types.length === 2 && parts.every(p => p.type) ? types.map(t => plural(t.split(" ").pop())).join(" and ") : "what";
   const verb = ins.length && ins.every(v => v === "adds") ? "adds" : "affects";
   return `${what} it ${verb}`.toUpperCase();
 }
@@ -490,7 +523,7 @@ function verdictOf(findings) {
   return [first, ...(rest.length ? rest : [now.some(f => f.sev === "nit") ? "Only small things." : "Nothing to fix."])].join(" ");
 }
 
-const api = { VERBS, SEV, RANK, KINDS, MAX_CHANGED, SCHEMA, hunksOf, factsOf, blockersOf, modeOf, promptOf, jsonOf, citedOf, anchorOf, inDiff, checkOf, againOf, askPromptOf, answersOf, reviewWith,
+const api = { suggestionFailures, VERBS, SEV, RANK, KINDS, MAX_CHANGED, SCHEMA, hunksOf, factsOf, blockersOf, modeOf, promptOf, jsonOf, citedOf, anchorOf, inDiff, checkOf, againOf, askPromptOf, answersOf, reviewWith,
   folderParts, layoutOf, crossingsOf, placeOf, eventOf, summaryOf, postOf, verdictOf, mapFailures };
 if (node) module.exports = api;
 else window.ChangeReview = api;

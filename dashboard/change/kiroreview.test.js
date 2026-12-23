@@ -61,13 +61,22 @@ const SUGGESTIONS = [
   ["covers other lines than its comment's", j => { j.findings[0].suggestion.to = 68; }, /exactly the lines of its first where/],
   ["sits outside the diff", j => { j.findings[0].where[0] = { path: "test/A.java", from: 75, to: 76 }; j.findings[0].suggestion = { path: "test/A.java", from: 75, to: 76, lines: ["x"] }; }, /outside the diff/],
   ["changes nothing", j => { j.findings[0].suggestion.lines = lines(69).slice(63); }, /changes nothing/],
+  // Round 46-4: #125's suggestion ended on a line whose statement went on into the next, and broke the page's script.
+  ["ends where the next line goes on from it", () => {}, /ends inside a statement: line 70 goes on from line 69/, { 70: "    .then(() => draw());" }],
+  ["starts on a line that goes on from the one before", () => {}, /starts inside a statement: line 64 goes on from line 63/, { 64: "  && ready" }],
+  ["opens a bracket it doesn't close", j => { j.findings[0].suggestion.lines = ["if (a) {", "b"]; }, /brackets don't open and close/],
 ];
-for (const [name, change, want] of SUGGESTIONS) test(`a suggestion that ${name} is dropped, and its finding kept`, () => {
+for (const [name, change, want, head = {}] of SUGGESTIONS) test(`a suggestion that ${name} is dropped, and its finding kept`, () => {
   const j = good(); change(j);
-  const r = check(j), f = r.review.findings.find(x => x.id === "F1");
-  assert.ok(r.failures.some(x => want.test(x)), r.failures.join("\n"));
-  assert.ok(f);
-  assert.strictEqual(f.suggestion, null);
+  const file = FILES["test/A.java"], t = [...file];
+  for (const [n, l] of Object.entries(head)) t[n - 1] = l;
+  FILES["test/A.java"] = t;
+  try {
+    const r = check(j), f = r.review.findings.find(x => x.id === "F1");
+    assert.ok(r.failures.some(x => want.test(x)), r.failures.join("\n"));
+    assert.ok(f);
+    assert.strictEqual(f.suggestion, null);
+  } finally { FILES["test/A.java"] = file; }
 });
 
 const MAPS = [
@@ -152,6 +161,9 @@ test("the map puts parts in columns by kind, gives a part one stem per verb, and
   assert.deepStrictEqual(stems[0].keys.sort(), ["wf>s1", "wf>s2"]);
   // The link inside a column is a loop beside it, with its word.
   assert.strictEqual(lay.edges.find(e => e.key === "t>m").kind, "loop");
+  // Round 46-4: #130's servers and workflow job sat under "WHAT IT AFFECTS".
+  const two = [...r.parts.filter(p => p.kind !== "affected" || p.id === "s1"), { id: "job", kind: "affected", type: "workflow job", name: "Job" }];
+  assert.strictEqual(R.layoutOf(two, r.links.filter(l => l.to !== "s2")).cols[1].head, "SERVERS AND JOBS IT AFFECTS");
 });
 
 test("the map's order cuts crossings that the order Kiro gave them in has", () => {
@@ -229,6 +241,16 @@ test("a title's test words fail even when the PR's description uses them", () =>
   assert.deepStrictEqual(R.checkOf(j, f, textOf).failures, []);
 });
 
+// Round 46-4: with "Input space" banned, Kiro called #125's tab "State grid", a name on no screen.
+test("a title may quote a label the PR's added code shows, and only that label", () => {
+  const files = [...facts().files, { path: "page.html", status: "modified", patch: '@@ -1,1 +1,2 @@\n x\n+const TABS = [["space", "Input space"]];' }];
+  const f = R.factsOf({ repo: "o/r", n: 7, title: "Add the servers", sha: "abc1234def", author: "someone", files }, { viewer: "me" });
+  const failed = title => { const j = good(); j.parts[0].paths.push("page.html"); j.findings[0].title = title; return R.checkOf(j, f, textOf).failures.filter(x => /names a reader/.test(x)); };
+  assert.deepStrictEqual(failed('The "Input space" tab spins forever when a read fails'), []);
+  assert.strictEqual(failed("The Input space tab spins forever when a read fails").length, 1);
+  assert.strictEqual(failed('The "Fixed runs" tab spins forever when a read fails').length, 1);
+});
+
 // Round 46-3: #125's map had "Stateful runs page" and "Dashboard Stateful runs page", two boxes for one page.
 test("an affected part that names a changed part is that part: one box, with both boxes' links", () => {
   const j = good();
@@ -254,4 +276,13 @@ test("after the ask again, a finding that fails only for its title keeps a plain
   assert.strictEqual(f.title, "A Java PR run builds the server from main because checkout languages");
   // A first answer gets no repair: the ask again says what failed.
   assert.ok(!R.checkOf(bad, facts(), textOf).review.findings.some(x => x.id === "F1"));
+});
+
+// Round 46-4: #130's blocker's why ran four lines, which a reader skips.
+test("a why of more than one sentence is asked for again, then cut to its first sentence", async () => {
+  const bad = good(); bad.findings[0].why = "It only checks that two objects differ. Both servers could still share one folder, and the test would pass.";
+  assert.ok(R.checkOf(bad, facts(), textOf).failures.some(x => /F1: its why needs one sentence/.test(x)));
+  const answer = async () => "```json\n" + JSON.stringify(bad) + "\n```";
+  const r = await R.reviewWith(facts(), { ask: answer, more: answer, read: p => FILES[p] ? FILES[p].join("\n") : null });
+  assert.strictEqual(r.findings.find(x => x.id === "F1").why, "It only checks that two objects differ.");
 });

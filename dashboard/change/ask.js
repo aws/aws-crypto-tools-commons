@@ -300,7 +300,7 @@ function steeringOf(links, problems, folders = {}, tools = []) {
   for (const [k, ts] of byFile) {
     const [repo, path] = [k.slice(0, k.indexOf("|")), k.slice(k.indexOf("|") + 1)];
     const v = T.viewOf(links, problems, "testfile", k), grid = v ? v.sections.find(s => s.id === "grid") : null;
-    const rows = grid ? grid.shown.flatMap(g => g.grid.rows.map(r => ({ r, cols: g.grid.cols }))) : [];
+    const rows = grid ? grid.shown.filter(g => g.grid).flatMap(g => g.grid.rows.map(r => ({ r, cols: g.grid.cols }))) : [];
     part(`Tests in ${at(repo, path)}`, ts.map(t => { const x = rows.find(y => y.r.row === t.id);
       const res = x ? x.cols.map((l, i) => `${l} ${x.r.cells[i].text}${x.r.cells[i].why ? ` (${x.r.cells[i].why})` : ""}`).join(", ") : "";
       return `${P.testName(t)}, lines ${t.bodyLine || t.line}-${t.end || t.line}${res ? `: ${res}` : ""}`; }), 30, "the tests tool lists them");
