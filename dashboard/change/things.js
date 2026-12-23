@@ -1609,9 +1609,9 @@ const KINDS = [
   { id: "bug", name: "Known bug", list: "bugs",
     // Its title says what it does; its id, which bug-config.json names it by, comes after.
     title: b => b.description || b.id, short: b => b.description || b.id, tab: b => b.id,
-    // Its description is in its library's bug-list.json in commons; its id is there, in each server's
-    // bug-config.json and in the tests that skip for it.
-    titleEdit: b => b.description && bugList(b) ? { value: b.description, file: bugList(b), how: "json", key: "description" } : undefined,
+    // Its description is in its library's bug-list.json in commons, under bugs.<id>; its id is there, in each
+    // server's bug-config.json and in the tests that skip for it.
+    titleEdit: b => b.description && bugList(b) ? { value: b.description, file: bugList(b), how: "json", key: "description", at: ["bugs", b.id] } : undefined,
     // Its Languages rows say what view 1's lines about it say, one language each, so it lists no problems again.
     within: () => false,
     code: (b, links) => bugCode(b, links), why: (b, links) => bugWhy(b, links),
