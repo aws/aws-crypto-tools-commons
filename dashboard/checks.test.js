@@ -95,6 +95,27 @@ test("a commit's artifacts come from the repository's list down to its oldest ru
   } finally { global.ghJson = was; }
 });
 
+test("a commit whose oldest run is further back than the runs' own lists would cost reads those lists", async () => {
+  const sha = "6".repeat(40), asked = [];
+  // Page 1 spans one day; the oldest of the 4 runs began 20 days before its newest artifact.
+  const runs = [60, 61, 62, 63].map(id => ({ id, created_at: "2026-11-01T00:00:00Z" }));
+  const page1 = Array.from({ length: 100 }, (_, i) => ({ id: 500 + i, name: "x", expired: false, created_at: `2026-11-21T${String(23 - Math.floor(i / 5)).padStart(2, "0")}:00:00Z`, workflow_run: { id: 1 } }));
+  page1[99].created_at = "2026-11-20T23:00:00Z";
+  const was = global.ghJson;
+  global.ghJson = async path => {
+    asked.push(path);
+    if (path === `repos/${RUST}/actions/runs?head_sha=${sha}&per_page=100&page=1`) return { workflow_runs: runs };
+    if (path === `repos/${RUST}/actions/artifacts?per_page=100&page=1`) return { artifacts: page1 };
+    const run = path.match(/runs\/(6\d)\/artifacts/);
+    if (run) return { artifacts: [{ id: +run[1], name: `a${run[1]}`, expired: false, created_at: "2026-11-02T00:00:00Z" }] };
+    throw new Error("no reply for " + path);
+  };
+  try {
+    assert.deepStrictEqual((await C.artifactsOnCommit(RUST, sha)).map(a => a.name), ["a63", "a62", "a61", "a60"]);
+    assert.ok(!asked.some(p => p.includes("page=2")), asked.join("\n"));
+  } finally { global.ghJson = was; }
+});
+
 test("each PR's code is read at the same time, not one PR after another", async () => {
   const was = global.ghJson;
   let open = 0, most = 0;

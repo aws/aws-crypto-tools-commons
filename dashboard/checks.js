@@ -1093,14 +1093,20 @@ const artifactsOnCommit = (repo, sha) => memo(`sha:${repo}:${sha}`, async () => 
   const most = Math.min(runs.length - 1, 10);
   if (oldest && most > 0) {
     const found = new Map();
-    // Page 1 says how far back the list goes; the pages after it are read 4 at a time.
-    for (let page = 1; page <= most;) {
-      const batch = page === 1 ? [1] : Array.from({ length: Math.min(4, most - page + 1) }, (_, i) => page + i);
+    const take = arts => {
+      for (const a of arts) if (a.workflow_run && ids.has(a.workflow_run.id)) found.set(a.id, { ...a, run: a.workflow_run.id });
+      return arts.length < 100 || arts[arts.length - 1].created_at < oldest;
+    };
+    // Page 1 says how much time a page spans, so how many pages reach back to the oldest run. When that is
+    // more than most, the runs' own lists are read; else the pages it needs are read at once.
+    const first = await artifactPage(repo, 1);
+    if (take(first)) return newest([...found.values()]);
+    const span = Date.parse(first[0].created_at) - Date.parse(first[first.length - 1].created_at);
+    const need = span > 0 ? Math.ceil((Date.parse(first[0].created_at) - Date.parse(oldest)) / span) : Infinity;
+    if (need <= most) for (let page = 2; page <= most;) {
+      const batch = Array.from({ length: Math.max(1, Math.min(page === 2 ? need - 1 : 2, most - page + 1)) }, (_, i) => page + i);
       page += batch.length;
-      for (const arts of await Promise.all(batch.map(n => artifactPage(repo, n)))) {
-        for (const a of arts) if (a.workflow_run && ids.has(a.workflow_run.id)) found.set(a.id, { ...a, run: a.workflow_run.id });
-        if (arts.length < 100 || arts[arts.length - 1].created_at < oldest) return newest([...found.values()]);
-      }
+      for (const arts of await Promise.all(batch.map(n => artifactPage(repo, n)))) if (take(arts)) return newest([...found.values()]);
     }
   }
   const lists = await Promise.all(runs.map(async r => (await pages(`repos/${repo}/actions/runs/${r.id}/artifacts`, "artifacts", 3))
