@@ -2,10 +2,10 @@ name: Dashboard tests
 
 on:
   pull_request:
-    paths: ["dashboard/**", ".github/workflows/dashboard-tests.yml"]
+    paths: ["dashboard/**", "test-server-common/tools/dashboard_history*", ".github/workflows/dashboard-tests.yml"]
   push:
     branches: [main]
-    paths: ["dashboard/**", ".github/workflows/dashboard-tests.yml"]
+    paths: ["dashboard/**", "test-server-common/tools/dashboard_history*", ".github/workflows/dashboard-tests.yml"]
 
 permissions:
   contents: read
@@ -28,6 +28,14 @@ jobs:
         run: node --test dashboard/components/compare.test.js
       - name: All checks side column
         run: node --test dashboard/all-checks/side.test.js
+      - name: A change's problems, and what each thing is related to
+        run: node --test dashboard/change/change.test.js
+      - name: The change problems command loads the page's scripts
+        run: node --test dashboard/change/cli.test.js
+      - name: A test's cases, each a cell of a transition map, and their stories
+        run: node --test dashboard/change/cases.test.js
+      - name: A test run, message by message, and the page of a whole test server run
+        run: node --test dashboard/change/audit.test.js
       - name: Code page's counts per file and folder
         run: node --test dashboard/code/tree.test.js
       - name: Code page's details of one line
@@ -60,6 +68,8 @@ jobs:
         run: node --test dashboard/test-servers/index.test.js
       - name: Fuzz page
         run: node --test dashboard/test-servers/fuzz.test.js
+      - name: Stateful runs page
+        run: node --test dashboard/test-servers/stateful.test.js
       - name: Line and branch coverage page
         run: node --test dashboard/test-servers/coverage.test.js
       - name: Mutation testing page
@@ -68,3 +78,7 @@ jobs:
         run: node --test dashboard/duvet/index.test.js
       - name: Proofs page
         run: node --test dashboard/proofs/index.test.js
+      - name: Daily history
+        run: node --test test-server-common/tools/dashboard_history.test.js
+      - name: Health page
+        run: node --test dashboard/health/health.test.js

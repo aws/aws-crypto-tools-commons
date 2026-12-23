@@ -232,13 +232,13 @@ function cellsOf(counts, ctx) {
     lines: cov ? share(cov.b, cov.total, lines) : noLines,
     branches: cov && cov.bt ? share(cov.bb, cov.bt, ctx.changed ? "changed branch sides" : "branch sides") : na("no branch sides"),
     mutants: !caught && !bad ? none("no mutants in it")
-      : ctx.mutScope === "changed" ? (bad ? { state: "fail", text: `${C.fmt(bad)} survive`, title: mutTitle } : { state: "pass", text: "all caught", title: mutTitle })
+      : ctx.mutScope === "changed" ? (bad ? C.valued({ state: "fail", text: `${C.fmt(bad)} survive`, title: mutTitle }, bad, "survive") : { state: "pass", text: "all caught", title: mutTitle })
       : C.shareCell(caught, caught + bad, mutTitle),
-    duvet: duvet.size ? { ...C.shareCell(done, duvet.size, `${C.fmt(done)} of ${C.plural(duvet.size, "requirement")} cited here done`),
-      text: `${C.fmt(done)} of ${C.fmt(duvet.size)}` } : none("no requirement cites it"),
+    duvet: duvet.size ? C.valued({ ...C.shareCell(done, duvet.size, `${C.fmt(done)} of ${C.plural(duvet.size, "requirement")} cited here done`),
+      text: `${C.fmt(done)} of ${C.fmt(duvet.size)}` }, done, `of ${C.fmt(duvet.size)}`) : none("no requirement cites it"),
     reach: !reach.size ? none("no test annotation's code is in it")
       : !ctx.pr ? C.shareCell(reachOk, reach.size, reachTitle)
-      : reachBad ? { state: "fail", text: `${C.fmt(reachBad)} not reached`, title: reachTitle } : { state: "pass", text: "all reached", title: reachTitle },
+      : reachBad ? C.valued({ state: "fail", text: `${C.fmt(reachBad)} not reached`, title: reachTitle }, reachBad, "not reached") : { state: "pass", text: "all reached", title: reachTitle },
     proofs: !proofs ? na("Verus checks nothing in it") : !shipped ? na("no shipped fn lines")
       : C.shareCell(checked, shipped, `${C.fmt(checked)} of ${C.fmt(shipped)} fn lines checked`),
   };

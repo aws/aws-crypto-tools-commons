@@ -66,7 +66,7 @@ const ui = { lib: Checks.readLibrary(), lang: Checks.readLanguage(), source: rea
 // is the commit whose files the code pane shows. allFiles is every file path of that commit, undefined
 // while it is read, and null when it couldn't be.
 // fulls[lib][summary id]: what a summary read on main, for "All code", as on All checks.
-let datas = {}, mains = {}, fulls = {}, parent = null, loadKey = null, scope = null, scopeError = null, changes = null, sha = null, allFiles;
+let datas = {}, mains = {}, fulls = {}, parent = null, loadKey = null, scope = null, scopeError = null, changes = null, sha = null, allFiles, filesError = null;
 
 async function load() {
   const key = ui.lib + "|" + ui.lang + "|" + ui.source;
@@ -75,7 +75,7 @@ async function load() {
   datas = {}; mains = {}; fulls = {}; parent = null;
   scope = ui.source ? undefined : null;
   scopeError = null;
-  changes = undefined; sha = null; allFiles = undefined;
+  changes = undefined; sha = null; allFiles = undefined; filesError = null;
   draw();
   if (!token()) return;
   if (ui.source && !Checks.parsePR(ui.source)) return draw();
@@ -105,8 +105,8 @@ async function load() {
   if (impl) readChanges(impl).then(([c, s]) => {
     if (loadKey !== key) return;
     changes = c; sha = s; later();
-    readFiles(impl, s).then(f => { if (loadKey === key) { allFiles = f; later(); } }, () => { if (loadKey === key) { allFiles = null; later(); } });
-  }, () => { if (loadKey === key) { changes = null; allFiles = null; later(); } });
+    readFiles(impl, s).then(f => { if (loadKey === key) { allFiles = f; later(); } }, e => { if (loadKey === key) { filesError = e; allFiles = null; later(); } });
+  }, e => { if (loadKey === key) { filesError = e; changes = null; allFiles = null; later(); } });
   draw();
 }
 
@@ -148,7 +148,7 @@ function draw() {
   if (!token()) return void ($("body").innerHTML = `<div class="note">Add a GitHub token on the dashboard's Settings page.</div>`);
   if (ui.source && !Checks.parsePR(ui.source)) return void ($("body").innerHTML = `<div class="note">That is not a pull request: use a URL, owner/repo#N, or #N for commons.</div>`);
   if (scope === undefined) return void ($("body").innerHTML = `<div class="note"><i class="spin"></i>Reading what the PR changes…</div>`);
-  const err = scopeError ? `<div class="errors">Couldn't read what the PR changes: ${escHtml(scopeError)}</div>` : "";
+  const err = scopeError ? `<div class="errors">${Checks.unreadHtml("Couldn't read what the PR changes", scopeError)}</div>` : "";
   const impl = picked();
   if (ui.lib && ui.lang && !impl) return void ($("body").innerHTML = err + `<div class="note">No code of this library in this language.</div>`);
   if (!impl) return void ($("body").innerHTML = toggleHtml() + err + `<div class="note">Pick a library and a language to see its code.</div>` + gridHtml());
@@ -235,7 +235,7 @@ function treeHtml(impl) {
   if (!all.length) {
     const loading = Object.values(ctx.whole).some(c => c.state === "load");
     return `<h2>Files</h2>${note}<div class="note">${loading ? `<i class="spin"></i>Reading…` : only ? "This PR changes none of this code's files."
-      : allFiles === null ? "Couldn't read the commit's files, and no check found any file of this code." : "This code has no library files at this commit."}</div>`;
+      : allFiles === null ? `${Checks.unreadHtml("Couldn't read the commit's files", filesError)} No check found any file of this code.` : "This code has no library files at this commit."}</div>`;
   }
   const tree = treeOf(impl, got, ctx);
   const server = all.filter(f => f.server).sort(T.byWorstLines);

@@ -53,6 +53,18 @@ tasks.withType<Test>().configureEach {
         "testserver.fuzzLog",
         layout.buildDirectory.file("test-results/fuzz-log.jsonl").get().asFile.path,
     )
+    // TestRunLog writes each test's calls to its servers here, for the dashboard's run pages.
+    // JUnit finds TestRunLog, the extension that writes them, by autodetection.
+    systemProperty(
+        "testserver.testRuns",
+        layout.buildDirectory.dir("test-results/test-runs").get().asFile.path,
+    )
+    systemProperty("junit.jupiter.extensions.autodetection.enabled", "true")
+    // StatefulRunLog writes each stateful test run here, for the dashboard's Stateful runs page.
+    systemProperty(
+        "testserver.statefulRuns",
+        layout.buildDirectory.dir("test-results/stateful-runs").get().asFile.path,
+    )
     useJUnitPlatform {
         includeEngines("junit-jupiter")
         // TESTSERVER_EXCLUDE_TAGS=real-kms leaves out the tests that call real KMS.

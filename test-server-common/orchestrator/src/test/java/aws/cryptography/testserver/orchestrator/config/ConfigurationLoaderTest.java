@@ -47,6 +47,33 @@ class ConfigurationLoaderTest {
     // ------------------------------------------------------------------
 
     @Test
+    @DisplayName("feature-set.json's unsupportedOn lists, per language, the Features commons declares unsupported")
+    void parsesUnsupportedOn(@TempDir Path dir) {
+        write(dir, "server-config.json", "{ \"product\": \"esdk\", \"entries\": [] }");
+        write(dir, "feature-set.json", """
+            {
+              "features": ["caching", "caching-stateful", "test-clock"],
+              "unsupportedOn": {
+                "test-clock": ["c", "java"],
+                "caching-stateful": ["java"]
+              }
+            }
+            """);
+        CommonsConfiguration commons = ConfigurationLoader.loadCommonsConfiguration(dir);
+        assertEquals(List.of("caching-stateful", "test-clock"), commons.unsupportedOn("java"));
+        assertEquals(List.of("test-clock"), commons.unsupportedOn("c"));
+        assertEquals(List.of(), commons.unsupportedOn("javascript"));
+    }
+
+    @Test
+    @DisplayName("an unsupportedOn that is not an object of language lists is rejected")
+    void badUnsupportedOnIsRejected(@TempDir Path dir) {
+        write(dir, "server-config.json", "{ \"product\": \"esdk\", \"entries\": [] }");
+        write(dir, "feature-set.json", "{ \"features\": [], \"unsupportedOn\": { \"test-clock\": \"java\" } }");
+        assertThrows(ConfigurationLoadException.class, () -> ConfigurationLoader.loadCommonsConfiguration(dir));
+    }
+
+    @Test
     @DisplayName("parses the commons trio: product, Feature_Catalog, entries")
     void parsesCommonsTrio(@TempDir Path dir) {
         write(dir, "server-config.json", """

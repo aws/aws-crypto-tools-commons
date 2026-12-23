@@ -38,7 +38,9 @@ function parseReport(html, folders) {
   for (const [path, sp] of Object.entries(j.specifications)) {
     const k = path.replace(SPEC_PREFIX, "");
     if (!folders.includes(k.split("/")[0])) continue;
-    specs[k] = { title: sp.title, reqs: sp.requirements.map(r => {
+    // headings holds each section's heading by its anchor, like "OnEncrypt" for onencrypt.
+    const headings = Object.fromEntries((sp.sections || []).filter(s => s.id && s.title).map(s => [s.id, s.title]));
+    specs[k] = { title: sp.title, headings, reqs: sp.requirements.map(r => {
       const a = A[r], st = j.statuses[r] || {};
       const ann = (st.related || []).map(i => A[i]).filter(x => (x.type || "CITATION") !== "SPEC").map(x => {
         const t = TYPE[x.type || "CITATION"] || "C";
@@ -48,6 +50,39 @@ function parseReport(html, folders) {
     }) };
   }
   return specs;
+}
+// The specs whose annotations a report holds but whose text it doesn't, so its annotations match no rule:
+// {spec: how many annotations cite it}.
+function textlessOf(html, folders) {
+  const m = html.match(/<script type="application\/json" id=result>([\s\S]*?)<\/script>/);
+  if (!m) return {};
+  const j = JSON.parse(m[1]), out = {};
+  const read = new Set(Object.entries(j.specifications).filter(([, sp]) => sp.requirements.length).map(([path]) => path.replace(SPEC_PREFIX, "")));
+  for (const a of j.annotations) {
+    if ((a.type || "CITATION") === "SPEC" || !a.target_path) continue;
+    const k = a.target_path.replace(SPEC_PREFIX, "");
+    if (folders.includes(k.split("/")[0]) && !read.has(k)) out[k] = (out[k] || 0) + 1;
+  }
+  return out;
+}
+// What a language's duvet test reach reports say, joined: {findings, mode, skipped, skippedNamed}.
+// Newer reports name the test annotations they skip, and in changed mode count only the changed ones;
+// skippedNamed holds only when every report does.
+const reachOfReports = reports => ({ findings: reports.flatMap(r => r.findings || []), errors: reports.flatMap(r => r.errors || []), mode: reports[0].mode, skipped: skippedOf(reports),
+  skippedNamed: reports.every(r => Array.isArray(r.skipped_annotations)) });
+// The code annotations of those specs, by section: {spec: {section: [[kind, file, line]]}}, kind C, I or E as
+// parseReport's. With no text, an annotation can't be matched to a rule, but its section is known.
+function textlessSectionsOf(html, folders) {
+  const m = html.match(/<script type="application\/json" id=result>([\s\S]*?)<\/script>/);
+  if (!m) return {};
+  const j = JSON.parse(m[1]), out = {}, textless = textlessOf(html, folders);
+  for (const a of j.annotations) {
+    const t = TYPE[a.type || "CITATION"];
+    if (!a.target_path || !"CIE".includes(t)) continue;
+    const k = a.target_path.replace(SPEC_PREFIX, "");
+    if (k in textless) ((out[k] ??= {})[String(a.target_section || "").toLowerCase()] ??= []).push([t, a.source, a.line || 0]);
+  }
+  return out;
 }
 
 // What one requirement still needs: done (code and a test, or an implication), exception, part (code or a
@@ -102,13 +137,25 @@ function count(specs, keep = () => true, only = null) {
   return out;
 }
 
-// Test reach: ok runs the code; never-reaches and no-region don't. not-run and no-coverage were not checked.
-const REACH_BAD = new Set(["never-reaches", "no-region"]);
+// Test reach, from a finding's state: "reached" (ok), "not-reached" (never-reaches: the test runs none of the code
+// under the rule's annotation), "cant-check" (no-region: the coverage counts no line of that code, so nobody knows),
+// or "not-checked" (not-run, no-coverage). Every view reads a finding through reachOf, so they say the same.
+const REACH = { ok: "reached", "never-reaches": "not-reached", "no-region": "cant-check" };
+const reachOf = f => REACH[(f || {}).state] || "not-checked";
+const REACH_BAD = new Set(["never-reaches"]);
+// Why the coverage of a language counts no line of a rule's code: its implementation's coverageBlind, else plain words.
+const blindWhy = C.blindWhy;
+// The reach findings by reachOf: {reached, "not-reached", "cant-check", "not-checked"}, each a count.
+function reachCounts(findings) {
+  const n = { reached: 0, "not-reached": 0, "cant-check": 0, "not-checked": 0 };
+  for (const f of findings || []) n[reachOf(f)]++;
+  return n;
+}
 
 const cell = {
   load: () => ({ state: "load", text: "" }),
   none: why => ({ state: "none", text: "", title: why || "not set up" }),
-  err: why => ({ state: "err", text: "couldn't read", title: why }),
+  err: why => ({ state: "err", text: "couldn't read", title: why, error: why }),
   na: () => ({ state: "na", text: "—", title: "doesn't apply" }),
 };
 // A cell for an entry that is not loaded, or null when it is.
@@ -130,16 +177,42 @@ function duvetCell(col, keep, only) {
 
 // The Duvet test reach cell of one entry. On main, the share of checked test annotations that run their
 // code. A PR's report checks only the annotations the PR changed, so it says how many don't.
+// A report's error, as duvet_test_reach.py writes it: [side, file, line, end, why], said as "file:line: why".
+const errorWords = e => Array.isArray(e) ? `${e[1]}:${e[2]}: ${e[4]}` : String(e);
 function reachCell(col, pr) {
   if (!col.reach) return cell.na();
   const waiting = notLoaded(col.reach);
   if (waiting) return waiting;
-  const fs = col.reach.findings || [];
-  const ok = fs.filter(f => f.state === "ok").length, bad = fs.filter(f => REACH_BAD.has(f.state)).length;
-  const title = `${C.fmt(ok)} of ${C.plural(ok + bad, "test annotation")} run their code`;
-  if (!pr) return C.shareCell(ok, ok + bad, title);
-  if (bad) return { state: "fail", text: `${C.fmt(bad)} not reached`, title };
-  if (ok) return { state: "pass", text: "all reached", title };
+  // A report's errors are test annotations no test can run, like one inside a /* */ comment: they miss their code too.
+  const errors = col.reach.errors || [];
+  const n = reachCounts(col.reach.findings), ok = n.reached, bad = n["not-reached"] + errors.length, cant = n["cant-check"];
+  // A test annotation whose code the coverage can't see is neither reached nor not reached: it is counted apart.
+  // Test annotations whose rule no code annotation of this language cites have no code to check, so they are
+  // said, not counted as not reached. An older report counts them over every test, not only the ones it checked
+  // for a PR: on a PR, that count is only in the tooltip. Such a skip has no code to check, and the change view
+  // names each rule of the change that no code annotation cites, so it leaves nothing unknown here.
+  const none = ((col.reach.skipped || {})["no implementation annotation"]) || 0;
+  const whole = col.reach.mode === "changed" && !col.reach.skippedNamed;
+  const noCode = none && !(pr && whole) ? `${C.fmt(none)} cite a spec requirement no code annotates` : "";
+  const title = [ok + bad ? `${C.fmt(ok)} of ${C.plural(ok + bad, "checked test annotation")} run their code` : "",
+    errors.length ? `${C.plural(errors.length, "test annotation")} no test runs, like ${errorWords(errors[0])}` : "",
+    cant ? `${C.plural(cant, "test annotation")} can't be checked: ${col.reach.blind}` : "",
+    none ? `${C.plural(none, "test annotation")}${whole ? " of every test, not only this change's," : ""} cite a spec requirement that no ${col.label || "code"} annotation cites, so there is no code to check` : ""].filter(Boolean).join("\n");
+  const sub = [cant && `${C.fmt(cant)} can't check`, noCode].filter(Boolean).join(" · ");
+  // Short, to fit the cell: the row is Duvet test reach, so "reached" says they run their code. The title says it in full.
+  // On a PR this is the pass case, where no checked test annotation missed: "all 8 reached", so the 13 that can't be
+  // checked, its second line, don't read as misses.
+  const ran = pr && cant && ok > 1 ? `all ${C.fmt(ok)} reached` : `${C.fmt(ok)} reached`;
+  // A second line that is one count says what it counts.
+  const kinds = { [`${C.fmt(cant)} can't check`]: "can't check", [noCode]: "cite a spec requirement no code annotates", [ran]: "reached" };
+  const kinded = cell => kinds[cell.sub] ? C.subKind(cell, kinds[cell.sub]) : cell;
+  // Test annotations with no code to check, and nothing else, are what the check found: a light amber, not "–".
+  const orphans = () => C.valued({ state: "warn", text: `${C.plural(none, "test")}, no code`, title }, none, "tests, no code");
+  if (!pr) return kinded(ok + bad ? { ...C.shareCell(ok, ok + bad, title), sub } : cant ? C.valued({ state: "cant", text: `${C.fmt(cant)} can't check`, sub: noCode, title }, cant, "can't check") : none ? orphans() : C.shareCell(0, 0, title));
+  if (bad) return kinded(C.valued({ state: "fail", text: `${C.fmt(bad)} miss their code`, sub, title }, bad, "miss their code"));
+  // Some reached and none missed: that passes, and the ones nobody can check are its second line.
+  if (ok) return kinded(C.valued({ state: "pass", text: ran, sub, title }, ok, "reached"));
+  if (cant) return kinded(C.valued({ state: "cant", text: `${C.fmt(cant)} can't check`, sub: noCode, title }, cant, "can't check"));
   return { state: "zero", text: "no changes", title };
 }
 
@@ -160,14 +233,17 @@ function columnsOf(lib) {
   return out;
 }
 
+// The test annotations reach didn't check, by why, summed over a language's reports: {why: n}.
+const skippedOf = reports => { const out = {}; for (const r of reports) for (const [k, n] of Object.entries(r.skipped || {})) out[k] = (out[k] || 0) + n; return out; };
 async function readDuvet(col, art) {
-  const specs = await cachedArtifact(col.repo, art, () => {}, async (zip, entries) => {
+  const { specs, textless, sections } = await cachedArtifact(col.repo, art, () => {}, async (zip, entries) => {
     const e = entries.find(x => x.name.endsWith(".html"));
     if (!e) throw new Error("the artifact has no HTML report");
-    return parseReport(await zipText(zip, e), col.folders);
-  }, `duvet3:${col.folders.join(",")}`);
+    const html = await zipText(zip, e);
+    return { specs: parseReport(html, col.folders), textless: textlessOf(html, col.folders), sections: textlessSectionsOf(html, col.folders) };
+  }, `duvet5:${col.folders.join(",")}`);
   const run = art.workflow_run;
-  return { specs, branch: run.head_branch, ref: run.head_sha, created: art.created_at,
+  return { specs, textless, sections: sections || {}, branch: run.head_branch, ref: run.head_sha, created: art.created_at,
     run: `https://github.com/${col.repo}/actions/runs/${run.id}` };
 }
 const readJson = (repo, art) => cachedArtifact(repo, art, () => {}, async (zip, entries) => {
@@ -231,13 +307,17 @@ function load(lib, source = "", onUpdate = () => {}) {
         tell();
       })(),
       (async () => {
-        if (!col.reach || col.reach.state !== "load") return;
+        if (!col.reach) return;
+        // reachNames is the impl's own list, so a reach artifact CI uploaded that the list lacks joins it here.
+        await C.discoverFor(C.implementationOf(lib, col.langs[0]), source);
+        if (col.reach.state === "none" && col.reachNames.length) col.reach = { state: "load", why: "" };
+        if (col.reach.state !== "load") return;
         try {
           const arts = (await Promise.all(col.reachNames.map(n => C.artifactFor(col.repo, n, source)))).filter(Boolean);
           const reports = (await Promise.all(arts.map(a => readJson(col.repo, a)))).filter(Boolean);
           col.reach = reports.length
-            ? { state: "done", findings: reports.flatMap(r => r.findings || []), mode: reports[0].mode,
-              repository: reports[0].repository, commit: reports[0].commit, created: arts[0].created_at,
+            ? { state: "done", ...reachOfReports(reports),
+              repository: reports[0].repository, commit: reports[0].commit, created: arts[0].created_at, blind: blindWhy(lib, col.langs[0]),
               run: `https://github.com/${col.repo}/actions/runs/${arts[0].workflow_run ? arts[0].workflow_run.id : arts[0].run}` }
             : { state: "none", why: noneWhy(col, source, prs) };
         } catch (e) {
@@ -276,7 +356,7 @@ const DAFNY_NOTE = "From the Dafny code's duvet report. It doesn't cover this la
 const fromDafny = (c, col) => !col.key.endsWith("|dafny") || !["pass", "part", "zero", "fail"].includes(c.state) ? c
   : { ...c, sub: "from Dafny", title: `${c.title ? c.title + "\n" : ""}${DAFNY_NOTE}` };
 
-const summary = { load, cells, parseReport, state, isDone, lint, count, duvetCell, reachCell, columnsOf, wholeRun, REACH_BAD };
+const summary = { load, skippedOf, reachOfReports, cells, parseReport, textlessOf, textlessSectionsOf, state, isDone, lint, count, duvetCell, reachCell, columnsOf, wholeRun, REACH_BAD, reachOf, reachCounts, blindWhy };
 if (typeof module !== "undefined") module.exports = summary;
 else Checks.summaries.duvet = summary;
 })();

@@ -148,7 +148,7 @@ function gridHtml() {
   const toggle = Checks.parsePR(ui.source) ? Checks.allToggleHtml(ui.all) : "";
   if (scope === undefined) return toggle + `<div class="note"><i class="spin"></i>Reading what the PR changes…</div>`;
   const { libs, langs } = grid();
-  const err = toggle + (scopeError ? `<div class="errors">Couldn't read what the PR changes: ${escHtml(scopeError)}</div>` : "");
+  const err = toggle + (scopeError ? `<div class="errors">${Checks.unreadHtml("Couldn't read what the PR changes", scopeError)}</div>` : "");
   if (!libs.length) return err + `<div class="note">${ui.source ? "This PR changes none of the libraries' code." : "No code of this library in this language."}</div>`;
   const blocks = libs.map(lib => {
     const data = LIBS[lib], main = MAINS[lib];

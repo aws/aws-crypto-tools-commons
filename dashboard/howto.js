@@ -10,7 +10,8 @@ const PAGES = {
     "Green is all good, amber has known bugs, red failed. Grey is not set up, no run yet, or doesn't apply.",
     "A percent is the share of that check's items that pass. Hover a cell to see the counts.",
     "Click a cell to open that check's page for that library and language.",
-    "With a PR pasted, you see only the code the PR changes, compared with the branch it merges into.",
+    "With a PR pasted, <b>Changed in this PR</b> shows only what differs from the branch it merges into. <b>All code</b> shows everything.",
+    "A commons PR that adds tests for a component, like the AWS KMS keyring, gets one block for that component's code.",
   ],
   "test-servers": [
     "One shared set of tests runs against every language's test server.",
@@ -39,12 +40,22 @@ const PAGES = {
     "For Rust, both the test server tests and the local tests try to catch each mutant.",
     "A mutant that survives is a change no test notices. That code needs a better test.",
     "On a PR, only the mutants on lines the PR changes count.",
+    "With no language picked, each component gets a table of its mutants that no test catches: a row per reason, a column per language. It counts every mutant of the component. Click a count to see them.",
+    "Languages with the same counts share a column. <b>No reason yet</b> counts the ones that the reasons file doesn't explain. Each one needs a test or a reason.",
   ],
   "fuzz": [
     "The test servers run tests with many made-up input values, grouped in families.",
     "A cell counts those test cases: <b>N passed</b>, or <b>N failed</b> when any failed.",
     "A case skipped for a known bug, or for a feature the language doesn't have, is not a fail.",
     "Pick a library and a language to see each family, its lists and each value it made.",
+  ],
+  "stateful": [
+    "The stateful cache tests send waves of calls to one cache on a server, at the same time.",
+    "A checker then finds an order of the calls, one at a time, that a model of the spec requirements accepts.",
+    "<b>Coverage map</b>: how many times each rule matched a call. <b>never reached</b> means no run tested it.",
+    "<b>Timeline</b> and <b>Step through</b>: one run's calls, the order found, and the model's state after each call.",
+    "<b>Input space</b>: a cell is what the model says about one key, like \"entry in grace period, not in flight\", and one kind of call on it. Each cell has a fixed test, and the grid shows which cells the random runs reached.",
+    "<b>Compare languages</b> lines up one test's calls on each server. <b>Smallest failure</b> opens a failed run cut down to the fewest calls that still fail.",
   ],
   "upset": [
     "Each row is one exact set of features that some tests needed.",
@@ -94,7 +105,7 @@ const PAGES = {
     "Pick a library and a language to see every check for that code.",
     "The tree shows each folder and file, with a column per check.",
     "Click a file to read it. Each line has a mark per check that touches it.",
-    "Click a line to see every test, mutant and duvet rule on it.",
+    "Click a line to see every test, mutant and spec requirement on it.",
     "On a PR, you see only the files the PR changes. Coverage counts only the changed lines.",
   ],
 };

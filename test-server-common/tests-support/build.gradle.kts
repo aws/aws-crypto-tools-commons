@@ -29,6 +29,8 @@ dependencies {
     // client-core, so this stays `implementation` — surfacing the exception on
     // downstream compile classpaths for anyone chaining withRetry.
     implementation("software.amazon.smithy.java:client-core:$smithyJavaVersion")
+    // TestClock's interceptor adds its header to the HTTP request.
+    implementation("software.amazon.smithy.java:http-api:$smithyJavaVersion")
 
     // KnownBugs parses the ledger JSON, and FeatureGate throws
     // TestAbortedException. Neither is a transitive concern of consumers, but
@@ -66,8 +68,8 @@ dependencies {
 tasks.withType<Test>().configureEach {
     useJUnitPlatform {
         includeEngines("jqwik", "junit-jupiter")
-        // FeatureGateLogTest runs these through its own launcher.
-        excludeTags("feature-gate-log-fixture")
+        // FeatureGateLogTest and TestRunLogTest run these through their own launchers.
+        excludeTags("feature-gate-log-fixture", "test-run-log-fixture")
     }
     testLogging {
         events("passed", "skipped", "failed")

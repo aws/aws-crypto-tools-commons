@@ -85,6 +85,9 @@
             "modules/kms-keyring/src/arn_parsing.ts",
             "modules/kms-keyring/src/helpers.ts"
           ],
+          "mutation": [
+            "mutation-results-esdk-javascript-aws-kms-keyring"
+          ],
           "noTestServer": "The ESDK for JavaScript has no MPL test server. Its own tests' coverage is shown."
         },
         {
@@ -94,6 +97,59 @@
             "aws-encryption-sdk-cpp/source/kms_keyring.cpp"
           ],
           "noTestServer": "The ESDK for C has no MPL test server. Its own tests' coverage is shown."
+        }
+      ]
+    },
+    {
+      "id": "multi-keyring",
+      "name": "Multi-Keyring",
+      "feature": "multi",
+      "spec": "framework/multi-keyring.md",
+      "implementations": [
+        {
+          "lib": "MPL",
+          "lang": "rust",
+          "label": "rust (native)",
+          "files": [
+            "mpl/src/keyring/multi_keyring.rs"
+          ]
+        },
+        {
+          "lib": "MPL",
+          "lang": "java-native",
+          "label": "java (native)",
+          "missing": "aws-crypto-tools-java has no Multi-Keyring yet."
+        },
+        {
+          "lib": "MPL",
+          "lang": "go",
+          "files": [
+            "releases/go/mpl/MultiKeyring/"
+          ]
+        },
+        {
+          "lib": "MPL",
+          "lang": "java",
+          "files": [
+            "AwsCryptographicMaterialProviders/runtimes/java/src/main/dafny-generated/MultiKeyring_Compile/"
+          ]
+        },
+        {
+          "lib": "MPL",
+          "lang": "net",
+          "unscoped": "The .NET MPL's generated code is one file, ImplementationFromDafny.cs, so its Multi-Keyring lines can't be told apart."
+        },
+        {
+          "lib": "MPL",
+          "lang": "python",
+          "files": [
+            "AwsCryptographicMaterialProviders/runtimes/python/src/aws_cryptographic_material_providers/internaldafny/generated/MultiKeyring.py"
+          ]
+        },
+        {
+          "lib": "MPL",
+          "lang": "rust-dafny",
+          "unscoped": "The rust-dafny MPL's generated code is one file, implementation_from_dafny.rs, so its Multi-Keyring lines can't be told apart."
         }
       ]
     }

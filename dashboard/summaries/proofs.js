@@ -27,7 +27,7 @@ function readStatus(source) {
     try {
       return { ref, pr, status: JSON.parse(await ghRaw(C.REPO_RUST, FILE, ref)) };
     } catch (e) {
-      if (/GitHub 404/.test(e.message || "")) return { ref, pr, status: null };
+      if (C.notFound(e)) return { ref, pr, status: null };
       throw e;
     }
   })());
@@ -64,7 +64,7 @@ const DAFNY_NOTE = "Dafny's checks don't cover this language's hand-written part
 function dafnyCell(d) {
   if (d === undefined) return { state: "load", text: "" };
   if (d === null) return { state: "none", text: "", title: "No recent run has Dafny verification jobs." };
-  if (d.error) return { state: "err", text: "couldn't read", title: d.error };
+  if (d.error) return { state: "err", text: "couldn't read", title: d.error, error: d.error };
   const title = `${d.failed ? `${C.fmt(d.failed)} of ` : ""}${C.plural(d.jobs, "Dafny verification job")} ${d.failed ? "failed" : d.state === "ci" ? "running" : "passed"} in ${d.run.file}.\n${DAFNY_NOTE}`;
   if (d.state === "ci") return { state: "ci", text: "", sub: "from Dafny", title };
   return { state: d.state, text: d.state === "pass" ? "verified" : "failed", sub: "from Dafny", title };
@@ -128,17 +128,17 @@ function cells(data, lang) {
   if (!impl) return { proofs: { state: "empty" } };
   if (impl.dafny && impl.proofsCi) return { proofs: dafnyCell((data.dafny || {})[lang]) };
   if (impl.proofs === undefined) return { proofs: { state: "none", text: "", title: "Nothing proves this code." } };
-  if (data.error) return { proofs: { state: "err", text: "couldn't read", title: data.error } };
+  if (data.error) return { proofs: { state: "err", text: "couldn't read", title: data.error, error: data.error } };
   if (data.loading && !data.status) return { proofs: { state: "load", text: "" } };
   const status = data.status;
   const crate = status && (status.crates || []).find(c => c.name === impl.proofs);
   if (!crate) return { proofs: { state: "none", text: "", title: `No Verus proofs of ${impl.proofs} yet.` } };
   const count = (status.counts || []).find(c => c.name === impl.proofs);
   const sub = `${C.fmt(crate.fns_checked)} of ${C.fmt(crate.fns_shipped)} fns`;
-  if (count && !count.runs) return { proofs: { state: "err", text: "couldn't read", title: count.unavailable || "" } };
+  if (count && !count.runs) return { proofs: { state: "err", text: "couldn't read", title: count.unavailable || "", error: count.unavailable || "" } };
   const errors = count ? runErrors(count) : 0;
-  if (errors) return { proofs: { state: "fail", text: C.plural(errors, "error"), sub,
-    title: `${C.plural(errors, "Verus error")} in ${impl.proofs}` } };
+  if (errors) return { proofs: C.valued({ state: "fail", text: C.plural(errors, "error"), sub,
+    title: `${C.plural(errors, "Verus error")} in ${impl.proofs}` }, errors, errors === 1 ? "error" : "errors") };
   return { proofs: { ...C.shareCell(crate.lines_checked, crate.lines_shipped, cellTitle(status, crate)), sub } };
 }
 

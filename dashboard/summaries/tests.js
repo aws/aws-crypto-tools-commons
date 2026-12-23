@@ -90,6 +90,7 @@ function featureTotals(results, cases, f, l) {
 }
 
 async function read(data, tell) {
+  await C.productsReady(data.source);
   const product = C.LIBRARY[data.lib] && C.LIBRARY[data.lib].product;
   if (!product) return Object.assign(data, { state: "none", reason: "no test server" });
   try {
@@ -98,23 +99,39 @@ async function read(data, tell) {
       servers: serversOf(got.decl, got.results) });
   } catch (err) {
     const error = err.message || String(err);
-    return /^no (finished|successful) /.test(error) ? Object.assign(data, { state: "none", reason: "no run yet", error })
+    return err.none ? Object.assign(data, { state: "none", reason: "no run yet", error })
       : Object.assign(data, { state: "err", error });
   }
 }
 
 // One cell for a server's totals, in the check's row and in each feature's row. what names the cell in
 // its tooltip, like "rust in MPL" or "raw-aes-keyring on rust".
-function casesCell(x, lang, lib, what = `${lang} in ${lib}`) {
+function casesCell(x, lang, lib, what = x.names ? `${x.names.join(" and ")} in ${lib}` : `${lang} in ${lib}`) {
   const [p, f, gated, , k] = x.t, other = Math.max(k - x.bugRuns, 0);
   const title = `${what}\n${C.countsText([[p, "passed"], [f, "failed"], [x.bugRuns, "skipped for a known bug"],
     [other, "skipped for another reason"], [gated, "not supported"]])}` + (x.bugs.length ? `\nKnown bugs: ${x.bugs.join(", ")}` : "");
   // A cell with known bugs says how many its server has.
-  const sub = x.bugs.length ? { sub: C.plural(x.bugs.length, "known bug") } : {};
-  if (!p && !f) return { state: "zero", text: "none ran", title };
-  if (f) return { state: "fail", text: `${C.fmt(f)} failed`, ...sub, title };
-  if (x.bugs.length) return { state: "warn", text: `${C.fmt(p)} passed`, ...sub, title };
-  return { state: "pass", text: `${C.fmt(p)} passed`, ...sub, title };
+  const sub = x.bugs.length ? { sub: C.plural(x.bugs.length, "known bug") } : x.names ? { sub: `${x.names.length} servers` } : {};
+  // The same counts as data, which Kiro's side bar reads (checks.js cellHtml writes them on the cell).
+  const facts = { passed: p, failed: f, bugSkips: x.bugRuns, bugs: x.bugs, unsupported: gated, other };
+  // No run passed or failed, and most were skipped because the server doesn't support the feature: the feature is
+  // off there, as its feature-config.json says. It needs a look, since none of the component's tests run there. A
+  // known bug skip makes it a known bug's cell instead.
+  if (!p && !f && gated && !x.bugRuns && other < gated) return { state: "warn", text: "off", off: true, title: `${title}\nThis test server turns the feature off in its feature-config.json.`, facts };
+  if (!p && !f) return { state: "zero", text: "none ran", title, facts };
+  if (f) return C.subKind(C.valued({ state: "fail", text: `${C.fmt(f)} failed`, ...sub, title, facts }, f, "failed"), "known bugs");
+  if (x.bugs.length) return C.subKind(C.valued({ state: "warn", text: `${C.fmt(p)} passed`, ...sub, title, facts }, p, "passed"), "known bugs");
+  return C.valued({ state: "pass", text: `${C.fmt(p)} passed`, ...sub, title, facts }, p, "passed");
+}
+
+// A language's servers in a run, summed into one: its own, and those named for it that are no column of their own,
+// like go-transition beside go. Their cell names each server, so no server of the run is hidden. null when none.
+function serversFor(data, lang) {
+  const all = (data && data.servers) || {}, names = Object.keys(all).filter(k => k === lang || (k.startsWith(`${lang}-`) && !C.implementationOf(data.lib, k))).sort();
+  if (names.length < 2) return all[lang] || (names.length ? all[names[0]] : null);
+  const t = [0, 0, 0, 0, 0];
+  for (const k of names) all[k].t.forEach((v, i) => { t[i] += v; });
+  return { t, bugRuns: names.reduce((n, k) => n + all[k].bugRuns, 0), bugs: [...new Set(names.flatMap(k => all[k].bugs))].sort(), names };
 }
 
 // ---------- what each server was built from ----------
@@ -263,7 +280,7 @@ async function commonsRef(run, source) {
 // The test methods of a library's test server tests at the commons commit a run's tests came from:
 // {sha, classes}, where classes maps each test class's name to javaTests of its file. Cached by commit.
 async function readCitations(lib, run, source) {
-  const product = PRODUCTS[lib], dir = `${product}/test-server/tests/src/test/java`;
+  const product = C.LIBRARY[lib].product, dir = `${product}/test-server/tests/src/test/java`;
   const ref = await commonsRef(run, source);
   const sha = /^[0-9a-f]{40}$/.test(ref) ? ref : (await ghJson(`repos/${C.COMMONS_REPO}/commits/${encodeURIComponent(ref)}`)).sha;
   const key = `tests-cite2:${product}:${sha}`;
@@ -303,15 +320,19 @@ C.summaries.tests = {
   // The test server cell of one language: a server in the run gets its cell even when
   // IMPLEMENTATIONS does not list it; a language with code but no server in the run gets stripes.
   cells(data, lang) {
-    const x = data && data.servers && data.servers[lang];
-    if (x) return { tests: casesCell(x, lang, data.lib) };
+    const x = serversFor(data, lang);
+    // When main's newest run failed, the cell is the last passing run's, and says so: its tooltip, and facts.newer
+    // for Kiro's All checks, which says it once over the table.
+    const newer = data && data.run && data.run.newer;
+    if (x) { const c = casesCell(x, lang, data.lib);
+      return { tests: newer ? { ...c, title: `${c.title}\n${data.run.note}`, facts: { ...c.facts, newer } } : c }; }
     if (!data || !C.implementationOf(data.lib, lang)) return { tests: { state: "empty" } };
     if (data.state === "load") return { tests: { state: "load", text: "", title: data.step || "loading" } };
-    if (data.state === "err") return { tests: { state: "err", text: "couldn't read", title: data.error } };
+    if (data.state === "err") return { tests: { state: "err", text: "couldn't read", title: data.error, error: data.error } };
     if (data.state === "none") return { tests: { state: "none", text: "", title: data.reason } };
     return { tests: { state: "none", text: "", title: "not in this run" } };
   },
-  serversOf, casesCell, NONE, featuresOf, caseCounts, featureTotals, bugSkips, builtFrom, onMain, whereText, offMainText,
+  serversOf, serversFor, casesCell, NONE, featuresOf, caseCounts, featureTotals, bugSkips, builtFrom, onMain, whereText, offMainText,
   javaTests, nameFit, citesOf, quotesOf, commonsRef, readCitations,
 };
 })();

@@ -37,27 +37,44 @@ const done = (lib, cases) => ({ lib, phase: "done", fuzz: { lib, logged: true, e
 // The tooltip of a cell that ran, with the same lines as the test servers cell.
 const tip = (where, p, f, bug, other, bugs = []) => `${where}\n${[[p, "passed"], [f, "failed"], [bug, "skipped for a known bug"], [other, "skipped for another reason"]].filter(([n]) => n).map(([n, w]) => `${n} ${w}`).join(" · ")}`
   + (bugs.length ? `\nKnown bugs: ${bugs.join(", ")}` : "");
+// A cell without its facts, which one test checks on their own.
+const bare = ({ facts, ...cell }) => cell;
 // A case that a known bug skipped, with the message the test servers write for it.
 const bugged = (id, ...labels) => ({ ...kase("skip", ...labels), msg: `KNOWN BUG ${id} — declared for ${labels[0]}` });
 
 test("a server's cell counts the random cases it took part in, on either side of a pair", () => {
   const { fuzz } = open();
   const data = done("MPL", [kase("pass", "rust-v1"), kase("pass", "rust-v1", "java-v1"), kase("fail", "java-v1", "go-v1"), kase("skip", "python-v1")]);
-  assert.deepStrictEqual(fuzz.cells(data, "rust").fuzz, { state: "pass", text: "2 passed", title: tip("rust in MPL", 2, 0, 0, 0) });
-  assert.deepStrictEqual(fuzz.cells(data, "java").fuzz, { state: "fail", text: "1 failed", title: tip("java in MPL", 1, 1, 0, 0) });
+  assert.deepStrictEqual(bare(fuzz.cells(data, "rust").fuzz), { state: "pass", text: "2 passed", title: tip("rust in MPL", 2, 0, 0, 0) });
+  assert.deepStrictEqual(bare(fuzz.cells(data, "java").fuzz), { state: "fail", text: "1 failed", title: tip("java in MPL", 1, 1, 0, 0) });
   // Every case python took part in was skipped.
-  assert.deepStrictEqual(fuzz.cells(data, "python").fuzz, { state: "zero", text: "none ran", title: tip("python in MPL", 0, 0, 0, 1) });
+  assert.deepStrictEqual(bare(fuzz.cells(data, "python").fuzz), { state: "zero", text: "none ran", title: tip("python in MPL", 0, 0, 0, 1) });
   // net has MPL code but ran no fuzz case; the C ESDK has no MPL code at all.
   assert.deepStrictEqual(fuzz.cells(data, "net").fuzz, { state: "none", text: "", title: "not set up" });
   assert.deepStrictEqual(fuzz.cells(data, "c").fuzz, { state: "empty" });
+});
+
+test("a done run's counts for a server are worked out once, however often the page draws its cell", () => {
+  const { fuzz } = open();
+  let reads = 0;
+  // Each case counts how often its servers are read.
+  const counted = c => { const labels = c.labels; return Object.defineProperty(c, "labels", { get: () => { reads++; return labels; } }); };
+  const data = done("MPL", [kase("pass", "rust-v1"), kase("fail", "java-v1", "rust-v1")]);
+  data.fuzz.cases = data.fuzz.cases.map(counted);
+  const first = fuzz.cells(data, "rust").fuzz;
+  const once = reads;
+  for (let i = 0; i < 5; i++) assert.deepStrictEqual(fuzz.cells(data, "rust").fuzz, first);
+  assert.strictEqual(reads, once);
 });
 
 test("a cell with cases a known bug skipped is amber and counts the distinct bugs; a failure stays red", () => {
   const { fuzz } = open();
   const data = done("MPL", [kase("pass", "rust-v1"), bugged("b1", "rust-v1"), bugged("b1", "rust-v1"), bugged("b2", "rust-v1"), kase("skip", "rust-v1"),
     kase("pass", "java-v1"), kase("fail", "java-v1"), bugged("b3", "java-v1")]);
-  assert.deepStrictEqual(fuzz.cells(data, "rust").fuzz, { state: "warn", text: "1 passed", sub: "2 known bugs", title: tip("rust in MPL", 1, 0, 3, 1, ["b1", "b2"]) });
-  assert.deepStrictEqual(fuzz.cells(data, "java").fuzz, { state: "fail", text: "1 failed", sub: "1 known bug", title: tip("java in MPL", 1, 1, 1, 0, ["b3"]) });
+  assert.deepStrictEqual(bare(fuzz.cells(data, "rust").fuzz), { state: "warn", text: "1 passed", sub: "2 known bugs", title: tip("rust in MPL", 1, 0, 3, 1, ["b1", "b2"]) });
+  assert.deepStrictEqual(fuzz.cells(data, "rust").fuzz.facts, { passed: 1, failed: 0, bugSkips: 3, bugs: ["b1", "b2"], unsupported: 0, other: 1,
+    value: { n: 1, unit: "passed", pct: false }, subKind: { sub: "2 known bugs", kind: "known bugs" } });
+  assert.deepStrictEqual(bare(fuzz.cells(data, "java").fuzz), { state: "fail", text: "1 failed", sub: "1 known bug", title: tip("java in MPL", 1, 1, 1, 0, ["b3"]) });
 });
 
 test("a family's cell is the Fuzz cell over the cases that ran the family's values", () => {
@@ -67,8 +84,8 @@ test("a family's cell is the Fuzz cell over the cases that ran the family's valu
   data.fuzz.entries = [{ family: "Arns", cases: [a] }, { family: "Arns", cases: [a] }, { family: "Keys", cases: [b] }];
   assert.deepStrictEqual(fuzz.familiesOf(data), ["Arns", "Keys"]);
   // A case two values of the family share counts once.
-  assert.deepStrictEqual(fuzz.familyCell(data, "Arns", "rust"), { state: "pass", text: "1 passed", title: tip("rust in MPL, Arns", 1, 0, 0, 0) });
-  assert.deepStrictEqual(fuzz.familyCell(data, "Keys", "rust"), { state: "zero", text: "none ran", title: tip("rust in MPL, Keys", 0, 0, 1, 0, ["b1"]) });
+  assert.deepStrictEqual(bare(fuzz.familyCell(data, "Arns", "rust")), { state: "pass", text: "1 passed", title: tip("rust in MPL, Arns", 1, 0, 0, 0) });
+  assert.deepStrictEqual(bare(fuzz.familyCell(data, "Keys", "rust")), { state: "zero", text: "none ran", title: tip("rust in MPL, Keys", 0, 0, 1, 0, ["b1"]) });
   // Until the reports are read, a family's cell loads like the Fuzz cell.
   assert.deepStrictEqual(fuzz.familyCell({ lib: "MPL", phase: "loading" }, "Arns", "rust"), { state: "load", text: "" });
 });
@@ -79,7 +96,7 @@ test("a cell says when the reports are loading, still running, unreadable, missi
   assert.deepStrictEqual(fuzz.cells({ lib: "MPL", phase: "loading" }, "rust").fuzz, { state: "load", text: "" });
   assert.deepStrictEqual(fuzz.cells({ lib: "MPL", phase: "running" }, "rust").fuzz,
     { state: "ci", text: "", title: "The CI run that uploads fuzz results is still going." });
-  assert.deepStrictEqual(fuzz.cells({ lib: "MPL", phase: "error", error: "GitHub 500" }, "rust").fuzz, { state: "err", text: "couldn't read", title: "GitHub 500" });
+  assert.deepStrictEqual(fuzz.cells({ lib: "MPL", phase: "error", error: "GitHub 500" }, "rust").fuzz, { state: "err", text: "couldn't read", title: "GitHub 500", error: "GitHub 500" });
   assert.deepStrictEqual(fuzz.cells({ lib: "MPL", phase: "none", reason: "no fuzz run yet" }, "rust").fuzz, { state: "none", text: "", title: "no fuzz run yet" });
   assert.deepStrictEqual(fuzz.cells({ lib: "MPL", phase: "done", fuzz: { logged: false, cases: [], langs: [] } }, "rust").fuzz, { state: "none", text: "", title: "fuzzing was off" });
   // S3EC has code in go, but no test server to fuzz.
@@ -118,8 +135,8 @@ test("on a PR, the fuzz reports come from any workflow on the head commit", asyn
   assert.deepStrictEqual(data.place.pr, { repo: RUST, n: 179, sha: SHA, url: `https://github.com/${RUST}/pull/179` });
   // The plain test is not a random case; both random cases ran the logged value.
   assert.strictEqual(data.fuzz.entries[0].cases.length, 2);
-  assert.deepStrictEqual(fuzz.cells(data, "rust").fuzz, { state: "fail", text: "1 failed", title: tip("rust in MPL", 1, 1, 0, 0) });
-  assert.deepStrictEqual(fuzz.cells(data, "java").fuzz, { state: "pass", text: "1 passed", title: tip("java in MPL", 1, 0, 0, 0) });
+  assert.deepStrictEqual(bare(fuzz.cells(data, "rust").fuzz), { state: "fail", text: "1 failed", title: tip("rust in MPL", 1, 1, 0, 0) });
+  assert.deepStrictEqual(bare(fuzz.cells(data, "java").fuzz), { state: "pass", text: "1 passed", title: tip("java in MPL", 1, 0, 0, 0) });
   // The detail's head links the run that uploaded the reports and the commit it ran.
   assert.deepStrictEqual(data.commit, { repo: RUST, sha: SHA });
   assert.strictEqual(data.run.url, `https://github.com/${RUST}/actions/runs/10`);
@@ -154,10 +171,10 @@ test("on a PR with no report yet, only a run of the workflow that uploads the re
   const runs = { workflow_runs: [{ id: 30, name: "API examples usage", path: ".github/workflows/api-examples-usage.yml", status: "in_progress" }] };
   const replies = withRun => ({
     [`repos/${COMMONS}/pulls/89`]: { head: { sha: SHA }, html_url: `https://github.com/${COMMONS}/pull/89`, body: "" },
-    [`repos/${COMMONS}/actions/runs?head_sha=${SHA}&per_page=100&page=1`]: runs,
-    [`repos/${COMMONS}/actions/runs?head_sha=${SHA}&per_page=100`]: withRun ? { workflow_runs: [...runs.workflow_runs,
+    [`repos/${COMMONS}/actions/runs?head_sha=${SHA}&per_page=100&page=1`]: withRun ? { workflow_runs: [...runs.workflow_runs,
       { id: 31, name: "Fuzz", path: ".github/workflows/test-server-fuzz.yml", status: "in_progress" }] } : runs,
     [`repos/${COMMONS}/actions/runs/30/artifacts?per_page=100&page=1`]: { artifacts: [] },
+    [`repos/${COMMONS}/actions/runs/31/artifacts?per_page=100&page=1`]: { artifacts: [] },
     [`repos/${COMMONS}/actions/artifacts?name=mpl-test-server-fuzz-reports&per_page=1`]: { artifacts: [artifact(4, "mpl-test-server-fuzz-reports", 40)] },
     [`repos/${COMMONS}/actions/runs/40`]: { id: 40, path: ".github/workflows/test-server-fuzz.yml" },
   });

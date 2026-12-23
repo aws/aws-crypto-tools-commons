@@ -69,7 +69,7 @@ const filesIn = (repo, ref, dir) => memo(`tree:${repo}@${ref}:${dir}`, async () 
     const got = await ghJson(`repos/${repo}/git/trees/${encodeURIComponent(`${ref}:${dir}`)}?recursive=1`);
     return got.tree.filter(t => t.type === "blob").map(t => `${dir}/${t.path}`);
   } catch (e) {
-    if (/GitHub 404/.test(e.message || "")) return [];
+    if (C.notFound(e)) return [];
     throw e;
   }
 });
@@ -78,7 +78,7 @@ const mergeBase = p => memo(`base:${p.repo}#${p.n}`, async () => {
   try { return (await ghJson(`repos/${p.repo}/compare/${p.pr.base.sha}...${p.pr.head.sha}`)).merge_base_commit.sha; }
   catch { return p.pr.base.sha; }
 });
-const rawOrNull = (repo, path, ref) => ghRaw(repo, path, ref).catch(e => { if (/GitHub 404/.test(e.message || "")) return null; throw e; });
+const rawOrNull = (repo, path, ref) => ghRaw(repo, path, ref).catch(e => { if (C.notFound(e)) return null; throw e; });
 // The test servers of a product, from commons server-config.json: on main, or at a commons PR's head.
 const serversOf = (product, prs) => {
   const commons = prs.find(p => p.repo === C.COMMONS_REPO);
@@ -167,16 +167,17 @@ const nameOf = (data, feature) => (data.keyrings.find(k => k.feature === feature
 function cells(data, lang) {
   if (!data || !C.implementationOf(data.lib, lang)) return { examples: { state: "empty" } };
   if (data.state === "na") return { examples: { state: "na", text: "", title: "no keyrings of this library in the catalog" } };
-  if (data.error) return { examples: { state: "err", text: "couldn't read", title: data.error } };
+  if (data.error) return { examples: { state: "err", text: "couldn't read", title: data.error, error: data.error } };
   const col = data.cols && data.cols[lang];
   if (!col) return { examples: { state: data.state === "load" ? "load" : "na", text: "" } };
-  if (col.error) return { examples: { state: "err", text: "couldn't read", title: col.error } };
+  if (col.error) return { examples: { state: "err", text: "couldn't read", title: col.error, error: col.error } };
   if (!col.found || col.added === null) return { examples: { state: "load", text: "" } };
   const missing = data.keyrings.filter(k => !col.found[k.feature].length);
   if (!data.source) {
     const n = data.keyrings.length - missing.length, of = data.keyrings.length;
-    return { examples: { state: n === of ? "pass" : n ? "part" : "zero", f: of ? n / of : 0, text: `${C.fmt(n)} of ${C.fmt(of)}`,
-      title: `${C.fmt(n)} of ${C.fmt(of)} keyrings have an example in ${lang}` + (missing.length ? `\nNo example: ${missing.map(k => k.name).join(", ")}` : "") } };
+    // facts.share puts "2 of 15" on the same severity scale as a share like "13%".
+    return { examples: C.valued({ state: n === of ? "pass" : n ? "part" : "zero", f: of ? n / of : 0, text: `${C.fmt(n)} of ${C.fmt(of)}`, facts: { share: { n, of } },
+      title: `${C.fmt(n)} of ${C.fmt(of)} keyrings have an example in ${lang}` + (missing.length ? `\nNo example: ${missing.map(k => k.name).join(", ")}` : "") }, n, `of ${C.fmt(of)}`) };
   }
   if (!col.added.length) return { examples: { state: "zero", text: "–", title: "This PR adds no keyring" } };
   const none = col.added.filter(f => !col.found[f].length);

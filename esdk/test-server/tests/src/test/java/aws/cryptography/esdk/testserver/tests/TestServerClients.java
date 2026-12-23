@@ -1,6 +1,8 @@
 package aws.cryptography.esdk.testserver.tests;
 
 import aws.cryptography.esdk.testserver.client.client.ESDKTestServerClient;
+import aws.cryptography.testserver.tests.TestClock;
+import aws.cryptography.testserver.tests.TestRunLog;
 import aws.cryptography.testserver.tests.TestServerClientCache;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -47,6 +49,8 @@ public final class TestServerClients {
             .transport(new JavaHttpClientTransport(
                 HttpClient.newBuilder().executor(Executors.newVirtualThreadPerTaskExecutor()).build(),
                 REQUEST_TIMEOUT))
+            .addInterceptor(TestClock.interceptor())
+            .addInterceptor(TestRunLog.interceptor(endpoint))
             .build();
     }
 }

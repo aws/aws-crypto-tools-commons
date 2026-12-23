@@ -29,11 +29,22 @@
 <script src="../summaries/proofs.js"></script>
 <script src="../summaries/conformance.js"></script>
 <script src="../summaries/examples.js"></script>
+<script src="../components/compare.js"></script>
 <script src="../code/tree.js"></script>
 <script src="../code/pane.js"></script>
 <script src="../code/lines.js"></script>
 <script src="../conformance/suggest.js"></script>
 <script src="side.js"></script>
+<script src="../change/links.js"></script>
+<script src="../change/read.js"></script>
+<script src="../change/kinds.js"></script>
+<script src="../change/problems.js"></script>
+<script src="../change/things.js"></script>
+<script src="../change/cases.js"></script>
+<script src="../change/audit.js"></script>
+<script src="../change/ask.js"></script>
+<script src="../fileview.js"></script>
+<script src="../change/view.js"></script>
 <script>
 // Every check, for each library's code in every language, on one page: a block of rows per library, a
 // row per check and a column per language. Each row's cells come from that check's summary in
@@ -55,46 +66,128 @@ const ui = { lib: Checks.readLibrary(), lang: Checks.readLanguage(), source: rea
 // runs check only what it changes, so those cells show main's whole-library run. On a PR into main, it
 // is mains.
 let datas = {}, mains = {}, fulls = {}, parent = null, loadKey = null, scope = null, scopeError = null, wait = null;
+// change: the change that the PR is in (../change/): {key, links, problems, prs, error, step}, or null on main.
+// thing: the thing the side column shows (../change/things.js), as [kind, id, back], or null. back says whether
+// it has a thing to go back to. With a PR and no thing, the side column is empty until a thing is clicked.
+// folds: the folded parts of the change view that the reader opened.
+let change = null, thing = null;
+const folds = new Set();
+// comps: the components that a PR is about (Compare.componentsOf). compDatas and compMains: what
+// Compare.load read for each of them, by id, on the PR and on its parent.
+let comps = [], compDatas = {}, compMains = {};
 
 async function load() {
   const key = ui.lib + "|" + ui.lang + "|" + ui.source;
   if (key === loadKey) return draw();
   loadKey = key;
   datas = {}; mains = {}; fulls = {}; parent = null;
+  comps = []; compDatas = {}; compMains = {};
   scope = ui.source ? undefined : null;
   scopeError = null;
   wait = null;
+  change = null; thing = null;
   draw();
   if (!token()) return;
+  if (ui.source && Checks.parsePR(ui.source)) readChange(key);
   if (ui.source && !Checks.parsePR(ui.source)) return draw();
   if (ui.source) {
+    // The PR's parent, its components and its CI are read while its scope is.
+    const parentRead = Checks.parentOf(ui.source).catch(() => ({ source: "", label: "main" }));
+    const compsRead = componentsFor(ui.source).catch(() => []);
+    Checks.ciWaitFor(ui.source).then(w => { if (loadKey === key) { wait = w; later(); } }, () => {});
     // Without the PR's files, the grid shows all the code.
     try { scope = await Checks.prScope(ui.source); } catch (e) { scopeError = e.message || String(e); scope = null; }
-    if (scope) parent = await Checks.parentOf(ui.source).catch(() => ({ source: "", label: "main" }));
+    if (scope) parent = await parentRead;
     if (loadKey !== key) return;
-    Checks.ciWaitFor(ui.source).then(w => { if (loadKey === key) { wait = w; later(); } }, () => {});
+    if (scope) {
+      comps = await compsRead;
+      if (loadKey !== key) return;
+      for (const comp of comps) {
+        const into = (to, d) => { if (loadKey === key) { to[comp.id] = d; later(); } };
+        Compare.load(comp, ui.source, d => into(compDatas, d)).then(d => into(compDatas, d), () => {});
+        Compare.load(comp, parent.source, d => into(compMains, d), { testsOnly: true }).then(d => into(compMains, d), () => {});
+      }
+    }
   }
+  // The test servers in commons, so a new one shows (on a PR, prScope already waited for them).
+  await Checks.productsReady(ui.source);
+  if (loadKey !== key) return;
   for (const lib of grid().libs) {
     datas[lib] = {};
     mains[lib] = {};
     fulls[lib] = scope && parent.source ? {} : mains[lib];
-    for (const id of Checks.SUMMARIES) {
-      const update = data => { if (loadKey === key) { datas[lib][id] = data; later(); } };
-      Checks.summaries[id].load(lib, ui.source, update).then(update, e => update({ error: e.message || String(e) }));
-      // The parent's results of the same code, to say which of the PR's results are new.
-      if (!scope) continue;
-      const main = data => { if (loadKey === key) { mains[lib][id] = data; later(); } };
-      Checks.summaries[id].load(lib, parent.source, main).then(main, () => {});
-      if (!parent.source || !Checks.summaries[id].wholeRun) continue;
-      const full = data => { if (loadKey === key) { fulls[lib][id] = data; later(); } };
-      Checks.summaries[id].load(lib, "", full).then(full, () => {});
-    }
   }
+  started = new Set();
+  inflight.clear();
+  more();
   draw();
+}
+
+// Each GitHub call counts against the user's limit of 5,000 an hour, so the page reads only the checks
+// that the view shows: started holds what it has read since load. On main, and with All code, that is
+// every check. With Changed in this PR, it reads the parent's results only for the checks it compares
+// (Checks.versusMain), and main's whole-library runs not at all. A commons PR's Changed in this PR shows
+// only its test servers, fuzz and duvet test reach, so it reads only those.
+// A click on All code reads the rest.
+let started = new Set();
+// The reads that haven't ended, by the keys of started. A summary can say "done" for a cell while it reads on.
+const inflight = new Set();
+const COMMONS_SUMMARIES = new Set(["tests", "fuzz", "duvet"]);
+const COMPARED_SUMMARIES = new Set(["tests", "fuzz", "duvet", "conformance", "proofs"]);
+const COMMONS_COMPARED = new Set(["tests", "fuzz"]);
+function more() {
+  const key = loadKey;
+  if (scope === undefined) return;
+  const changed = scope && !ui.all, commons = changed && Checks.parsePR(ui.source).repo === Checks.COMMONS_REPO;
+  const read = (into, lib, id, source) => {
+    const k = `${into === datas ? "pr" : into === mains ? "parent" : "main"}|${lib}|${id}`;
+    if (started.has(k)) return;
+    started.add(k);
+    const put = data => { if (loadKey === key) { into[lib][id] = data; later(); } };
+    const end = f => x => { inflight.delete(`${key}|${k}`); f(x); if (loadKey === key) later(); };
+    inflight.add(`${key}|${k}`);
+    Checks.summaries[id].load(lib, source, put).then(end(put), end(into === datas ? e => put({ error: e.message || String(e) }) : () => {}));
+  };
+  for (const lib of grid().libs) for (const id of Checks.SUMMARIES) {
+    if (commons && !COMMONS_SUMMARIES.has(id)) continue;
+    read(datas, lib, id, ui.source);
+    // The parent's results of the same code, to say which of the PR's results are new.
+    if (!scope || (changed && !(commons ? COMMONS_COMPARED : COMPARED_SUMMARIES).has(id))) continue;
+    read(mains, lib, id, parent.source);
+    if (!changed && parent.source && Checks.summaries[id].wholeRun) read(fulls, lib, id, "");
+  }
+}
+
+// Reads the change the PR is in, and what is wrong with it.
+function readChange(key) {
+  change = { key, step: "Reading the change…" };
+  const mine = () => loadKey === key && change && change.key === key;
+  ChangeRead.prsOf(ui.source).then(r => { if (mine()) change.prs = r.prs; }, () => {});
+  // The change's components' mutation results, so view 1 counts the mutants no reason explains, as the grid does.
+  // What is read so far shows at once: the first line says so, and how many checks are left (problems.js wordsOf).
+  const show = inputs => { if (!mine()) return; const links = ChangeLinks.build(inputs); Object.assign(change, { links, problems: ChangeProblems.problemsOf(links) }); later(); };
+  const step = s => { if (mine()) { change.step = s; later(); } };
+  // In Kiro the extension reads the change, and the page shares that read (window.ctChangeRead) instead of a second one.
+  const reading = window.ctChangeRead ? window.ctChangeRead(step, show)
+    : ChangeRead.read(ui.source, step, { componentsOf: () => changeComponentsFor(ui.source), Compare, partial: show });
+  reading.then(inputs => {
+    if (!mine()) return;
+    show(inputs);
+    change.step = "";
+  }, e => { if (mine()) { change.error = e.message || String(e); later(); } });
 }
 
 // The libraries and languages the grid shows.
 const grid = () => Checks.gridOf(scope ? scope.all : null, ui.lib, ui.lang);
+
+// components.json, read once.
+let config = null;
+const configOf = () => config ||= fetch("../components/components.json", { cache: "no-store" }).then(r => r.json());
+const componentsFor = async source => Compare.componentsOf(await configOf(), source);
+// The change's components, as Kiro reads them, so both say the same first line.
+const changeComponentsFor = async source => Compare.componentsForChange(await configOf(), source);
+// Each component's block for the PR, against its parent.
+const summaries = () => comps.map(c => Compare.summaryOf(c, compDatas[c.id], compMains[c.id], Checks.labelOf(parent), scope && scope.all));
 
 // Summaries report often while they load; draw at most once a frame.
 let pending = false;
@@ -116,29 +209,123 @@ function drawPage() {
   // The toggle shows as soon as the PR is known, so the page doesn't jump when its files arrive.
   const toggle = ui.source ? Checks.allToggleHtml(ui.all) : "";
   if (scope === undefined) return void ($("body").innerHTML = toggle + `<div class="note"><i class="spin"></i>Reading what the PR changes…</div>`);
-  $("body").innerHTML = toggle + (scopeError ? `<div class="errors">Couldn't read what the PR changes: ${escHtml(scopeError)}</div>` : "") + gridHtml();
-  $("side").innerHTML = Side.html({ source: ui.source, lang: ui.lang, impls: grid().impls, datas, mains, parent, onRead: later });
+  const sums = scope ? summaries() : [];
+  const checks = toggle + (scopeError ? `<div class="errors">${Checks.unreadHtml("Couldn't read what the PR changes", scopeError)}</div>` : "")
+    + (scope && !ui.all ? changedHtml(sums) : gridHtml());
+  // With a PR, the change comes first and the grid folds under it. In Kiro the change has its own tab, so the page
+  // is the first line, a link to that tab, and the grid.
+  const model = change && change.links ? ChangeThings.changeOf(change.links, change.problems) : null;
+  $("body").innerHTML = !change ? checks : model ? (IN_KIRO ? ChangeView.verdictHtml(model, change.links.source) + checks : ChangeView.changeHtml(model, { grid: checks, source: change.links.source, prList: (change.links.prs || []).length ? ChangeThings.prListOf(change.links, change.problems) : null }))
+    : `<div class="note">${change.error ? Checks.unreadHtml("Couldn't read the change", change.error) : `<i class="spin"></i>${escHtml(change.step)}`}</div>` + checks;
+  for (const d of $("body").querySelectorAll ? $("body").querySelectorAll("details[data-fold]") : []) if (folds.has(d.dataset.fold)) d.open = true;
+  $("side").innerHTML = thing && change && change.links
+    ? ChangeView.thingHtml(ChangeThings.viewOf(change.links, change.problems, thing[0], thing[1]), { back: thing[2] })
+    : change ? `<p class="dim side-hint">Click a problem, a spec requirement, a test or a file to see everything about it here.</p>`
+    : Side.html({ source: ui.source, lang: ui.lang, impls: grid().impls, datas, mains, parent, components: sums, onRead: later });
 }
+// Whether the page is in Kiro: the dashboard's top page, past its frames, says so with ?ct-kiro=1.
+const IN_KIRO = (() => {
+  let w = window;
+  try { while (w.parent !== w && w.parent.location.href) w = w.parent; } catch { /* the frame above is Kiro's */ }
+  try { return new URLSearchParams(w.location.search).get("ct-kiro") === "1"; } catch { return false; }
+})();
+// A fold of the change view that the reader opens stays open when the page draws again.
+$("body").addEventListener("toggle", e => {
+  const d = e.target;
+  if (d.dataset && d.dataset.fold) d.open ? folds.add(d.dataset.fold) : folds.delete(d.dataset.fold);
+}, true);
+// A click on a problem, a rule, a test or another thing of the change shows it in the side column.
+ChangeView.attach($("split"), {
+  state: () => change && change.links ? change : { links: null, problems: [] },
+  show: (html, kind, id, back) => { thing = kind ? [kind, id, back] : null; draw(); },
+});
 
+// One check's cell for one library and language: on a PR, against the PR's parent.
+const cellAt = (lib, lang, row) => Checks.prCellOf(Checks.summaries, datas[lib] || {}, mains[lib], lib, lang, row, scope, wait,
+  parent || "main", { all: ui.all, fulls: fulls[lib] });
+// One check's row of a library's block. cells are the row's cells in the order of langs.
+const rowOf = (lib, langs, row, cells = langs.map(lang => cellAt(lib, lang, row))) => ({
+  label: row.name, lines: scope ? 2 : row.lines, attrs: `data-open="${row.page}" data-lib="${escHtml(lib)}" data-row="${row.id}"${row.share ? ` data-share="${escHtml(row.share)}"` : ""}`,
+  cells: cells.map(cell => ({ cell, attrs: `data-open="${row.page}"` })),
+});
+
+// Every check of the code: on main, or on a PR with All code picked.
 function gridHtml() {
   const { libs, langs } = grid();
   if (!libs.length) return `<div class="note">${ui.source ? "This PR changes none of the libraries' code." : "No code of this library in this language."}</div>`;
-  // On a PR, a library's block shows the checks that matter for the code the PR changes or tests, each
-  // against the PR's parent; a line stands for the rest, and a click on it shows them.
-  const changes = lib => langs.some(l => scope.changed.has(lib + "|" + l));
-  const blocks = libs.map(lib => {
-    const { rows, hidden } = Checks.prRowsOf(lib, langs, ui.all ? null : scope);
-    const out = rows.map(row => ({
-      label: row.name, lines: scope ? 2 : row.lines, attrs: `data-open="${row.page}" data-lib="${escHtml(lib)}"`,
-      cells: langs.map(lang => ({ cell: Checks.prCellOf(Checks.summaries, datas[lib] || {}, mains[lib], lib, lang, row, scope, wait,
-        parent || "main", { all: ui.all, fulls: fulls[lib] }), attrs: `data-open="${row.page}"` })),
-    }));
-    // The fold says why its rows are hidden in its tooltip only.
-    const why = () => changes(lib) ? "This PR doesn't touch what they check." : `This PR changes no ${lib} code, so only its test servers and fuzz matter.`;
-    if (hidden) out.push({ fold: `▸ ${Checks.plural(hidden, "more check")}`, attrs: `data-toggle="all" title="${escHtml(why())}"` });
-    return { lib, rows: out };
-  });
-  return Checks.gridHtml({ langs, lang: ui.lang, named: libs.length > 1 || !ui.lib, blocks });
+  const blocks = libs.map(lib => ({ lib, rows: Checks.rowsOf(lib, langs).map(row => rowOf(lib, langs, row)) }));
+  // On main, each language's name says how many of its checks pass.
+  return Checks.gridHtml({ langs, lang: ui.lang, named: libs.length > 1 || !ui.lib, blocks, scores: !ui.source });
+}
+
+// ---------- Changed in this PR ----------
+// Only what differs from the PR's parent, in one table.
+// A component that a commons PR is about comes first, as one block with a row per check
+// (Compare.summaryOf). Then each library's checks that differ from the parent. A row, a column or a
+// library with nothing that differs is left out. With a component block, a library's check shows only
+// where it fails, because the block already says what the PR changes.
+// A commons PR changes tests, so only its test servers, fuzz and duvet test reach count. The other checks
+// count the code of the language PRs that it names, and those PRs' own pages show them.
+// The last line says what is the same as the parent. A click on it shows every check of all the code.
+const COMMONS_ROWS = new Set(["tests", "fuzz", "reach"]);
+const QUIET = new Set(["none", "na", "empty", "unread"]);
+// A cell that shows no difference: the same as the parent's, nothing to show, or no changed line to check.
+const quiet = c => c.same || QUIET.has(c.state) || (c.state === "zero" && c.text === "no changes");
+// ["a", "b", "c"] as "a, b and c".
+const listWords = ws => ws.length < 2 ? ws.join("") : `${ws.slice(0, -1).join(", ")} and ${ws[ws.length - 1]}`;
+
+const at = (list, l) => list.indexOf(l);
+// Each component's block (Compare.summaryOf), with a column for each of cols.
+const componentBlocks = (sums, cols) => sums.map(s => ({ lib: s.comp.name, pick: false, rows: s.rows.map(r => ({ label: r.label, depth: r.depth, lines: r.lines, attrs: `data-row="${escHtml(r.id || "")}"${(Checks.ROW[r.id] || {}).share ? ` data-share="${escHtml(Checks.ROW[r.id].share)}"` : ""}`,
+  cells: cols.map(l => {
+    const i = s.impls.findIndex(x => x.lang === l);
+    if (i < 0) return { cell: { state: "empty" } };
+    const reason = r.params && r.params.reason ? ` data-reason="${escHtml(r.params.reason)}"` : "";
+    const run = r.run && change && change.links ? Checks.runFrom(change.links, s.impls[i].lib, l) : "";
+    // Until the change is read, a cell doesn't say whose run it is from: a note that goes away is noise.
+    const cell = run ? { ...r.cells[i], run } : r.cells[i];
+    return { cell, attrs: `data-open="${r.page}" data-impl-lib="${escHtml(s.impls[i].lib)}"${run ? ` data-run="${escHtml(run)}"` : ""}${reason}` };
+  }) })) }));
+
+function changedHtml(sums) {
+  const { libs, langs } = grid();
+  const label = Checks.labelOf(parent);
+  // The libraries whose test servers run the components' tests. The component block shows their tests.
+  const tested = new Set(sums.flatMap(s => s.impls.filter(i => !i.noTestServer).map(i => i.lib)));
+  const commons = Checks.parsePR(ui.source).repo === Checks.COMMONS_REPO;
+  const others = [], same = [];
+  const byLib = libs.map(lib => ({ lib, rows: Checks.prRowsOf(lib, langs, scope).rows
+    .filter(row => (!commons || COMMONS_ROWS.has(row.id)) && !(row.id === "tests" && tested.has(lib)))
+    .map(row => ({ row, cells: langs.map(lang => cellAt(lib, lang, row)) })) }));
+  // Which columns, rows and libraries fold away depends on every cell, so while some still read the grid shows
+  // every row and column the PR's scope gives, each cell as it arrives, and folds the quiet ones once all have ended.
+  const cells = [...sums.flatMap(s => s.rows.flatMap(r => r.cells || [])), ...byLib.flatMap(b => b.rows.flatMap(r => r.cells))];
+  const reading = cells.filter(c => c && c.state === "load").length;
+  if (reading || inflight.size) {
+    const cols = [...new Set([...langs, ...sums.flatMap(s => s.impls.map(i => i.lang))])].sort();
+    const blocks = [...componentBlocks(sums, cols), ...byLib.filter(b => b.rows.length)
+      .map(b => ({ lib: b.lib, rows: b.rows.map(r => rowOf(b.lib, cols, r.row, cols.map(l => at(langs, l) < 0 ? { state: "empty" } : r.cells[at(langs, l)]))) }))];
+    return `<div class="note" data-reading="${reading}"><i class="spin"></i>Reading the checks: ${cells.length - reading} of ${cells.length} read</div>`
+      + (blocks.length ? Checks.gridHtml({ langs: cols, lang: ui.lang, named: true, blocks }) : "");
+  }
+  for (const { lib, rows } of byLib) {
+    const shown = rows.filter(r => sums.length ? r.cells.some(c => c.state === "fail" && !c.same) : r.cells.some(c => !quiet(c)));
+    if (shown.length) others.push({ lib, rows: shown });
+    else if (!tested.has(lib) && rows.every(r => r.cells.every(quiet))) same.push(lib);
+  }
+  // A column for each language with something to show.
+  const used = new Set(sums.flatMap(s => s.impls.map(i => i.lang)));
+  for (const b of others) for (const r of b.rows) r.cells.forEach((c, i) => { if (!quiet(c)) used.add(langs[i]); });
+  const cols = [...used].sort();
+  const blocks = [
+    ...componentBlocks(sums, cols),
+    ...others.map(b => ({ lib: b.lib, rows: b.rows.map(r => rowOf(b.lib, cols, r.row, cols.map(l => at(langs, l) < 0 ? { state: "empty" } : r.cells[at(langs, l)]))) })),
+  ];
+  const claims = [...sums.flatMap(s => Compare.sameTestsWords(s.others)), ...(same.length ? [`the ${listWords(same)} checks`] : [])];
+  const words = claims.length ? `Same as ${label}: ${claims.join(", and ")}` : "";
+  if (!blocks.length) return `<div class="note">${escHtml(words || `Nothing differs from ${label}.`)}</div>`;
+  blocks[blocks.length - 1].rows.push({ fold: `▸ ${words || "Every check"}`, attrs: `data-toggle="all" title="Show every check, on all the code"` });
+  return Checks.gridHtml({ langs: cols, lang: ui.lang, named: true, blocks });
 }
 
 // ---------- events ----------
@@ -149,12 +336,14 @@ function pick(lib, lang) {
 }
 $("body").addEventListener("click", e => {
   const t = e.target.closest('[data-toggle="all"]');
-  if (t) { ui.all = Checks.pickAll(t); draw(); }
+  if (t) { ui.all = Checks.pickAll(t); more(); draw(); }
 });
 Checks.gridClicks($("body"), {
   pickLang: lang => pick(ui.lib, lang),
   pickLib: lib => pick(lib, ui.lang),
-  cell: td => Checks.openCheck(td.dataset.open, { lib: td.dataset.lib, lang: td.dataset.lang }),
+  // A component block's cell names its implementation's library, and can name a reason to open.
+  cell: td => Checks.openCheck(td.dataset.open, { lib: td.dataset.implLib || td.dataset.lib, lang: td.dataset.lang,
+    ...(td.dataset.reason ? { reason: td.dataset.reason } : {}) }),
   row: th => Checks.openCheck(th.dataset.open, { lib: th.dataset.lib, lang: ui.lang }),
 });
 $("source").addEventListener("change", () => {
@@ -165,7 +354,11 @@ $("source").addEventListener("change", () => {
 
 Suggest.attach($("side"), draw);
 // A "code" link in the side column opens its file in the code pane, marked with what the checks found.
-Side.codePane($("side"), $("codePane"), () => ({ impls: grid().impls, datas, ...Side.findingsRead(ui.source) }));
+// The change view's files open the same way, with the lines each PR changes marked.
+const paneOf = () => ({ impls: grid().impls, datas, ...Side.findingsRead(ui.source),
+  ...(change && change.prs ? { prs: change.prs, findings: change.links ? change.links.findings : [] } : {}) });
+Side.codePane($("side"), $("codePane"), paneOf);
+Side.codePane($("body"), $("codePane"), paneOf);
 // The edge between the grid and the side column sets the column's width. While it is dragged, the
 // column's right side stays where it was (right) and the grid's part takes the rest, so the edge stays
 // under the pointer. The grid's part is never narrower than the grid.

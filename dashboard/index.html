@@ -9,7 +9,9 @@
     <script>
         // Apply saved theme immediately to prevent flash
         (function() {
-            var theme = localStorage.getItem('dashboard-theme') || 'dark';
+            // In Kiro, the page takes Kiro's theme (ct-theme), not the one it saved.
+            var kiro = new URLSearchParams(location.search).get('ct-theme');
+            var theme = kiro === 'light' || kiro === 'dark' ? kiro : localStorage.getItem('dashboard-theme') || 'dark';
             document.documentElement.setAttribute('data-theme', theme);
         })();
     </script>
@@ -80,6 +82,15 @@
                                 Daily CI
                             </button>
                         </li>
+                        <li>
+                            <button class="nav-item" data-section="health">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                    <polyline points="3 17 9 11 13 15 21 7"/>
+                                    <line x1="3" y1="21" x2="21" y2="21"/>
+                                </svg>
+                                Health over time
+                            </button>
+                        </li>
                     </ul>
                 </div>
 
@@ -113,6 +124,16 @@
                                     <path d="M7 7h.01M7 17h.01"/>
                                 </svg>
                                 Test servers
+                            </button>
+                        </li>
+                        <li>
+                            <button class="nav-item" data-section="stateful-runs">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                    <line x1="3" y1="6" x2="13" y2="6"/>
+                                    <line x1="8" y1="12" x2="21" y2="12"/>
+                                    <line x1="5" y1="18" x2="16" y2="18"/>
+                                </svg>
+                                Stateful runs
                             </button>
                         </li>
                         <li>
@@ -567,6 +588,10 @@
                     <iframe id="testServersFrame" class="check-frame" title="Test servers"></iframe>
                 </div>
 
+                <div class="section" id="statefulRunsSection" style="display: none;">
+                    <iframe id="statefulRunsFrame" class="check-frame" title="Stateful runs"></iframe>
+                </div>
+
                 <div class="section" id="fuzzSection" style="display: none;">
                     <iframe id="fuzzFrame" class="check-frame" title="Fuzz"></iframe>
                 </div>
@@ -609,6 +634,10 @@
 
                 <div class="section" id="apiTypesSection" style="display: none;">
                     <iframe id="apiTypesFrame" class="check-frame" title="API types"></iframe>
+                </div>
+
+                <div class="section" id="healthSection" style="display: none;">
+                    <iframe id="healthFrame" class="check-frame" title="Health over time"></iframe>
                 </div>
 
                 <div class="section" id="settingsSection" style="display: none;">
