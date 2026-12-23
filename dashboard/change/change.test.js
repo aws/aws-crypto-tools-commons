@@ -3626,7 +3626,7 @@ test("a text that lives in a file says where, so Kiro can edit it in place: a si
   // A known bug: its description in its library's bug-list.json, and its id in every file that names it.
   const { links, ps } = all();
   const v = T.viewOf(links, ps, "bug", "go-bug"), b = L.get(links, "bug", "go-bug");
-  assert.deepStrictEqual(v.titleEdit, { value: b.description, file: { repo: C.COMMONS_REPO, sha: "", path: `${C.LIBRARY[b.lib].product}/test-server/config/bug-list.json` }, how: "json", key: "description" });
+  assert.deepStrictEqual(v.titleEdit, { value: b.description, file: { repo: C.COMMONS_REPO, sha: "", path: `${C.LIBRARY[b.lib].product}/test-server/config/bug-list.json` }, how: "json", key: "description", at: ["bugs", b.id] });
   const id = v.sections.find(s => s.id === "id").shown[0];
   assert.strictEqual(id.edit.how, "rename");
   assert.strictEqual(id.edit.files.length, 1 + b.configs.length);
