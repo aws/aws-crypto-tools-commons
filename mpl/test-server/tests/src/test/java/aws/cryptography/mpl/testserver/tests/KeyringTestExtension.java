@@ -1,9 +1,11 @@
 package aws.cryptography.mpl.testserver.tests;
 
+import aws.cryptography.testserver.tests.Driver;
 import aws.cryptography.testserver.tests.FeatureGate;
 import aws.cryptography.testserver.tests.LanguageServerRegistry;
 import aws.cryptography.testserver.tests.LanguageServerTarget;
 import aws.cryptography.testserver.tests.TargetPair;
+import aws.cryptography.testserver.tests.TestClock;
 import java.lang.reflect.Method;
 import java.lang.reflect.Parameter;
 import java.util.ArrayList;
@@ -38,7 +40,11 @@ import org.junit.platform.commons.support.ReflectionSupport;
  *       In a dry run, building the client stops the run and logs it as one that would run.</li>
  *   <li>{@link Run#resolveParameter} gives the test its {@link Mpl} and its input.
  *       An {@link Arguments} input fills one parameter with each of its arguments, in order.
- *       It also gives a new {@link MockKms} for each {@code MockKms} parameter.</li>
+ *       It also gives a new {@link MockKms} for each {@code MockKms} parameter,
+ *       the run's {@link TestClock} for a {@code TestClock} parameter,
+ *       and a {@link Driver} that sends that clock for a {@code Driver} parameter.
+ *       A test with either parameter sends the run's clock on every call from its thread;
+ *       any other test sends the real time.</li>
  *   <li>After the test body, {@link Run#afterEach} stops each MockKms.
  *       Then it fails the test if a {@link FailureCheck} failed and the test did not mark it with a known bug.</li>
  * </ol>
@@ -123,6 +129,12 @@ final class KeyringTestExtension implements TestTemplateInvocationContextProvide
         private List<Mpl> mpls;
         /** One per {@code MockKms} parameter. {@link #afterEach} stops them. */
         private final List<MockKms> mockKmses = new ArrayList<>();
+        /**
+         * The run's clock. When the test takes a clock or a driver,
+         * every call from the test thread sends it, from {@link #beforeEach} to {@link #afterEach}.
+         */
+        private TestClock clock;
+        private TestClock.Binding clockBinding;
 
         Run(Set<String> features, KeyringTest settings, Method testMethod, Object input, Object languageServer) {
             this.features = features;
@@ -174,6 +186,11 @@ final class KeyringTestExtension implements TestTemplateInvocationContextProvide
                     FeatureGate.skip(message, features, (LanguageServerTarget) languageServer);
                 }
             }
+            clock = TestClock.start();
+            if (Arrays.stream(testMethod.getParameterTypes())
+                    .anyMatch(type -> type == TestClock.class || type == Driver.class)) {
+                clockBinding = clock.bind();
+            }
             KeyringTestDefaults defaults = context.getRequiredTestInstance() instanceof KeyringTestDefaults d ? d : null;
             if (languageServer instanceof TargetPair pair) {
                 FeatureGate.require(features, pair);
@@ -187,11 +204,11 @@ final class KeyringTestExtension implements TestTemplateInvocationContextProvide
             }
         }
 
-        /** An {@code Mpl}, a {@code MockKms}, or a parameter that its input value fits. */
+        /** An {@code Mpl}, a {@code MockKms}, a {@code TestClock}, a {@code Driver}, or a parameter that its input value fits. */
         @Override
         public boolean supportsParameter(ParameterContext parameterContext, ExtensionContext extensionContext) {
             Class<?> type = parameterContext.getParameter().getType();
-            if (type == Mpl.class || type == MockKms.class) {
+            if (!takesInput(type)) {
                 return true;
             }
             int valueIndex = inputValueIndex(parameterContext.getIndex());
@@ -206,6 +223,12 @@ final class KeyringTestExtension implements TestTemplateInvocationContextProvide
                 MockKms mockKms = new MockKms();
                 mockKmses.add(mockKms);
                 return mockKms;
+            }
+            if (parameter.getType() == TestClock.class) {
+                return clock;
+            }
+            if (parameter.getType() == Driver.class) {
+                return Driver.forTest(testMethod, clock);
             }
             if (parameter.getType() != Mpl.class) {
                 return inputValues.get(inputValueIndex(parameterContext.getIndex()));
@@ -242,6 +265,9 @@ final class KeyringTestExtension implements TestTemplateInvocationContextProvide
                 mockKms.close();
             }
             mockKmses.clear();
+            if (clockBinding != null) {
+                clockBinding.close();
+            }
             if (mpls != null) {
                 for (Mpl mpl : mpls) {
                     mpl.throwUnresolvedFailure();
@@ -254,12 +280,16 @@ final class KeyringTestExtension implements TestTemplateInvocationContextProvide
             Parameter[] parameters = testMethod.getParameters();
             int count = 0;
             for (int i = 0; i < index; i++) {
-                Class<?> type = parameters[i].getType();
-                if (type != Mpl.class && type != MockKms.class) {
+                if (takesInput(parameters[i].getType())) {
                     count++;
                 }
             }
             return count;
+        }
+
+        /** Whether a parameter of {@code type} takes an input value, rather than something this run makes. */
+        private static boolean takesInput(Class<?> type) {
+            return type != Mpl.class && type != MockKms.class && type != TestClock.class && type != Driver.class;
         }
 
         /** How many {@code Mpl} parameters come before parameter {@code index}. */

@@ -15,8 +15,11 @@ import aws.cryptography.mpl.testserver.client.model.EncryptionMaterials;
 import aws.cryptography.mpl.testserver.client.model.KmsConfiguration;
 import aws.cryptography.mpl.testserver.client.model.MRDiscovery;
 import aws.cryptography.mpl.testserver.client.model.StaticBranchKeyIdSupplier;
+import aws.cryptography.testserver.tests.ClockSteps;
+import aws.cryptography.testserver.tests.TestClock;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -52,14 +55,14 @@ public class AwsKmsHierarchicalKeyringTest implements KeyringTestDefaults, Keyri
     // the same ones the Dafny MPL tests use (AwsCryptographyKeyStore/test/Fixtures.dfy).
     // THESE ARE TESTING RESOURCES. DO NOT USE THEM IN A PRODUCTION ENVIRONMENT.
     private static final String KEY_STORE_TABLE_NAME = "KeyStoreDdbTable";
-    private static final String LOGICAL_KEY_STORE_NAME = KEY_STORE_TABLE_NAME;
+    static final String LOGICAL_KEY_STORE_NAME = KEY_STORE_TABLE_NAME;
     private static final String KMS_KEY_ARN =
         "arn:aws:kms:us-west-2:370957321024:key/9d989aa2-2f9c-438c-a745-cc57d3ad0126";
-    private static final String KEY_STORE_REGION = "us-west-2";
+    static final String KEY_STORE_REGION = "us-west-2";
     /** A KMS region other than the KMS key's, so every KMS Decrypt through it fails. */
-    private static final String MISMATCHED_KMS_REGION = "us-east-2";
+    static final String MISMATCHED_KMS_REGION = "us-east-2";
 
-    private static final String BRANCH_KEY_ID = "3f43a9af-08c5-4317-b694-3d3e883dcaef";
+    static final String BRANCH_KEY_ID = "3f43a9af-08c5-4317-b694-3d3e883dcaef";
     /** BRANCH_KEY_ID's active version, as the native Rust MPL's integ tests also assert. */
     private static final String BRANCH_KEY_ACTIVE_VERSION = "caf0c508-e64d-4b6c-bffe-381cbc546c02";
     private static final String BRANCH_KEY_ID_WITH_EC = "4bb57643-07c1-419e-92ad-0df0df149d7c";
@@ -258,13 +261,20 @@ public class AwsKmsHierarchicalKeyringTest implements KeyringTestDefaults, Keyri
     // -----------------------------------------------------------------------
 
     @KeyringTest(name = "[hierarchical] shared cache, same partition, same logical name: hit {0}")
-    void sharedCacheSamePartitionSameLogicalNameHits(Mpl mpl) {
+    void sharedCacheSamePartitionSameLogicalNameHits(Mpl mpl, TestClock clock) {
         String cacheId = mpl.sharedCache(100);
         Keyring hk1 = sharedCacheKeyring(mpl, KEY_STORE_REGION, LOGICAL_KEY_STORE_NAME, cacheId, "partitionId");
         Keyring hk2 = sharedCacheKeyring(mpl, MISMATCHED_KMS_REGION, LOGICAL_KEY_STORE_NAME, cacheId, "partitionId");
 
         hk2.onEncryptFails(mpl.newEncryptionMaterials());
-        roundTripOnOneTarget(mpl, hk1);
+        // HK2's miss left the branch key in flight in the storm tracking cache, so HK1's get waits
+        // until the server's clock passes the grace interval. The server's clock moves only with a clock step.
+        new ClockSteps(clock, Duration.ofMillis(CmcStatefulTest.DEFAULT_GRACE_INTERVAL_MILLIS),
+            mpl::newEncryptionMaterials)
+            .run(() -> {
+                roundTripOnOneTarget(mpl, hk1);
+                return null;
+            });
         roundTripOnOneTarget(mpl, hk2);
     }
 
@@ -463,7 +473,7 @@ public class AwsKmsHierarchicalKeyringTest implements KeyringTestDefaults, Keyri
             .build();
     }
 
-    private static String keyStore(Mpl mpl, String kmsRegion, String logicalName) {
+    static String keyStore(Mpl mpl, String kmsRegion, String logicalName) {
         return keyStore(mpl, kmsKeyArn(KMS_KEY_ARN), kmsRegion, logicalName);
     }
 
