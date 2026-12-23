@@ -1386,6 +1386,165 @@
               "change": "replace the condition with false",
               "method": "KmsKeyring._onEncrypt",
               "note": "generateDataKey returns no data key only when the client supplier gives no client."
+            },
+            {
+              "file": "modules/kms-keyring/src/kms_keyring.ts",
+              "line": 221,
+              "change": "replace the condition with true",
+              "method": "KmsKeyring._onEncrypt",
+              "note": "encrypt returns no encrypted data key only when the client supplier gives no client."
+            },
+            {
+              "file": "modules/kms-keyring/src/kms_keyring.ts",
+              "line": 267,
+              "change": "replace the condition with false",
+              "method": "KmsKeyring._onDecrypt",
+              "note": "Catching this needs an AWS KMS Decrypt call that fails before another succeeds, and real AWS KMS decrypts every encrypted data key that the tests' keys wrote."
+            }
+          ]
+        },
+        {
+          "title": "The test server never mixes discovery with key IDs",
+          "why": "The ESDK test server model has one config for a discovery keyring and others for keyrings with key IDs, so the JavaScript server never builds a KmsKeyring that has both, or a discovery filter without discovery.",
+          "mutants": [
+            {
+              "file": "modules/kms-keyring/src/kms_keyring.ts",
+              "line": 102,
+              "change": "replace || with &&",
+              "method": "KmsKeyring.constructor",
+              "note": "Rejects a discovery keyring that also has key IDs."
+            },
+            {
+              "file": "modules/kms-keyring/src/kms_keyring.ts",
+              "line": 107,
+              "change": "replace && with ||",
+              "method": "KmsKeyring.constructor",
+              "note": "Rejects a discovery filter on a keyring that is not a discovery keyring."
+            }
+          ]
+        },
+        {
+          "title": "Same result either way",
+          "why": "Each change below gives the same result for every input that reaches it; its note says why.",
+          "mutants": [
+            {
+              "file": "modules/kms-keyring/src/arn_parsing.ts",
+              "line": 131,
+              "change": "replace === with !==",
+              "method": "parseAwsKmsResource",
+              "note": "Callers only check that a result comes back; none reads its resource type or ID."
+            },
+            {
+              "file": "modules/kms-keyring/src/arn_parsing.ts",
+              "line": 195,
+              "change": "replace the condition with false",
+              "method": "isMultiRegionAwsKmsIdentifier",
+              "note": "An identifier that starts with alias/ never starts with mrk-, so the next check returns false too."
+            },
+            {
+              "file": "modules/kms-keyring/src/arn_parsing.ts",
+              "line": 236,
+              "change": "replace || with &&",
+              "method": "mrkAwareAwsKmsKeyIdCompare",
+              "note": "A multi-Region key and a single-Region key never have the same resource ID, so the comparison below returns false too."
+            },
+            {
+              "file": "modules/kms-keyring/src/kms_keyring.ts",
+              "line": 237,
+              "change": "replace the condition with true",
+              "method": "KmsKeyring._onDecrypt",
+              "note": "Adding undefined to the key IDs matches no encrypted data key, because provider info is always a string."
+            },
+            {
+              "file": "modules/kms-keyring/src/kms_keyring.ts",
+              "line": 158,
+              "change": "replace the condition with false",
+              "method": "KmsKeyring._onEncrypt",
+              "note": "A discovery keyring has no key IDs, so going on adds no encrypted data key, and with no data key the encrypt fails either way."
+            }
+          ]
+        },
+        {
+          "title": "The call still fails, with a different error",
+          "why": "The tests check that the call fails, not which error it returns.",
+          "mutants": [
+            {
+              "file": "modules/kms-keyring/src/arn_parsing.ts",
+              "line": 235,
+              "change": "replace || with &&",
+              "method": "mrkAwareAwsKmsKeyIdCompare",
+              "note": "Only an MRK-aware keyring whose key ID is not an ARN gets here. It throws instead of skipping each encrypted data key, and decrypts nothing either way."
+            },
+            {
+              "file": "modules/kms-keyring/src/arn_parsing.ts",
+              "line": 235,
+              "change": "replace the condition with false",
+              "method": "mrkAwareAwsKmsKeyIdCompare",
+              "note": "Only an MRK-aware keyring whose key ID is not an ARN gets here. It throws instead of skipping each encrypted data key, and decrypts nothing either way."
+            },
+            {
+              "file": "modules/kms-keyring/src/kms_keyring.ts",
+              "line": 301,
+              "change": "replace || with &&",
+              "method": "KmsKeyring._onDecrypt",
+              "note": "No encrypted data key decrypted, so the decrypt fails either way. A multi-keyring moves on to its next keyring whether this keyring threw or not."
+            },
+            {
+              "file": "modules/kms-keyring/src/kms_keyring.ts",
+              "line": 302,
+              "change": "delete !",
+              "method": "KmsKeyring._onDecrypt",
+              "note": "No encrypted data key decrypted, so the decrypt fails either way. A multi-keyring moves on to its next keyring whether this keyring threw or not."
+            },
+            {
+              "file": "modules/kms-keyring/src/kms_keyring.ts",
+              "line": 302,
+              "change": "delete !",
+              "method": "KmsKeyring._onDecrypt",
+              "note": "No encrypted data key decrypted, so the decrypt fails either way. A multi-keyring moves on to its next keyring whether this keyring threw or not."
+            },
+            {
+              "file": "modules/kms-keyring/src/kms_keyring.ts",
+              "line": 302,
+              "change": "replace && with ||",
+              "method": "KmsKeyring._onDecrypt",
+              "note": "No encrypted data key decrypted, so the decrypt fails either way. A multi-keyring moves on to its next keyring whether this keyring threw or not."
+            }
+          ]
+        },
+        {
+          "title": "AWS KMS rejects the extra encrypted data keys",
+          "why": "The MRK-aware keyring calls AWS KMS Decrypt with its own key ID, so an encrypted data key from any other key fails at AWS KMS, and the decrypt ends the same way.",
+          "mutants": [
+            {
+              "file": "modules/kms-keyring/src/arn_parsing.ts",
+              "line": 227,
+              "change": "replace the condition with true",
+              "method": "mrkAwareAwsKmsKeyIdCompare"
+            },
+            {
+              "file": "modules/kms-keyring/src/arn_parsing.ts",
+              "line": 236,
+              "change": "replace the condition with false",
+              "method": "mrkAwareAwsKmsKeyIdCompare"
+            },
+            {
+              "file": "modules/kms-keyring/src/arn_parsing.ts",
+              "line": 246,
+              "change": "replace && with ||",
+              "method": "mrkAwareAwsKmsKeyIdCompare"
+            },
+            {
+              "file": "modules/kms-keyring/src/arn_parsing.ts",
+              "line": 246,
+              "change": "replace && with ||",
+              "method": "mrkAwareAwsKmsKeyIdCompare"
+            },
+            {
+              "file": "modules/kms-keyring/src/arn_parsing.ts",
+              "line": 246,
+              "change": "replace && with ||",
+              "method": "mrkAwareAwsKmsKeyIdCompare"
             }
           ]
         }
