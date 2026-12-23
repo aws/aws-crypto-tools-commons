@@ -80,10 +80,6 @@
     "stream-decrypt-rejects-multi-frame-signed-message": {
       "description": "streamed decrypt rejects a multi-frame message with a signing algorithm suite instead of releasing its regular frames, and provides no option to enable it (decrypt.md#decrypt-the-message-body)",
       "ticketId": null
-    },
-    "aws-kms-discovery-keyring-fails-on-other-provider-info": {
-      "description": "an AWS KMS discovery keyring with a discovery filter fails decrypt when the message has another provider's encrypted data key, whose provider info is not an AWS KMS ARN",
-      "ticketId": null
     }
   }
 }
