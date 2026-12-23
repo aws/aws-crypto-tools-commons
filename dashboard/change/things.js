@@ -3,7 +3,8 @@
 // Lucas calls each kind an index: a small piece of information that leads to everything related to it.
 // The kinds go into kinds.js's registry, which problems.js reads too. To add a kind, add one entry with
 // ChangeKinds.add (with its problem kinds, when it has some); to add a relation, add one entry to a kind's relations.
-// The view of one thing is the same for every kind: what it is, its problems, then one section per relation.
+// The view of one thing is the same for every kind: what it is, its code, why it matters, its problems, then one
+// section per relation.
 // The change view's folds are the change kind's relations, so a relation added there is a new fold.
 //
 // A kind is {id, name, kindName, list, key, find, title, quote, within, relations}:
@@ -12,6 +13,9 @@
 //   title      its first line, which says what it is; quote is a rule's text, on a line of its own; kindName(x),
 //              when given, names the kind above the title in place of name, like "Local test"; short(x), when
 //              given, names it in fewer words, like a tab's title "Component Multi-Keyring"
+//   code, why  code(x, links) answers its code as items, each in the file view (view); why(x, links, problems) says
+//              in one or two plain sentences why it matters, from the links alone. The page shows both after
+//              what it is and before what it links to.
 //   within     whether a problem is the thing's: on it, or on something inside it. When not given, a problem is the
 //              thing's when it is on the thing, or on a thing whose componentsOf holds it
 //   componentsOf(x, links)  the components a thing is part of, like a rule's or a test's, which a component's
@@ -1313,6 +1317,7 @@ const KINDS = [
   { id: "component", name: "Component", list: "components",
     title: c => `${c.title}: the spec file ${c.id}`, short: c => c.title,
     componentsOf: c => [c.id],
+    code: (c, links) => componentCode(c, links), why: (c, links) => componentWhy(c, links),
     within: (p, c, links) => p.fields.component === c.id || componentsOfThing(links, p.thing).includes(c.id),
     relations: [
       { id: "langs", name: "Languages", items: (c, links, ps) => codebasesOf(links, c.id).map(cb => {
@@ -1363,6 +1368,7 @@ const KINDS = [
   { id: "rule", name: "Spec requirement", list: "rules",
     title: r => `${r.level ? `${r.level} spec requirement` : "Spec requirement"} in ${r.spec}#${r.section}`, quote: r => fullQuote(r),
     componentsOf: r => [r.component],
+    code: (r, links) => ruleNodeCode(r, links), why: (r, links) => ruleWhy(r, links),
     relations: [
       // A duvet report can pin an older spec than the change quotes, like "SHA-512" where the change says "SHA-384".
       { id: "reworded", name: "Other wording", open: true,
@@ -1405,6 +1411,7 @@ const KINDS = [
     // Its tab is named by the test alone, in words: the page's heading names its class.
     tab: t => { const n = String(t.name).replace(/^\[[^\]]*\]\s*/, ""); return /\s/.test(n) ? n : spaced(n); },
     componentsOf: (t, links) => t.rules.map(id => (L.get(links, "rule", id) || {}).component).filter(Boolean),
+    code: (t, links) => testCode(t, links), why: (t, links) => testWhy(t, links),
     relations: [
       // A test that sends one cell of a transition map per case (cases.js), like CmcTransitionTest, starts with a
       // case's story: the one that fails, else its first. Then every case, a grid per cache, each cell its story.
@@ -1429,15 +1436,12 @@ const KINDS = [
       // A test that cites no spec rule often says why in the comment above it: that comment, in its own words.
       { id: "comment", name: "Comment", open: true, when: (t, links) => (P.citesNoRule(t) || P.quotesOnly(t)) && !!docOf(t, links), items: (t, links) => [{ text: docOf(t, links), state: "info", edit: docEdit(t, links) }] },
       { id: "scenarios", name: "Steps", open: true, fold: "all", ordered: true, when: t => !!t.body, items: (t, links) => scenarioItems(t, links) },
-      { id: "source", name: "Code", open: true, items: (t, links) => t.path ? [
+      // Its code and its shared test's are above, in their files; here are the calls a case sends and its file's tests.
+      { id: "source", name: "Its file", open: true, items: (t, links) => t.path ? [
         // A case's real calls, which the test's code sends through a helper.
         ...(casesOf(t, links) ? (c => [{ text: `The calls it sends for ${caseName(c)}`, state: "info", code: Cases().callsCode(c, links.stateful[c.lib]), lang: "java" }])(
           casesOf(t, links).find(c => c.state === "bad") || casesOf(t, links)[0]) : []),
-        { text: `${fileName(t.path)} line ${t.bodyLine || t.line}`, sub: "", state: "info", code: t.body || "", lang: "java",
-          open: code(t.repo, t.sha, t.path, t.bodyLine || t.line), codeEdit: linesEdit(t.body, { ...fileOf(t), line: t.bodyLine || t.line }) },
         { text: `Every test in ${fileName(t.path)}`, state: "info", open: { kind: "testfile", id: `${t.repo}|${t.path}` } },
-        ...(t.contractAt ? [{ text: `The shared test it runs: ${fileName(t.contractAt.path)} line ${t.contractAt.line}`, state: "info", code: t.contractBody || "", lang: "java",
-          open: code(t.contractAt.repo, t.contractAt.sha, t.contractAt.path, t.contractAt.line), codeEdit: linesEdit(t.contractBody, t.contractAt) }] : []),
         ...(t.contract && !t.contractAt ? [{ text: `It is ${t.contract}'s shared test, run for ${t.cls}`, state: "info", open: code(t.repo, t.sha, t.path, t.line) }] : [])]
         : [{ text: "Its source wasn't found in commons", state: "none" }] },
       // A test of one input has nothing to show here that its results don't.
@@ -1468,9 +1472,8 @@ const KINDS = [
     find: (links, id) => ({ id, ...codeAt(id) }),
     title: x => x.line ? `${x.path} line ${x.line}, in ${L.short(x.repo)}` : `${x.path}, in ${L.short(x.repo)}`,
     within: (p, x, links) => p.file === x.path && (!p.pr || (L.get(links, "pr", p.pr) || {}).repo === x.repo) && (!x.line || (p.line <= x.line && x.line <= (p.end || p.line))),
+    code: (x, links) => lineCode(x, links), why: (x, links) => lineWhy(x, links),
     relations: [
-      { id: "open", name: "Code", items: (x, links) => [{ text: x.line ? `Open ${fileName(x.path)} at line ${x.line}` : `Open ${fileName(x.path)}`, state: "info",
-        open: code(x.repo, shaOf(links, x.repo), x.path, x.line || 1) }] },
       { id: "change", name: "Changes", items: (x, links) => links.files.filter(f => f.repo === x.repo && f.path === x.path).map(f => ({
         // The fact, like "rust#179: adds 12 lines"; on a line the PR changes, "rust#179: changes this line".
         text: `${L.short(f.pr)}: ${x.line && L.changedAt(f, x.line) ? "changes this line" : f.status === "added" ? "new file" : changeWords(f)}`, sub: "",
@@ -1600,6 +1603,7 @@ const KINDS = [
     titleEdit: b => b.description && bugList(b) ? { value: b.description, file: bugList(b), how: "json", key: "description" } : undefined,
     // Its Languages rows say what view 1's lines about it say, one language each, so it lists no problems again.
     within: () => false,
+    code: (b, links) => bugCode(b, links), why: (b, links) => bugWhy(b, links),
     relations: [
       // Languages where it skips the same runs share one row, which opens the first one's library. Tests it skips
       // names each test, so a row counts them: "skips 4 of 10 runs of 2 tests". With one test, its row there says
@@ -1631,6 +1635,7 @@ const KINDS = [
     title: x => `${x.lib} ${x.lang}${x.from === "main" ? " · main" : (x.prs || []).length ? ` · ${andList(x.prs.map(L.short))}` : x.pr ? ` · ${L.short(x.pr)}` : ""}`,
     // What isn't measured has its own section below, so it isn't a problem line too.
     within: (p, x) => p.lib === x.lib && p.langs.includes(x.lang) && p.kind !== "unmeasured",
+    code: (x, links) => libFiles(x, links).slice(0, CODE_VIEWS).map(f => changedItem(links, f)), why: (x, links) => libraryWhy(x, links),
     relations: [
       { id: "components", name: "Components", items: (x, links, ps) => {
         const cb = L.get(links, "codebase", x.codebase);
@@ -1734,6 +1739,7 @@ const KINDS = [
     title: p => `${p.name}: ${p.title}`,
     titleEdit: p => p.state === "open" ? { value: p.title, pr: p.id, field: "title" } : undefined,
     within: (q, p) => q.pr === p.id,
+    code: (p, links) => prCode(p, links), why: (p, links) => prWhy(p, links),
     relations: [
       // What the PR is now: draft or ready, its base, its review and whether it merges cleanly, then its diff.
       // A row that needs the reader acts on itself (acts): a review that is waited on has the review's actions, a branch
@@ -2007,6 +2013,144 @@ function ruleCode(links, r, cb, children, state = "info") {
   if (!at.length) return [{ text: cb ? `No ${L.codebaseName(cb)} annotation cites it` : "No duvet report covers this language", state: "none", children }];
   return at.map((a, i) => codeItem(links, a, { sub: a.implied || a.kind === "I" ? "an implication: right by how it is built" : "", state, children: i ? [] : children }));
 }
+
+// ---------- a node's code and why it matters ----------
+// Every node's page reads as the spec page does: what it is, its code in the file view, why it matters, then the
+// nodes it links to. A kind's code(x, links) answers its code as items with a view; why(x, links, problems)
+// answers one or two plain sentences made from the links, never words Kiro wrote.
+
+// A file's lines at a commit: a check's, a mutant's or a test's read, else the file at any commit the read has
+// (a line's id has no commit), else a file the change adds, whose patch is the whole file. null when none has it.
+function wholeOf(links, repo, sha, path) {
+  const maps = [links.checkSources, links.mutantSources, links.testSources].map(m => m || {});
+  const exact = sha && (linesAt(links, repo, sha, path) || (links.testSources || {})[`${repo}|${sha}|${path}`]);
+  if (exact) return exact;
+  for (const m of maps) for (const k of Object.keys(m)) if (k.startsWith(`${repo}|`) && k.endsWith(`|${path}`)) return m[k];
+  if ((links.sources || {})[`${repo}|${path}`]) return links.sources[`${repo}|${path}`];
+  const f = links.files.find(f => f.repo === repo && f.path === path && f.status === "added" && f.text);
+  if (!f) return null;
+  const last = Math.max(0, ...Object.keys(f.text).map(Number));
+  return Array.from({ length: last }, (_, i) => f.text[i + 1] ?? "");
+}
+// A run of numbers as [[from, to]]: the lines a PR changes, which the file view marks.
+const rangesOf = ns => [...new Set(ns)].sort((a, b) => a - b).reduce((out, n) => {
+  const last = out[out.length - 1]; if (last && n === last[1] + 1) last[1] = n; else out.push([n, n]); return out; }, []);
+// Lines line to end of a file as an item in the file view, else its place alone (with code, a block of it).
+function viewItem(links, { repo, sha, path, line, end }, { text = "", sub = "", state = "info", added = [], code: block = "", codeEdit } = {}) {
+  const lines = wholeOf(links, repo, sha, path);
+  const last = Math.max(line, end || line);
+  const view = lines && line >= 1 && line <= lines.length ? { lines, line, end: Math.min(last, lines.length), added } : null;
+  return { text: text || `${fileName(path)} line ${line}${last > line ? `–${last}` : ""}`, sub, state, open: code(repo, sha, path, line),
+    ...(view ? { view } : block ? { code: block, lang: "java" } : {}), ...(codeEdit ? { codeEdit } : {}) };
+}
+// A file a PR changes, its first run of changed lines lit (at most LIT_RUN of them), its other changed lines marked.
+const LIT_RUN = 8;
+function changedItem(links, f, text = "") {
+  const ns = (f.lines || []).filter(n => n >= 1), runs = rangesOf(ns), [first, last] = runs[0] || [1, 1];
+  return viewItem(links, { repo: f.repo, sha: f.sha || shaOf(links, f.repo), path: f.path, line: first, end: Math.min(last, first + LIT_RUN - 1) }, { text: text || `${fileName(f.path)}: ${f.status === "added" ? "a new file" : changeWords(f)}`,
+    sub: f.path.slice(0, f.path.lastIndexOf("/")), added: rangesOf(ns) });
+}
+const CODE_VIEWS = 6;
+// What a level asks of every library, in plain words.
+const LEVEL_WORDS = { MUST: "Every library must do this.", "MUST NOT": "Every library must not do this.", SHOULD: "Every library should do this.", "SHOULD NOT": "Every library should not do this.", MAY: "A library may do this." };
+// The languages a test passes in, fails in, and skips for a known bug in.
+function runsOf(t) {
+  const ls = Object.keys(t.results || {}).sort();
+  return { pass: ls.filter(l => P.ranHere(t.results[l]) && !t.results[l].fail), fail: ls.filter(l => t.results[l].fail), skip: ls.filter(l => !P.ranHere(t.results[l]) && (t.results[l].bugs || []).length) };
+}
+function runSentence(t) {
+  if (t.kind === "local") return `It is ${andList(t.langs || [])}'s own test, which only that library's CI runs.`;
+  const r = runsOf(t);
+  return [r.fail.length && `It fails in ${andList(r.fail)}.`, r.pass.length ? `It passes in ${andList(r.pass)}.` : !r.fail.length && "It ran in no language.",
+    r.skip.length && `It skips ${andList(r.skip)} for a known bug.`].filter(Boolean).join(" ");
+}
+const compTitle = (links, id) => (L.get(links, "component", id) || {}).title || fileName(id);
+const testWhy = (t, links) => {
+  const rs = t.rules.map(id => L.get(links, "rule", id)).filter(Boolean), comps = [...new Set(rs.map(r => compTitle(links, r.component)))];
+  const alone = rs.filter(r => r.tests.length === 1).length;
+  const what = !rs.length ? "It cites no spec requirement, so no spec says what it must check."
+    : `It checks ${rs.length === 1 ? "one spec requirement" : plural(rs.length, "spec requirement")} of the ${andList(comps)}.${alone ? ` It is the only test of ${rs.length === 1 ? "it" : alone === rs.length ? "all of them" : `${alone} of them`}.` : ""}`;
+  return `${what} ${runSentence(t)}`;
+};
+const testCode = (t, links) => {
+  if (!t.path) return [];
+  // A body's last lines can be blank: the view lights its code alone.
+  const trim = b => String(b || "").replace(/\s+$/, ""), size = b => trim(b).split("\n").length;
+  const line = t.bodyLine || t.line, end = t.body ? line + size(t.body) - 1 : t.end || line;
+  return [viewItem(links, { repo: t.repo, sha: t.sha, path: t.path, line, end }, { code: t.body || "", codeEdit: linesEdit(trim(t.body), { ...fileOf(t), line }) }),
+    ...(t.contractAt ? [viewItem(links, { ...t.contractAt, end: t.contractAt.line + size(t.contractBody) - 1 },
+      { text: `The shared test it runs: ${fileName(t.contractAt.path)} line ${t.contractAt.line}`, code: t.contractBody || "", codeEdit: linesEdit(trim(t.contractBody), t.contractAt) })] : [])];
+};
+// A spec requirement's code: each language's annotation of it, in its file.
+const ruleNodeCode = (r, links) => codebasesOf(links, r.component).filter(cb => cb.state === "done").flatMap(cb => {
+  const ex = (r.exceptions || {})[cb.key] || [], at = r.code[cb.key] || [], a = at[0] || ex[0];
+  if (!a) return [];
+  return [codeItem(links, a, { text: `${L.codebaseName(cb)}: ${fileName(a.path)} line ${a.line}`, sub: ex.length && !at.length ? `an exception: ${P.cut(ex[0].why || "no reason given", 90)}` : a.implied || a.kind === "I" ? "an implication: right by how it is built" : "" })];
+});
+const ruleWhy = (r, links) => {
+  const cbs = codebasesOf(links, r.component).filter(cb => cb.state === "done"), cited = cbs.filter(cb => (r.code[cb.key] || []).length).map(L.codebaseName);
+  return [LEVEL_WORDS[r.level] || "The spec says this.", cited.length ? `The ${andList(cited)} code cites it.` : "No library's code cites it.",
+    r.tests.length ? `${plural(r.tests.length, "test")} ${r.tests.length === 1 ? "checks" : "check"} it.` : "No test checks it."].join(" ");
+};
+const lineCode = (x, links) => x.line ? [viewItem(links, { repo: x.repo, sha: shaOf(links, x.repo), path: x.path, line: x.line }, { text: `${fileName(x.path)} line ${x.line}` })]
+  : (f => f ? [changedItem(links, f)] : [viewItem(links, { repo: x.repo, sha: shaOf(links, x.repo), path: x.path, line: 1 }, { text: fileName(x.path) })])(links.files.find(f => f.repo === x.repo && f.path === x.path));
+const lineWhy = (x, links) => {
+  const rs = lineRules(links, x), on = links.testsOnLine[L.lineId(x.repo, x.path, x.line)] || [], tests = new Set(on.map(o => o.test)), langs = [...new Set(on.map(o => o.lang))].sort();
+  const unrun = links.findings.some(f => f.kind === "line-not-run" && f.repo === x.repo && f.file === x.path && f.line <= x.line && x.line <= (f.end_line || f.line));
+  const what = !x.line ? "" : rs.length === 1 ? `It is the code for ${quote(rs[0])}.` : rs.length ? `It is the code for ${plural(rs.length, "spec requirement")}.` : "No spec requirement names this code.";
+  const run = !x.line || !isCode(x.path) ? "" : tests.size ? `${plural(tests.size, "test")} ${tests.size === 1 ? "runs" : "run"} it in ${andList(langs)}.` : unrun ? "No test runs it." : "Nothing records which tests run it.";
+  return [what, run].filter(Boolean).join(" ");
+};
+// A component's code: in each language, the file that holds most of its annotations, at the first one.
+const componentCode = (c, links) => codebasesOf(links, c.id).filter(cb => cb.state === "done").flatMap(cb => {
+  const ats = c.rules.flatMap(id => ((L.get(links, "rule", id) || { code: {} }).code[cb.key] || []));
+  if (!ats.length) return [];
+  const n = new Map(); for (const a of ats) n.set(a.path, (n.get(a.path) || 0) + 1);
+  const top = [...n].sort((a, b) => b[1] - a[1])[0][0], first = ats.filter(a => a.path === top).sort((a, b) => a.line - b.line)[0];
+  return [codeItem(links, first, { text: `${L.codebaseName(cb)}: ${fileName(top)}`, sub: `${plural(n.get(top), "annotation")} of its spec requirements${n.size > 1 ? `, and ${ats.length - n.get(top)} more in ${plural(n.size - 1, "other file")}` : ""}` })];
+});
+const componentWhy = (c, links) => {
+  const touched = c.rules.filter(id => (L.get(links, "rule", id) || {}).touched).length;
+  const tests = links.tests.filter(t => t.rules.some(id => (L.get(links, "rule", id) || {}).component === c.id)).length;
+  return `It is the spec of the ${c.title}: ${plural(c.rules.length, "spec requirement")}. The change touches ${touched === c.rules.length ? "all" : touched} of them${tests ? `, and ${plural(tests, "test")} cite them` : ""}.`;
+};
+// A known bug's code: the line of each test that skips for it, like `.unlessKnownBug("its-id")`. Tests that skip
+// through one shared line, like a helper's, share its view, which names them.
+const bugCode = (b, links) => { const at = new Map();
+  for (const t of b.tests.map(id => L.get(links, "test", id)).filter(t => t && t.path)) {
+    const lines = wholeOf(links, t.repo, t.sha, t.path);
+    if (!lines) continue;
+    const has = n => lines[n - 1] && lines[n - 1].includes(`"${b.id}"`);
+    let n = 0; for (let k = t.line || 1; k <= Math.min(lines.length, t.end || lines.length); k++) if (has(k)) { n = k; break; }
+    if (!n) n = lines.findIndex((l, i) => has(i + 1)) + 1;
+    if (!n) continue;
+    const k = `${t.repo}|${t.path}|${n}`; (at.get(k) || at.set(k, { t, n, tests: [] }).get(k)).tests.push(t);
+  }
+  return [...at.values()].slice(0, CODE_VIEWS).map(({ t, n, tests }) => viewItem(links, { repo: t.repo, sha: t.sha, path: t.path, line: n },
+    { text: tests.length === 1 ? `${P.testName(t)}: ${fileName(t.path)} line ${n}` : `${fileName(t.path)} line ${n}`, sub: tests.length > 1 ? `${plural(tests.length, "test")} skip through this line` : "" })); };
+const bugWhy = (b, links) => {
+  const skips = Object.keys(b.langs).filter(l => P.bugSkips(links, b, l).length).sort(), n = b.tests.length;
+  const prs = [...new Set(b.added.map(a => a.pr))].map(L.short), fixes = [...new Set(b.removed.map(a => a.pr))].map(L.short);
+  return [skips.length ? `${plural(n, "test")} ${n === 1 ? "skips" : "skip"} ${andList(skips)} for it, so ${n === 1 ? "it doesn't check" : "they don't check"} ${skips.length === 1 ? "that library" : "those libraries"}.`
+    : "No test read skips for it.", prs.length && `${andList(prs)} ${prs.length === 1 ? "adds" : "add"} it.`, fixes.length && `${andList(fixes)} ${fixes.length === 1 ? "fixes" : "fix"} it.`].filter(Boolean).join(" ");
+};
+const libFiles = (x, links) => links.files.filter(f => f.kind === "library" && f.lib === x.lib && f.lang === x.lang && isCode(f.path));
+const libraryWhy = (x, links) => {
+  const fs = libFiles(x, links), ran = links.tests.filter(t => t.lib === x.lib && P.ranHere((t.results || {})[x.lang])).length;
+  return [fs.length ? `The change edits ${plural(fs.length, "file")} of its code.` : "The change edits none of its code.", ran ? `${plural(ran, "test")} ran in it.` : "No test of the change ran in it."].join(" ");
+};
+// A PR's code: its files of code, library code first, each at its first changed line.
+const prFiles = (p, links) => links.files.filter(f => f.pr === p.id && isCode(f.path) && !L.generatedTest(f.path)).sort((a, b) => (b.kind === "library" ? 1 : 0) - (a.kind === "library" ? 1 : 0));
+const prCode = (p, links) => { const fs = prFiles(p, links);
+  return [...fs.slice(0, CODE_VIEWS).map(f => changedItem(links, f)),
+    ...(fs.length > CODE_VIEWS ? [{ text: `${plural(fs.length - CODE_VIEWS, "more file")} of code`, sub: "What it does lists every file", state: "info", open: { diff: { pr: p.id } } }] : [])]; };
+const prWhy = (p, links) => {
+  const added = prTests(p, links).filter(t => t.added), rs = prRules(p, links), lib = links.files.filter(f => f.pr === p.id && f.kind === "library");
+  return [added.length && `It adds or edits ${plural(added.length, "test")}${rs.length ? ` that check ${plural(rs.length, "spec requirement")}` : ""}.`,
+    lib.length && `It changes ${plural(lib.length, "file")} of library code.`, !added.length && !lib.length && (fs => {
+      const parts = FILE_GROUPS.filter(g => fs.some(f => FILE_GROUPS.find(h => h.is(f, links)) === g)).map(g => g.name.toLowerCase());
+      return `It changes ${plural(fs.length, "file")}: ${andList(parts)}.`; })(links.files.filter(f => f.pr === p.id))].filter(Boolean).join(" ");
+};
 
 // Test servers: each spec requirement its tests cite, its code, then those tests and their results here. Tests
 // that cite none are their own group at the end.
@@ -2429,7 +2573,7 @@ const lineModel = x => ({ text: x.text, label: x.label || x.text, where: x.where
 
 // Grey rows in a row that give the same reason under them: only the first says it.
 const saidOnce = items => items.map((i, n) => n && i.sub && i.state === "none" && !i.head && items[n - 1].state === "none" && items[n - 1].sub === i.sub ? { ...i, sub: "" } : i);
-// View 2, one thing: {kind, name, title, quote, ask, problems, sections}, or null when the links have no such thing.
+// View 2, one thing: {kind, name, title, quote, ask, code, why, problems, sections}, or null when the links have no such thing.
 function viewOf(links, problems, kind, id) {
   const k = KIND[kind];
   const x = k && findThing(links, kind, id, problems);
@@ -2442,7 +2586,10 @@ function viewOf(links, problems, kind, id) {
     const items = saidOnce((r.items(x, links, problems) || []).filter(Boolean));
     return { id: r.id, name: typeof r.name === "function" ? r.name(x, links, items) : r.name, open: !!r.open, panel: r.panel || 0, badge: badgeOf(items), ...foldOf(items, r.ordered ? "ordered" : r.fold) };
   }).filter(s => s.shown.length || s.more);
+  // Its code, in the file view, and why it matters, which the page shows before what it links to.
+  const codeItems = k.code ? k.code(x, links).filter(Boolean) : [], why = k.why ? k.why(x, links, problems) : "";
   return { kind, name: k.kindName ? k.kindName(x) : k.name, title: k.title(x, links), short: k.short ? k.short(x) : "", tab: k.tab ? k.tab(x) : "", quote: k.quote ? k.quote(x) : "", ask: `${kind}|${id}`, problems: lines, sections, thing: x,
+    code: codeItems, why,
     ...(k.titleEdit && k.titleEdit(x, links) ? { titleEdit: k.titleEdit(x, links) } : {}) };
 }
 

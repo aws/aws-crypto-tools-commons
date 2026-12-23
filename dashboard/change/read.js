@@ -356,9 +356,10 @@ async function mutantSourcesOf(m, errors) {
 }
 // The files a check's page shows code of, each at the commit its check read (links.js checkSources): the code
 // under the duvet annotations of the change's components (specs, their spec files), the code duvet test reach
-// looks at, and the files the PRs' findings are on, like scripts/smithy-conformance/config.toml. A file the read
-// already has at that commit isn't read again. At most CHECK_FILES files are read, so a big change stays quick.
-const CHECK_FILES = 60;
+// looks at, the files the PRs' findings are on, like scripts/smithy-conformance/config.toml, and the first files of
+// code each PR changes, which a node's page shows (PR_VIEWS a PR). A file the read already has at that commit isn't
+// read again. At most CHECK_FILES files are read, so a big change stays quick.
+const CHECK_FILES = 90, PR_VIEWS = 6, PR_CODE = /\.(rs|java|kt|py|js|mjs|ts|go|cs|c|h|cc|cpp|hpp|dfy)$/;
 async function checkSourcesOf(all, specs, errors) {
   const have = new Set([...(all.libSources || []), ...(all.mutantSources || [])].map(f => `${f.repo}|${f.sha}|${f.path}`)), wanted = new Map();
   const want = (repo, sha, path) => { const k = `${repo}|${sha}|${path}`; if (repo && sha && path && !have.has(k)) wanted.set(k, { repo, sha, path }); };
@@ -369,6 +370,8 @@ async function checkSourcesOf(all, specs, errors) {
     if (cb.reach && cb.reach.state === "done") for (const x of cb.reach.findings || []) for (const i of x.implementations || []) want(cb.repo, cb.reach.commit || cb.ref, i.path);
   }
   for (const p of all.prs) for (const f of p.findings || []) want(p.repo, p.sha, f.file);
+  // A node's page shows the first files of code each PR changes (things.js prCode), library code before tests.
+  for (const p of all.prs) for (const f of (p.files || []).filter(f => PR_CODE.test(f.path) && f.status !== "removed").sort((a, b) => (/test/i.test(a.path) ? 1 : 0) - (/test/i.test(b.path) ? 1 : 0)).slice(0, PR_VIEWS)) want(p.repo, p.sha, f.path);
   const texts = await Promise.all([...wanted.values()].slice(0, CHECK_FILES).map(w => ghRaw(w.repo, w.path, w.sha).then(text => ({ ...w, text }),
     // A file that can't be read shows its lines alone on the page, and no count is wrong for it.
     e => (errors.push({ what: w.path.split("/").pop(), why: plainError(e), raw: rawOf(e), feeds: "none" }), null))));

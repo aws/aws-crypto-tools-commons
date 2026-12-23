@@ -71,11 +71,13 @@ function placesOf(items, folders) {
   items.forEach(walk);
   return capped([...out.values()], 30);
 }
-// A view's items, shown and folded.
-const itemsOf = v => v ? v.sections.flatMap(s => [...s.shown, ...(s.more ? s.more.items : [])]) : [];
+// A view's items: its code, then its sections' items, shown and folded.
+const itemsOf = v => v ? [...(v.code || []), ...v.sections.flatMap(s => [...s.shown, ...(s.more ? s.more.items : [])])] : [];
+// An item's code: its block, or the lit lines of its file view.
+const codeText = i => typeof i.code === "string" ? i.code : i.view ? i.view.lines.slice(i.view.line - 1, i.view.end).join("\n") : "";
 // The source a view shows, like a test's body, so the chat has the code without opening anything. At most 80 lines.
 const sourceOf = v => {
-  const src = itemsOf(v).filter(i => typeof i.code === "string" && i.code.trim()).map(i => `${i.text}:\n${i.code.replace(/\s+$/, "")}`).join("\n\n");
+  const src = itemsOf(v).filter(i => codeText(i).trim()).map(i => `${i.text}:\n${codeText(i).replace(/\s+$/, "")}`).join("\n\n");
   const lines = src.split("\n");
   return lines.length > 80 ? [...lines.slice(0, 80), "…"].join("\n") : src;
 };

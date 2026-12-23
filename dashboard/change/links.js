@@ -31,6 +31,8 @@
 //   checkSources   the files a check's page shows code of, each at the commit its check read: the code under the
 //               change's components' duvet annotations, the code duvet test reach looks at, and the files the PRs'
 //               findings are on: [{repo, sha, path, text}]. links.checkSources has their lines by "repo|sha|path".
+//   sources     the commons test files of the runs' tests (read.js sourcesOf): [{repo, sha, path, text}].
+//               links.testSources has their lines by "repo|sha|path", so a test's page shows it in its file.
 // It answers {source, prs, stale, files, codebases, edited, rules, components, tests, bugs, libraries, findings,
 // reach, unmeasured, measured, testsOnLine, runs, declared, mutation}.
 // Every list holds plain objects with an id, so a view can look any of them up with get().
@@ -824,6 +826,7 @@ function build(inputs) {
     // The transition maps and fixed run files of the tests whose cases are a map's cells (read.js statefulOf), by library.
     stateful: inputs.stateful || {},
     checkSources: Object.fromEntries((inputs.checkSources || []).map(f => [`${f.repo}|${f.sha}|${f.path}`, String(f.text).split("\n")])),
+    testSources: Object.fromEntries((inputs.sources || []).map(f => [`${f.repo}|${f.sha}|${f.path}`, String(f.text).split("\n")])),
     // While read.js still reads the checks: {left}, how many haven't ended. The first line then says "so far".
     ...(inputs.reading ? { reading: inputs.reading } : {}) };
 }

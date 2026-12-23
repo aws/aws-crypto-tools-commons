@@ -1538,12 +1538,14 @@ test("Ask Kiro's prompt gives each file its full path and the test's code, so th
     ["/w/x-179/a.rs:1", "/w/x-180/a.rs:2"]);
   // The test's own body is in the prompt, cut at 80 lines.
   const t = L.get(links, "test", line.thing.id);
-  assert.ok(t.body && a.prompt.includes(`Code: ${T.viewOf(links, ps, "test", t.id).sections.find(s => s.id === "source").shown[0].text}:`), a.prompt);
+  assert.ok(t.body && a.prompt.includes(`Code: ${T.viewOf(links, ps, "test", t.id).code[0].text}:`), a.prompt);
   assert.ok(a.prompt.includes(t.body.split("\n").find(l => l.trim()).trim()));
-  const body = t.body;
-  t.body = Array.from({ length: 200 }, (_, k) => `  line${k};`).join("\n");
+  // A 200-line test, in its file.
+  const key = Object.keys(links.testSources).find(k => k.endsWith(t.path)), long = Array.from({ length: 200 }, (_, k) => `  line${k};`);
+  const was = [t.body, t.bodyLine, links.testSources[key]];
+  Object.assign(t, { body: long.join("\n"), bodyLine: 1 }); links.testSources[key] = long;
   const cut = A.askFor(line.thing, links, ps, {}).prompt;
-  t.body = body;
+  [t.body, t.bodyLine, links.testSources[key]] = was;
   assert.ok(cut.includes("line70;") && !cut.includes("line150;"), "the code is cut at 80 lines");
 });
 
@@ -2343,6 +2345,8 @@ test("read.js: every read that fails is recorded: a test source, pr-findings, pe
     const got = inputs.readErrors.map(e => [e.what, e.why, e.feeds]).sort();
     assert.deepStrictEqual(got, [
       ["MultiKeyringTest.java", "GitHub had an error (500); try again", "problems"],
+      // The PR's file of code, which its node pages show, feeds no count.
+      ["multi_keyring.rs", "GitHub had an error (500); try again", "none"],
       ["rust#2's pr-findings", "GitHub had an error (500); try again", "problems"],
       ["the MPL fuzz results", "GitHub had an error (502); try again", "problems"],
       ["the MPL test server run of rust#2", "GitHub had an error (504); try again", "problems"],
@@ -3955,4 +3959,79 @@ test("a PR with nothing wrong says so in one line, and a server it adds is a par
   const ran = sec("walk").shown.find(h => h.text === "The java-transition server it adds");
   assert.deepStrictEqual(ran.children[0].children[0].open.kind, "run");
   assert.strictEqual(sec("walk").name, "What ran it");
+});
+
+// ---------- every node's page: its code in its file, then why it matters ----------
+const codeOf = (links, kind, id) => T.viewOf(links, P.problemsOf(links), kind, id).code;
+const whyOf = (links, kind, id) => T.viewOf(links, P.problemsOf(links), kind, id).why;
+
+test("a test's page shows its code in its whole file, a shared test's in its contract's file", () => {
+  const { links } = all(), t = testNamed(links, "failsWhenGeneratorFails"), c = testNamed(links, "encryptsAndDecrypts");
+  const [own] = codeOf(links, "test", t.id);
+  assert.deepStrictEqual([own.view.lines, own.view.line, own.view.end, own.codeEdit.line], [SOURCE.split("\n"), 16, 21, 16]);
+  // A test a contract's default method holds is shown in the contract's file.
+  const [shared] = codeOf(links, "test", c.id);
+  assert.deepStrictEqual([shared.view.lines, shared.view.line, shared.view.end], [CONTRACT.split("\n"), 2, 4]);
+  // The relation below keeps only what the view doesn't show: the file's other tests.
+  assert.ok(!T.viewOf(links, P.problemsOf(links), "test", t.id).sections.find(s => s.id === "source").shown.some(i => i.code));
+});
+
+test("a spec requirement's page shows each language's annotation in its file and says what it asks and what backs it", () => {
+  const { links } = all(), r = ruleOf(links, Q1), a = r.code["MPL|rust"][0];
+  const text = Array.from({ length: 20 }, (_, i) => `line ${i + 1}`).join("\n");
+  const seen = L.build({ ...inputs(), checkSources: [{ repo: a.repo, sha: a.sha, path: a.path, text }] });
+  const items = codeOf(seen, "rule", r.id);
+  assert.deepStrictEqual(items.map(i => [i.text, i.view ? i.view.line : null]), [["rust: multi_keyring.rs line 10", 10], ["Dafny: Multi.dfy line 5", null]]);
+  assert.strictEqual(whyOf(links, "rule", r.id), "Every library must do this. The rust and Dafny code cites it. 1 test checks it.");
+  assert.strictEqual(whyOf(links, "rule", ruleOf(links, Q4).id), "Every library must do this. The rust code cites it. No test checks it.");
+});
+
+test("a test's page says what it checks, whether it is the only test of it, and where it passes and fails", () => {
+  const { links } = all();
+  assert.strictEqual(whyOf(links, "test", testNamed(links, "mustBeDefined").id),
+    "It checks one spec requirement of the Multi-Keyring. It is the only test of it. It passes in rust.");
+  assert.match(whyOf(links, "test", testNamed(links, "failsWhenGeneratorFails").id), /It fails in java\./);
+});
+
+test("a known bug's page shows the line of each test that skips for it, and says which libraries go unchecked", () => {
+  const lines = SOURCE.split("\n"); lines.splice(20, 0, "        mpl.unlessKnownBug(\"go-bug\");");
+  const text = lines.join("\n");
+  const links = L.build({ ...inputs(), prs: [pr(COMMONS, 101, { files: [{ path: TEST_FILE, status: "added", patch: added(text) }] }), pr(RUST, 211)],
+    sources: [{ repo: COMMONS, sha: "s101", path: TEST_FILE, text }] });
+  assert.deepStrictEqual(codeOf(links, "bug", "go-bug").map(i => [i.text, i.view.line]), [["MultiKeyringTest: fails when generator fails: MultiKeyringTest.java line 21", 21]]);
+  assert.match(whyOf(links, "bug", "go-bug"), /^1 test skips go and rust for it, so it doesn't check those libraries\./);
+});
+
+test("a PR's and a library's pages show each file of code they change at its first change, the changed lines marked", () => {
+  const text = Array.from({ length: 30 }, (_, i) => `line ${i + 1}`).join("\n");
+  const links = L.build({ ...inputs(), checkSources: [{ repo: RUST, sha: "s211", path: "mpl/src/keyring/multi_keyring.rs", text }] });
+  const [f] = codeOf(links, "pr", `${RUST}#211`);
+  assert.deepStrictEqual([f.text, f.view.line, f.view.added], ["multi_keyring.rs: adds 1 line", 11, [[11, 11]]]);
+  assert.deepStrictEqual(codeOf(links, "library", "MPL|rust").map(i => i.view.line), [11]);
+  assert.strictEqual(whyOf(links, "pr", `${RUST}#211`), "It changes 1 file of library code.");
+});
+
+test("a line's page shows it in its file and says its spec requirement and the tests that run it", () => {
+  const text = Array.from({ length: 30 }, (_, i) => `line ${i + 1}`).join("\n");
+  const links = L.build({ ...inputs(), checkSources: [{ repo: RUST, sha: "s211", path: "mpl/src/keyring/multi_keyring.rs", text }] });
+  const id = `${RUST}|mpl/src/keyring/multi_keyring.rs:12`;
+  assert.deepStrictEqual(codeOf(links, "code", id).map(i => [i.text, i.view.line]), [["multi_keyring.rs line 12", 12]]);
+  assert.match(whyOf(links, "code", id), /^It is the code for “On keyring initialization/);
+});
+
+test("a component's page shows, in each language, the file with most of its annotations, and says how much the change touches", () => {
+  const { links } = all();
+  const a = ruleOf(links, Q1).code["MPL|rust"][0], text = Array.from({ length: 60 }, (_, i) => `line ${i + 1}`).join("\n");
+  const seen = L.build({ ...inputs(), checkSources: [{ repo: a.repo, sha: a.sha, path: a.path, text }] });
+  const [rust] = codeOf(seen, "component", SPEC);
+  assert.deepStrictEqual([rust.text, rust.view.line], ["rust: multi_keyring.rs", 10]);
+  assert.match(whyOf(links, "component", SPEC), /^It is the spec of the Multi-Keyring: 4 spec requirements\. The change touches 2 of them/);
+});
+
+test("read.js: a node's page reads the first files of code each PR changes", async () => {
+  const asked = [];
+  global.ghRaw = async (repo, path, sha) => { asked.push(`${sha}|${path}`); return "text"; };
+  const files = ["README.md", "test/AThing.java", "src/a.rs", "src/gone.rs", ...Array.from({ length: 8 }, (_, i) => `src/m${i}.rs`)].map(path => ({ path, status: path === "src/gone.rs" ? "removed" : "modified" }));
+  await R.checkSourcesOf({ prs: [{ repo: RUST, sha: "h1", files }], codebases: [] }, new Set(), []);
+  assert.deepStrictEqual(asked, ["h1|src/a.rs", "h1|src/m0.rs", "h1|src/m1.rs", "h1|src/m2.rs", "h1|src/m3.rs", "h1|src/m4.rs"]);
 });
