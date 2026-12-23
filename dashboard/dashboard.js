@@ -6,6 +6,7 @@ const CHECK_FRAMES = {
     'code': ['codeFrame', 'code/index.html'],
     'test-servers': ['testServersFrame', 'test-servers/index.html'],
     'fuzz': ['fuzzFrame', 'test-servers/fuzz.html'],
+    'stateful-runs': ['statefulRunsFrame', 'test-servers/stateful.html'],
     'duvet': ['duvetFrame', 'duvet/index.html'],
     'duvet-test-reach': ['duvetTestReachFrame', 'duvet/index.html', 'reach'],
     'line-coverage': ['lineCoverageFrame', 'test-servers/coverage.html'],

@@ -53,6 +53,11 @@ tasks.withType<Test>().configureEach {
         "testserver.fuzzLog",
         layout.buildDirectory.file("test-results/fuzz-log.jsonl").get().asFile.path,
     )
+    // StatefulRunLog writes each stateful test run here, for the dashboard's Stateful runs page.
+    systemProperty(
+        "testserver.statefulRuns",
+        layout.buildDirectory.dir("test-results/stateful-runs").get().asFile.path,
+    )
     useJUnitPlatform {
         includeEngines("junit-jupiter")
         // TESTSERVER_EXCLUDE_TAGS=real-kms leaves out the tests that call real KMS.

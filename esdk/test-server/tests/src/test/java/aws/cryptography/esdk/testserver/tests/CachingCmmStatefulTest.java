@@ -3,6 +3,7 @@ package aws.cryptography.esdk.testserver.tests;
 import aws.cryptography.esdk.testserver.client.model.EncryptInput;
 import aws.cryptography.testserver.tests.Checker;
 import aws.cryptography.testserver.tests.Checker.Model;
+import aws.cryptography.testserver.tests.Checker.Rule;
 import aws.cryptography.testserver.tests.Driver;
 import aws.cryptography.testserver.tests.Driver.Event;
 import aws.cryptography.testserver.tests.Driver.History;
@@ -81,7 +82,7 @@ class CachingCmmStatefulTest {
     private static void check(LanguageServerTarget target, TestInfo test, boolean movingClock) {
         TestClock clock = TestClock.start();
         try (TestClock.Binding binding = clock.bind()) {
-            Driver driver = Driver.forTest(test.getTestMethod().orElseThrow(), clock);
+            Driver driver = Driver.forTest(test.getTestMethod().orElseThrow(), clock, target);
             boolean followsClock = FeatureDeclarations.shared().isSupported(
                 target.language(), target.majorVersion(), target.repo(), "test-clock");
             reusesADataKey(target);
@@ -207,6 +208,43 @@ class CachingCmmStatefulTest {
             after.put(event.result(), new KeyUse(use.partition(), use.messages() + 1, use.bytes() + encrypt.length(),
                 use.firstLatestMillis()));
             return List.of(Map.copyOf(after));
+        }
+
+        // The rules by name, for the dashboard's Stateful runs page. Each quotes the duvet annotation of its check below.
+        static final Rule NEW_KEY = Rule.allowed("new-data-key", "a new data key", "", "");
+        static final Rule REUSE = Rule.allowed("reuse", "same partition, within TTL and limits: reuses the data key",
+            "spec/framework/caching-cmm.md#usage-stats",
+            "When the caching CMM obtains encryption materials from the cryptographic materials cache,\n"
+                + "the caching CMM MUST update the usage stats for the cache entry retrieved.");
+        static final Rule BROKEN_PARTITION = Rule.broken("broken-partition",
+            "another partition's data key is reused", "spec/framework/caching-cmm.md#underlying-cryptographic-materials-cache",
+            "Multiple caching CMMs MAY share the same cryptographic materials cache,\n"
+                + "but by default MUST NOT use each other's cache entries.");
+        static final Rule BROKEN_TTL = Rule.broken("broken-ttl", "a data key is reused after its TTL",
+            "spec/framework/caching-cmm.md#cache-limit-ttl", "The Caching CMM MUST set a time-to-live (TTL) for data keys in the CMC.");
+        static final Rule BROKEN_LIMITS = Rule.broken("broken-limits", "a data key is reused past its message or byte limit",
+            REUSE.target(), REUSE.quote());
+        static final Rule BROKEN_ERROR = Rule.broken("broken-error", "an encrypt fails", "", "");
+
+        @Override
+        public List<Rule> rules() {
+            return List.of(NEW_KEY, REUSE, BROKEN_PARTITION, BROKEN_TTL, BROKEN_LIMITS, BROKEN_ERROR);
+        }
+
+        @Override
+        public Rule rule(Map<String, KeyUse> keys, Event<Encrypt, String> event, Map<String, KeyUse> after) {
+            if (event.error() != null) {
+                return BROKEN_ERROR;
+            }
+            KeyUse use = keys.get(event.result());
+            if (use == null) {
+                return NEW_KEY;
+            }
+            if (after != null) {
+                return REUSE;
+            }
+            return !isSamePartition(use, event.operation()) ? BROKEN_PARTITION
+                : isPastTtl(use, event) ? BROKEN_TTL : BROKEN_LIMITS;
         }
 
         boolean isSamePartition(KeyUse use, Encrypt encrypt) {

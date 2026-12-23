@@ -5,6 +5,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
+import java.util.Set;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -55,6 +56,16 @@ public final class Driver {
     private final Duration step;
     /** Sends one request that carries the clock's time, so the server sees a step at once. */
     private final Runnable tick;
+    /** The test and the server this driver's runs are for, or null outside a test. {@link StatefulRunLog} names each run's file by it. */
+    private final Subject subject;
+    /**
+     * The calls a run sends, as {@code "<wave>.<index>"}, or null for all of them.
+     * Each wave's plan still makes every call, so the calls kept are the same ones the seed made.
+     */
+    private final Set<String> keep;
+
+    /** The history of the last run on each thread, which {@link Checker#check} takes to name each call's lane. */
+    private static final ThreadLocal<History<?, ?>> LAST_RUN = new ThreadLocal<>();
 
     /**
      * @param seed the seed every wave's {@link Random} comes from
@@ -63,10 +74,11 @@ public final class Driver {
      * @param clock the clock each call sends, bound to the thread that sends it
      */
     public Driver(long seed, int callsPerWave, boolean parallel, TestClock clock) {
-        this(seed, callsPerWave, parallel, clock, null, null);
+        this(seed, callsPerWave, parallel, clock, null, null, null, null);
     }
 
-    private Driver(long seed, int callsPerWave, boolean parallel, TestClock clock, Duration step, Runnable tick) {
+    private Driver(long seed, int callsPerWave, boolean parallel, TestClock clock, Duration step, Runnable tick,
+            Subject subject, Set<String> keep) {
         if (callsPerWave < 1) {
             throw new IllegalArgumentException("a wave needs at least one call, not " + callsPerWave);
         }
@@ -76,6 +88,8 @@ public final class Driver {
         this.clock = clock;
         this.step = step;
         this.tick = tick;
+        this.subject = subject;
+        this.keep = keep == null ? null : Set.copyOf(keep);
     }
 
     /**
@@ -83,7 +97,22 @@ public final class Driver {
      * {@code tick} sends one request, with the clock bound to its thread, so the server applies the new time at once.
      */
     public Driver withClockSteps(Duration step, Runnable tick) {
-        return new Driver(seed, callsPerWave, parallel, clock, step, tick);
+        return new Driver(seed, callsPerWave, parallel, clock, step, tick, subject, keep);
+    }
+
+    /** The same driver, sending only the calls in {@code keep}, each named {@code "<wave>.<index>"}. */
+    public Driver keeping(Set<String> keep) {
+        return new Driver(seed, callsPerWave, parallel, clock, step, tick, subject, keep);
+    }
+
+    /**
+     * The driver for {@code testMethod} on {@code target}, as {@link #forTest(Method, TestClock)} makes it.
+     * {@link StatefulRunLog} writes each of its runs to a file named by the test and the server.
+     */
+    public static Driver forTest(Method testMethod, TestClock clock, LanguageServerTarget target) {
+        Driver driver = forTest(testMethod, clock);
+        Subject subject = new Subject(testMethod.getDeclaringClass().getName(), testMethod.getName(), target.label());
+        return new Driver(driver.seed, driver.callsPerWave, driver.parallel, clock, null, null, subject, null);
     }
 
     /**
@@ -118,9 +147,30 @@ public final class Driver {
         return clock;
     }
 
+    /** The test and server of this driver's runs, or null. */
+    public Subject subject() {
+        return subject;
+    }
+
+    /** The calls a run sends, or null for all of them. */
+    public Set<String> keep() {
+        return keep;
+    }
+
     /** The same driver, sending each wave's calls one at a time. */
     public Driver oneAtATime() {
-        return new Driver(seed, callsPerWave, false, clock, step, tick);
+        return new Driver(seed, callsPerWave, false, clock, step, tick, subject, keep);
+    }
+
+    /** The history of the last run on this thread, or null, and forget it. */
+    static History<?, ?> takeLastRun() {
+        History<?, ?> last = LAST_RUN.get();
+        LAST_RUN.remove();
+        return last;
+    }
+
+    /** A test method, by its class and name, and the label of the server it runs on, like {@code rust-v1}. */
+    public record Subject(String testClass, String testMethod, String language) {
     }
 
     /** The calls of one wave. */
@@ -158,28 +208,38 @@ public final class Driver {
         } finally {
             threads.shutdownNow();
         }
-        return new History<>(seed, parallel, recorded, steps);
+        History<O, R> history = new History<>(seed, parallel, recorded, steps);
+        LAST_RUN.set(history);
+        return history;
     }
 
     /** Send a wave's calls, together or one at a time, and move the clock while one is blocked. */
     private <O, R> List<Event<O, R>> runWave(ExecutorService threads, int wave, List<O> operations,
             Call<O, R> call, List<ClockStep> steps) {
         List<Event<O, R>> events = new ArrayList<>();
+        // A call keeps its index in the plan when the driver leaves out others, so it is the same call.
+        List<Integer> sent = new ArrayList<>();
+        for (int i = 0; i < operations.size(); i++) {
+            if (keep == null || keep.contains(wave + "." + i)) {
+                sent.add(i);
+            }
+        }
+        if (sent.isEmpty()) {
+            return events;
+        }
         int[] stepsTaken = {0};
         if (parallel) {
             // Every thread waits here until all are ready, so the calls start together.
-            CyclicBarrier start = new CyclicBarrier(operations.size());
+            CyclicBarrier start = new CyclicBarrier(sent.size());
             List<Future<Event<O, R>>> futures = new ArrayList<>();
-            for (int i = 0; i < operations.size(); i++) {
-                int index = i;
+            for (int index : sent) {
                 futures.add(threads.submit(() -> send(wave, index, operations.get(index), call, start)));
             }
             for (Future<Event<O, R>> future : futures) {
                 events.add(await(future, wave, steps, stepsTaken));
             }
         } else {
-            for (int i = 0; i < operations.size(); i++) {
-                int index = i;
+            for (int index : sent) {
                 events.add(await(threads.submit(() -> send(wave, index, operations.get(index), call, null)),
                     wave, steps, stepsTaken));
             }

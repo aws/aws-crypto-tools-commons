@@ -72,6 +72,7 @@ public class CmcStatefulTest {
     static final int GRACE_PERIOD_MILLIS = 60_000;
     static final int GRACE_INTERVAL_MILLIS = 2_000;
     static final int IN_FLIGHT_TTL_MILLIS = 10_000;
+    static final int FAN_OUT = 20;
 
     /**
      * The MPL's Default cache: storm tracking with a 10 second grace period, a 1 second grace interval
@@ -79,6 +80,7 @@ public class CmcStatefulTest {
      */
     static final int DEFAULT_GRACE_PERIOD_MILLIS = 10_000;
     static final int DEFAULT_GRACE_INTERVAL_MILLIS = 1_000;
+    static final int DEFAULT_FAN_OUT = 20;
     static final int DEFAULT_IN_FLIGHT_TTL_MILLIS = 10_000;
 
     /** How far a moving clock moves between waves: well under the 25 second life of a soon entry. */
@@ -130,7 +132,7 @@ public class CmcStatefulTest {
             () -> mpl.materialsCache(stormTracking()),
             (run, cache) -> Checker.check(
                 new StormTrackingCmcModel(ENTRY_CAPACITY, followsClock(mpl.languageServer()),
-                    GRACE_PERIOD_MILLIS, GRACE_INTERVAL_MILLIS, IN_FLIGHT_TTL_MILLIS),
+                    GRACE_PERIOD_MILLIS, GRACE_INTERVAL_MILLIS, FAN_OUT, IN_FLIGHT_TTL_MILLIS),
                 runStorm(run, cache, false, GRACE_PERIOD_MILLIS)));
     }
 
@@ -176,7 +178,7 @@ public class CmcStatefulTest {
             () -> mpl.materialsCache(stormTracking()),
             (run, cache) -> Checker.check(
                 new StormTrackingCmcModel(ENTRY_CAPACITY, true, GRACE_PERIOD_MILLIS, GRACE_INTERVAL_MILLIS,
-                    IN_FLIGHT_TTL_MILLIS),
+                    FAN_OUT, IN_FLIGHT_TTL_MILLIS),
                 runStorm(run, cache, true, GRACE_PERIOD_MILLIS))));
     }
 
@@ -276,7 +278,7 @@ public class CmcStatefulTest {
                 .entryCapacity(ENTRY_CAPACITY)
                 .gracePeriod(GRACE_PERIOD_MILLIS)
                 .graceInterval(GRACE_INTERVAL_MILLIS)
-                .fanOut(20)
+                .fanOut(FAN_OUT)
                 .inFlightTTL(IN_FLIGHT_TTL_MILLIS)
                 .sleepMilli(5)
                 .timeUnits(TimeUnits.MILLISECONDS)
@@ -526,20 +528,30 @@ public class CmcStatefulTest {
      * @param entries the latest put of each identifier that no miss or delete has removed since
      * @param hitSincePut the identifier of the latest put of any identifier, and the identifiers a get has returned since
      * @param inflight the in-flight identifiers of a storm tracking cache
+     * @param recent the stored identifiers, most recently put or hit first, so the least recently used is last
      */
-    record CacheState(Map<String, Stored> entries, Set<String> hitSincePut, Map<String, Inflight> inflight) {
-        static final CacheState EMPTY = new CacheState(Map.of(), Set.of(), Map.of());
+    record CacheState(Map<String, Stored> entries, Set<String> hitSincePut, Map<String, Inflight> inflight,
+            List<String> recent) {
+        static final CacheState EMPTY = new CacheState(Map.of(), Set.of(), Map.of(), List.of());
 
         CacheState withEntries(Map<String, Stored> entries) {
-            return new CacheState(Map.copyOf(entries), hitSincePut, inflight);
+            return new CacheState(Map.copyOf(entries), hitSincePut, inflight,
+                recent.stream().filter(entries::containsKey).toList());
         }
 
         CacheState withHits(Set<String> hitSincePut) {
-            return new CacheState(entries, Set.copyOf(hitSincePut), inflight);
+            return new CacheState(entries, Set.copyOf(hitSincePut), inflight, recent);
         }
 
         CacheState withInflight(Map<String, Inflight> inflight) {
-            return new CacheState(entries, hitSincePut, Map.copyOf(inflight));
+            return new CacheState(entries, hitSincePut, Map.copyOf(inflight), recent);
+        }
+
+        /** The same state, with {@code identifier} the most recently used. */
+        CacheState used(String identifier) {
+            List<String> order = new ArrayList<>(List.of(identifier));
+            recent.stream().filter(id -> !id.equals(identifier)).forEach(order::add);
+            return new CacheState(entries, hitSincePut, inflight, List.copyOf(order));
         }
     }
 
@@ -561,6 +573,21 @@ public class CmcStatefulTest {
         @Override
         public CacheState initial() {
             return CacheState.EMPTY;
+        }
+
+        @Override
+        public Checker.Rule rule(CacheState before, Event<CacheOp, CacheReply> event, CacheState after) {
+            return CmcRules.rule(this, before, event, after);
+        }
+
+        @Override
+        public List<Checker.Rule> rules() {
+            return CmcRules.rules(this);
+        }
+
+        @Override
+        public Checker.Cells<CacheState, CacheOp, CacheReply> cells() {
+            return CmcCells.cellsOf(this, followsClock);
         }
 
         @Override
@@ -592,7 +619,7 @@ public class CmcStatefulTest {
             entries.put(put.identifier(), new Stored(put.put(), put.creationTime(), put.expiryTime(),
                 put.messagesUsed(), put.bytesUsed(), event.endNanos()));
             // The cache evicts the least-recently used entries, so the entry just put is still stored.
-            return state.withEntries(entries).withHits(Set.of(put.identifier()));
+            return state.withEntries(entries).withHits(Set.of(put.identifier())).used(put.identifier());
         }
 
         /** A local cache misses only when it holds no entry, so the entry is gone. */
@@ -611,7 +638,7 @@ public class CmcStatefulTest {
             if (!fitsEntryCapacity(hits)) {
                 return List.of();
             }
-            return List.of(state.withHits(hits));
+            return List.of(state.withHits(hits).used(identifier));
         }
 
         /** The states a delete may leave. */
@@ -718,14 +745,27 @@ public class CmcStatefulTest {
 
         final long gracePeriodMillis;
         final long graceIntervalMillis;
+        final int fanOut;
         final long inFlightTtlMillis;
 
         StormTrackingCmcModel(int entryCapacity, boolean followsClock, long gracePeriodMillis,
-                long graceIntervalMillis, long inFlightTtlMillis) {
+                long graceIntervalMillis, int fanOut, long inFlightTtlMillis) {
             super(entryCapacity, followsClock);
             this.gracePeriodMillis = gracePeriodMillis;
             this.graceIntervalMillis = graceIntervalMillis;
+            this.fanOut = fanOut;
             this.inFlightTtlMillis = inFlightTtlMillis;
+        }
+
+        /**
+         * Whether the in-flight keys that the cache still counts fill the fan-out when the get could have happened.
+         * A key stops counting once the in-flight TTL has passed since it was marked.
+         */
+        boolean isFanOutFull(CacheState state, Event<CacheOp, CacheReply> event) {
+            long now = event.earliestMillis(followsClock);
+            long live = state.inflight().values().stream()
+                .filter(inflight -> now < inflight.earliestMillis() + inFlightTtlMillis).count();
+            return live >= fanOut;
         }
 
         /**
@@ -788,7 +828,7 @@ public class CmcStatefulTest {
         List<CacheState> afterHit(CacheState state, String identifier, Entry entry,
                 Event<CacheOp, CacheReply> event) {
             Stored stored = state.entries().get(identifier);
-            if (stored != null && mustFetch(stored, state.inflight().get(identifier), event)) {
+            if (stored != null && mustFetch(state, stored, state.inflight().get(identifier), event)) {
                 return List.of();
             }
             return super.afterHit(state, identifier, entry, event);
@@ -828,8 +868,16 @@ public class CmcStatefulTest {
          * and the key is not in flight within the grace interval.
          * A get that started before the entry's put ended may have been waiting for it, and gets it.
          */
-        boolean mustFetch(Stored stored, Inflight inflight, Event<CacheOp, CacheReply> event) {
+        boolean mustFetch(CacheState state, Stored stored, Inflight inflight, Event<CacheOp, CacheReply> event) {
             if (event.startNanos() <= stored.putEndNanos() || !isWithinGracePeriod(stored, event)) {
+                return false;
+            }
+            //= spec/framework/storm-tracking-cryptographic-materials-cache.md#getcacheentry
+            //= type=test
+            //# - If the number of things inflight is greater than or equal to the [FanOut](#fanout)
+            //#   GetCacheEntry MUST return the cache entry.
+            if (isFanOutFull(state, event)) {
+                // the number of things inflight is greater than or equal to the FanOut: succeeds
                 return false;
             }
             //= spec/framework/storm-tracking-cryptographic-materials-cache.md#getcacheentry
@@ -867,7 +915,7 @@ public class CmcStatefulTest {
     static class DefaultCmcModel extends StormTrackingCmcModel {
         DefaultCmcModel(boolean followsClock) {
             super(ENTRY_CAPACITY, followsClock, DEFAULT_GRACE_PERIOD_MILLIS, DEFAULT_GRACE_INTERVAL_MILLIS,
-                DEFAULT_IN_FLIGHT_TTL_MILLIS);
+                DEFAULT_FAN_OUT, DEFAULT_IN_FLIGHT_TTL_MILLIS);
         }
     }
 
@@ -887,6 +935,21 @@ public class CmcStatefulTest {
             boolean hit = event.operation() instanceof Get && event.result().got().isPresent();
             // nothing should ever be cached: a hit fails
             return hit ? List.of() : List.of(state);
+        }
+
+        @Override
+        public Checker.Rule rule(CacheState before, Event<CacheOp, CacheReply> event, CacheState after) {
+            return CmcRules.noCacheRule(event, after);
+        }
+
+        @Override
+        public List<Checker.Rule> rules() {
+            return CmcRules.NO_CACHE_RULES;
+        }
+
+        @Override
+        public Checker.Cells<CacheState, CacheOp, CacheReply> cells() {
+            return CmcCells.cellsOf(this, true);
         }
     }
 }

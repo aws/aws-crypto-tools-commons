@@ -96,12 +96,43 @@ class CheckerTest {
         AssertionError error = assertThrows(AssertionError.class, () -> Checker.assertOneAtATimeThenParallel(
             driver, runs::incrementAndGet,
             (d, run) -> Checker.check(REGISTER, d.run(1,
-                (wave, calls, random) -> List.of(Op.read()),
+                (wave, calls, random) -> java.util.Collections.nCopies(calls, Op.read()),
                 op -> d.parallel() ? 5 : 0,
                 wave -> { }))));
         assertTrue(error.getMessage().startsWith("CONCURRENCY BUG"), error.getMessage());
         assertTrue(error.getMessage().contains("seed=7"), error.getMessage());
-        assertTrue(runs.get() == 2);
+        // Every read fails, so shrinking keeps one read of the four.
+        assertTrue(error.getMessage().contains("sends 1 of its 4 calls"), error.getMessage());
+    }
+
+    @Test
+    void shrinkingKeepsTheSeedsCallsThatStillFail() {
+        // Every read returns 3, and nothing writes 3 before wave 0's read, so that read alone still fails.
+        Driver driver = new Driver(7, 3, false, TestClock.start());
+        Checker.Run<Object> run = (d, target) -> Checker.check(REGISTER, d.run(2,
+            (wave, calls, random) -> wave == 0
+                ? List.of(Op.write(1), Op.write(2), Op.read())
+                : List.of(Op.read(), Op.write(3), Op.read()),
+            op -> op.value() != null ? null : 3,
+            wave -> { }));
+        Verdict failed = run.run(driver, null);
+        assertFalse(failed.passed());
+        Checker.Shrink shrink = Checker.shrink(driver, () -> null, run, failed, 10_000);
+        assertTrue(shrink != null && shrink.keep().equals(java.util.Set.of("0.2")), String.valueOf(shrink));
+        assertFalse(shrink.verdict().passed());
+    }
+
+    @Test
+    void aPassingVerdictHoldsAnOrderOfEveryCall() {
+        History<Op, Integer> history = new History<>(1, true, List.of(List.of(
+            call(0, 0, Op.write(1), null, 0, 10),
+            call(0, 1, Op.read(), 1, 1, 2))));
+        Verdict verdict = Checker.check(REGISTER, history);
+        assertTrue(verdict.passed());
+        // The read saw 1, so the write goes first.
+        assertTrue(verdict.run().order().size() == 2);
+        assertTrue(verdict.run().order().get(0).event().index() == 0);
+        assertTrue(verdict.run().order().get(1).after().equals(1));
     }
 
     @Test
