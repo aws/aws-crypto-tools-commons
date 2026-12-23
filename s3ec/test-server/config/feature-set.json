@@ -1,0 +1,13 @@
+{
+  "_comment": [
+    "S3EC TestServer commons feature-set.json: the authoritative Feature_Catalog.",
+    "Each Language_Server declares every feature here as supported or unsupported",
+    "in its own feature-config.json; the union must equal this catalog. Features",
+    "are added together with the Tests that need them, as those Tests are ported",
+    "from amazon-s3-encryption-client-python's test-server/java-tests."
+  ],
+  "product": "s3ec",
+  "features": [
+    "aws-kms"
+  ]
+}

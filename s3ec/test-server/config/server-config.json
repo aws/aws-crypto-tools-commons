@@ -1,0 +1,110 @@
+{
+  "_comment": [
+    "S3EC TestServer commons server-config.json: product + one Configuration_Entry",
+    "per Language_Server. The Java and Go servers live in their library",
+    "repositories: amazon-s3-encryption-client-java under test-server/server/ (java on",
+    "main, java-transition on main-3.x), and amazon-s3-encryption-client-go on main",
+    "(go in test-server/server/, go-transition in test-server/v3-transition-server/).",
+    "java-transition and go-transition are the v3 transition servers. The other S3EC",
+    "Language_Servers live in amazon-s3-encryption-client-python under",
+    "test-server/<lang>-v<major>-server/.",
+    "Each entry's libraryRepository names the repository of the S3EC library",
+    "that server wraps. configPath names the directory, in the server's repository,",
+    "that holds the server's server-config.json, feature-config.json, and",
+    "bug-config.json. The feature catalog is in feature-set.json and the known-bug",
+    "ledger in bug-list.json."
+  ],
+  "product": "s3ec",
+  "entries": [
+    {
+      "language": "java",
+      "majorVersion": 4,
+      "port": 8088,
+      "configPath": "test-server",
+      "libraryRepository": {
+        "name": "amazon-s3-encryption-client-java",
+        "url": "https://github.com/aws/amazon-s3-encryption-client-java",
+        "branch": "main",
+        "path": "."
+      },
+      "serverLocation": {
+        "repository": "amazon-s3-encryption-client-java",
+        "url": "https://github.com/aws/amazon-s3-encryption-client-java",
+        "ref": "main",
+        "path": "test-server/server"
+      }
+    },
+    {
+      "language": "java-transition",
+      "majorVersion": 3,
+      "port": 8094,
+      "configPath": "test-server",
+      "libraryRepository": {
+        "name": "amazon-s3-encryption-client-java",
+        "url": "https://github.com/aws/amazon-s3-encryption-client-java",
+        "branch": "main-3.x",
+        "path": "."
+      },
+      "serverLocation": {
+        "repository": "amazon-s3-encryption-client-java",
+        "url": "https://github.com/aws/amazon-s3-encryption-client-java",
+        "ref": "main-3.x",
+        "path": "test-server/server"
+      }
+    },
+    {
+      "language": "python",
+      "majorVersion": 4,
+      "port": 8081,
+      "configPath": "test-server/python-v4-server",
+      "libraryRepository": {
+        "name": "amazon-s3-encryption-client-python",
+        "url": "https://github.com/aws/amazon-s3-encryption-client-python",
+        "branch": "main",
+        "path": "."
+      },
+      "serverLocation": {
+        "repository": "amazon-s3-encryption-client-python",
+        "url": "https://github.com/aws/amazon-s3-encryption-client-python",
+        "ref": "main",
+        "path": "test-server/python-v4-server"
+      }
+    },
+    {
+      "language": "go",
+      "majorVersion": 4,
+      "port": 8089,
+      "configPath": "test-server",
+      "libraryRepository": {
+        "name": "amazon-s3-encryption-client-go",
+        "url": "https://github.com/aws/amazon-s3-encryption-client-go",
+        "branch": "main",
+        "path": "v4"
+      },
+      "serverLocation": {
+        "repository": "amazon-s3-encryption-client-go",
+        "url": "https://github.com/aws/amazon-s3-encryption-client-go",
+        "ref": "main",
+        "path": "test-server/server"
+      }
+    },
+    {
+      "language": "go-transition",
+      "majorVersion": 3,
+      "port": 8095,
+      "configPath": "test-server/v3-transition-server",
+      "libraryRepository": {
+        "name": "amazon-s3-encryption-client-go",
+        "url": "https://github.com/aws/amazon-s3-encryption-client-go",
+        "branch": "main",
+        "path": "v3"
+      },
+      "serverLocation": {
+        "repository": "amazon-s3-encryption-client-go",
+        "url": "https://github.com/aws/amazon-s3-encryption-client-go",
+        "ref": "main",
+        "path": "test-server/v3-transition-server"
+      }
+    }
+  ]
+}
