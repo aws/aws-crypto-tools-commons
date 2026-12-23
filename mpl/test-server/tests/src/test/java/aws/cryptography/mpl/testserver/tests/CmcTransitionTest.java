@@ -54,6 +54,8 @@ import org.junit.jupiter.api.parallel.Isolated;
  * under the known bug {@value CmcStatefulTest#CUSTOM_CLOCK_BUG}.
  * A cell where some get must hit fails on a server whose clock makes every entry expired,
  * under the known bug {@value CmcStatefulTest#NET_CLOCK_BUG}.
+ * A get of a key whose fetch was abandoned past the in-flight TTL fails on the native Rust server,
+ * under the known bug {@value StormTrackingCmcWaitTest#ABANDONED_FETCH_BUG}.
  * A server keeps one time for all tests, so this class runs alone.
  */
 @KeyringFeature({"cmc-types", "cmc-operations"})
@@ -313,6 +315,8 @@ public class CmcTransitionTest {
         KnownBugDeclarations bugs = KnownBugDeclarations.shared();
         boolean netClock = bugs.exhibits(server.language(), server.majorVersion(), server.repo(), CmcStatefulTest.NET_CLOCK_BUG);
         boolean realClock = bugs.exhibits(server.language(), server.majorVersion(), server.repo(), CmcStatefulTest.CUSTOM_CLOCK_BUG);
+        boolean abandonedFetch = bugs.exhibits(server.language(), server.majorVersion(), server.repo(),
+            StormTrackingCmcWaitTest.ABANDONED_FETCH_BUG);
         if (netClock && cell.cell().expectsHit()) {
             KnownBugGate.gateDeclared(CmcStatefulTest.NET_CLOCK_BUG, server, () -> run(mpl, clock, cell, !realClock));
         } else if (realClock && cell.cell().needsClock()) {
@@ -322,9 +326,32 @@ public class CmcTransitionTest {
                 followsTheTestClock(mpl, clock);
                 run(mpl, clock, cell, false);
             });
+        } else if (abandonedFetch && failsUnderTheAbandonedFetchBug(cell.cell())) {
+            KnownBugGate.gateDeclared(StormTrackingCmcWaitTest.ABANDONED_FETCH_BUG, server, () -> run(mpl, clock, cell, !realClock));
         } else {
             run(mpl, clock, cell, !realClock);
         }
+    }
+
+    /**
+     * Whether the cell's get is one that the known bug {@value StormTrackingCmcWaitTest#ABANDONED_FETCH_BUG} fails at once:
+     * the key has no entry that the cache may return,
+     * the key went in flight more than the in-flight TTL ago,
+     * and no call on another key came after the last call on the key.
+     * A call on another key makes the native Rust cache drop the key's in-flight mark, so its get then misses as the spec requires.
+     */
+    static boolean failsUnderTheAbandonedFetchBug(Cell cell) {
+        if (!cell.operation().equals("get") || !cell.state().contains(CmcCells.IN_FLIGHT_TTL_PASSED)
+                || !(cell.state().startsWith(CmcCells.NO_ENTRY) || cell.state().startsWith(CmcCells.EXPIRED)
+                    || cell.state().startsWith(CmcCells.EVICTED))) {
+            return false;
+        }
+        List<Call> path = cell.path();
+        int last = path.size() - 1;
+        while (last >= 0 && !CmcCells.KEY.equals(path.get(last).key())) {
+            last--;
+        }
+        return path.subList(last + 1, path.size()).stream().allMatch(call -> call.op().equals("clock step"));
     }
 
     /**

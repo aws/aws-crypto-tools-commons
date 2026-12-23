@@ -66,6 +66,7 @@ final class CmcCells {
     static final String GRACE = "entry in grace period";
     static final String EXPIRED = "expired entry";
     static final String EVICTED = "evicted entry";
+    static final String IN_FLIGHT_TTL_PASSED = "in flight, in-flight TTL passed";
 
     /** How long a blocked get waits, by the test clock, before the test ends it: past the in-flight TTL. */
     static final int PAST_IN_FLIGHT_TTL_MILLIS = 1_000;
@@ -132,7 +133,7 @@ final class CmcCells {
         if (inflight == null) {
             flight = "not in flight";
         } else if (millis - inflight.earliestMillis() > storm.inFlightTtlMillis) {
-            flight = "in flight, in-flight TTL passed";
+            flight = IN_FLIGHT_TTL_PASSED;
         } else if (millis - inflight.earliestMillis() >= storm.graceIntervalMillis) {
             flight = "in flight, grace interval passed";
         } else {
