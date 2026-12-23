@@ -35,7 +35,7 @@ public class ClientController(IClientCacheService clientCacheService, ILogger<Cl
                 encryptionMaterial = new EncryptionMaterialsV2(kmsKeyId, KmsType.KmsContext, encryptionContext);
                 logger.LogInformation(
                     "[NET-V3-Transitional] Created EncryptionMaterialsV2: KMS={KmsKeyId}",
-                    kmsKeyId);
+                    LogValue.Of(kmsKeyId));
             }
             else if (request.Config.KeyMaterial.RsaKey != null)
             {

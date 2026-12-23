@@ -44,7 +44,7 @@ public class ObjectController(IClientCacheService clientCacheService, ILogger<Ob
 
             logger.LogInformation(
                 "[NET-V4] Put object succeeded for bucket={bucket}, key={key} and clientId = {clientId}",
-                bucket, key, clientId);
+                LogValue.Of(bucket), LogValue.Of(key), LogValue.Of(clientId));
             return new ContentResult
             {
                 Content = JsonSerializer.Serialize(response),
@@ -54,7 +54,8 @@ public class ObjectController(IClientCacheService clientCacheService, ILogger<Ob
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "[NET-V4] Failed to put object from S3 for bucket={bucket}, key={key}", bucket, key);
+            logger.LogError(ex, "[NET-V4] Failed to put object from S3 for bucket={bucket}, key={key}",
+                LogValue.Of(bucket), LogValue.Of(key));
             return StatusCode(500, new S3EncryptionClientError { Message = $"Failed to put object: {ex.Message}" });
         }
     }
@@ -79,7 +80,8 @@ public class ObjectController(IClientCacheService clientCacheService, ILogger<Ob
                 Key = key
             };
             var response = await client.GetObjectAsync(getRequest);
-            logger.LogInformation("[NET-V4] Got object from S3 for bucket={bucket}, key={key}", bucket, key);
+            logger.LogInformation("[NET-V4] Got object from S3 for bucket={bucket}, key={key}",
+                LogValue.Of(bucket), LogValue.Of(key));
             // Read response body
             using var memoryStream = new MemoryStream();
             await response.ResponseStream.CopyToAsync(memoryStream);
@@ -98,7 +100,8 @@ public class ObjectController(IClientCacheService clientCacheService, ILogger<Ob
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "[NET-V4] Failed to get object from S3 for bucket={bucket}, key={key}", bucket, key);
+            logger.LogError(ex, "[NET-V4] Failed to get object from S3 for bucket={bucket}, key={key}",
+                LogValue.Of(bucket), LogValue.Of(key));
             return StatusCode(500, new S3EncryptionClientError { Message = ex.Message });
         }
     }
