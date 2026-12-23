@@ -80,8 +80,8 @@ tasks.withType<Test>().configureEach {
     )
     systemProperty("junit.jupiter.extensions.autodetection.enabled", "true")
     // The ESDK's tests run thousands of times each, so a run file is kept for every failing run and the
-    // first 20 passing runs of each test class on each server.
-    systemProperty("testserver.testRuns.keepPassing", "20")
+    // first 5 passing runs of each test class on each server.
+    systemProperty("testserver.testRuns.keepPassing", "5")
     // StatefulRunLog writes each stateful test run here, for the dashboard's Stateful runs page.
     systemProperty(
         "testserver.statefulRuns",
