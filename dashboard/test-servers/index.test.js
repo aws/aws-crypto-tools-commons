@@ -292,6 +292,25 @@ test("gh asks again with the kept answer's ETag and keeps it on a 304, and asks 
   assert.deepStrictEqual(sent, [["repos/a/b/pulls/1", ""], ["repos/a/b/pulls/1", 'W/"1"'], [`repos/a/b/contents/f.json?ref=${sha}`, ""]]);
 });
 
+test("a run's test server reports come from one list of the name, shared by every run, and a run it leaves out reads its own", async () => {
+  const sent = [];
+  const art = (id, run, name = "mpl-test-server-reports") => ({ id, name, expired: false, created_at: `2026-12-0${id % 9 + 1}T00:00:00Z`, workflow_run: { id: run } });
+  const named = Array.from({ length: 100 }, (_, i) => art(100 + i, 1000 + i));
+  const fetch = async url => {
+    const path = url.replace("https://api.github.com/", "");
+    sent.push(path);
+    const body = path.includes("artifacts?name=") ? { artifacts: named } : { artifacts: [art(7, 7), art(8, 7, "other")] };
+    return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  const indexedDB = { open() { const req = {}; setTimeout(() => { req.error = new Error("no db"); req.onerror && req.onerror(); }, 0); return req; } };
+  const L = new Function("fetch", "indexedDB", "localStorage", read("loader.js") + "\nreturn { reportArtifacts };")(fetch, indexedDB, { getItem: () => "t" });
+  assert.deepStrictEqual((await L.reportArtifacts("a/b", 1003, "mpl")).map(a => a.id), [103]);
+  assert.deepStrictEqual((await L.reportArtifacts("a/b", 1050, "mpl")).map(a => a.id), [150]);
+  // Run 7 is older than the newest 100, so it reads its own list.
+  assert.deepStrictEqual((await L.reportArtifacts("a/b", 7, "mpl")).map(a => a.id), [7]);
+  assert.deepStrictEqual(sent, ["repos/a/b/actions/artifacts?name=mpl-test-server-reports&per_page=100", "repos/a/b/actions/runs/7/artifacts?per_page=100"]);
+});
+
 test("a read GitHub answers 404 off a page is not found by its status, not by its words", async () => {
   const fetch = async () => new Response("Not Found", { status: 404 });
   const indexedDB = { open() { const req = {}; setTimeout(() => { req.error = new Error("no db"); req.onerror && req.onerror(); }, 0); return req; } };

@@ -88,13 +88,16 @@ async function load() {
   if (ui.source && Checks.parsePR(ui.source)) readChange(key);
   if (ui.source && !Checks.parsePR(ui.source)) return draw();
   if (ui.source) {
+    // The PR's parent, its components and its CI are read while its scope is.
+    const parentRead = Checks.parentOf(ui.source).catch(() => ({ source: "", label: "main" }));
+    const compsRead = componentsFor(ui.source).catch(() => []);
+    Checks.ciWaitFor(ui.source).then(w => { if (loadKey === key) { wait = w; later(); } }, () => {});
     // Without the PR's files, the grid shows all the code.
     try { scope = await Checks.prScope(ui.source); } catch (e) { scopeError = e.message || String(e); scope = null; }
-    if (scope) parent = await Checks.parentOf(ui.source).catch(() => ({ source: "", label: "main" }));
+    if (scope) parent = await parentRead;
     if (loadKey !== key) return;
-    Checks.ciWaitFor(ui.source).then(w => { if (loadKey === key) { wait = w; later(); } }, () => {});
     if (scope) {
-      comps = await componentsFor(ui.source).catch(() => []);
+      comps = await compsRead;
       if (loadKey !== key) return;
       for (const comp of comps) {
         const into = (to, d) => { if (loadKey === key) { to[comp.id] = d; later(); } };

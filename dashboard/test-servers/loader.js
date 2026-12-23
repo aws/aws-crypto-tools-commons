@@ -141,10 +141,24 @@ function runLine(r) {
 // A run can upload one report artifact per job under the same name: the Rust
 // repository runs the ESDK test server once with focus rust and once with
 // focus rust-cpp. Every one of them is part of the run's results.
+// The repository's newest 100 artifacts of the name say which runs uploaded it, read once for every run.
+// When those 100 aren't all there are, a run they leave out reads its own list.
+const namedLists = new Map();
+const artifactsNamed = (repo, name) => {
+  const k = repo + " " + name;
+  if (!namedLists.has(k)) {
+    const read = ghJson(`repos/${repo}/actions/artifacts?name=${encodeURIComponent(name)}&per_page=100`).then(j => j.artifacts);
+    namedLists.set(k, read);
+    read.catch(() => namedLists.delete(k));
+  }
+  return namedLists.get(k);
+};
 async function reportArtifacts(repo, runId, product) {
-  const arts = await ghJson(`repos/${repo}/actions/runs/${runId}/artifacts?per_page=100`);
-  return arts.artifacts.filter(a => a.name === `${product}-test-server-reports` && !a.expired)
-    .sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const name = `${product}-test-server-reports`;
+  const all = await artifactsNamed(repo, name).catch(() => null);
+  let arts = all && all.filter(a => a.workflow_run && a.workflow_run.id === runId);
+  if (!arts || (!arts.length && all.length >= 100)) arts = (await ghJson(`repos/${repo}/actions/runs/${runId}/artifacts?per_page=100`)).artifacts;
+  return arts.filter(a => a.name === name && !a.expired).sort((a, b) => b.created_at.localeCompare(a.created_at));
 }
 const reportArtifact = async (repo, runId, product) => (await reportArtifacts(repo, runId, product))[0];
 
@@ -539,10 +553,15 @@ async function cachedArtifact(repo, art, progress, parse, prefix = "cov2") {
 async function localCoverage(repo, commit, run, progress) {
   const named = async runId => (await ghJson(`repos/${repo}/actions/runs/${runId}/artifacts?per_page=100`))
     .artifacts.filter(a => a.name.startsWith("local-coverage-") && !a.expired);
-  const runs = (await ghJson(`repos/${repo}/actions/runs?head_sha=${commit}&per_page=100`)).workflow_runs;
+  const C = typeof window !== "undefined" ? window.Checks : null;
+  const runs = C ? await C.runsOnCommit(repo, commit) : (await ghJson(`repos/${repo}/actions/runs?head_sha=${commit}&per_page=100`)).workflow_runs;
   const ids = [...new Set([...(run.repo === repo ? [run.databaseId] : []), ...runs.map(r => r.id)])];
   const newest = new Map();
-  const lists = await Promise.all(ids.map(async id => [id, await named(id)]));
+  // The commit's artifacts come from Checks' one read of them, which the other checks share. A run that isn't
+  // on the commit reads its own list.
+  const onCommit = C ? await C.artifactsOnCommit(repo, commit) : null;
+  const lists = await Promise.all(ids.map(async id => [id, onCommit && runs.some(r => r.id === id)
+    ? onCommit.filter(a => a.run === id && a.name.startsWith("local-coverage-")) : await named(id)]));
   for (const [id, arts] of lists) for (const a of arts) {
     const seen = newest.get(a.name);
     if (!seen || a.created_at > seen.created_at) newest.set(a.name, { ...a, runUrl:`https://github.com/${repo}/actions/runs/${id}` });

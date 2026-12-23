@@ -74,6 +74,47 @@ test("a PR's scope splits the code it changes from the other code its CI tested"
   assert.strictEqual(await C.prScope(""), null);
 });
 
+test("a commit's artifacts come from the repository's list down to its oldest run, not one list per run", async () => {
+  const sha = "8".repeat(40), asked = [];
+  const runs = [80, 81, 82].map(id => ({ id, created_at: `2026-12-1${id - 80}T00:00:00Z` }));
+  // Page 1 holds the newest: another commit's, then this commit's, then older ones. It ends before run 80 began.
+  const art = (id, run, day) => ({ id, name: `a${id}`, expired: false, created_at: `2026-12-${day}T01:00:00Z`, workflow_run: { id: run } });
+  const page1 = [art(9, 99, 20), art(8, 82, 12), art(7, 81, 11), { ...art(6, 81, 11), expired: true }, art(5, 80, 10),
+    ...Array.from({ length: 95 }, (_, i) => art(1000 + i, 1, "09"))];
+  const was = global.ghJson;
+  global.ghJson = async path => {
+    asked.push(path);
+    if (path === `repos/${RUST}/actions/runs?head_sha=${sha}&per_page=100&page=1`) return { workflow_runs: runs };
+    if (path === `repos/${RUST}/actions/artifacts?per_page=100&page=1`) return { artifacts: page1 };
+    throw new Error("no reply for " + path);
+  };
+  try {
+    const got = await C.artifactsOnCommit(RUST, sha);
+    assert.deepStrictEqual(got.map(a => [a.name, a.run]), [["a8", 82], ["a7", 81], ["a5", 80]]);
+    assert.strictEqual(asked.length, 2);
+  } finally { global.ghJson = was; }
+});
+
+test("each PR's code is read at the same time, not one PR after another", async () => {
+  const was = global.ghJson;
+  let open = 0, most = 0;
+  global.ghJson = async path => {
+    if (path === `repos/${C.COMMONS_REPO}/pulls/9`) return { body: "```\nTest-Server-Override: aws/aws-crypto-tools-rust#11 aws/aws-crypto-tools-rust#12\n```\n" };
+    if (path === `repos/${RUST}/pulls/11`) return pr(11);
+    if (path === `repos/${RUST}/pulls/12`) return pr(12);
+    if (!/\/pulls\/1[12]\/files\?/.test(path)) return was(path);
+    open++; most = Math.max(most, open);
+    await new Promise(r => setTimeout(r, 30));
+    open--;
+    return files(path.includes("/11/") ? "mpl/src/k.rs" : "esdk/src/k.rs");
+  };
+  try {
+    const s = await C.prScope(`${C.COMMONS_REPO}#9`);
+    assert.deepStrictEqual([...s.changed].sort(), ["ESDK|rust", "MPL|rust"]);
+    assert.strictEqual(most, 2);
+  } finally { global.ghJson = was; }
+});
+
 // ---------- a PR against main ----------
 const SCOPE = { changed: new Set(["MPL|rust"]), tested: new Set(["ESDK|rust"]) };
 

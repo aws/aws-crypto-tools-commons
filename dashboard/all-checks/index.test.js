@@ -135,6 +135,17 @@ test("a PR's page has the toggle, and its second button shows the checks the PR 
   assert.deepStrictEqual(rows(), ["test-servers", "fuzz"]);
 });
 
+test("a PR's parent, components and CI are read while its scope still is", async () => {
+  // The scope never comes, so only what the page starts before it is asked.
+  const { win } = await open({}, "?lib=MPL&run=" + encodeURIComponent("aws/aws-crypto-tools-rust#8"), {}, `
+    window.asked = [];
+    Checks.prScope = () => new Promise(() => {});
+    for (const f of ["parentOf", "ciWaitFor"]) Checks[f] = async () => { window.asked.push(f); return null; };
+    Compare.componentsOf = async () => { window.asked.push("componentsOf"); return []; };`);
+  await settle();
+  assert.deepStrictEqual(win.asked.sort(), ["ciWaitFor", "componentsOf", "parentOf"]);
+});
+
 test("while a PR's CI workflow waits in its queue, empty cells say CI running", async () => {
   const sha = "b".repeat(40);
   const R = "repos/aws/aws-crypto-tools-rust";

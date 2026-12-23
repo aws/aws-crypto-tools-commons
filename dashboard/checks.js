@@ -946,14 +946,18 @@ function prScope(source) {
     // A commons PR is about every test server's code, so the test servers must be known first.
     const [prs] = await Promise.all([prsFor(source), productsReady(source)]);
     const changed = new Set(), tested = new Set();
-    for (const p of prs) {
+    // Each PR's code is read at the same time, and added in the PRs' order.
+    const each = await Promise.all(prs.map(async p => {
       const impls = IMPLEMENTATIONS.filter(i => i.repo === p.repo);
-      if (!impls.length) continue;
-      const files = (await prFileList(p)).map(f => f.filename);
+      if (!impls.length) return null;
+      const [list, ran] = await Promise.all([prFileList(p), testedOn(p, impls)]);
+      const files = list.map(f => f.filename);
       const changing = test => impls.filter(i => files.some(f => ownsFile(i, f) && test(f)));
-      const about = [changing(isLibraryCode), changing(() => true), impls].find(list => list.length);
-      for (const i of about) changed.add(i.lib + "|" + i.lang);
-      for (const i of await testedOn(p, impls)) tested.add(i.lib + "|" + i.lang);
+      return { about: [changing(isLibraryCode), changing(() => true), impls].find(l => l.length), ran };
+    }));
+    for (const e of each.filter(Boolean)) {
+      for (const i of e.about) changed.add(i.lib + "|" + i.lang);
+      for (const i of e.ran) tested.add(i.lib + "|" + i.lang);
     }
     if (!changed.size && prs.length && prs[0].repo === COMMONS_REPO) for (const i of IMPLEMENTATIONS) changed.add(i.lib + "|" + i.lang);
     for (const k of changed) tested.delete(k);
@@ -1075,12 +1079,33 @@ const artifactOnMain = (repo, name) => memo(`main:${repo}:${name}`, async () => 
   }
   return null;
 });
+// The CI runs on one commit.
+const runsOnCommit = (repo, sha) => memo(`runs:${repo}:${sha}`, () => pages(`repos/${repo}/actions/runs?head_sha=${sha}`, "workflow_runs", 3));
+// One page of 100 of the repository's artifacts, newest first, shared by every commit of the repository.
+const artifactPage = (repo, page) => memo(`arts:${repo}:${page}`, async () => (await ghJson(`repos/${repo}/actions/artifacts?per_page=100&page=${page}`)).artifacts);
 // Every unexpired artifact the runs on one commit uploaded, newest first, each with its run's id as run.
+// An artifact is made after its run starts, so the repository's list is read from the newest down to the
+// commit's oldest run. When that would take as many calls as one list per run, each run's own list is read.
 const artifactsOnCommit = (repo, sha) => memo(`sha:${repo}:${sha}`, async () => {
-  const runs = await pages(`repos/${repo}/actions/runs?head_sha=${sha}`, "workflow_runs", 3);
+  const runs = await runsOnCommit(repo, sha);
+  const newest = list => list.filter(a => !a.expired).sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id);
+  const ids = new Set(runs.map(r => r.id)), oldest = runs.every(r => r.created_at) ? runs.map(r => r.created_at).sort()[0] : null;
+  const most = Math.min(runs.length - 1, 10);
+  if (oldest && most > 0) {
+    const found = new Map();
+    // Page 1 says how far back the list goes; the pages after it are read 4 at a time.
+    for (let page = 1; page <= most;) {
+      const batch = page === 1 ? [1] : Array.from({ length: Math.min(4, most - page + 1) }, (_, i) => page + i);
+      page += batch.length;
+      for (const arts of await Promise.all(batch.map(n => artifactPage(repo, n)))) {
+        for (const a of arts) if (a.workflow_run && ids.has(a.workflow_run.id)) found.set(a.id, { ...a, run: a.workflow_run.id });
+        if (arts.length < 100 || arts[arts.length - 1].created_at < oldest) return newest([...found.values()]);
+      }
+    }
+  }
   const lists = await Promise.all(runs.map(async r => (await pages(`repos/${repo}/actions/runs/${r.id}/artifacts`, "artifacts", 3))
-    .filter(a => !a.expired).map(a => ({ ...a, run: r.id }))));
-  return lists.flat().sort((a, b) => b.created_at.localeCompare(a.created_at));
+    .map(a => ({ ...a, run: r.id }))));
+  return newest(lists.flat());
 });
 // The artifact of one name for an implementation's repository: on main its default branch's newest;
 // for a PR box value, the newest on the head of the PR in that repository (null when none of the PRs
@@ -1153,7 +1178,7 @@ const Checks = { REPO_RUST, REPO_ESDK, REPO_MPL, REPO_DBESDK, SPEC_REPORT, LIBRA
   ROWS, ROW, SUMMARIES, EXAMPLE_LIBRARIES, applies, rowsOf, cellOf, prCellOf, everyLine, prRowsOf, gridHtml, gridClicks, detailHeadHtml, commitHtml, runHtml,
   workflowUrl, unreadOf, unreadCell, unreadNoteHtml, readWhy, rateOf, readError, networkError, ghFetch, whyOf, retryHtml, unreadHtml, notFound,
   COMMONS_REPO, parsePR, sourceHtml, fromHtml, overridesOf, prsFor, staleOverridesFor, ciOf, ciLine, ciFor, CI_WORKFLOW, ciDone, ciWaitFor, whileCi,
-  productsReady, defaultBranch, pages, artifactOnMain, artifactsOnCommit, artifactFor, discoverFor, summaries, followTheme };
+  productsReady, defaultBranch, pages, artifactOnMain, runsOnCommit, artifactsOnCommit, artifactFor, discoverFor, summaries, followTheme };
 if (typeof module !== "undefined") module.exports = Checks;
 else window.Checks = Checks;
 })();
