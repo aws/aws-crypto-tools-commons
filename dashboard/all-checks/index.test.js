@@ -43,7 +43,7 @@ async function open(cells, query = "", replies = {}, extra = "") {
     + "\n" + read("../conformance/suggest.js") + "\nconst Suggest = window.Suggest;\n"
     + "\n" + read("side.js") + "\nconst Side = window.Side;\n"
     + read("../components/compare.js") + "\nconst Compare = window.Compare;\n"
-    + ["links", "read", "kinds", "problems", "things", "ask", "view"].map(f => read(`../change/${f}.js`)).join("\n")
+    + ["links", "read", "kinds", "problems", "things", "cases", "ask", "view"].map(f => read(`../change/${f}.js`)).join("\n")
     // change.test.js tests ../change/read.js on a stand-in GitHub. Here read never answers, so the page shows that
     // it is reading the change above the grid, and the side column waits for a click.
     + "\nwindow.ChangeRead = { ...window.ChangeRead, read: () => new Promise(() => {}), prsOf: () => new Promise(() => {}) };"

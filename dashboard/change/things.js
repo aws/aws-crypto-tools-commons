@@ -39,6 +39,8 @@ const L = node ? require("./links.js") : window.ChangeLinks;
 const P = node ? require("./problems.js") : window.ChangeProblems;
 const C = node ? require("../checks.js") : window.Checks;
 const K = node ? require("./kinds.js") : window.ChangeKinds;
+// cases.js loads after this file in a page, so it is looked up when it is used.
+const Cases = () => node ? require("./cases.js") : window.ChangeCases;
 
 const fileName = p => String(p).split("/").pop();
 // A test that checks a run of calls against a model (tests-support's Stateful or Checker), so it writes run files.
@@ -1301,6 +1303,13 @@ const KINDS = [
     tab: t => { const n = String(t.name).replace(/^\[[^\]]*\]\s*/, ""); return /\s/.test(n) ? n : spaced(n); },
     componentsOf: (t, links) => t.rules.map(id => (L.get(links, "rule", id) || {}).component).filter(Boolean),
     relations: [
+      // A test that sends one cell of a transition map per case (cases.js), like CmcTransitionTest, starts with a
+      // case's story: the one that fails, else its first. Then every case, a grid per cache, each cell its story.
+      { id: "story", name: (t, links) => casesOf(t, links).some(c => c.state === "bad") ? "What fails" : "One case", open: true, when: (t, links) => !!casesOf(t, links),
+        items: (t, links) => { const cs = casesOf(t, links), bad = cs.filter(c => c.state === "bad"), first = bad[0] || cs[0];
+          return [caseHeading(first, links), ...(bad.length > 1 ? [{ text: `${plural(bad.length - 1, "more case")} ${bad.length === 2 ? "fails" : "fail"}`, state: "bad",
+            children: bad.slice(1).map(c => ({ text: caseName(c), sub: caseChecks(c), state: "bad", open: { kind: "case", id: c.id } })) }] : [])]; } },
+      { id: "cases", name: "Every case", open: true, when: (t, links) => !!casesOf(t, links), items: (t, links) => Cases().gridsOf(casesOf(t, links), links) },
       // A new test that cites no rule, or quotes only text that is no rule, says so once, under its Problems.
       { id: "rules", name: "Spec requirements", panel: 1, open: true, fold: "all", when: t => !P.citesNoRule(t) && !P.quotesOnly(t), items: (t, links, ps) => t.rules.length ? (unseen => t.rules.map(id => { const i = ruleItem(L.get(links, "rule", id), ps, links, ranIn(t, links));
         // A rule whose code reach didn't or can't check for this test is ➖, as What it runs says, and why is said there.
@@ -1317,7 +1326,10 @@ const KINDS = [
       // A test that cites no spec rule often says why in the comment above it: that comment, in its own words.
       { id: "comment", name: "Comment", open: true, when: (t, links) => (P.citesNoRule(t) || P.quotesOnly(t)) && !!docOf(t, links), items: (t, links) => [{ text: docOf(t, links), state: "info", edit: docEdit(t, links) }] },
       { id: "scenarios", name: "Steps", open: true, fold: "all", ordered: true, when: t => !!t.body, items: (t, links) => scenarioItems(t, links) },
-      { id: "source", name: "Code", open: true, items: t => t.path ? [
+      { id: "source", name: "Code", open: true, items: (t, links) => t.path ? [
+        // A case's real calls, which the test's code sends through a helper.
+        ...(casesOf(t, links) ? (c => [{ text: `The calls it sends for ${caseName(c)}`, state: "info", code: Cases().callsCode(c, links.stateful[c.lib]), lang: "java" }])(
+          casesOf(t, links).find(c => c.state === "bad") || casesOf(t, links)[0]) : []),
         { text: `${fileName(t.path)} line ${t.bodyLine || t.line}`, sub: "", state: "info", code: t.body || "", lang: "java",
           open: code(t.repo, t.sha, t.path, t.bodyLine || t.line), codeEdit: linesEdit(t.body, { ...fileOf(t), line: t.bodyLine || t.line }) },
         { text: `Every test in ${fileName(t.path)}`, state: "info", open: { kind: "testfile", id: `${t.repo}|${t.path}` } },
@@ -1326,7 +1338,7 @@ const KINDS = [
         ...(t.contract && !t.contractAt ? [{ text: `It is ${t.contract}'s shared test, run for ${t.cls}`, state: "info", open: code(t.repo, t.sha, t.path, t.line) }] : [])]
         : [{ text: "Its source wasn't found in commons", state: "none" }] },
       // A test of one input has nothing to show here that its results don't.
-      { id: "inputs", name: "Inputs", open: true, when: t => (t.inputs || []).length > 1, items: (t, links) => inputItems(t, links) },
+      { id: "inputs", name: "Inputs", open: true, when: (t, links) => (t.inputs || []).length > 1 && !casesOf(t, links), items: (t, links) => inputItems(t, links) },
       { id: "results", name: "Results", panel: 2, open: true, fold: "all", items: (t, links) => resultItems(t, links) },
       { id: "lines", name: "Lines it runs", panel: 3, open: true, fold: "all", when: t => t.kind !== "local" && !t.unitTest, items: (t, links) => [...reachItems(t, links), ...unmeasuredLines(t, links), ...(links.runs[t.lib] || { langs: [] }).langs.filter(l => l !== "(none)").map(l => {
         const at = (t.lines || {})[l];
@@ -2078,6 +2090,33 @@ const WALKS = {
   proofs: { name: "What proves this code, and the code the change edits", items: proofsWalk },
   examples: { name: "Each keyring and its examples", items: examplesWalk },
 };
+// ---------- a case of a test whose cases are a map's cells ----------
+// A test's cases (cases.js casesOf), once per test and links.
+const caseMemo = new WeakMap();
+function casesOf(t, links) {
+  const byTest = caseMemo.get(links) || caseMemo.set(links, new WeakMap()).get(links);
+  if (!byTest.has(t)) byTest.set(t, Cases().casesOf(t, links));
+  return byTest.get(t);
+}
+// A case by what it does, like "StormTrackingCmc: get a, when the key is no entry, in flight".
+const caseName = c => `${c.component}: ${c.cell.call.text}, when the key is ${c.cell.state}`;
+// The spec requirement its test method checks, in its words.
+const caseChecks = c => c.group && c.group.quote ? `it checks “${P.cut(Cases().plainQuote(c.group.quote), 160)}”` : "";
+// A case as a heading over its story, which opens its own page.
+const caseHeading = (c, links) => ({ text: caseName(c), sub: caseChecks(c), heading: true, state: c.state === "bad" ? "bad" : c.state === "ok" ? "ok" : "info",
+  open: { kind: "case", id: c.id }, children: Cases().storyOf(c, links) });
+KINDS.push({ id: "case", name: "Case",
+  find: (links, id) => { const t = L.get(links, "test", String(id).split("#")[0]), c = t && (casesOf(t, links) || []).find(x => x.id === id);
+    return c ? { ...c, test: t } : null; },
+  title: x => caseName(x),
+  tab: x => `${x.cell.call.text}, ${x.cell.state}`,
+  within: () => false,
+  relations: [
+    { id: "checks", name: "What its test checks", open: true, when: x => !!caseChecks(x), items: x => [{ text: Cases().plainQuote(x.group.quote), sub: `${x.group.method} sends this case`, state: "info" }] },
+    { id: "story", name: "The case", open: true, ordered: true, items: (x, links) => Cases().storyOf(x, links) },
+    { id: "test", name: "Its test", open: true, items: (x, links) => [{ text: P.testName(x.test), sub: x.group ? `its method ${x.group.method}` : "", state: "info", open: { kind: "test", id: x.test.id } },
+      { text: `Every case of ${x.component}`, sub: "the grid of states and calls on its test's page", state: "info", open: { kind: "test", id: x.test.id } }] },
+  ] });
 KINDS.push({ id: "cell", name: "Check",
   find: (links, id) => { const [row, lib, lang] = String(id).split("|"), r = C.ROW[row];
     return r && lib && lang ? { id, row, lib, lang, name: r.name, page: r.page } : null; },

@@ -821,6 +821,8 @@ function build(inputs) {
     mutantSources: Object.fromEntries((inputs.mutantSources || []).map(f => [`${f.repo}|${f.sha}|${f.path}`, String(f.text).split("\n")])),
     // The Proofs and Examples checks' reads, by library, passed through: summaries/proofs.js and examples.js data.
     proofs: inputs.proofs || {}, examples: inputs.examples || {},
+    // The transition maps and fixed run files of the tests whose cases are a map's cells (read.js statefulOf), by library.
+    stateful: inputs.stateful || {},
     checkSources: Object.fromEntries((inputs.checkSources || []).map(f => [`${f.repo}|${f.sha}|${f.path}`, String(f.text).split("\n")])),
     // While read.js still reads the checks: {left}, how many haven't ended. The first line then says "so far".
     ...(inputs.reading ? { reading: inputs.reading } : {}) };

@@ -71,7 +71,7 @@ async function open(query, columns = null, files = {}, change = null) {
   const stub = columns ? `Checks.summaries.duvet.load = (lib, source, tell) => tell({ lib, source, loading: false, error: null, prs: [], columns: ${JSON.stringify(columns)} });` : "";
   const code = read("../test-servers/loader.js") + "\n" + read("../checks.js") + "\nconst Checks = window.Checks;\n"
     + read("../summaries/duvet.js") + "\n" + read("../summaries/tests.js") + "\n" + read("../summaries/fuzz.js") + "\n" + read("../code/tree.js") + "\n"
-    + ["links", "read", "kinds", "problems", "things", "ask", "view", "panel"].map(f => read(`../change/${f}.js`)).join("\n")
+    + ["links", "read", "kinds", "problems", "things", "cases", "ask", "view", "panel"].map(f => read(`../change/${f}.js`)).join("\n")
     // change.test.js tests read.js on a stand-in GitHub; here it answers change, or never.
     + `\nwindow.ChangeRead = { ...window.ChangeRead, read: async () => (${change ? JSON.stringify(change) : "new Promise(() => {})"}) };`
     + "\nconst { ChangePanel } = window;\n" + stub + "\n" + inline;
