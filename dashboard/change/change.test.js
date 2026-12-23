@@ -485,22 +485,14 @@ test("a test's tab: a spec requirement it checks that is fine has no words besid
   assert.ok(ok.length && ok.every(i => !i.sub), JSON.stringify(ok));
 });
 
-test("a stateful test's tab links first to its runs on the Stateful runs page's state machine", () => {
-  const { links, ps } = all();
-  const t = testNamed(links, "mustBeDefined");
-  assert.ok(!T.viewOf(links, ps, "test", t.id).sections.some(s => s.id === "flow"));
-  t.body = "Checker.assertOneAtATimeThenParallel(driver, () -> cache, (run, c) -> Checker.check(model, run));";
-  const v = T.viewOf(links, ps, "test", t.id);
-  assert.strictEqual(v.sections[0].id, "flow");
-  assert.deepStrictEqual(v.sections[0].shown[0].open, { page: "stateful-runs", params: { tab: "machine", testClass: t.cls, test: t.method } });
-  assert.match(V.thingHtml(v), /data-page="stateful-runs" data-params="\{&quot;tab&quot;:&quot;machine&quot;/);
-});
-
-test("a stateful test written with Stateful.of also links first to its runs", () => {
+test("a stateful test's tab links to no web page of the dashboard", () => {
   const { links, ps } = all();
   const t = testNamed(links, "mustBeDefined");
   t.body = "Stateful.of(driver, cache, model).sending(randomCalls(CLOCK_MOVES)).oneAtATimeThenParallel();";
-  assert.strictEqual(T.viewOf(links, ps, "test", t.id).sections[0].id, "flow");
+  const v = T.viewOf(links, ps, "test", t.id);
+  assert.ok(v.sections.length);
+  assert.ok(v.sections.every(s => s.shown.every(i => !(i.open && i.open.page))), JSON.stringify(v.sections.map(s => s.id)));
+  assert.doesNotMatch(V.thingHtml(v), /data-page=/);
 });
 
 test("a problem line keeps its link, and the change's PR list names one PR as the PR in this change", () => {
