@@ -6,6 +6,7 @@ import aws.cryptography.testserver.orchestrator.config.ConfigurationLoadExceptio
 import aws.cryptography.testserver.orchestrator.config.ConfigurationLoader;
 import aws.cryptography.testserver.orchestrator.config.CommonsConfiguration;
 import aws.cryptography.testserver.orchestrator.launch.CLaunchPlan;
+import aws.cryptography.testserver.orchestrator.launch.CppLaunchPlan;
 import aws.cryptography.testserver.orchestrator.launch.CppShimLaunchPlan;
 import aws.cryptography.testserver.orchestrator.launch.DotnetLaunchPlan;
 import aws.cryptography.testserver.orchestrator.launch.GoLaunchPlan;
@@ -332,6 +333,10 @@ public final class TestServerOrchestratorMain {
                 orchestratorBuildDir.resolve("launch/go"), product)),
             Map.entry("go-transition", new GoLaunchPlan(
                 orchestratorBuildDir.resolve("launch/go-transition"), product)),
+            Map.entry("cpp", new CppLaunchPlan(
+                orchestratorBuildDir.resolve("launch/cpp"), product)),
+            Map.entry("cpp-transition", new CppLaunchPlan(
+                orchestratorBuildDir.resolve("launch/cpp-transition"), product)),
             // The native Java DB-ESDK server in aws-crypto-tools-java starts with the
             // same `./gradlew runServer` as "java". It needs its own name because the
             // DB-ESDK and MPL configs already use "java" for the Dafny-based server.

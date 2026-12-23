@@ -8,9 +8,10 @@
 # amazon-s3-encryption-client-go (on main: go in test-server/server/,
 # go-transition in test-server/v3-transition-server/). The Python
 # server lives in amazon-s3-encryption-client-python
-# (test-server/python-v4-server/). Each builds on its own library. There are
-# only Java, Python, and Go servers so far, and all of them build within the
-# test job, so there is no prebuild job.
+# (test-server/python-v4-server/). The C++ servers live in this repository
+# (s3ec/test-server/servers/) and build on a clone of aws-sdk-cpp. Each builds
+# on its own library. There are only Java, Python, Go, and C++ servers so far,
+# and all of them build within the test job, so there is no prebuild job.
 #
 # AWS CREDENTIALS: the Tests encrypt with KMS and store objects in S3, so the
 # test job assumes an AWS role through GitHub OIDC and the calling workflow
@@ -210,6 +211,16 @@ jobs:
         with:
           go-version: "stable"
           cache: false
+      - name: Install the C++ build dependencies (the cpp servers)
+        # aws-sdk-cpp builds against libcurl, OpenSSL, and zlib. The servers
+        # also use libmicrohttpd, nlohmann-json, and libuuid.
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq cmake pkg-config \
+            libcurl4-openssl-dev libssl-dev zlib1g-dev uuid-dev \
+            libmicrohttpd-dev nlohmann-json3-dev >/dev/null
+          cmake --version
 
       - name: Clone GitHub SSH URLs over HTTPS
         # A Test-Server-Override or a later server-config.json entry may use an

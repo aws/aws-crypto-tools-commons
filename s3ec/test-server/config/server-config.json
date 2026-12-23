@@ -5,9 +5,11 @@
     "repositories: amazon-s3-encryption-client-java under test-server/server/ (java on",
     "main, java-transition on main-3.x), and amazon-s3-encryption-client-go on main",
     "(go in test-server/server/, go-transition in test-server/v3-transition-server/).",
-    "java-transition and go-transition are the v3 transition servers. The other S3EC",
-    "Language_Servers live in amazon-s3-encryption-client-python under",
-    "test-server/<lang>-v<major>-server/.",
+    "java-transition and go-transition are the v3 transition servers. The C++",
+    "servers live in this repository under s3ec/test-server/servers/: cpp in",
+    "cpp-v3-server/, and cpp-transition, the v2 transition server, in",
+    "cpp-v2-transition-server/. The other S3EC Language_Servers live in",
+    "amazon-s3-encryption-client-python under test-server/<lang>-v<major>-server/.",
     "Each entry's libraryRepository names the repository of the S3EC library",
     "that server wraps. configPath names the directory, in the server's repository,",
     "that holds the server's server-config.json, feature-config.json, and",
@@ -104,6 +106,42 @@
         "url": "https://github.com/aws/amazon-s3-encryption-client-go",
         "ref": "main",
         "path": "test-server/v3-transition-server"
+      }
+    },
+    {
+      "language": "cpp",
+      "majorVersion": 3,
+      "port": 8091,
+      "configPath": "s3ec/test-server/servers/cpp-v3-server",
+      "libraryRepository": {
+        "name": "aws-sdk-cpp",
+        "url": "https://github.com/aws/aws-sdk-cpp",
+        "branch": "main",
+        "path": "."
+      },
+      "serverLocation": {
+        "repository": "aws-crypto-tools-commons",
+        "url": "https://github.com/aws/aws-crypto-tools-commons",
+        "ref": "main",
+        "path": "s3ec/test-server/servers/cpp-v3-server"
+      }
+    },
+    {
+      "language": "cpp-transition",
+      "majorVersion": 2,
+      "port": 8097,
+      "configPath": "s3ec/test-server/servers/cpp-v2-transition-server",
+      "libraryRepository": {
+        "name": "aws-sdk-cpp",
+        "url": "https://github.com/aws/aws-sdk-cpp",
+        "branch": "main",
+        "path": "."
+      },
+      "serverLocation": {
+        "repository": "aws-crypto-tools-commons",
+        "url": "https://github.com/aws/aws-crypto-tools-commons",
+        "ref": "main",
+        "path": "s3ec/test-server/servers/cpp-v2-transition-server"
       }
     }
   ]

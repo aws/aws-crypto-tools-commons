@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import aws.cryptography.testserver.orchestrator.launch.CLaunchPlan;
+import aws.cryptography.testserver.orchestrator.launch.CppLaunchPlan;
 import aws.cryptography.testserver.orchestrator.launch.CppShimLaunchPlan;
 import aws.cryptography.testserver.orchestrator.launch.DotnetLaunchPlan;
 import aws.cryptography.testserver.orchestrator.launch.GoLaunchPlan;
@@ -46,6 +47,8 @@ class TestServerOrchestratorMainTest {
         expected.put("rust-dafny", RustLaunchPlan.class);
         expected.put("go", GoLaunchPlan.class);
         expected.put("go-transition", GoLaunchPlan.class);
+        expected.put("cpp", CppLaunchPlan.class);
+        expected.put("cpp-transition", CppLaunchPlan.class);
         expected.put("java-native", JavaLaunchPlan.class);
 
         LauncherFactory launchers = launchers(buildDir);
@@ -58,7 +61,7 @@ class TestServerOrchestratorMainTest {
     }
 
     @Test
-    @DisplayName("java-transition and go-transition get their own copies of the Java and Go launch plans")
+    @DisplayName("java-transition, go-transition, and cpp-transition get their own copies of their launch plans")
     void transitionLanguagesGetTheirOwnPlans(@TempDir Path buildDir) {
         LauncherFactory launchers = launchers(buildDir);
         assertNotSame(launchers.launcherFor("java").orElseThrow(),
@@ -67,5 +70,8 @@ class TestServerOrchestratorMainTest {
         assertNotSame(launchers.launcherFor("go").orElseThrow(),
             launchers.launcherFor("go-transition").orElseThrow(),
             "go-transition builds in its own work directory");
+        assertNotSame(launchers.launcherFor("cpp").orElseThrow(),
+            launchers.launcherFor("cpp-transition").orElseThrow(),
+            "cpp-transition builds in its own work directory");
     }
 }
