@@ -190,10 +190,12 @@ public final class TestRunLog implements BeforeEachCallback, TestWatcher {
         call.put("party", server);
         call.put("op", operation);
         call.put("start", ms(System.nanoTime() - run.startNanos));
-        StackWalker.getInstance().walk(frames -> frames
-            .filter(f -> inTest(f.getClassName(), run))
-            .findFirst())
-            .ifPresent(f -> {
+        // The test method's own line, past the test class's helpers it calls through, else the innermost line of the test class.
+        StackWalker.getInstance().walk(frames -> {
+            List<StackWalker.StackFrame> mine = frames.filter(f -> inTest(f.getClassName(), run)).toList();
+            return mine.stream().filter(f -> f.getMethodName().equals(run.method) || f.getMethodName().startsWith("lambda$" + run.method + "$"))
+                .findFirst().or(() -> mine.stream().findFirst());
+        }).ifPresent(f -> {
                 call.put("file", f.getFileName());
                 call.put("line", f.getLineNumber());
             });

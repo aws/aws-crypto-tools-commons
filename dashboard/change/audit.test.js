@@ -144,3 +144,12 @@ test("a test server run's page lists every test by class and method, failing fir
   const m = T.viewOf(links, [], "tname", cls.children[0].open.id);
   assert.deepStrictEqual(m.sections[0].shown.map(i => [i.text, i.open.kind]), [["round trip AES-256, python encrypts, java decrypts: fails", "trun"], ["round trip AES-256, java encrypts, python decrypts: passes", "trun"]]);
 });
+
+test("a structure's fields are lines under its field, and a list of structures is one line per item", () => {
+  const r = A.compactRun({ schema: 1, testClass: "a.K", test: "t", displayName: "t java-v1", servers: ["java-v1"], result: "passed", calls: [
+    { kind: "server", party: "java-v1", op: "OnEncrypt", start: 0, end: 1, input: { materials: { algorithmSuiteId: "ALG_X", encryptionContext: { a: "b" }, encryptedDataKeys: [{ keyProviderId: "aws-kms", ciphertext: blob("AAEC", "x") }] } },
+      output: { keys: [], ids: ["k1", "k2"] } }] }, "MPL");
+  const w = A.walkOf(r);
+  assert.deepStrictEqual(w.steps[0].parts, [{ text: "materials:", lines: ["algorithmSuiteId: ALG_X", "encryptionContext: a=b", "encryptedDataKeys: 1 item: keyProviderId: aws-kms · ciphertext: 3 bytes, starting 000102"] }]);
+  assert.deepStrictEqual(w.steps[1].parts.map(p => p.text), ["keys: none", 'ids: ["k1","k2"]']);
+});

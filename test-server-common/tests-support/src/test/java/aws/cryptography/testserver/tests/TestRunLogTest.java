@@ -99,20 +99,21 @@ class TestRunLogTest {
         System.clearProperty(TestRunLog.DIR_PROPERTY);
     }
 
-    private static TestRunLog.Run started(Path dir) {
+    private static TestRunLog.Run started(Path dir, String method) {
         System.setProperty(TestRunLog.DIR_PROPERTY, dir.toString());
         TestRunLog.Run run = new TestRunLog.Run(TestRunLogTest.class.getName(), TestRunLogTest.class.getName(),
-            "aTest", "aTest() java-v1", "[engine:junit-jupiter]/[method:aTest()]");
+            method, method + "() java-v1", "[engine:junit-jupiter]/[method:" + method + "()]");
         TestRunLog.begin(run);
         return run;
     }
 
     @Test
     void recordsEachCallsInputOutputErrorAndLine(@TempDir Path dir) throws Exception {
-        TestRunLog.Run run = started(dir);
+        TestRunLog.Run run = started(dir, "recordsEachCallsInputOutputErrorAndLine");
         Message out = new Message("ciphertext".getBytes(StandardCharsets.UTF_8), "out");
+        // The line is the test method's, not that of the helper it calls through.
         int line = new Throwable().getStackTrace()[0].getLineNumber() + 1;
-        assertSame(out, CLIENT.interceptCall(hook(new Message("hello".getBytes(StandardCharsets.UTF_8), "in")), h -> out));
+        assertSame(out, send(new Message("hello".getBytes(StandardCharsets.UTF_8), "in"), out));
         RuntimeException thrown = new IllegalArgumentException("wrong key");
         assertSame(thrown, assertThrows(RuntimeException.class, () -> CLIENT.interceptCall(hook(new Message(new byte[0], "in")), h -> {
             throw thrown;
@@ -132,9 +133,13 @@ class TestRunLogTest {
         assertFalse(second.has("output"));
     }
 
+    private static Message send(Message in, Message out) {
+        return CLIENT.interceptCall(hook(in), h -> out);
+    }
+
     @Test
     void aRecordingErrorDoesNotFailTheCall(@TempDir Path dir) {
-        TestRunLog.Run run = started(dir);
+        TestRunLog.Run run = started(dir, "aRecordingErrorDoesNotFailTheCall");
         Message out = new Message(new byte[0], "out");
         assertSame(out, CLIENT.interceptCall(hook(new Broken()), h -> out));
         TestRunLog.end(run);

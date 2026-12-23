@@ -154,10 +154,19 @@ function messageLines(m) {
     m.cut ? `the run file keeps its first 64 KB of ${bytesWords(m.size)}, so its body is cut there` : "",
   ].filter(Boolean);
 }
-// A shape's fields as a step's parts: one line each, a message's parts under it.
+// A shape's fields as a step's parts: one line each. Under a field go a message's parts, a structure's fields, or
+// a list's items.
+const itemWords = y => Object.entries(y).map(([j, z]) => `${j}: ${valueWords(z)}`).join(" · ");
+const shapes = x => Array.isArray(x) && x.length > 0 && x.every(isShape);
+const isShape = x => x && typeof x === "object" && !Array.isArray(x) && !x.blob && !Object.values(x).every(y => typeof y === "string");
 function fieldParts(v) {
   if (v == null || typeof v !== "object" || v.blob) return [{ text: valueWords(v) }];
-  return Object.entries(v).map(([k, x]) => x && x.message ? { text: `${k}: ${blobWords(x)}`, lines: messageLines(x.message) } : { text: `${k}: ${valueWords(x)}` });
+  return Object.entries(v).map(([k, x]) => {
+    if (x && x.message) return { text: `${k}: ${blobWords(x)}`, lines: messageLines(x.message) };
+    if (isShape(x)) return { text: `${k}:`, lines: Object.entries(x).map(([j, y]) => `${j}: ${shapes(y) ? `${plural(y.length, "item")}: ${y.map(itemWords).join("; ")}` : Array.isArray(y) && !y.length ? "none" : valueWords(y)}`) };
+    if (shapes(x)) return { text: `${k}: ${plural(x.length, "item")}`, lines: x.map((y, i) => `${i + 1}. ${itemWords(y)}`) };
+    return { text: `${k}: ${Array.isArray(x) && !x.length ? "none" : valueWords(x)}` };
+  });
 }
 const errorWords = e => e ? `${e.type || "error"}${e.message && e.message !== "null" ? `: ${e.message}` : ""}` : "";
 // A KMS reply that is an error names its type and message.
@@ -245,7 +254,9 @@ function walkOf(run, sourceOf = () => null) {
 // cases.js CSS styles it.
 const esc = s => String(s ?? "").replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
 function sequenceSvg(seq) {
-  const LANE = 170, TOP = 34, ROW = 30, n = seq.parties.length, width = n * LANE, height = TOP + seq.arrows.length * ROW + 16;
+  // A lane is wide enough for the longest label between two neighbors, at about 7 pixels a character.
+  const longest = Math.max(0, ...seq.arrows.map((a, k) => `${k + 1}. ${a.label}`.length / Math.max(1, Math.abs(a.to - a.from))));
+  const LANE = Math.max(150, Math.ceil(longest * 7 + 24)), TOP = 34, ROW = 30, n = seq.parties.length, width = n * LANE, height = TOP + seq.arrows.length * ROW + 16;
   const x = i => LANE / 2 + i * LANE;
   let h = `<svg class="runseq" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`
     + `<defs>${["dim", "lit", "err"].map(k => `<marker id="rs-${k}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="head ${k}"/></marker>`).join("")}</defs>`;

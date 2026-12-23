@@ -2414,8 +2414,9 @@ KINDS.push({ id: "srun", name: "Stateful run",
 // A run file's id: its library, its test class and its display name, which names its input and its languages.
 const auditId = r => `${r.lib}|${r.cls}|${r.display}`;
 const RESULT_RANK = { failed: 0, skipped: 1, passed: 2 };
-// A test's run files, the failing ones first.
-const auditsOf = t => (t.testRuns || []).slice().sort((a, b) => RESULT_RANK[a.result] - RESULT_RANK[b.result] || a.name.localeCompare(b.name) || a.lang.localeCompare(b.lang));
+// A test's run files, the failing ones first, then those between two languages.
+const auditsOf = t => (t.testRuns || []).slice().sort((a, b) => RESULT_RANK[a.result] - RESULT_RANK[b.result] || b.servers.length - a.servers.length
+  || a.name.localeCompare(b.name) || a.lang.localeCompare(b.lang));
 // The languages a run's results count it under: each side of a pair.
 const langsOfRun = r => [...new Set(String(r.lang).split(">"))];
 const runLangWords = r => String(r.lang).includes(">") ? (([a, b]) => `${a} encrypts, ${b} decrypts`)(r.lang.split(">")) : `in ${r.lang || "no server"}`;
@@ -2490,7 +2491,7 @@ KINDS.push({ id: "cirun", name: "Test server run",
       return [{ text: x.run.state === "done" ? `${x.run.conclusion === "success" ? "Passed" : x.run.conclusion ? `Ended: ${x.run.conclusion}` : "Ended"} on GitHub` : x.run.state === "ci" ? "CI is still running" : `Not read: ${x.run.why || "no run yet"}`,
         sub: ciRunWords(x.run), state: x.run.conclusion === "success" ? "ok" : x.run.state === "ci" ? "ci" : x.run.conclusion ? "bad" : "info" },
         { text: rs.length ? `${plural(rs.length, "run file")}${bad ? `, ${bad} of them ${bad === 1 ? "fails" : "fail"}` : ", none fails"}` : "Its reports hold no run files",
-          sub: rs.length ? `in ${andList((x.run.langs || []).slice().sort())}` : "the run is older than the run files, or its tests wrote none", state: bad ? "bad" : rs.length ? "info" : "none" }];
+          sub: rs.length ? `in ${andList([...new Set(rs.flatMap(r => r.servers.map(v => v.replace(/-v\d+$/, ""))))].sort())}` : "the run is older than the run files, or its tests wrote none", state: bad ? "bad" : rs.length ? "info" : "none" }];
     } },
     { id: "tests", name: "Every test it ran", open: true, fold: "all", when: (x, links) => runsOfLib(links, x.lib).length > 0, items: (x, links) => {
       const ms = methodsOfLib(links, x.lib), classes = [...new Set(ms.map(m => m.cls))];
