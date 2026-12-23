@@ -788,7 +788,7 @@ test("CI's findings on the change's lines: lines no test runs as one block, a br
     f("api-option-new", 4, { what: "New option `clock` on the B.", evidence: { lib: "mpl", api: "b", name: "B", option: "clock" } }),
     f("api-new", 5, { what: "New API: Required encryption context CMM.", evidence: { lib: "mpl", api: "rec-cmm", name: "Required encryption context CMM" } }),
     { kind: "conformance-documented", file: "scripts/config.toml", line: 2, what: "The Rust name differs from the model name.", evidence: { id: "ns#CreateX" } },
-    { kind: "conformance-documented", file: "scripts/config.toml", line: 3, what: "It takes a client.", evidence: { id: "member:ns#CreateYInput$kmsClient*" } }];
+    { kind: "conformance-documented", file: "scripts/config.toml", line: 3, what: "It takes a client.", why: ["Reason: Clients are cheap to clone."], evidence: { id: "member:ns#CreateYInput$kmsClient*" } }];
   const { links, ps } = all({ findings });
   // One file's findings are one line of view 1; its tab lists each, in its own words.
   const own = r => r.ps.filter(p => p.kind === "untested").map(p => `new: ${P.shortOf(p)}`);
@@ -799,7 +799,7 @@ test("CI's findings on the change's lines: lines no test runs as one block, a br
     "review: rust#211 adds the option `clock` to 2 APIs: A and B",
     "review: rust#211 adds the API Required encryption context CMM",
     "review: `CreateX` differs from the Smithy model: the Rust name differs from the model name",
-    "review: the `kmsClient` input of `CreateY` differs from the Smithy model: it takes a client",
+    "review: the `kmsClient` input of `CreateY` differs from the Smithy model: it takes a client (clients are cheap to clone)",
     "new: The tests that mutation testing ran never reach multi_keyring.rs line 30, so its 2 mutants can't be caught",
     "new: The tests that mutation testing ran never reach multi_keyring.rs lines 31–32, so their 2 mutants can't be caught"]) assert.ok(lines.includes(want), `${want}\n---\n${lines.join("\n")}`);
   // Line 14's mutants are said on its branch's line, not on a line of their own.

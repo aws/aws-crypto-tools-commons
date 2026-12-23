@@ -674,8 +674,10 @@ function problemsOf(links) {
   }
   for (const f of links.findings.filter(f => f.kind === "conformance-documented")) {
     const e = f.evidence || {};
+    // Findings written before pr_findings put the reason in evidence say it only in a "Reason: " line of why.
+    const said = (f.why || []).find(w => /^Reason: /.test(w || ""));
     add({ kind: "review-smithy", thing: { kind: "code", id: L.lineId(f.repo, f.file, f.line || 1) }, where: e.id || f.what, langs: f.lang ? [f.lang] : [], lib: f.lib,
-      pr: f.pr, file: f.file || null, line: f.line || 0, fields: { shape: shapeOf(e.id), what: f.what || f.title, reason: e.reason || "" } });
+      pr: f.pr, file: f.file || null, line: f.line || 0, fields: { shape: shapeOf(e.id), what: f.what || f.title, reason: e.reason || (said ? said.slice(8) : "") } });
   }
 
   // What each language PR's CI checked and found nothing wrong with: its changed lines, or its mutants. A check

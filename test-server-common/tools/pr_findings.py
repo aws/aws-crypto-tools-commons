@@ -1485,7 +1485,7 @@ def documented_findings(pr):
         title = ("New" if was is None else "Changed") + " documented difference from the Smithy model"
         f = finding("conformance", "conformance-documented", "warn", title, what.rstrip(".") + ".",
                     CONFORMANCE_CONFIG if line else None, line, why=[f"Reason: {reason}" if reason else None],
-                    fix=DOCUMENTED_FIX, evidence={"entry": e["kind"], "id": e["key"], "new": was is None},
+                    fix=DOCUMENTED_FIX, evidence={"entry": e["kind"], "id": e["key"], "new": was is None, "reason": reason},
                     key_parts=[e["kind"], e["key"]])
         if code.get(e["key"]):
             f["links"]["code"] = code[e["key"]]

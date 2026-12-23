@@ -359,6 +359,7 @@ class DocumentedDifferences(unittest.TestCase):
                           "The model wraps the AWS KMS client in a shared handle.",
                           ["Reason: AWS SDK clients are already cheap to share; no extra handle."],
                           "Check that this reason holds before merging: the Rust API will differ from the model here."))
+        self.assertEqual(f["evidence"]["reason"], "AWS SDK clients are already cheap to share; no extra handle.")
         self.assertEqual(f["links"]["dashboard"].split("#")[1], "smithy-conformance")
 
     def test_a_changed_deviation_is_a_note_that_says_changed(self):
