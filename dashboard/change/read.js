@@ -115,7 +115,7 @@ const CHECKS = `query($owner: String!, $name: String!, $n: Int!, $after: String)
   repository(owner: $owner, name: $name) { pullRequest(number: $n) { reviewDecision
     commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100, after: $after) { pageInfo { hasNextPage endCursor }
       nodes { __typename
-        ... on CheckRun { name conclusion status detailsUrl isRequired(pullRequestNumber: $n) checkSuite { id } }
+        ... on CheckRun { name conclusion status detailsUrl isRequired(pullRequestNumber: $n) checkSuite { id workflowRun { workflow { name } } } }
         ... on StatusContext { context state targetUrl isRequired(pullRequestNumber: $n) } } } } } } } } } }`;
 async function graphql(body) {
   const res = await C.ghFetch("https://api.github.com/graphql", { method: "POST",
@@ -153,7 +153,7 @@ async function requiredOf(repo, n) {
       const conclusion = run ? (c.status === "COMPLETED" ? c.conclusion : "RUNNING") : c.state === "PENDING" ? "RUNNING" : c.state;
       if (conclusion === "RUNNING") running++;
       checks.push({ name: run ? c.name : c.context, url: run ? c.detailsUrl : c.targetUrl, conclusion, required: !!c.isRequired,
-        suite: run && c.checkSuite ? c.checkSuite.id : "status" });
+        suite: run && c.checkSuite ? c.checkSuite.id : "status", workflow: run && c.checkSuite && c.checkSuite.workflowRun && c.checkSuite.workflowRun.workflow ? c.checkSuite.workflowRun.workflow.name || "" : "" });
     }
     if (!roll.contexts.pageInfo.hasNextPage) break;
     after = roll.contexts.pageInfo.endCursor;
@@ -377,7 +377,7 @@ async function readOnce(text, progress = () => {}, { components: given = [], com
       named: !!p.named, over: p.over || [], nodeId: p.pr.node_id || "", author: (p.pr.user || {}).login || "", draft: !!p.pr.draft, mergeableState: p.pr.mergeable_state || "", review: req.review || "", ...(later ? { reviewLater: later.review } : {}), base: p.pr.base.ref, head: p.pr.head.ref, sha: p.pr.head.sha,
       defaultBranch: branch, waitsOn, files: await viewed.then(v => files.map(f => ({ path: f.filename, status: f.status, patch: f.patch, additions: f.additions, deletions: f.deletions, viewed: v ? v.has(f.filename) : null }))),
       ci: req.error ? { error: req.error, failed: [], required: [], running: 0, total: 0 } : {
-        failed: checks.filter(c => FAILED.has(c.conclusion)).map(c => ({ name: c.name, url: c.url, required: c.required, ...(c.on ? { on: c.on } : {}) })),
+        failed: checks.filter(c => FAILED.has(c.conclusion)).map(c => ({ name: c.name, url: c.url, required: c.required, ...(c.workflow ? { workflow: c.workflow } : {}), ...(c.on ? { on: c.on } : {}) })),
         cancelled: checks.filter(c => CANCELLED.has(c.conclusion)).length, running: req.running, total: checks.length,
         required: checks.filter(c => c.required).map(c => ({ name: c.name, url: c.url, conclusion: c.conclusion, ...(c.on ? { on: c.on } : {}) })) },
       wait: await waitOf(p), talk: await talk, findings: findings ? findings.findings : null, checked: findings ? findings.checked : null, measured: findings ? findings.measured : null,

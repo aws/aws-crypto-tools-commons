@@ -191,15 +191,19 @@ const PLAIN = "Write every line for a reader who has never seen the test code. N
 // and so is any word of the spec requirement's quote.
 const HYPHEN_OK = new Set(["fan-out", "built-in", "read-only", "write-only", "time-to-live", "end-to-end", "up-to-date", "out-of-date",
   "back-off", "in-flight", "in-memory", "round-trip", "follow-up", "opt-in", "opt-out", "plug-in", "set-up", "look-up", "sign-in",
-  "so-called", "first-time", "long-lived", "short-lived", "per-call", "per-key", "e-mail", "x-ray"]);
+  "so-called", "first-time", "long-lived", "short-lived", "per-call", "per-key", "e-mail", "x-ray", "known-bug", "known-bugs"]);
 const PREFIX_OK = /^(non|re|pre|multi|sub|self|cross|co|de|un|semi|anti|over|under|out|one|two|three|single|double|half|well|mid|zero)-/;
-const INTERNAL = /\b(transition maps?|cells?|stateful|parallel runs?|the model|checker|shrink(?:s|ing)?|shrunk|fuzz rules?)\b/gi;
-function internalOf(line, { quote = "", ids = [] } = {}) {
+// "rule" too: on screen it is a spec requirement.
+const INTERNAL = /\b(transition maps?|cells?|stateful|parallel runs?|the model|checker|shrink(?:s|ing)?|shrunk|fuzz rules?|input spaces?|fixed runs?|rules?)\b/gi;
+// plain, when given, is the only text that excuses an INTERNAL word: a PR's description may use its own test words,
+// which a reader still doesn't know, so only its title does.
+function internalOf(line, { quote = "", ids = [], plain } = {}) {
   const text = String(line || ""), q = String(quote || "").toLowerCase(), out = new Set();
   const add = w => { if (!q.includes(w.toLowerCase())) out.add(w); };
+  const p = plain === undefined ? q : String(plain).toLowerCase();
   for (const w of text.match(/\b[a-z]+(?:-[a-z]+)+\b/g) || []) if (!HYPHEN_OK.has(w) && !PREFIX_OK.test(w)) add(w);
   for (const w of text.match(/\b[A-Za-z]*[a-z][A-Z][A-Za-z0-9]*\b|\b[a-z0-9]+(?:_[a-z0-9]+)+\b/g) || []) add(w);
-  for (const w of text.match(INTERNAL) || []) add(w);
+  for (const w of text.match(INTERNAL) || []) if (!new RegExp(`\\b${w.toLowerCase()}\\b`).test(p)) out.add(w);
   for (const id of ids.map(String).filter(x => /[-_]|[a-z][A-Z]/.test(x))) {
     const spaced = id.replace(/([a-z])([A-Z])/g, "$1 $2").split(/[-_\s]+/).join(" ").toLowerCase();
     if (text.includes(id)) add(id);

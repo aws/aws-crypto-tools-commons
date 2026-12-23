@@ -75,6 +75,7 @@ const MAPS = [
   ["puts a changed file in two parts", j => { j.parts[1].paths.push("src/Main.java"); }, /src\/Main.java is in 2 changed parts/],
   ["links a part that doesn't exist", j => { j.links[0].to = "s9"; }, /names a part that doesn't exist/],
   ["uses a verb not in the list", j => { j.links[0].verb = "feeds"; }, /isn't in the list/],
+  ["holds a file the PR doesn't change", j => { j.parts[0].paths.push("src/Other.java"); }, /holds src\/Other.java, which the PR doesn't change/],
 ];
 for (const [name, change, want] of MAPS) test(`a map that ${name} fails, and the map becomes the files by folder with no links`, () => {
   const j = good(); change(j);
@@ -193,4 +194,64 @@ test("the h1 is counted from the findings that are from this PR", () => {
   assert.strictEqual(R.verdictOf([{ sev: "should" }, { sev: "should" }, { sev: "nit", pre: true }]), "No blockers. 2 should fix before merge.");
   assert.strictEqual(R.verdictOf([{ sev: "block" }, { sev: "check" }]), "1 blocker. 1 for you to check.");
   assert.strictEqual(R.verdictOf([]), "No blockers. Nothing to fix.");
+});
+
+// Round 46-3: MPL#1966 had merge conflicts and its review said "No blockers".
+test("what stops GitHub merging the PR is a blocker of its review, whatever Kiro wrote", async () => {
+  const f = R.factsOf({ ...facts(), files: facts().files }, { viewer: "me", blocking: ["Merge conflicts · r#7 · with main"] });
+  const answer = async () => "```json\n" + JSON.stringify(good()) + "\n```";
+  const r = await R.reviewWith(f, { ask: answer, more: answer, read: p => FILES[p] ? FILES[p].join("\n") : null });
+  assert.deepStrictEqual(r.findings.filter(x => x.sev === "block").map(x => x.title), ["Merge conflicts · r#7 · with main"]);
+  assert.match(R.verdictOf(r.findings), /^1 blocker\./);
+  assert.match(R.promptOf(f), /What stops GitHub merging it[^\n]*\n- Merge conflicts/);
+});
+
+// Round 46-3: #72's map said a feature list "adds" every server, and a model "configures" it.
+test("the prompt asks for the verb whose meaning is true, offers defines, and gives no one PR's finding as an example", () => {
+  const p = R.promptOf(facts());
+  assert.match(p, /defines: A says what the second part must do/);
+  assert.match(p, /when none is, leave the link out/);
+  assert.doesNotMatch(p, /v3 code/);
+  assert.match(p, /--log-failed/);
+  assert.match(p, /Test-Server-Override/);
+});
+
+// Round 46-3: #125's titles said "Input space labels each cell" and "fails its rule check": the PR's description
+// uses those words, but a reader doesn't know them.
+test("a title's test words fail even when the PR's description uses them", () => {
+  const f = R.factsOf({ ...facts(), files: facts().files }, { viewer: "me", body: "Each cell of the input space; a fixed run; the rule check." });
+  for (const title of ["Input space labels each cell by other tests' calls", "A test that fails its rule check is saved as passed", "A fixed run counts toward every cell"]) {
+    const j = good(); j.findings[0].title = title;
+    const r = R.checkOf(j, f, textOf);
+    assert.ok(r.failures.some(x => /names a reader doesn't know/.test(x)), title);
+  }
+  const j = good(); j.findings[0].title = "Expected known-bug failures still wait a minute";
+  assert.deepStrictEqual(R.checkOf(j, f, textOf).failures, []);
+});
+
+// Round 46-3: #125's map had "Stateful runs page" and "Dashboard Stateful runs page", two boxes for one page.
+test("an affected part that names a changed part is that part: one box, with both boxes' links", () => {
+  const j = good();
+  j.parts.push({ id: "page", kind: "affected", name: "Dashboard Main the workflow page" });
+  j.parts.find(p => p.id === "wf").name = "The workflow page";
+  j.links.push({ from: "m", to: "page", verb: "draws" }, { from: "page", to: "ci", verb: "ran in" });
+  j.findings[1].on = ["page"];
+  const r = check(j);
+  assert.deepStrictEqual(r.failures, []);
+  assert.ok(!r.review.parts.some(p => p.id === "page"));
+  assert.ok(r.review.links.some(l => l.from === "m" && l.to === "wf" && l.verb === "draws"));
+  assert.ok(r.review.links.some(l => l.from === "wf" && l.to === "ci"));
+  assert.deepStrictEqual(r.review.findings.find(f => f.id === "F2").on, ["wf"]);
+});
+
+// Round 46-3: #130's blocker went for its title: "checkout-languages", then 13 words after the ask again.
+test("after the ask again, a finding that fails only for its title keeps a plain title of 12 words", async () => {
+  const bad = good(); bad.findings[0].title = "A Java PR run builds the server from main because checkout-languages takes the override";
+  const answer = async () => "```json\n" + JSON.stringify(bad) + "\n```";
+  const r = await R.reviewWith(facts(), { ask: answer, more: answer, read: p => FILES[p] ? FILES[p].join("\n") : null });
+  const f = r.findings.find(x => x.id === "F1");
+  assert.ok(f, JSON.stringify(r.dropped));
+  assert.strictEqual(f.title, "A Java PR run builds the server from main because checkout languages");
+  // A first answer gets no repair: the ask again says what failed.
+  assert.ok(!R.checkOf(bad, facts(), textOf).review.findings.some(x => x.id === "F1"));
 });
