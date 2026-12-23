@@ -54,6 +54,19 @@ test("a server's cell counts the random cases it took part in, on either side of
   assert.deepStrictEqual(fuzz.cells(data, "c").fuzz, { state: "empty" });
 });
 
+test("a done run's counts for a server are worked out once, however often the page draws its cell", () => {
+  const { fuzz } = open();
+  let reads = 0;
+  // Each case counts how often its servers are read.
+  const counted = c => { const labels = c.labels; return Object.defineProperty(c, "labels", { get: () => { reads++; return labels; } }); };
+  const data = done("MPL", [kase("pass", "rust-v1"), kase("fail", "java-v1", "rust-v1")]);
+  data.fuzz.cases = data.fuzz.cases.map(counted);
+  const first = fuzz.cells(data, "rust").fuzz;
+  const once = reads;
+  for (let i = 0; i < 5; i++) assert.deepStrictEqual(fuzz.cells(data, "rust").fuzz, first);
+  assert.strictEqual(reads, once);
+});
+
 test("a cell with cases a known bug skipped is amber and counts the distinct bugs; a failure stays red", () => {
   const { fuzz } = open();
   const data = done("MPL", [kase("pass", "rust-v1"), bugged("b1", "rust-v1"), bugged("b1", "rust-v1"), bugged("b2", "rust-v1"), kase("skip", "rust-v1"),

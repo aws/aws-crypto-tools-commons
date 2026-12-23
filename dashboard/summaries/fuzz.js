@@ -259,7 +259,16 @@ function skipOf(c) {
 // What the cases one server took part in add up to: [passed, failed, skipped], the skips a known bug
 // caused, the skips for a feature a server doesn't support, and the distinct ids of those known bugs. A
 // skipped pair counts for both of its servers.
+// A run's cases don't change once read, and the page draws each cell again many times while it loads, so
+// each server's counts over one list of cases are worked out once.
+const counted = new WeakMap();
 function countsOf(cases, lang) {
+  if (!counted.has(cases)) counted.set(cases, new Map());
+  const by = counted.get(cases);
+  if (!by.has(lang)) by.set(lang, countOf(cases, lang));
+  return by.get(lang);
+}
+function countOf(cases, lang) {
   const mine = cases.filter(c => servedBy(c, lang)), ids = new Set();
   let bugRuns = 0, unsupported = 0;
   for (const c of mine) {
