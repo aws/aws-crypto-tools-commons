@@ -25,10 +25,10 @@ const ROOT = path.join(__dirname, "..");
 const DATA = ["test-servers/loader.js", "checks.js", "summaries/tests.js", "summaries/coverage.js", "summaries/mutation.js",
   "components/compare.js", "summaries/duvet.js", "summaries/proofs.js", "summaries/fuzz.js", "summaries/examples.js",
   "code/tree.js", "code/lines.js", "change/links.js", "change/read.js", "change/kinds.js", "change/problems.js",
-  "change/things.js", "change/cases.js"];
+  "change/things.js", "change/cases.js", "change/audit.js"];
 // The globals those scripts define, which the scripts after them use by name.
 const NAMED = { "checks.js": "Checks", "compare.js": "Compare", "links.js": "ChangeLinks", "read.js": "ChangeRead",
-  "kinds.js": "ChangeKinds", "problems.js": "ChangeProblems", "things.js": "ChangeThings", "cases.js": "ChangeCases" };
+  "kinds.js": "ChangeKinds", "problems.js": "ChangeProblems", "things.js": "ChangeThings", "cases.js": "ChangeCases", "audit.js": "ChangeAudit" };
 const ORDER = { bad: 0, warn: 1, info: 2, ok: 3 };
 
 function token() {
