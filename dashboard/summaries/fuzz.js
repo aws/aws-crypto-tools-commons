@@ -145,9 +145,8 @@ function placeOf(source) {
     if (want) {
       const [{ pr }] = await Checks.prsFor(source);
       const sha = pr.head.sha;
-      const [arts, runs] = await Promise.all([Checks.artifactsOnCommit(want.repo, sha),
-        ghJson(`repos/${want.repo}/actions/runs?head_sha=${sha}&per_page=100`)]);
-      return { repo:want.repo, arts, running:runs.workflow_runs.filter(r => r.status !== "completed").map(r => r.path),
+      const [arts, runs] = await Promise.all([Checks.artifactsOnCommit(want.repo, sha), Checks.runsOnCommit(want.repo, sha)]);
+      return { repo:want.repo, arts, running:runs.filter(r => r.status !== "completed").map(r => r.path),
         pr:{ repo:want.repo, n:want.n, sha, url:pr.html_url } };
     }
     const run = await resolveFuzzRun(source);

@@ -158,10 +158,10 @@ test("on a PR with no report yet, only a run of the workflow that uploads the re
   const runs = { workflow_runs: [{ id: 30, name: "API examples usage", path: ".github/workflows/api-examples-usage.yml", status: "in_progress" }] };
   const replies = withRun => ({
     [`repos/${COMMONS}/pulls/89`]: { head: { sha: SHA }, html_url: `https://github.com/${COMMONS}/pull/89`, body: "" },
-    [`repos/${COMMONS}/actions/runs?head_sha=${SHA}&per_page=100&page=1`]: runs,
-    [`repos/${COMMONS}/actions/runs?head_sha=${SHA}&per_page=100`]: withRun ? { workflow_runs: [...runs.workflow_runs,
+    [`repos/${COMMONS}/actions/runs?head_sha=${SHA}&per_page=100&page=1`]: withRun ? { workflow_runs: [...runs.workflow_runs,
       { id: 31, name: "Fuzz", path: ".github/workflows/test-server-fuzz.yml", status: "in_progress" }] } : runs,
     [`repos/${COMMONS}/actions/runs/30/artifacts?per_page=100&page=1`]: { artifacts: [] },
+    [`repos/${COMMONS}/actions/runs/31/artifacts?per_page=100&page=1`]: { artifacts: [] },
     [`repos/${COMMONS}/actions/artifacts?name=mpl-test-server-fuzz-reports&per_page=1`]: { artifacts: [artifact(4, "mpl-test-server-fuzz-reports", 40)] },
     [`repos/${COMMONS}/actions/runs/40`]: { id: 40, path: ".github/workflows/test-server-fuzz.yml" },
   });

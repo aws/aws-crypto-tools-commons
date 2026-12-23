@@ -113,10 +113,13 @@ const artifactsAt = new Map();
 function localArtifacts(repo, commit, run) {
   const key = repo + "@" + commit;
   if (!artifactsAt.has(key)) artifactsAt.set(key, (async () => {
-    const runs = await ghAll(`repos/${repo}/actions/runs?head_sha=${commit}`, "workflow_runs");
+    // The commit's runs and artifacts are Checks' one read of them, which the other checks share. A run that
+    // isn't on the commit reads its own list.
+    const [runs, onCommit] = await Promise.all([C.runsOnCommit(repo, commit), C.artifactsOnCommit(repo, commit)]);
     const ids = [...new Set([...(run && run.repo === repo ? [run.databaseId] : []), ...runs.map(r => r.id)])];
     const newest = new Map();
-    for (const [id, arts] of await Promise.all(ids.map(async id => [id, await ghAll(`repos/${repo}/actions/runs/${id}/artifacts`, "artifacts")])))
+    const listOf = async id => runs.some(r => r.id === id) ? onCommit.filter(a => a.run === id) : ghAll(`repos/${repo}/actions/runs/${id}/artifacts`, "artifacts");
+    for (const [id, arts] of await Promise.all(ids.map(async id => [id, await listOf(id)])))
       for (const a of arts) {
         if (!a.name.startsWith("local-coverage-") || a.expired) continue;
         const seen = newest.get(a.name);

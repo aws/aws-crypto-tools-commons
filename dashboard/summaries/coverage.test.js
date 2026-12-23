@@ -180,3 +180,21 @@ test("tooltips write shares as whole percent rounded down, like the cells", () =
   assert.strictEqual(S.cells(data([c]), "rust").lines.title, "2 of 3 lines\ntest server 66% · local tests 0%\nno local test coverage at abcdef1");
   assert.strictEqual(S.pctText(998, 1000), "99%");
 });
+
+test("a commit's local coverage artifacts come from the commit's one read of the repository's artifacts", async () => {
+  const repo = "aws/aws-crypto-tools-rust", sha = "9".repeat(40), asked = [];
+  const art = (id, name, run, day) => ({ id, name, expired: false, created_at: `2026-12-${day}T01:00:00Z`, workflow_run: { id: run } });
+  const was = global.ghJson;
+  global.ghJson = async path => {
+    asked.push(path);
+    if (path === `repos/${repo}/actions/runs?head_sha=${sha}&per_page=100&page=1`) return { workflow_runs: [90, 91].map(id => ({ id, created_at: "2026-12-10T00:00:00Z" })) };
+    if (path === `repos/${repo}/actions/artifacts?per_page=100&page=1`)
+      return { artifacts: [art(3, "local-coverage-mpl", 91, 12), art(2, "local-coverage-mpl", 90, 11), art(1, "other", 90, 11), ...Array.from({ length: 97 }, (_, i) => art(100 + i, "x", 1, "09"))] };
+    throw new Error("no reply for " + path);
+  };
+  try {
+    const got = await S.localArtifacts(repo, sha, null);
+    assert.deepStrictEqual([...got].map(([n, a]) => [n, a.id, a.runUrl]), [["local-coverage-mpl", 3, `https://github.com/${repo}/actions/runs/91`]]);
+    assert.ok(asked.every(p => !/\/runs\/\d+\/artifacts/.test(p)), asked.join("\n"));
+  } finally { global.ghJson = was; }
+});
