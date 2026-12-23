@@ -3,6 +3,7 @@ package aws.cryptography.mpl.testserver.tests;
 import aws.cryptography.mpl.testserver.client.client.MPLTestServerClient;
 import aws.cryptography.mpl.testserver.client.model.AesWrappingAlg;
 import aws.cryptography.mpl.testserver.client.model.AlgorithmSuiteId;
+import aws.cryptography.mpl.testserver.client.model.CacheType;
 import aws.cryptography.mpl.testserver.client.model.CreateAwsKmsHierarchicalKeyringInput;
 import aws.cryptography.mpl.testserver.client.model.CreateCryptographicMaterialsCacheInput;
 import aws.cryptography.mpl.testserver.client.model.CreateDefaultCmmInput;
@@ -11,6 +12,7 @@ import aws.cryptography.mpl.testserver.client.model.CreateRawAesKeyringInput;
 import aws.cryptography.mpl.testserver.client.model.CreateStaticKeyringInput;
 import aws.cryptography.mpl.testserver.client.model.DecryptionMaterials;
 import aws.cryptography.mpl.testserver.client.model.EncryptionMaterials;
+import aws.cryptography.mpl.testserver.client.model.GetProcessCpuTimeInput;
 import aws.cryptography.mpl.testserver.client.model.KmsConfiguration;
 import aws.cryptography.mpl.testserver.client.model.StaticBranchKeyIdSupplier;
 import aws.cryptography.testserver.tests.ExpectedError;
@@ -238,6 +240,21 @@ final class Mpl {
             .build();
         return MplTestServerClients.withRetry(() ->
             testServer().createCryptographicMaterialsCache(request)).getCacheId();
+    }
+
+    /** The CPU time that this language's test server process has used, in milliseconds. */
+    long processCpuTimeMillis() {
+        return MplTestServerClients.withRetry(() ->
+            testServer().getProcessCpuTime(GetProcessCpuTimeInput.builder().build())).getCpuTimeMillis();
+    }
+
+    /** Create a materials cache of type {@code cache}, which must succeed. */
+    MaterialsCache materialsCache(CacheType cache) {
+        CreateCryptographicMaterialsCacheInput request = CreateCryptographicMaterialsCacheInput.builder()
+            .cache(cache)
+            .build();
+        return new MaterialsCache(testServer, MplTestServerClients.withRetry(() ->
+            testServer().createCryptographicMaterialsCache(request)).getCacheId());
     }
 
     /** The settings of an AWS KMS Hierarchical keyring. {@link #create()} sends them to the MPL. */
