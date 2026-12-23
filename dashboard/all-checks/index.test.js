@@ -146,6 +146,14 @@ test("a PR's parent, components and CI are read while its scope still is", async
   assert.deepStrictEqual(win.asked.sort(), ["ciWaitFor", "componentsOf", "parentOf"]);
 });
 
+test("in Kiro, the page shares the extension's read of the change instead of reading it again", async () => {
+  const { els, win } = await open({}, "?lib=MPL&run=" + encodeURIComponent("aws/aws-crypto-tools-rust#8"), {}, `
+    window.ctChangeRead = (step, partial) => { window.shared = (window.shared || 0) + 1; step("Reading the CI runs…"); return new Promise(() => {}); };`);
+  await settle();
+  assert.strictEqual(win.shared, 1);
+  assert.match(els.body.innerHTML, /Reading the CI runs…/);
+});
+
 test("while a PR's CI workflow waits in its queue, empty cells say CI running", async () => {
   const sha = "b".repeat(40);
   const R = "repos/aws/aws-crypto-tools-rust";

@@ -163,7 +163,11 @@ function readChange(key) {
   // The change's components' mutation results, so view 1 counts the mutants no reason explains, as the grid does.
   // What is read so far shows at once: the first line says so, and how many checks are left (problems.js wordsOf).
   const show = inputs => { if (!mine()) return; const links = ChangeLinks.build(inputs); Object.assign(change, { links, problems: ChangeProblems.problemsOf(links) }); later(); };
-  ChangeRead.read(ui.source, step => { if (mine()) { change.step = step; later(); } }, { componentsOf: () => changeComponentsFor(ui.source), Compare, partial: show }).then(inputs => {
+  const step = s => { if (mine()) { change.step = s; later(); } };
+  // In Kiro the extension reads the change, and the page shares that read (window.ctChangeRead) instead of a second one.
+  const reading = window.ctChangeRead ? window.ctChangeRead(step, show)
+    : ChangeRead.read(ui.source, step, { componentsOf: () => changeComponentsFor(ui.source), Compare, partial: show });
+  reading.then(inputs => {
     if (!mine()) return;
     show(inputs);
     change.step = "";
