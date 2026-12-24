@@ -1,0 +1,4 @@
+vendor
+server.pid
+Gemfile.lock
+.*-build-stamp
