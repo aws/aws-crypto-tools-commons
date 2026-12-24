@@ -8,10 +8,12 @@
 # amazon-s3-encryption-client-go (on main: go in test-server/server/,
 # go-transition in test-server/v3-transition-server/). The Python
 # server lives in amazon-s3-encryption-client-python
-# (test-server/python-v4-server/). The Ruby servers live in this repository
-# (s3ec/test-server/servers/) and build on a clone of aws-sdk-ruby. Each builds
-# on its own library. There are only Java, Python, Go, and Ruby servers so far,
-# and all of them build within the test job, so there is no prebuild job.
+# (test-server/python-v4-server/). The PHP, .NET, and Ruby servers live in this
+# repository (s3ec/test-server/servers/) and build on clones of their
+# libraries: aws-sdk-php, amazon-s3-encryption-client-dotnet (net on main,
+# net-transition on v4sdk-release), and aws-sdk-ruby. Each builds on its own
+# library, and all of them build within the test job, so there is no prebuild
+# job.
 #
 # AWS CREDENTIALS: the Tests encrypt with KMS and store objects in S3, so the
 # test job assumes an AWS role through GitHub OIDC and the calling workflow
@@ -211,6 +213,28 @@ jobs:
         with:
           go-version: "stable"
           cache: false
+      - name: Set up PHP and Composer (the php servers)
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.2"
+          tools: composer
+      - name: Set up .NET (the .NET servers)
+        # The servers run on .NET 8. The S3EC .NET library on main also targets
+        # net10.0 and net11.0, which only the .NET 11 SDK can build, so install
+        # both and build with the 11 SDK.
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            8.0.x
+            11.0.x
+      - name: Select the .NET 11 SDK
+        # The CodeBuild image's /codebuild/global.json asks for an SDK it doesn't
+        # have, so pin the 11.0 feature band for everything under the runner
+        # workspace, as the other TestServer workflows pin 8.0.
+        run: |
+          set -euo pipefail
+          printf '{"sdk":{"version":"11.0.100","rollForward":"latestFeature"}}\n' > "$RUNNER_WORKSPACE/global.json"
+          dotnet --version
       - name: Set up Ruby and Bundler (the ruby servers)
         uses: ruby/setup-ruby@v1
         with:

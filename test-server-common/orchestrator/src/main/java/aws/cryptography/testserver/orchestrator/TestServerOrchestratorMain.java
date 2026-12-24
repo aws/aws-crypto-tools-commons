@@ -12,6 +12,7 @@ import aws.cryptography.testserver.orchestrator.launch.GoLaunchPlan;
 import aws.cryptography.testserver.orchestrator.launch.JavaLaunchPlan;
 import aws.cryptography.testserver.orchestrator.launch.LauncherFactory;
 import aws.cryptography.testserver.orchestrator.launch.NodeLaunchPlan;
+import aws.cryptography.testserver.orchestrator.launch.PhpLaunchPlan;
 import aws.cryptography.testserver.orchestrator.launch.PythonLaunchPlan;
 import aws.cryptography.testserver.orchestrator.launch.RubyLaunchPlan;
 import aws.cryptography.testserver.orchestrator.launch.RustLaunchPlan;
@@ -304,10 +305,10 @@ public final class TestServerOrchestratorMain {
      * The per-language subprocess launch plans, each with its own work
      * directory under {@code <build>/launch/<language>}. rust-dafny reuses
      * RustLaunchPlan: its server is the same cargo build/launch shape,
-     * delegating to the Dafny-generated aws-esdk crate. java-transition and
-     * go-transition reuse the Java and Go plans: each runs an older major
-     * version of the same library (an S3EC v3 transition server) next to java
-     * or go, so it needs its own name.
+     * delegating to the Dafny-generated aws-esdk crate. java-transition,
+     * go-transition, and net-transition reuse the Java, Go, and .NET plans:
+     * each runs an older major version of the same library (an S3EC v3
+     * transition server) next to java, go, or net, so it needs its own name.
      */
     static LauncherFactory launchers(Path orchestratorBuildDir, Path modelDir, String product) {
         return LauncherFactory.fromMap(Map.ofEntries(
@@ -327,12 +328,18 @@ public final class TestServerOrchestratorMain {
                 orchestratorBuildDir.resolve("launch/c"), product)),
             Map.entry("net", new DotnetLaunchPlan(
                 orchestratorBuildDir.resolve("launch/net"), product)),
+            Map.entry("net-transition", new DotnetLaunchPlan(
+                orchestratorBuildDir.resolve("launch/net-transition"), product)),
             Map.entry("rust-dafny", new RustLaunchPlan(
                 orchestratorBuildDir.resolve("launch/rust-dafny"), product)),
             Map.entry("go", new GoLaunchPlan(
                 orchestratorBuildDir.resolve("launch/go"), product)),
             Map.entry("go-transition", new GoLaunchPlan(
                 orchestratorBuildDir.resolve("launch/go-transition"), product)),
+            Map.entry("php", new PhpLaunchPlan(
+                orchestratorBuildDir.resolve("launch/php"), product)),
+            Map.entry("php-transition", new PhpLaunchPlan(
+                orchestratorBuildDir.resolve("launch/php-transition"), product)),
             Map.entry("ruby", new RubyLaunchPlan(
                 orchestratorBuildDir.resolve("launch/ruby"))),
             Map.entry("ruby-transition", new RubyLaunchPlan(
