@@ -14,10 +14,10 @@
 # runtime scratch — materialized clones, launch dirs, resolution record —
 # lives under this Makefile's sibling `build/` directory, gitignored.
 #
-# The C++ Language_Servers live here, under servers/. The others live in their
-# library repositories or in amazon-s3-encryption-client-python. The
-# orchestrated run resolves each server from its entry's Server_Location in
-# config/server-config.json.
+# The PHP, .NET, Ruby, and C++ Language_Servers live here, under servers/. The
+# others live in their library repositories or in
+# amazon-s3-encryption-client-python. The orchestrated run resolves each server
+# from its entry's Server_Location in config/server-config.json.
 #
 # THE SINGLE ORCHESTRATED ENTRY POINT
 # -----------------------------------

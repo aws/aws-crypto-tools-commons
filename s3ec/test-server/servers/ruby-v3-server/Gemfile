@@ -1,0 +1,18 @@
+source 'https://rubygems.org'
+
+ruby '~> 3.0'
+
+gem 'sinatra', '~> 3.0'
+gem 'puma', '~> 6.0'
+# The aws-sdk-ruby checkout to test. aws-crypto-tools-commons' orchestrator
+# sets TEST_SERVER_LIBRARY_DIR to its clone.
+sdk = ENV.fetch('TEST_SERVER_LIBRARY_DIR')
+gem 'aws-sdk-s3', path: File.join(sdk, 'gems/aws-sdk-s3')
+gem 'aws-sdk-kms', path: File.join(sdk, 'gems/aws-sdk-kms')
+gem 'json', '~> 2.0'
+gem 'concurrent-ruby', '~> 1.0'
+gem 'nokogiri', '~> 1.13'
+
+group :development do
+  gem 'rubocop', '~> 1.0'
+end
