@@ -82,7 +82,7 @@ class ItemEncryptionBoundaryBehaviorTests {
     @ParameterizedTest(name = "large-item round-trip preserves plaintext {0}")
     @MethodSource("testPairs")
     void largeItemRoundTripPreservesPlaintext(TargetPair pair) {
-        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), pair);
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         String bigValue = "x".repeat(LARGE_VALUE_BYTES);
         Map<String, AttributeValue> plaintext = new LinkedHashMap<>();
         plaintext.put(PK, AttributeValue.builder().s("large-item-key").build());
@@ -108,7 +108,7 @@ class ItemEncryptionBoundaryBehaviorTests {
     @ParameterizedTest(name = "empty-item round-trip preserves plaintext {0}")
     @MethodSource("testPairs")
     void emptyItemRoundTripPreservesPlaintext(TargetPair pair) {
-        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), pair);
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         Map<String, CryptoAction> pkOnly = new LinkedHashMap<>();
         pkOnly.put(PK, CryptoAction.SIGN_AND_INCLUDE_IN_ENCRYPTION_CONTEXT);
         Map<String, AttributeValue> plaintext = new LinkedHashMap<>();
@@ -135,7 +135,7 @@ class ItemEncryptionBoundaryBehaviorTests {
     @ParameterizedTest(name = "missing allowed-unsigned attribute round-trip succeeds {0}")
     @MethodSource("testPairs")
     void missingAllowedUnsignedAttributeRoundTripSucceeds(TargetPair pair) {
-        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), pair);
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         DBESDKTestServerClient encryptClient =
             DbeTestServerClients.forEndpoint(pair.encryptEndpoint());
         DBESDKTestServerClient decryptClient =
@@ -162,7 +162,7 @@ class ItemEncryptionBoundaryBehaviorTests {
     @ParameterizedTest(name = "UTF-8 attribute name round-trip preserves plaintext {0} {1}")
     @MethodSource("attributeNames")
     void utf8AttributeNameRoundTripPreservesPlaintext(Example<String> attributeName, TargetPair pair) {
-        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), pair);
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         final String utf8AttrName = attributeName.value();
         Map<String, CryptoAction> actions = new LinkedHashMap<>();
         actions.put(PK, CryptoAction.SIGN_AND_INCLUDE_IN_ENCRYPTION_CONTEXT);
@@ -197,7 +197,7 @@ class ItemEncryptionBoundaryBehaviorTests {
     @ParameterizedTest(name = "many-attribute item round-trip {0}")
     @MethodSource("testPairs")
     void manyAttributeItemRoundTrip(TargetPair pair) {
-        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), pair);
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         final int count = 90;
         Map<String, CryptoAction> actions = new LinkedHashMap<>();
         actions.put(PK, CryptoAction.SIGN_AND_INCLUDE_IN_ENCRYPTION_CONTEXT);
@@ -238,7 +238,7 @@ class ItemEncryptionBoundaryBehaviorTests {
     @ParameterizedTest(name = "max-depth nested item round-trips {0}")
     @MethodSource("testPairs")
     void maxDepthNestedItemRoundTrips(TargetPair pair) {
-        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), pair);
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         Map<String, CryptoAction> actions = new LinkedHashMap<>();
         actions.put(PK, CryptoAction.SIGN_AND_INCLUDE_IN_ENCRYPTION_CONTEXT);
         actions.put("value", CryptoAction.ENCRYPT_AND_SIGN);

@@ -93,7 +93,7 @@ class DynamoDbAttributeSerializationInteropTests {
     @ParameterizedTest(name = "string set round-trip {0}")
     @MethodSource("testPairs")
     void stringSetRoundTrip(TargetPair pair) {
-        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), pair);
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         AttributeValue set =
             AttributeValue.builder().ss(List.of("alpha", "beta", "gamma")).build();
         Map<String, AttributeValue> plaintext = new LinkedHashMap<>();
@@ -107,7 +107,7 @@ class DynamoDbAttributeSerializationInteropTests {
     @ParameterizedTest(name = "number set round-trip {0}")
     @MethodSource("testPairs")
     void numberSetRoundTrip(TargetPair pair) {
-        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), pair);
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         AttributeValue set = AttributeValue.builder().ns(List.of("1", "2", "3", "-4.5")).build();
         Map<String, AttributeValue> plaintext = new LinkedHashMap<>();
         plaintext.put(PK, AttributeValue.builder().s("ns-key").build());
@@ -120,7 +120,7 @@ class DynamoDbAttributeSerializationInteropTests {
     @ParameterizedTest(name = "binary set round-trip {0}")
     @MethodSource("testPairs")
     void binarySetRoundTrip(TargetPair pair) {
-        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), pair);
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         AttributeValue set = AttributeValue.builder()
             .bs(List.of(
                 ByteBuffer.wrap(new byte[] {0x00, 0x01}),
@@ -137,7 +137,7 @@ class DynamoDbAttributeSerializationInteropTests {
     @ParameterizedTest(name = "nested list round-trip {0}")
     @MethodSource("testPairs")
     void nestedListRoundTrip(TargetPair pair) {
-        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), pair);
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         Map<String, AttributeValue> innerMap = new LinkedHashMap<>();
         innerMap.put("k", AttributeValue.builder().s("v").build());
         AttributeValue list = AttributeValue.builder()
@@ -161,7 +161,7 @@ class DynamoDbAttributeSerializationInteropTests {
     @ParameterizedTest(name = "nested map round-trip {0}")
     @MethodSource("testPairs")
     void nestedMapRoundTrip(TargetPair pair) {
-        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), pair);
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         Map<String, AttributeValue> inner = new LinkedHashMap<>();
         inner.put("deep", AttributeValue.builder().s("value").build());
         inner.put("count", AttributeValue.builder().n("9").build());
@@ -194,7 +194,7 @@ class DynamoDbAttributeSerializationInteropTests {
     @ParameterizedTest(name = "SIGN_ONLY set survives element reorder {0}")
     @MethodSource("testPairs")
     void signOnlySetSurvivesElementReorder(TargetPair pair) {
-        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), pair);
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         List<String> elements = List.of("red", "green", "blue", "yellow");
         Map<String, AttributeValue> plaintext = new LinkedHashMap<>();
         plaintext.put(PK, AttributeValue.builder().s("signed-set-key").build());
@@ -228,7 +228,7 @@ class DynamoDbAttributeSerializationInteropTests {
     @ParameterizedTest(name = "mixed scalar and collection item round-trip {0}")
     @MethodSource("testPairs")
     void mixedScalarAndCollectionItemRoundTrip(TargetPair pair) {
-        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), pair);
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         Map<String, AttributeValue> nested = new LinkedHashMap<>();
         nested.put("inner", AttributeValue.builder().n("100").build());
         Map<String, AttributeValue> plaintext = new LinkedHashMap<>();

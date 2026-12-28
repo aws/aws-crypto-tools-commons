@@ -71,7 +71,7 @@ class ItemEncryptionConfigurationValidationTests {
     @ParameterizedTest(name = "v1 rejects partition key ENCRYPT_AND_SIGN {0}")
     @MethodSource("targets")
     void v1RejectsPartitionKeyEncryptAndSign(LanguageServerTarget target) {
-        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), target);
+        FeatureGate.require(Set.of("item-encryptor"), target);
         Map<String, CryptoAction> actions = new LinkedHashMap<>();
         actions.put(PK, CryptoAction.ENCRYPT_AND_SIGN); // illegal under v1
         actions.put(SECRET, CryptoAction.ENCRYPT_AND_SIGN);
@@ -90,7 +90,7 @@ class ItemEncryptionConfigurationValidationTests {
     @ParameterizedTest(name = "v2 rejects partition key SIGN_ONLY {0}")
     @MethodSource("targets")
     void v2RejectsPartitionKeySignOnly(LanguageServerTarget target) {
-        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), target);
+        FeatureGate.require(Set.of("item-encryptor"), target);
         Map<String, CryptoAction> actions = new LinkedHashMap<>();
         actions.put(PK, CryptoAction.SIGN_ONLY); // illegal under v2
         actions.put(SECRET, CryptoAction.ENCRYPT_AND_SIGN);
@@ -108,7 +108,7 @@ class ItemEncryptionConfigurationValidationTests {
     @ParameterizedTest(name = "rejects partition key DO_NOTHING {0}")
     @MethodSource("targets")
     void rejectsPartitionKeyDoNothing(LanguageServerTarget target) {
-        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), target);
+        FeatureGate.require(Set.of("item-encryptor"), target);
         Map<String, CryptoAction> actions = new LinkedHashMap<>();
         actions.put(PK, CryptoAction.DO_NOTHING); // illegal for primary key
         actions.put(SECRET, CryptoAction.ENCRYPT_AND_SIGN);
@@ -125,7 +125,7 @@ class ItemEncryptionConfigurationValidationTests {
     @ParameterizedTest(name = "rejects schema missing the partition key attribute {0}")
     @MethodSource("targets")
     void rejectsSchemaMissingPartitionKey(LanguageServerTarget target) {
-        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), target);
+        FeatureGate.require(Set.of("item-encryptor"), target);
         Map<String, CryptoAction> actions = new LinkedHashMap<>();
         // PK deliberately omitted
         actions.put(SECRET, CryptoAction.ENCRYPT_AND_SIGN);
@@ -146,7 +146,7 @@ class ItemEncryptionConfigurationValidationTests {
     @ParameterizedTest(name = "v1 rejects sort key ENCRYPT_AND_SIGN {0}")
     @MethodSource("targets")
     void v1RejectsSortKeyEncryptAndSign(LanguageServerTarget target) {
-        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), target);
+        FeatureGate.require(Set.of("item-encryptor"), target);
         Map<String, CryptoAction> actions = new LinkedHashMap<>();
         actions.put(PK, CryptoAction.SIGN_ONLY);
         actions.put(SORT, CryptoAction.ENCRYPT_AND_SIGN); // illegal: v1 sort must be SIGN_ONLY
@@ -166,7 +166,7 @@ class ItemEncryptionConfigurationValidationTests {
     @ParameterizedTest(name = "v2 rejects sort key SIGN_ONLY {0}")
     @MethodSource("targets")
     void v2RejectsSortKeySignOnly(LanguageServerTarget target) {
-        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), target);
+        FeatureGate.require(Set.of("item-encryptor"), target);
         Map<String, CryptoAction> actions = new LinkedHashMap<>();
         actions.put(PK, CryptoAction.SIGN_AND_INCLUDE_IN_ENCRYPTION_CONTEXT); // triggers v2
         actions.put(SORT, CryptoAction.SIGN_ONLY); // illegal: v2 sort must be SIGN_AND_INCLUDE
@@ -184,7 +184,7 @@ class ItemEncryptionConfigurationValidationTests {
     @ParameterizedTest(name = "accepts a valid v2 sort key {0}")
     @MethodSource("targets")
     void acceptsValidV2SortKey(LanguageServerTarget target) {
-        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), target);
+        FeatureGate.require(Set.of("item-encryptor"), target);
         Map<String, CryptoAction> actions = new LinkedHashMap<>();
         actions.put(PK, CryptoAction.SIGN_AND_INCLUDE_IN_ENCRYPTION_CONTEXT);
         actions.put(SORT, CryptoAction.SIGN_AND_INCLUDE_IN_ENCRYPTION_CONTEXT);
@@ -210,7 +210,7 @@ class ItemEncryptionConfigurationValidationTests {
     @ParameterizedTest(name = "rejects DO_NOTHING attribute not in allowedUnsigned {0}")
     @MethodSource("targets")
     void rejectsDoNothingAttributeNotInAllowedUnsigned(LanguageServerTarget target) {
-        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), target);
+        FeatureGate.require(Set.of("item-encryptor"), target);
         Map<String, CryptoAction> actions = new LinkedHashMap<>();
         actions.put(PK, CryptoAction.SIGN_ONLY);
         actions.put(SECRET, CryptoAction.ENCRYPT_AND_SIGN);
@@ -228,7 +228,7 @@ class ItemEncryptionConfigurationValidationTests {
     @ParameterizedTest(name = "rejects allowedUnsigned attribute with non-DO_NOTHING action {0}")
     @MethodSource("targets")
     void rejectsAllowedUnsignedAttributeWithNonDoNothingAction(LanguageServerTarget target) {
-        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), target);
+        FeatureGate.require(Set.of("item-encryptor"), target);
         Map<String, CryptoAction> actions = new LinkedHashMap<>();
         actions.put(PK, CryptoAction.SIGN_ONLY);
         actions.put(SECRET, CryptoAction.ENCRYPT_AND_SIGN);
@@ -246,7 +246,7 @@ class ItemEncryptionConfigurationValidationTests {
     @ParameterizedTest(name = "accepts DO_NOTHING attribute in allowedUnsigned {0}")
     @MethodSource("targets")
     void acceptsDoNothingAttributeInAllowedUnsigned(LanguageServerTarget target) {
-        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), target);
+        FeatureGate.require(Set.of("item-encryptor"), target);
         Map<String, CryptoAction> actions = new LinkedHashMap<>();
         actions.put(PK, CryptoAction.SIGN_ONLY);
         actions.put(SECRET, CryptoAction.ENCRYPT_AND_SIGN);
@@ -270,7 +270,7 @@ class ItemEncryptionConfigurationValidationTests {
     @ParameterizedTest(name = "accepts DO_NOTHING attribute covered by allowedUnsigned prefix {0}")
     @MethodSource("targets")
     void acceptsDoNothingAttributeCoveredByAllowedUnsignedPrefix(LanguageServerTarget target) {
-        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), target);
+        FeatureGate.require(Set.of("item-encryptor"), target);
         Map<String, CryptoAction> actions = new LinkedHashMap<>();
         actions.put(PK, CryptoAction.SIGN_ONLY);
         actions.put(SECRET, CryptoAction.ENCRYPT_AND_SIGN);

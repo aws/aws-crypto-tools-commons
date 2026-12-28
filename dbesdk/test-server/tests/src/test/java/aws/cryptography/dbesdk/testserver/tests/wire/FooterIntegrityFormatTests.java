@@ -66,7 +66,7 @@ class FooterIntegrityFormatTests {
     @ParameterizedTest(name = "encrypted item contains aws_dbe_foot attribute {0}")
     @MethodSource("targets")
     void footerAttributeIsPresent(LanguageServerTarget target) {
-        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), target);
+        FeatureGate.require(Set.of("item-encryptor"), target);
         Map<String, AttributeValue> item = encrypt(target);
         //
         assertNotNull(item.get(FOOT),
@@ -83,7 +83,7 @@ class FooterIntegrityFormatTests {
     @ParameterizedTest(name = "footer is at least 48 bytes {0}")
     @MethodSource("targets")
     void footerIsAtLeast48Bytes(LanguageServerTarget target) {
-        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), target);
+        FeatureGate.require(Set.of("item-encryptor"), target);
         byte[] footer = bytesOf(encrypt(target).get(FOOT));
         assertTrue(footer.length >= RECIPIENT_TAG_LEN,
             "footer must contain at least a 48-byte Recipient Tag; got " + footer.length
@@ -99,7 +99,7 @@ class FooterIntegrityFormatTests {
     @ParameterizedTest(name = "footer bytes differ between two encrypts {0}")
     @MethodSource("targets")
     void footerBytesDifferBetweenEncrypts(LanguageServerTarget target) {
-        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), target);
+        FeatureGate.require(Set.of("item-encryptor"), target);
         byte[] foot1 = bytesOf(encrypt(target).get(FOOT));
         byte[] foot2 = bytesOf(encrypt(target).get(FOOT));
         assertFalse(Arrays.equals(foot1, foot2),

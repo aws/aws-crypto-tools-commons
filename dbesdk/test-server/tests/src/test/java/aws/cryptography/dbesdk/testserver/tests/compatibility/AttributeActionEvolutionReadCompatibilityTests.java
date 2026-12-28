@@ -134,7 +134,7 @@ class AttributeActionEvolutionReadCompatibilityTests {
     @ParameterizedTest(name = "change ENCRYPT_AND_SIGN -> SIGN_ONLY still reads {0}")
     @MethodSource("testPairs")
     void changeEncryptAndSignToSignOnly(TargetPair pair) {
-        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), pair);
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         assertEvolvedReadRoundTrips(pair, "E&S->SIGN_ONLY",
             basic(), List.of(), signOnly(), List.of());
     }
@@ -142,7 +142,7 @@ class AttributeActionEvolutionReadCompatibilityTests {
     @ParameterizedTest(name = "change SIGN_ONLY -> ENCRYPT_AND_SIGN still reads {0}")
     @MethodSource("testPairs")
     void changeSignOnlyToEncryptAndSign(TargetPair pair) {
-        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), pair);
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         assertEvolvedReadRoundTrips(pair, "SIGN_ONLY->E&S",
             signOnly(), List.of(), basic(), List.of());
     }
@@ -150,7 +150,7 @@ class AttributeActionEvolutionReadCompatibilityTests {
     @ParameterizedTest(name = "change ENCRYPT_AND_SIGN -> DO_NOTHING is rejected {0}")
     @MethodSource("testPairs")
     void changeEncryptAndSignToDoNothingRejected(TargetPair pair) {
-        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), pair);
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         Map<String, CryptoAction> nothing = new LinkedHashMap<>();
         nothing.put(PK, CryptoAction.SIGN_ONLY);
         nothing.put(SECRET, CryptoAction.DO_NOTHING);
@@ -164,7 +164,7 @@ class AttributeActionEvolutionReadCompatibilityTests {
     @ParameterizedTest(name = "reader adds a new ENCRYPT_AND_SIGN attribute {0}")
     @MethodSource("testPairs")
     void addNewEncryptAndSignAttribute(TargetPair pair) {
-        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), pair);
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         assertEvolvedReadRoundTrips(pair, "add E&S attr",
             basic(), List.of(), basicPlusExtra(CryptoAction.ENCRYPT_AND_SIGN), List.of());
     }
@@ -172,7 +172,7 @@ class AttributeActionEvolutionReadCompatibilityTests {
     @ParameterizedTest(name = "reader adds a new SIGN_ONLY attribute {0}")
     @MethodSource("testPairs")
     void addNewSignOnlyAttribute(TargetPair pair) {
-        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), pair);
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         assertEvolvedReadRoundTrips(pair, "add SIGN_ONLY attr",
             basic(), List.of(), basicPlusExtra(CryptoAction.SIGN_ONLY), List.of());
     }
@@ -180,7 +180,7 @@ class AttributeActionEvolutionReadCompatibilityTests {
     @ParameterizedTest(name = "reader adds a new DO_NOTHING attribute {0}")
     @MethodSource("testPairs")
     void addNewDoNothingAttribute(TargetPair pair) {
-        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), pair);
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         assertEvolvedReadRoundTrips(pair, "add DO_NOTHING attr",
             basic(), List.of(),
             basicPlusExtra(CryptoAction.DO_NOTHING), List.of(EXTRA));
@@ -191,7 +191,7 @@ class AttributeActionEvolutionReadCompatibilityTests {
     @ParameterizedTest(name = "writer had an extra ENCRYPT_AND_SIGN attribute, reader does not {0}")
     @MethodSource("testPairs")
     void removeEncryptAndSignAttribute(TargetPair pair) {
-        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), pair);
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         assertEvolvedReadRoundTrips(pair, "remove E&S attr",
             basicPlusExtra(CryptoAction.ENCRYPT_AND_SIGN), List.of(), basic(), List.of());
     }
@@ -199,7 +199,7 @@ class AttributeActionEvolutionReadCompatibilityTests {
     @ParameterizedTest(name = "writer had an extra SIGN_ONLY attribute, reader does not {0}")
     @MethodSource("testPairs")
     void removeSignOnlyAttribute(TargetPair pair) {
-        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), pair);
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         assertEvolvedReadRoundTrips(pair, "remove SIGN_ONLY attr",
             basicPlusExtra(CryptoAction.SIGN_ONLY), List.of(), basic(), List.of());
     }
@@ -207,7 +207,7 @@ class AttributeActionEvolutionReadCompatibilityTests {
     @ParameterizedTest(name = "writer had an extra DO_NOTHING attribute, reader does not {0}")
     @MethodSource("testPairs")
     void removeDoNothingAttribute(TargetPair pair) {
-        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), pair);
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         assertEvolvedReadRoundTrips(pair, "remove DO_NOTHING attr",
             basicPlusExtra(CryptoAction.DO_NOTHING), List.of(EXTRA), basic(), List.of());
     }

@@ -114,7 +114,7 @@ class SetCanonicalOrderingInteropTests {
     @ParameterizedTest(name = "string set UTF-16 astral order {0} {1}")
     @MethodSource("stringSets")
     void stringSetUtf16AstralOrder(Example<List<String>> strings, TargetPair pair) {
-        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), pair);
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         assertValueRoundTrips(pair,
             AttributeValue.builder().ss(strings.value()).build());
     }
@@ -122,7 +122,7 @@ class SetCanonicalOrderingInteropTests {
     @ParameterizedTest(name = "binary set prefix order {0} {1}")
     @MethodSource("binarySets")
     void binarySetPrefixOrder(Example<List<String>> hexValues, TargetPair pair) {
-        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), pair);
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         // [1] < [1,0] < [2] : prefix-aware lexicographic, supplied out of order.
         assertValueRoundTrips(pair, AttributeValue.builder().bs(hexValues.value().stream()
             .map(hex -> ByteBuffer.wrap(HexFormat.of().parseHex(hex)))
@@ -132,7 +132,7 @@ class SetCanonicalOrderingInteropTests {
     @ParameterizedTest(name = "sets inside list independently sorted {0}")
     @MethodSource("testPairs")
     void setsInsideListSorted(TargetPair pair) {
-        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), pair);
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         AttributeValue list = AttributeValue.builder().l(List.of(
             AttributeValue.builder().ns(List.of("2", "1", "10")).build(),
             AttributeValue.builder().ss(List.of(AMP, BMP, ASTRAL)).build(),
@@ -144,7 +144,7 @@ class SetCanonicalOrderingInteropTests {
     @ParameterizedTest(name = "sets inside map independently sorted {0}")
     @MethodSource("testPairs")
     void setsInsideMapSorted(TargetPair pair) {
-        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), pair);
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         Map<String, AttributeValue> map = new LinkedHashMap<>();
         map.put("a", AttributeValue.builder().ss(List.of(AMP, BMP, ASTRAL)).build());
         map.put("b", AttributeValue.builder().ns(List.of("2", "1", "10")).build());
@@ -155,7 +155,7 @@ class SetCanonicalOrderingInteropTests {
     @ParameterizedTest(name = "map keys UTF-16 astral order {0}")
     @MethodSource("testPairs")
     void mapKeysUtf16AstralOrder(TargetPair pair) {
-        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), pair);
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         Map<String, AttributeValue> map = new LinkedHashMap<>();
         map.put(AMP, AttributeValue.builder().s("v-amp").build());
         map.put(BMP, AttributeValue.builder().s("v-bmp").build());

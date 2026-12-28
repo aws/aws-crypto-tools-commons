@@ -100,7 +100,7 @@ class ItemEncryptionInteropRoundTripTests {
     @ParameterizedTest(name = "[mixed-actions] round-trip {0}")
     @MethodSource("aws.cryptography.dbesdk.testserver.tests.DbeTestHelpers#pairs")
     void mixedActionItemRoundTrip(TargetPair pair) {
-        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), pair);
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         Map<String, CryptoAction> actions = new LinkedHashMap<>();
         actions.put(PK, CryptoAction.SIGN_AND_INCLUDE_IN_ENCRYPTION_CONTEXT);
         actions.put(SECRET, CryptoAction.ENCRYPT_AND_SIGN);

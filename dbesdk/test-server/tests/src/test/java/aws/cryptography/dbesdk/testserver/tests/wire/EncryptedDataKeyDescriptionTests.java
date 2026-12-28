@@ -100,7 +100,7 @@ class EncryptedDataKeyDescriptionTests {
     @ParameterizedTest(name = "GetEncryptedDataKeyDescription describes a header blob {0}")
     @MethodSource("targets")
     void awsKmsHeaderVariantDescribesEdk(LanguageServerTarget target) {
-        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), target);
+        FeatureGate.require(Set.of("item-encryptor"), target);
         DBESDKTestServerClient client = DbeTestServerClients.forEndpoint(target.endpoint());
         byte[] header = bytesOf(encryptedItem(target).get(HEAD));
         List<EncryptedDataKeyDescription> descriptions = client.getEncryptedDataKeyDescription(
@@ -115,7 +115,7 @@ class EncryptedDataKeyDescriptionTests {
     @ParameterizedTest(name = "GetEncryptedDataKeyDescription describes an encrypted item {0}")
     @MethodSource("targets")
     void awsKmsItemVariantDescribesEdk(LanguageServerTarget target) {
-        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), target);
+        FeatureGate.require(Set.of("item-encryptor"), target);
         DBESDKTestServerClient client = DbeTestServerClients.forEndpoint(target.endpoint());
         List<EncryptedDataKeyDescription> descriptions = client.getEncryptedDataKeyDescription(
             GetEncryptedDataKeyDescriptionInput.builder()

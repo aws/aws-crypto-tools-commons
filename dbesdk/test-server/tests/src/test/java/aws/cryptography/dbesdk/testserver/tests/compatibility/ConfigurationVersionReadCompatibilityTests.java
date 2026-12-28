@@ -81,28 +81,28 @@ class ConfigurationVersionReadCompatibilityTests {
     @ParameterizedTest(name = "V1 writer -> V1 reader round-trips {0}")
     @MethodSource("testPairs")
     void v1WriterV1ReaderRoundTrips(TargetPair pair) {
-        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), pair);
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         assertReadCompat(pair, "v1->v1", v1StandardActions(), v1StandardActions());
     }
 
     @ParameterizedTest(name = "V1 writer -> V2 reader round-trips (backward compat) {0}")
     @MethodSource("testPairs")
     void v1WriterV2ReaderRoundTrips(TargetPair pair) {
-        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), pair);
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         assertReadCompat(pair, "v1->v2", v1StandardActions(), standardActions());
     }
 
     @ParameterizedTest(name = "V2 writer -> V2 reader round-trips {0}")
     @MethodSource("testPairs")
     void v2WriterV2ReaderRoundTrips(TargetPair pair) {
-        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), pair);
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         assertReadCompat(pair, "v2->v2", standardActions(), standardActions());
     }
 
     @ParameterizedTest(name = "V2 writer -> V1 reader round-trips (forward compat) {0}")
     @MethodSource("testPairs")
     void v2WriterV1ReaderRoundTrips(TargetPair pair) {
-        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), pair);
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         assertReadCompat(pair, "v2->v1", standardActions(), v1StandardActions());
     }
 
@@ -115,7 +115,7 @@ class ConfigurationVersionReadCompatibilityTests {
     @ParameterizedTest(name = "v1 all-SIGN_ONLY schema round-trips {0}")
     @MethodSource("testPairs")
     void v1AllSignOnlyRoundTrips(TargetPair pair) {
-        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), pair);
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         Map<String, CryptoAction> allSignOnly = new LinkedHashMap<>();
         allSignOnly.put(PK, CryptoAction.SIGN_ONLY);
         allSignOnly.put(SECRET, CryptoAction.SIGN_ONLY);
