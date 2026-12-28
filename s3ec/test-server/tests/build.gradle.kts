@@ -34,6 +34,12 @@ dependencies {
     testImplementation("org.junit.jupiter:junit-jupiter-api:$junitVersion")
     testImplementation("org.junit.jupiter:junit-jupiter-params:$junitVersion")
     testRuntimeOnly("org.junit.jupiter:junit-jupiter-engine:$junitVersion")
+    // --- The AWS SDKs the Tests call directly ---------------------------------
+    // S3 reads and writes, and the SDK v1 encryption clients (with Bouncy
+    // Castle) that write legacy objects.
+    testImplementation("com.amazonaws:aws-java-sdk-s3:1.12.788")
+    testImplementation("software.amazon.awssdk:s3:2.37.1")
+    testImplementation("org.bouncycastle:bcprov-jdk15on:1.70")
 }
 
 tasks.withType<Test>().configureEach {
@@ -51,6 +57,18 @@ tasks.withType<Test>().configureEach {
     useJUnitPlatform {
         includeEngines("junit-jupiter")
     }
+    // Run the Tests in parallel. The Decrypt classes wait for their Encrypt
+    // classes, so they need to run at the same time.
+    systemProperty("junit.jupiter.execution.parallel.enabled", "true")
+    systemProperty("junit.jupiter.execution.parallel.mode.default", "concurrent")
+    systemProperty("junit.jupiter.execution.parallel.mode.classes.default", "concurrent")
+    systemProperty("junit.jupiter.execution.parallel.config.strategy", "fixed")
+    maxParallelForks = 1
+    // Reserve 3 cores for the servers.
+    systemProperty("junit.jupiter.execution.parallel.config.fixed.parallelism",
+        Math.max(1, Runtime.getRuntime().availableProcessors() - 3).toString())
+    // Limits the Tests to the servers whose names contain one of these values.
+    System.getProperty("test.filter.servers")?.let { systemProperty("test.filter.servers", it) }
     // Pass through the shared runner-emitted runtime configuration
     // (targets/features/featureCatalog/knownBugs/referenceImplementation).
     systemProperties(
