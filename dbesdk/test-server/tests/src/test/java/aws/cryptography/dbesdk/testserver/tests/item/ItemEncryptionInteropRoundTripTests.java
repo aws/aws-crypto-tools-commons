@@ -25,10 +25,12 @@ import aws.cryptography.dbesdk.testserver.client.model.EncryptItemInput;
 import aws.cryptography.dbesdk.testserver.client.model.EncryptItemOutput;
 import aws.cryptography.dbesdk.testserver.client.model.Keyring;
 import aws.cryptography.dbesdk.testserver.client.model.RawAesKeyringConfig;
+import aws.cryptography.testserver.tests.FeatureGate;
 import aws.cryptography.testserver.tests.TargetPair;
 import java.nio.ByteBuffer;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
@@ -75,12 +77,14 @@ class ItemEncryptionInteropRoundTripTests {
     @ParameterizedTest(name = "[awsKms] round-trip {0}")
     @MethodSource("aws.cryptography.dbesdk.testserver.tests.DbeTestHelpers#pairs")
     void awsKmsRoundTrip(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), pair);
         roundTrip(pair, awsKmsConfig());
     }
 
     @ParameterizedTest(name = "[rawAes] round-trip {0}")
     @MethodSource("aws.cryptography.dbesdk.testserver.tests.DbeTestHelpers#pairs")
     void rawAesRoundTrip(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor", "raw-aes"), pair);
         roundTrip(pair, rawAesConfig());
     }
 
@@ -96,6 +100,7 @@ class ItemEncryptionInteropRoundTripTests {
     @ParameterizedTest(name = "[mixed-actions] round-trip {0}")
     @MethodSource("aws.cryptography.dbesdk.testserver.tests.DbeTestHelpers#pairs")
     void mixedActionItemRoundTrip(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), pair);
         Map<String, CryptoAction> actions = new LinkedHashMap<>();
         actions.put(PK, CryptoAction.SIGN_AND_INCLUDE_IN_ENCRYPTION_CONTEXT);
         actions.put(SECRET, CryptoAction.ENCRYPT_AND_SIGN);

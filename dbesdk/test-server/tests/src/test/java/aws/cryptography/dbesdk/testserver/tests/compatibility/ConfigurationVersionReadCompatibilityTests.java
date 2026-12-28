@@ -19,10 +19,12 @@ import aws.cryptography.dbesdk.testserver.client.model.AttributeValue;
 import aws.cryptography.dbesdk.testserver.client.model.CryptoAction;
 import aws.cryptography.dbesdk.testserver.client.model.DecryptItemInput;
 import aws.cryptography.dbesdk.testserver.client.model.DecryptItemOutput;
+import aws.cryptography.testserver.tests.FeatureGate;
 import aws.cryptography.testserver.tests.TargetPair;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Stream;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -79,24 +81,28 @@ class ConfigurationVersionReadCompatibilityTests {
     @ParameterizedTest(name = "V1 writer -> V1 reader round-trips {0}")
     @MethodSource("testPairs")
     void v1WriterV1ReaderRoundTrips(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), pair);
         assertReadCompat(pair, "v1->v1", v1StandardActions(), v1StandardActions());
     }
 
     @ParameterizedTest(name = "V1 writer -> V2 reader round-trips (backward compat) {0}")
     @MethodSource("testPairs")
     void v1WriterV2ReaderRoundTrips(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), pair);
         assertReadCompat(pair, "v1->v2", v1StandardActions(), standardActions());
     }
 
     @ParameterizedTest(name = "V2 writer -> V2 reader round-trips {0}")
     @MethodSource("testPairs")
     void v2WriterV2ReaderRoundTrips(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), pair);
         assertReadCompat(pair, "v2->v2", standardActions(), standardActions());
     }
 
     @ParameterizedTest(name = "V2 writer -> V1 reader round-trips (forward compat) {0}")
     @MethodSource("testPairs")
     void v2WriterV1ReaderRoundTrips(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), pair);
         assertReadCompat(pair, "v2->v1", standardActions(), v1StandardActions());
     }
 
@@ -109,6 +115,7 @@ class ConfigurationVersionReadCompatibilityTests {
     @ParameterizedTest(name = "v1 all-SIGN_ONLY schema round-trips {0}")
     @MethodSource("testPairs")
     void v1AllSignOnlyRoundTrips(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), pair);
         Map<String, CryptoAction> allSignOnly = new LinkedHashMap<>();
         allSignOnly.put(PK, CryptoAction.SIGN_ONLY);
         allSignOnly.put(SECRET, CryptoAction.SIGN_ONLY);

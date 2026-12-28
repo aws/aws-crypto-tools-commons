@@ -20,10 +20,13 @@ import aws.cryptography.dbesdk.testserver.client.model.EncryptItemInput;
 import aws.cryptography.testserver.tests.DynamoDbInputs;
 import aws.cryptography.testserver.tests.DynamoDbInputs.DynamoDbNumber;
 import aws.cryptography.testserver.tests.Example;
+import aws.cryptography.testserver.tests.ExampleCases;
+import aws.cryptography.testserver.tests.FeatureGate;
 import aws.cryptography.testserver.tests.TargetPair;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Stream;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -61,19 +64,19 @@ class NumberNormalizationInteropTests {
     }
 
     static Stream<Arguments> validNumbers() {
-        return DbeTestHelpers.withEachPair(DynamoDbInputs.validNumbers());
+        return ExampleCases.withEachPair(DynamoDbInputs.validNumbers());
     }
 
     static Stream<Arguments> validNumberSets() {
-        return DbeTestHelpers.withEachPair(DynamoDbInputs.validNumberSets());
+        return ExampleCases.withEachPair(DynamoDbInputs.validNumberSets());
     }
 
     static Stream<Arguments> numbersOutOfRange() {
-        return DbeTestHelpers.withEachPair(DynamoDbInputs.numbersOutOfRange());
+        return ExampleCases.withEachPair(DynamoDbInputs.numbersOutOfRange());
     }
 
     static Stream<Arguments> malformedNumbers() {
-        return DbeTestHelpers.withEachPair(DynamoDbInputs.malformedNumbers());
+        return ExampleCases.withEachPair(DynamoDbInputs.malformedNumbers());
     }
 
     private static Map<String, CryptoAction> pkPlusEncryptedValue() {
@@ -123,6 +126,7 @@ class NumberNormalizationInteropTests {
     @ParameterizedTest(name = "top-level number normalized {0}")
     @MethodSource("testPairs")
     void topLevelNumberNormalized(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), pair);
         // NormalizeNumber.dfy TestExamples: "1.2e2" -> "120"
         assertValueNormalizesTo(pair,
             AttributeValue.builder().n("1.2e2").build(),
@@ -132,6 +136,7 @@ class NumberNormalizationInteropTests {
     @ParameterizedTest(name = "number set normalized {0}")
     @MethodSource("testPairs")
     void numberSetNormalized(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), pair);
         // DynamoToStruct.dfy TestNormalizeNInSet: NS(["001.00"]) -> NS(["1"])
         assertValueNormalizesTo(pair,
             AttributeValue.builder().ns(List.of("001.00")).build(),
@@ -141,6 +146,7 @@ class NumberNormalizationInteropTests {
     @ParameterizedTest(name = "number in list normalized {0}")
     @MethodSource("testPairs")
     void numberInListNormalized(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), pair);
         // DynamoToStruct.dfy TestNormalizeNInList: L=[N("001.00")] -> L=[N("1")]
         assertValueNormalizesTo(pair,
             AttributeValue.builder().l(List.of(AttributeValue.builder().n("001.00").build())).build(),
@@ -150,6 +156,7 @@ class NumberNormalizationInteropTests {
     @ParameterizedTest(name = "number in map normalized {0}")
     @MethodSource("testPairs")
     void numberInMapNormalized(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), pair);
         // DynamoToStruct.dfy TestNormalizeNInMap: M={keyA:N("001.00")} -> M={keyA:N("1")}
         Map<String, AttributeValue> in = new LinkedHashMap<>();
         in.put("keyA", AttributeValue.builder().n("001.00").build());
@@ -163,6 +170,7 @@ class NumberNormalizationInteropTests {
     @ParameterizedTest(name = "number set sorted after normalize {0} {1}")
     @MethodSource("validNumberSets")
     void numberSetSortedAfterNormalize(Example<List<DynamoDbNumber>> numbers, TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), pair);
         // DynamoToStruct.dfy TestSortNSAfterNormalize: ["1","02","10"] -> canonical {"1","2","10"}
         // (compared order-independently; the canonical sort ["1","10","2"] is
         // what makes both languages agree on the signed bytes).
@@ -174,6 +182,7 @@ class NumberNormalizationInteropTests {
     @ParameterizedTest(name = "canonical forms round-trip {0} {1}")
     @MethodSource("validNumbers")
     void canonicalFormsRoundTrip(Example<DynamoDbNumber> number, TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), pair);
         // NormalizeNumber.dfy TestExamples: exponent/leading-zero/negative-zero rules.
         assertValueNormalizesTo(pair,
             AttributeValue.builder().n(number.value().text()).build(),
@@ -183,6 +192,7 @@ class NumberNormalizationInteropTests {
     @ParameterizedTest(name = "extreme precision/magnitude boundary {0} {1}")
     @MethodSource("numbersOutOfRange")
     void extremePrecisionAndMagnitudeBoundary(Example<String> outOfRange, TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), pair);
         // NormalizeNumber.dfy TestExtremes: 38 digits of precision accepted (canonical == itself)...
         String maxPrecision = "123456789.01234567890123456789012345678"; // 38 significant digits
         assertValueNormalizesTo(pair,
@@ -195,6 +205,7 @@ class NumberNormalizationInteropTests {
     @ParameterizedTest(name = "malformed number rejected on encrypt {0} {1}")
     @MethodSource("malformedNumbers")
     void malformedNumberRejectedOnEncrypt(Example<String> malformed, TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), pair);
         // NormalizeNumber.dfy TestFailures: "1.2.3" is not a valid number.
         assertValueRejectedOnEncrypt(pair, AttributeValue.builder().n(malformed.value()).build());
     }

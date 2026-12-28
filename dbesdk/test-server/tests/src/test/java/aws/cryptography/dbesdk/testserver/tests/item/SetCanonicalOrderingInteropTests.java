@@ -16,12 +16,15 @@ import aws.cryptography.dbesdk.testserver.client.model.DecryptItemInput;
 import aws.cryptography.dbesdk.testserver.client.model.DecryptItemOutput;
 import aws.cryptography.testserver.tests.DynamoDbInputs;
 import aws.cryptography.testserver.tests.Example;
+import aws.cryptography.testserver.tests.ExampleCases;
+import aws.cryptography.testserver.tests.FeatureGate;
 import aws.cryptography.testserver.tests.TargetPair;
 import java.nio.ByteBuffer;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Stream;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -68,11 +71,11 @@ class SetCanonicalOrderingInteropTests {
     }
 
     static Stream<Arguments> stringSets() {
-        return DbeTestHelpers.withEachPair(DynamoDbInputs.stringSets());
+        return ExampleCases.withEachPair(DynamoDbInputs.stringSets());
     }
 
     static Stream<Arguments> binarySets() {
-        return DbeTestHelpers.withEachPair(DynamoDbInputs.binarySets());
+        return ExampleCases.withEachPair(DynamoDbInputs.binarySets());
     }
 
     private static Map<String, CryptoAction> pkPlusEncryptedValue() {
@@ -111,6 +114,7 @@ class SetCanonicalOrderingInteropTests {
     @ParameterizedTest(name = "string set UTF-16 astral order {0} {1}")
     @MethodSource("stringSets")
     void stringSetUtf16AstralOrder(Example<List<String>> strings, TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), pair);
         assertValueRoundTrips(pair,
             AttributeValue.builder().ss(strings.value()).build());
     }
@@ -118,6 +122,7 @@ class SetCanonicalOrderingInteropTests {
     @ParameterizedTest(name = "binary set prefix order {0} {1}")
     @MethodSource("binarySets")
     void binarySetPrefixOrder(Example<List<String>> hexValues, TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), pair);
         // [1] < [1,0] < [2] : prefix-aware lexicographic, supplied out of order.
         assertValueRoundTrips(pair, AttributeValue.builder().bs(hexValues.value().stream()
             .map(hex -> ByteBuffer.wrap(HexFormat.of().parseHex(hex)))
@@ -127,6 +132,7 @@ class SetCanonicalOrderingInteropTests {
     @ParameterizedTest(name = "sets inside list independently sorted {0}")
     @MethodSource("testPairs")
     void setsInsideListSorted(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), pair);
         AttributeValue list = AttributeValue.builder().l(List.of(
             AttributeValue.builder().ns(List.of("2", "1", "10")).build(),
             AttributeValue.builder().ss(List.of(AMP, BMP, ASTRAL)).build(),
@@ -138,6 +144,7 @@ class SetCanonicalOrderingInteropTests {
     @ParameterizedTest(name = "sets inside map independently sorted {0}")
     @MethodSource("testPairs")
     void setsInsideMapSorted(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), pair);
         Map<String, AttributeValue> map = new LinkedHashMap<>();
         map.put("a", AttributeValue.builder().ss(List.of(AMP, BMP, ASTRAL)).build());
         map.put("b", AttributeValue.builder().ns(List.of("2", "1", "10")).build());
@@ -148,6 +155,7 @@ class SetCanonicalOrderingInteropTests {
     @ParameterizedTest(name = "map keys UTF-16 astral order {0}")
     @MethodSource("testPairs")
     void mapKeysUtf16AstralOrder(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), pair);
         Map<String, AttributeValue> map = new LinkedHashMap<>();
         map.put(AMP, AttributeValue.builder().s("v-amp").build());
         map.put(BMP, AttributeValue.builder().s("v-bmp").build());

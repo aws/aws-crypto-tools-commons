@@ -23,10 +23,12 @@ import aws.cryptography.dbesdk.testserver.client.client.DBESDKTestServerClient;
 import aws.cryptography.dbesdk.testserver.client.model.AttributeValue;
 import aws.cryptography.dbesdk.testserver.client.model.CryptoAction;
 import aws.cryptography.dbesdk.testserver.client.model.DBESDKTestServerException;
+import aws.cryptography.testserver.tests.FeatureGate;
 import aws.cryptography.testserver.tests.LanguageServerTarget;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -89,6 +91,7 @@ class ConfigurationVersionWireEncodingTests {
     @ParameterizedTest(name = "v1 config -> version byte 0x01 {0}")
     @MethodSource("targets")
     void v1ConfigProducesVersionByte01(LanguageServerTarget target) {
+        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), target);
         byte[] header = bytesOf(v1Item(target).get(HEAD));
         assertEquals(VERSION_V1, header[0],
             "a schema without SIGN_AND_INCLUDE_IN_ENCRYPTION_CONTEXT must produce a header whose "
@@ -99,6 +102,7 @@ class ConfigurationVersionWireEncodingTests {
     @ParameterizedTest(name = "v1 encrypt legend encodes actions as s/s/e {0}")
     @MethodSource("targets")
     void v1EncryptLegendEncodesActionsAsExpected(LanguageServerTarget target) {
+        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), target);
         byte[] legend = encryptLegendBytes(v1Item(target));
         assertEquals(3, legend.length,
             "v1 encrypt legend must have one byte per authenticated attribute (schema has 3): " + target);
@@ -114,6 +118,7 @@ class ConfigurationVersionWireEncodingTests {
     @ParameterizedTest(name = "v2 config -> version byte 0x02 {0}")
     @MethodSource("targets")
     void v2ConfigProducesVersionByte02(LanguageServerTarget target) {
+        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), target);
         byte[] header = bytesOf(v2Item(target).get(HEAD));
         assertEquals(VERSION_V2, header[0],
             "a v2 schema must produce a header whose version byte is 0x02 (" + target + ")");
@@ -123,6 +128,7 @@ class ConfigurationVersionWireEncodingTests {
     @ParameterizedTest(name = "v2 encrypt legend encodes actions as c/c/e {0}")
     @MethodSource("targets")
     void v2EncryptLegendEncodesActionsAsExpected(LanguageServerTarget target) {
+        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), target);
         byte[] legend = encryptLegendBytes(v2Item(target));
         assertEquals(3, legend.length,
             "v2 encrypt legend must have one byte per authenticated attribute (schema has 3): " + target);
@@ -143,6 +149,7 @@ class ConfigurationVersionWireEncodingTests {
     @ParameterizedTest(name = "CreateClient rejects reserved-prefix attribute name {0}")
     @MethodSource("targets")
     void rejectsReservedPrefixAttributeName(LanguageServerTarget target) {
+        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), target);
         DBESDKTestServerClient client = DbeTestServerClients.forEndpoint(target.endpoint());
         Map<String, CryptoAction> reservedActions = new LinkedHashMap<>();
         reservedActions.put(PK, CryptoAction.SIGN_AND_INCLUDE_IN_ENCRYPTION_CONTEXT);
@@ -181,6 +188,7 @@ class ConfigurationVersionWireEncodingTests {
     @ParameterizedTest(name = "encrypt legend orders equal-length names alphabetically {0}")
     @MethodSource("targets")
     void encryptLegendOrdersEqualLengthNamesAlphabetically(LanguageServerTarget target) {
+        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), target);
         Map<String, CryptoAction> actions = new LinkedHashMap<>();
         actions.put(PK, CryptoAction.SIGN_ONLY);
         actions.put("mno", CryptoAction.SIGN_ONLY);
@@ -222,6 +230,7 @@ class ConfigurationVersionWireEncodingTests {
     @ParameterizedTest(name = "encrypt legend orders by Canonical Path length-first {0}")
     @MethodSource("targets")
     void encryptLegendOrdersByCanonicalPathLengthFirst(LanguageServerTarget target) {
+        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), target);
         Map<String, CryptoAction> actions = new LinkedHashMap<>();
         actions.put(PK, CryptoAction.SIGN_ONLY);
         actions.put("zz", CryptoAction.SIGN_ONLY);
@@ -260,6 +269,7 @@ class ConfigurationVersionWireEncodingTests {
     @ParameterizedTest(name = "encrypt legend order is independent of input order {0}")
     @MethodSource("targets")
     void encryptLegendOrderIndependentOfInputOrder(LanguageServerTarget target) {
+        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), target);
         // Identical name->action mapping to the length-first test, permuted.
         Map<String, CryptoAction> actions = new LinkedHashMap<>();
         actions.put(PK, CryptoAction.SIGN_ONLY);

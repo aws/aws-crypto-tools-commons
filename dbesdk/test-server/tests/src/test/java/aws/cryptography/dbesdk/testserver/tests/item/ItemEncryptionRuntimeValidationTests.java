@@ -20,11 +20,13 @@ import aws.cryptography.dbesdk.testserver.client.model.AttributeValue;
 import aws.cryptography.dbesdk.testserver.client.model.CryptoAction;
 import aws.cryptography.dbesdk.testserver.client.model.DBESDKClientError;
 import aws.cryptography.dbesdk.testserver.client.model.DBESDKTestServerException;
+import aws.cryptography.testserver.tests.FeatureGate;
 import aws.cryptography.testserver.tests.KnownBugGate;
 import aws.cryptography.testserver.tests.LanguageServerTarget;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Stream;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -49,6 +51,7 @@ class ItemEncryptionRuntimeValidationTests {
     @ParameterizedTest(name = "EncryptItem rejects an unconfigured attribute {0}")
     @MethodSource("targets")
     void encryptItemRejectsUnconfiguredAttribute(LanguageServerTarget target) {
+        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), target);
         DBESDKTestServerClient client = DbeTestServerClients.forEndpoint(target.endpoint());
         String clientId = newKmsClient(client, TABLE, PK, standardActions(), List.of());
         // The item adds an attribute with no Crypto Action in the schema.
@@ -61,6 +64,7 @@ class ItemEncryptionRuntimeValidationTests {
     @ParameterizedTest(name = "EncryptItem rejects an item missing its sort key {0}")
     @MethodSource("targets")
     void encryptItemRejectsItemMissingSortKey(LanguageServerTarget target) {
+        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), target);
         DBESDKTestServerClient client = DbeTestServerClients.forEndpoint(target.endpoint());
         Map<String, CryptoAction> actions = standardActions();
         actions.put("sort", CryptoAction.SIGN_AND_INCLUDE_IN_ENCRYPTION_CONTEXT);
@@ -74,6 +78,7 @@ class ItemEncryptionRuntimeValidationTests {
     @ParameterizedTest(name = "EncryptItem rejects a missing SIGN_AND_INCLUDE attribute {0}")
     @MethodSource("targets")
     void encryptItemRejectsMissingSignAndIncludeAttribute(LanguageServerTarget target) {
+        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), target);
         DBESDKTestServerClient client = DbeTestServerClients.forEndpoint(target.endpoint());
         String clientId = newKmsClient(client, TABLE, PK, standardActions(), List.of());
         // 'public' is SIGN_AND_INCLUDE_IN_ENCRYPTION_CONTEXT; omit it from the item.
@@ -106,6 +111,7 @@ class ItemEncryptionRuntimeValidationTests {
     @ParameterizedTest(name = "EncryptItem rejects an item nested past the depth limit {0}")
     @MethodSource("targets")
     void encryptItemRejectsOverMaxDepth(LanguageServerTarget target) {
+        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), target);
         DBESDKTestServerClient client = DbeTestServerClients.forEndpoint(target.endpoint());
         Map<String, CryptoAction> actions = new LinkedHashMap<>();
         actions.put(PK, CryptoAction.SIGN_AND_INCLUDE_IN_ENCRYPTION_CONTEXT);
@@ -142,6 +148,7 @@ class ItemEncryptionRuntimeValidationTests {
     @ParameterizedTest(name = "EncryptItem enforces the 65535-byte attribute-name limit {0}")
     @MethodSource("targets")
     void encryptItemEnforcesAttributeNameByteLimit(LanguageServerTarget target) {
+        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), target);
         DBESDKTestServerClient client = DbeTestServerClients.forEndpoint(target.endpoint());
         // At the limit: a 65535-byte (single-byte-char) attribute name encrypts.
         encryptWithNamedAttribute(client, "a".repeat(65535));

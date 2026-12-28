@@ -17,10 +17,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import aws.cryptography.dbesdk.testserver.client.client.DBESDKTestServerClient;
 import aws.cryptography.dbesdk.testserver.client.model.AttributeValue;
+import aws.cryptography.testserver.tests.FeatureGate;
 import aws.cryptography.testserver.tests.LanguageServerTarget;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Stream;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -64,6 +66,7 @@ class FooterIntegrityFormatTests {
     @ParameterizedTest(name = "encrypted item contains aws_dbe_foot attribute {0}")
     @MethodSource("targets")
     void footerAttributeIsPresent(LanguageServerTarget target) {
+        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), target);
         Map<String, AttributeValue> item = encrypt(target);
         //
         assertNotNull(item.get(FOOT),
@@ -80,6 +83,7 @@ class FooterIntegrityFormatTests {
     @ParameterizedTest(name = "footer is at least 48 bytes {0}")
     @MethodSource("targets")
     void footerIsAtLeast48Bytes(LanguageServerTarget target) {
+        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), target);
         byte[] footer = bytesOf(encrypt(target).get(FOOT));
         assertTrue(footer.length >= RECIPIENT_TAG_LEN,
             "footer must contain at least a 48-byte Recipient Tag; got " + footer.length
@@ -95,6 +99,7 @@ class FooterIntegrityFormatTests {
     @ParameterizedTest(name = "footer bytes differ between two encrypts {0}")
     @MethodSource("targets")
     void footerBytesDifferBetweenEncrypts(LanguageServerTarget target) {
+        FeatureGate.require(Set.of("item-encryptor", "aws-kms"), target);
         byte[] foot1 = bytesOf(encrypt(target).get(FOOT));
         byte[] foot2 = bytesOf(encrypt(target).get(FOOT));
         assertFalse(Arrays.equals(foot1, foot2),
