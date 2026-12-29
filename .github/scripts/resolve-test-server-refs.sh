@@ -18,7 +18,7 @@
 # Usage:
 #   resolve-test-server-refs.sh resolve
 #     Writes commons_ref, language_repository, language_ref and
-#     language_branches ("<owner>/<repo> <commit>" lines) to $GITHUB_OUTPUT.
+#     language_branches ("<owner>/<repo> <commit> [<base branch>]" lines) to $GITHUB_OUTPUT.
 #     Environment:
 #       REPOSITORY, SHA        github.repository, github.sha
 #       PR_NUMBER, EVENT_BODY  the pull request's number and description, if any
@@ -29,7 +29,10 @@
 #       GH_TOKEN               reads this repository's pull request
 #   resolve-test-server-refs.sh apply
 #     Points every server-config.json entry of each repository in
-#     LANGUAGE_BRANCHES at its commit. Run from the commons checkout.
+#     LANGUAGE_BRANCHES at its commit. When a line names a base branch that
+#     the repository's entries use, only the entries on that branch move; for
+#     example, a pull request into main-3.x leaves the servers on main alone.
+#     Run from the commons checkout.
 set -euo pipefail
 
 COMMONS=aws/aws-crypto-tools-commons
@@ -100,10 +103,13 @@ resolve() {
   # The pull request's own repository runs every server it hosts from the
   # pull request's branch, not only the ones built from the checkout.
   # Its commit is read once here, so every job builds the same commit.
+  # The pull request's base branch goes with it, so apply moves only the
+  # servers configured on that branch when the repository hosts servers on
+  # several branches.
   if [ "$REPOSITORY" != "$COMMONS" ] && [ -n "${HEAD_REF:-}" ]; then
     sha=${HEAD_SHA:-$(cd "${RUNNER_TEMP:-/tmp}" && git ls-remote "https://github.com/$REPOSITORY.git" "refs/heads/$HEAD_REF" | cut -f1)}
     if [ -n "$sha" ]; then
-      branches+="$REPOSITORY $sha"$'\n'
+      branches+="$REPOSITORY $sha${GITHUB_BASE_REF:+ $GITHUB_BASE_REF}"$'\n'
     fi
   fi
 
@@ -147,7 +153,14 @@ apply() {
   python3 - "$LANGUAGE_BRANCHES" */test-server/config/server-config.json <<'PY'
 import json, re, sys
 
-branches = dict(line.split() for line in sys.argv[1].splitlines() if line.strip())
+# "<owner>/<repo> <commit> [<base branch>]" -> (commit, base branch or None)
+branches = {}
+for line in sys.argv[1].splitlines():
+    parts = line.split()
+    if parts:
+        branches[parts[0]] = (parts[1], parts[2] if len(parts) > 2 else None)
+
+LOCATIONS = (("libraryRepository", "branch"), ("serverLocation", "ref"))
 
 def repo_of(url):
     return re.sub(r"^(git@github\.com:|https://github\.com/)|\.git$|/$", "", url)
@@ -155,15 +168,28 @@ def repo_of(url):
 for path in sys.argv[2:]:
     with open(path) as f:
         config = json.load(f)
-    changed = False
-    for entry in config.get("entries", []):
-        for key, field in (("libraryRepository", "branch"), ("serverLocation", "ref")):
+    entries = config.get("entries", [])
+    configured = {}
+    for entry in entries:
+        for key, field in LOCATIONS:
             location = entry.get(key) or {}
-            branch = branches.get(repo_of(location.get("url", "")))
-            if branch:
-                location[field] = branch
-                changed = True
-                print(f"{path}: {entry['language']} {key}.{field} -> {branch}")
+            configured.setdefault(repo_of(location.get("url", "")), set()).add(location.get(field))
+    changed = False
+    for entry in entries:
+        for key, field in LOCATIONS:
+            location = entry.get(key) or {}
+            repo = repo_of(location.get("url", ""))
+            if repo not in branches:
+                continue
+            branch, base = branches[repo]
+            # Move only the entries on the base branch when the repository's
+            # entries use it, so a server on another branch keeps that branch.
+            if base and base in configured[repo] and location.get(field) != base:
+                print(f"{path}: {entry['language']} {key}.{field} stays {location.get(field)}")
+                continue
+            location[field] = branch
+            changed = True
+            print(f"{path}: {entry['language']} {key}.{field} -> {branch}")
     if changed:
         with open(path, "w") as f:
             json.dump(config, f, indent=2)
