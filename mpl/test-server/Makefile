@@ -82,12 +82,19 @@ MPL_JAVA_REPO ?= $(abspath $(MAKEFILE_DIR)/../../../aws-cryptographic-material-p
 
 MPL_OVERLAY := $(if $(wildcard $(MPL_JAVA_REPO)),workingTreeOverlay.aws-cryptographic-material-providers-library=$(MPL_JAVA_REPO))
 
+# The same for the java-native server, which lives in aws-crypto-tools-java
+# (mpl/test-server/): a sibling checkout of that repository replaces the clone of
+# its configured ref. Override with MPL_JAVA_NATIVE_REPO=<abs path> when the
+# checkout lives elsewhere.
+MPL_JAVA_NATIVE_REPO ?= $(abspath $(MAKEFILE_DIR)/../../../aws-crypto-tools-java)
+JAVA_NATIVE_OVERLAY := $(if $(wildcard $(MPL_JAVA_NATIVE_REPO)),workingTreeOverlay.aws-crypto-tools-java=$(MPL_JAVA_NATIVE_REPO))
+
 # Combined orchestrator program args (the orchestrator's default reference
 # implementation, java, is configured). TESTS scopes the JUnit run when set.
 # ORCHESTRATE_ARGS passes extra key=value tokens through, e.g.
 # `make orchestrate ORCHESTRATE_ARGS="languages=rust stopAfter=launch"` or
 # `make orchestrate ORCHESTRATE_ARGS="focus=rust"`.
-ORCH_ARGS := $(strip $(RUST_OVERLAY) $(MPL_OVERLAY) $(if $(strip $(TESTS)),tests=$(TESTS)) $(ORCHESTRATE_ARGS))
+ORCH_ARGS := $(strip $(RUST_OVERLAY) $(MPL_OVERLAY) $(JAVA_NATIVE_OVERLAY) $(if $(strip $(TESTS)),tests=$(TESTS)) $(ORCHESTRATE_ARGS))
 
 # Makefile-owned scratch directory for temp files. Kept separate from the
 # per-module Gradle `build/` dirs to avoid confusion, and ignored via the
