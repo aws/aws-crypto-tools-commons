@@ -68,7 +68,7 @@ public class ExhaustiveRoundTripTests1_25 {
     // Pass	Improved	Decrypt	ForbidEncryptAllowDecrypt	CBC	
 
     @ParameterizedTest(name = "{displayName} for Encrypt: Java-V1, Decrypt: {0}")
-    @MethodSource("software.amazon.encryption.s3.TestUtils#improvedClientsForTest")
+    @MethodSource("software.amazon.encryption.s3.TestUtils#focusImprovedClientsForTest")
     public void GIVEN_CBCEncryptedData_AND_ImprovedClientDecryptingWithForbidEncryptAllowDecrypt_WHEN_Decrypt_THEN_Pass(
       TestUtils.LanguageServerTarget language
     ) {
@@ -122,7 +122,7 @@ public class ExhaustiveRoundTripTests1_25 {
     // Pass	Improved	Decrypt	ForbidEncryptAllowDecrypt	GCM	
 
     @ParameterizedTest(name = "{displayName} for Encrypt: Java-V1-GCM, Decrypt: {0}")
-    @MethodSource("software.amazon.encryption.s3.TestUtils#improvedClientsForTest")
+    @MethodSource("software.amazon.encryption.s3.TestUtils#focusImprovedClientsForTest")
     public void GIVEN_GCMEncryptedData_AND_ImprovedClientDecryptingWithForbidEncryptAllowDecrypt_WHEN_Decrypt_THEN_Pass(
         TestUtils.LanguageServerTarget language
     ) {

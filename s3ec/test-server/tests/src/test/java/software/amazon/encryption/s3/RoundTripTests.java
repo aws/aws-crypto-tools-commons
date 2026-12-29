@@ -288,7 +288,7 @@ public class RoundTripTests {
     }
 
     @ParameterizedTest(name = "{displayName} for Encrypt: Java, Decrypt: {0}")
-    @MethodSource("software.amazon.encryption.s3.TestUtils#clientsForTest")
+    @MethodSource("software.amazon.encryption.s3.TestUtils#focusClientsForTest")
     public void kmsV1Legacy(TestUtils.LanguageServerTarget language) {
         S3ECTestServerClient client = testServerClientFor(language);
         final String objectKey = appendTestSuffix("test-key-kms-v1-" + language);
@@ -332,7 +332,7 @@ public class RoundTripTests {
     }
 
     @ParameterizedTest(name = "{displayName} for Encrypt: Java, Decrypt: {0}")
-    @MethodSource("software.amazon.encryption.s3.TestUtils#clientsForTest")
+    @MethodSource("software.amazon.encryption.s3.TestUtils#focusClientsForTest")
     public void kmsV1LegacyWithEncCtx(TestUtils.LanguageServerTarget language) {
         if (KMSV1_ENCRYPTION_CONTEXT_UNSUPPORTED.contains(language.getLanguageName())) {
             throw new TestAbortedException(
@@ -387,7 +387,7 @@ public class RoundTripTests {
     }
 
     @ParameterizedTest(name = "{displayName} for Encrypt: Java, Decrypt: {0}")
-    @MethodSource("software.amazon.encryption.s3.TestUtils#clientsForTest")
+    @MethodSource("software.amazon.encryption.s3.TestUtils#focusClientsForTest")
     public void kmsV1LegacyFailsWhenLegacyDisabled(TestUtils.LanguageServerTarget language) {
         S3ECTestServerClient client = testServerClientFor(language);
         final String objectKey = appendTestSuffix("test-key-kms-v1-fails-disabled" + language);
@@ -591,7 +591,7 @@ public class RoundTripTests {
     }
 
     @ParameterizedTest(name = "{displayName} for Encrypt: Java, Decrypt: {0}")
-    @MethodSource("software.amazon.encryption.s3.TestUtils#clientsForTest")
+    @MethodSource("software.amazon.encryption.s3.TestUtils#focusClientsForTest")
     public void instructionFileReadV2Format(TestUtils.LanguageServerTarget language) {
         if (KMS_INSTRUCTION_FILE_UNSUPPORTED.contains(language.getLanguageName())) {
             throw new TestAbortedException(String.format("%s does not support KMS instruction files", language.getLanguageName()));

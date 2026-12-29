@@ -16,6 +16,10 @@ on:
       - "test-server-common/**"
       - ".github/workflows/s3ec-test-server.yml"
       - ".github/workflows/s3ec-test-server-reusable.yml"
+  # Nightly on main: runs every server pair on each server's latest branch
+  # commit, including the pairs no language repository's focused run covers.
+  schedule:
+    - cron: "27 7 * * *"
   workflow_dispatch:
     inputs:
       focus:
