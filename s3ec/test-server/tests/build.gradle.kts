@@ -63,6 +63,8 @@ tasks.withType<Test>().configureEach {
     systemProperty("junit.jupiter.execution.parallel.mode.default", "concurrent")
     systemProperty("junit.jupiter.execution.parallel.mode.classes.default", "concurrent")
     systemProperty("junit.jupiter.execution.parallel.config.strategy", "fixed")
+    // Registers FocusExtension (src/test/resources/META-INF/services) for every test.
+    systemProperty("junit.jupiter.extensions.autodetection.enabled", "true")
     maxParallelForks = 1
     // Reserve 3 cores for the servers.
     systemProperty("junit.jupiter.execution.parallel.config.fixed.parallelism",

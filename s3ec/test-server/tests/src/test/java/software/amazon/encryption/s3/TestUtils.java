@@ -15,6 +15,7 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -22,6 +23,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -35,6 +37,7 @@ import com.amazonaws.services.s3.model.ObjectMetadata;
 import org.joda.time.DateTime;
 import org.joda.time.format.DateTimeFormat;
 import org.junit.jupiter.params.provider.Arguments;
+import org.opentest4j.TestAbortedException;
 import com.amazonaws.regions.Region;
 import com.amazonaws.regions.Regions;
 import software.amazon.encryption.s3.model.CreateClientInput;
@@ -190,6 +193,14 @@ public class TestUtils {
 
     private static final Map<String, LanguageServerTarget> serverMap;
 
+    // Each server's <language>-v<major> label, by name.
+    private static final Map<String, String> serverLabels = new HashMap<>();
+
+    // The servers under test: the run's focus when it has one, such as a language
+    // repository's CI, else every server. Every server still runs, so a server outside
+    // the focus writes objects for the focus servers to read, and reads theirs.
+    private static final Set<String> focusServers;
+
     static {
         // The servers the orchestrator launched, keyed by <language>-v<major>
         // from config/server-config.json.
@@ -216,12 +227,22 @@ public class TestUtils {
         }
         serverMap = filterServers(servers);
 
+        final Set<String> focusLabels = LanguageServerRegistry.shared().targets().stream()
+            .map(target -> target.label())
+            .collect(Collectors.toSet());
+        focusServers = serverMap.keySet().stream()
+            .filter(name -> focusLabels.contains(serverLabels.get(name)))
+            .collect(Collectors.toUnmodifiableSet());
+
         System.out.println("=== Configured Test Servers ===");
         System.out.println("\nServers:");
         serverMap.forEach((name, target) -> {
             System.out.println("  " + name + " -> " + target.getServerURI());
         });
         System.out.println("\nTotal servers configured: " + serverMap.size());
+        if (focusServers.size() < serverMap.size()) {
+            System.out.println("Focus: " + focusServers);
+        }
         System.out.println("================================");
     }
 
@@ -231,7 +252,78 @@ public class TestUtils {
         URI endpoint = launched.remove(label);
         if (endpoint != null) {
             servers.put(name, new LanguageServerTarget(name, endpoint));
+            serverLabels.put(name, label);
         }
+    }
+
+    private static boolean inFocus(LanguageServerTarget server) {
+        return focusServers.contains(server.getLanguageName());
+    }
+
+    // A server in a test case that has no focus server. FocusExtension skips the
+    // case before it runs. Skipping instead of leaving the case out keeps every test
+    // with at least one case: JUnit fails a parameterized test that has none.
+    private static final class OutsideFocus extends LanguageServerTarget {
+        OutsideFocus(LanguageServerTarget server) {
+            super(server.getLanguageName(), server.getServerURI());
+        }
+    }
+
+    /** @return why to skip a test case with these arguments, or null to run it. */
+    static String outsideFocus(List<Object> arguments) {
+        for (Object argument : arguments) {
+            if (argument instanceof OutsideFocus) {
+                return "not testing " + argument + ": the focus is " + focusServers;
+            }
+        }
+        return null;
+    }
+
+    private static Arguments focusCase(LanguageServerTarget server) {
+        return Arguments.of(inFocus(server) ? server : new OutsideFocus(server));
+    }
+
+    // A pair is under test when a focus server is on either side.
+    private static Arguments focusCase(LanguageServerTarget encrypt, LanguageServerTarget decrypt) {
+        return inFocus(encrypt) || inFocus(decrypt)
+            ? Arguments.of(encrypt, decrypt)
+            : Arguments.of(new OutsideFocus(encrypt), new OutsideFocus(decrypt));
+    }
+
+    private static Arguments focusCase(Arguments encrypt, Arguments decrypt) {
+        return focusCase((LanguageServerTarget) encrypt.get()[0], (LanguageServerTarget) decrypt.get()[0]);
+    }
+
+    // The tests name each object after the server that wrote it.
+    private static boolean writtenByFocus(String objectKey) {
+        return focusServers.stream().anyMatch(objectKey::contains);
+    }
+
+    /**
+     * The indexes of the objects {@code client}'s server reads: all of them for a
+     * focus server, else only the ones a focus server wrote. Skips the test when
+     * that leaves none.
+     */
+    private static List<Integer> focusObjects(S3ECTestServerClient client, List<String> objectKeys) {
+        LanguageServerTarget reader = CLIENT_SERVERS.get(client);
+        List<Integer> kept = new ArrayList<>();
+        for (int i = 0; i < objectKeys.size(); i++) {
+            if (reader == null || inFocus(reader) || writtenByFocus(objectKeys.get(i))) {
+                kept.add(i);
+            }
+        }
+        if (kept.isEmpty()) {
+            throw new TestAbortedException("not testing " + reader + ": no focus server wrote these objects");
+        }
+        return kept;
+    }
+
+    private static <T> List<T> pick(List<T> list, List<Integer> indexes) {
+        List<T> picked = new ArrayList<>(indexes.size());
+        for (int i : indexes) {
+            picked.add(list.get(i));
+        }
+        return picked;
     }
 
     public static class LanguageServerTarget {
@@ -332,12 +424,18 @@ public class TestUtils {
      * @return Configured S3ECTestServerClient
      */
     public static S3ECTestServerClient testServerClientFor(LanguageServerTarget server) {
-        return S3ECTestServerClient.builder()
+        S3ECTestServerClient client = S3ECTestServerClient.builder()
             .endpoint(server.serverURI.toString())
             .transport(new JavaHttpClientTransport())
             .addInterceptor(SMITHY_JAVA_0_BEHAVIOR)
             .build();
+        CLIENT_SERVERS.put(client, server);
+        return client;
     }
+
+    // The server each client talks to, so the decrypt helpers know who is reading.
+    private static final Map<S3ECTestServerClient, LanguageServerTarget> CLIENT_SERVERS =
+        Collections.synchronizedMap(new WeakHashMap<>());
 
     // These tests were written for the smithy-java 0.x client. Keep two of its behaviors.
     private static final ClientInterceptor SMITHY_JAVA_0_BEHAVIOR = new ClientInterceptor() {
@@ -440,7 +538,23 @@ public class TestUtils {
     public static Stream<Arguments> pythonV4ClientForTest() {
         return serverMap.values().stream()
             .filter(target -> PYTHON_V4.equals(target.getLanguageName()))
-            .map(Arguments::of);
+            .map(target -> focusCase(target));
+    }
+
+    /**
+     * {@link #clientsForTest()} for tests that use one server: a server outside the
+     * focus is skipped.
+     */
+    public static Stream<Arguments> focusClientsForTest() {
+        return clientsForTest().map(args -> focusCase((LanguageServerTarget) args.get()[0]));
+    }
+
+    /**
+     * {@link #improvedClientsForTest()} for tests that use one server: a server outside
+     * the focus is skipped.
+     */
+    public static Stream<Arguments> focusImprovedClientsForTest() {
+        return improvedClientsForTest().map(args -> focusCase((LanguageServerTarget) args.get()[0]));
     }
 
     /**
@@ -451,7 +565,8 @@ public class TestUtils {
             .filter(target -> RAW_AES_SUPPORTED.contains(((LanguageServerTarget) target.get()[0]).getLanguageName()));
         Stream<Arguments> transition = transitionClientsForTest()
             .filter(target -> RAW_AES_SUPPORTED.contains(((LanguageServerTarget) target.get()[0]).getLanguageName()));
-        return Stream.concat(improved, transition);
+        return Stream.concat(improved, transition)
+            .map(args -> focusCase((LanguageServerTarget) args.get()[0]));
     }
 
     /**
@@ -462,7 +577,8 @@ public class TestUtils {
             .filter(target -> RAW_RSA_SUPPORTED.contains(((LanguageServerTarget) target.get()[0]).getLanguageName()));
         Stream<Arguments> transition = transitionClientsForTest()
             .filter(target -> RAW_RSA_SUPPORTED.contains(((LanguageServerTarget) target.get()[0]).getLanguageName()));
-        return Stream.concat(improved, transition);
+        return Stream.concat(improved, transition)
+            .map(args -> focusCase((LanguageServerTarget) args.get()[0]));
     }
 
     /**
@@ -473,7 +589,7 @@ public class TestUtils {
         return improvedClientsForTest()
             .flatMap(encrypt -> improvedClientsForTest()
                 .flatMap(decrypt -> Stream.of(
-                    Arguments.of(encrypt.get()[0], decrypt.get()[0])
+                    focusCase(encrypt, decrypt)
                 )));
     }
 
@@ -481,7 +597,7 @@ public class TestUtils {
         return improvedClientsForTest()
             .flatMap(encrypt -> transitionClientsForTest()
                 .flatMap(decrypt -> Stream.of(
-                    Arguments.of(encrypt.get()[0], decrypt.get()[0])
+                    focusCase(encrypt, decrypt)
                 )));
     }
 
@@ -489,7 +605,7 @@ public class TestUtils {
         return transitionClientsForTest()
             .flatMap(encrypt -> improvedClientsForTest()
                 .flatMap(decrypt -> Stream.of(
-                    Arguments.of(encrypt.get()[0], decrypt.get()[0])
+                    focusCase(encrypt, decrypt)
                 )));
     }
 
@@ -501,7 +617,7 @@ public class TestUtils {
         return serverMap.values().stream()
             .flatMap(t1 -> serverMap.values().stream()
                 .flatMap(t2 -> Stream.of(
-                    Arguments.of(t1, t2)
+                    focusCase(t1, t2)
                 )));
     }
 
@@ -629,6 +745,9 @@ public class TestUtils {
         if (crossLanguageObjects.isEmpty()) {
             fail("There is nothing to decrypt");
         }
+        List<Integer> kept = focusObjects(client, crossLanguageObjects);
+        crossLanguageObjects = pick(crossLanguageObjects, kept);
+        expectedPlaintexts = pick(expectedPlaintexts, kept);
 
         List<String> failures = new ArrayList<>();
         for (int i = 0; i < crossLanguageObjects.size(); i++) {
@@ -708,6 +827,9 @@ public class TestUtils {
         if (crossLanguageObjects.isEmpty()) {
             throw new AssertionError("There is nothing to decrypt");
         }
+        List<Integer> kept = focusObjects(client, crossLanguageObjects);
+        crossLanguageObjects = pick(crossLanguageObjects, kept);
+        expectedPlaintexts = pick(expectedPlaintexts, kept);
 
         // Extract materials description from KeyMaterial
         List<String> metadata = (keyMaterial.getMaterialsDescription() != null)
@@ -794,6 +916,7 @@ public class TestUtils {
         if (crossLanguageObjects.isEmpty()) {
             throw new AssertionError("There is nothing to decrypt");
         }
+        crossLanguageObjects = pick(crossLanguageObjects, focusObjects(client, crossLanguageObjects));
 
         List<String> successfulDecrypt = new ArrayList<>();
         for (String objectKey : crossLanguageObjects) {
@@ -835,6 +958,7 @@ public class TestUtils {
         if (objectKeys.isEmpty()) {
             throw new AssertionError("There is nothing to get");
         }
+        objectKeys = pick(objectKeys, focusObjects(client, objectKeys));
 
         List<String> failures = new ArrayList<>();
         for (String objectKey : objectKeys) {
@@ -901,6 +1025,7 @@ public class TestUtils {
         if (objectKeys.isEmpty()) {
             throw new AssertionError("There is nothing to get");
         }
+        objectKeys = pick(objectKeys, focusObjects(client, objectKeys));
 
         List<String> successfulGets = new ArrayList<>();
         for (String objectKey : objectKeys) {
