@@ -20,9 +20,6 @@ import aws.cryptography.dbesdk.testserver.client.model.Keyring;
 import aws.cryptography.testserver.tests.TargetPair;
 import aws.cryptography.testserver.tests.LanguageServerTarget;
 import aws.cryptography.testserver.tests.LanguageServerRegistry;
-import aws.cryptography.testserver.tests.FeatureDeclarations;
-import aws.cryptography.testserver.tests.Example;
-import aws.cryptography.testserver.tests.ExampleCases;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -30,8 +27,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.stream.Stream;
-import org.junit.jupiter.params.provider.Arguments;
 
 /**
  * General test helpers shared by every DB-ESDK cross-language test class
@@ -99,54 +94,13 @@ public final class DbeTestHelpers {
     // ------------------------------------------------------------------
 
     /**
-     * @return every launched {@code (encrypt, decrypt)} pair, in configuration
-     *     order. With a single configured target this is one self-pair; with
-     *     N targets it is the full N² matrix. Same list instance for the
-     *     whole JVM run.
-     */
-    /**
-     * The default pair source for tests that are NOT feature-gated: every
-     * launched pair whose BOTH endpoints support the {@link #BASELINE_FEATURES}
-     * — i.e. general-purpose DBE servers. A specialized server (e.g. a
-     * legacy-only endpoint declaring the baseline keyring families unsupported)
-     * is excluded here, so the ungated suite never dispatches an operation it
-     * cannot serve; such a server joins only its own feature-gated tests, which
-     * source {@link #allPairs()} and filter via {@link FeatureGate}. In an
-     * unconfigured run (no Feature_Declarations, e.g. an offline single-server
-     * smoke check) no capability is known, so filtering degrades to all pairs.
+     * @return every launched {@code (encrypt, decrypt)} pair with a focus
+     *     language on either leg, in configuration order. Every Test calls
+     *     {@link aws.cryptography.testserver.tests.FeatureGate#require} first,
+     *     which skips the pairs whose servers do not support the Test's
+     *     Features.
      */
     public static List<TargetPair> pairs() {
-        List<TargetPair> all = LanguageServerRegistry.shared().pairs();
-        FeatureDeclarations declarations = FeatureDeclarations.shared();
-        if (!declarations.isConfigured()) {
-            return all;
-        }
-        List<TargetPair> baseline = new ArrayList<>();
-        for (TargetPair pair : all) {
-            if (supportsBaseline(declarations, pair.encryptTarget())
-                    && supportsBaseline(declarations, pair.decryptTarget())) {
-                baseline.add(pair);
-            }
-        }
-        return baseline;
-    }
-
-    /**
-     * One case per example and pair from {@link #pairs()}: the arguments are (example, pair).
-     * The shared {@link ExampleCases#withEachPair} would also include the pairs that {@link #pairs()} leaves out.
-     */
-    public static Stream<Arguments> withEachPair(List<? extends Example<?>> examples) {
-        List<TargetPair> pairs = pairs();
-        return examples.stream().flatMap(example -> pairs.stream().map(pair -> Arguments.of(example, pair)));
-    }
-
-    /**
-     * Every launched (encrypt, decrypt) pair, unfiltered — the source for
-     * feature-gated tests, which call {@link FeatureGate#require} to skip the
-     * pairs whose endpoints do not support the Feature under test. A
-     * specialized (non-baseline) server appears only here.
-     */
-    public static List<TargetPair> allPairs() {
         return LanguageServerRegistry.shared().pairs();
     }
 
@@ -154,9 +108,8 @@ public final class DbeTestHelpers {
      * The distinct configured targets, for target-local tests whose asserted
      * behavior is produced by a single server (header/legend wire encoding,
      * CreateClient validation) and therefore MUST run once per target rather than
-     * across the N² pair matrix. Derived from the baseline-filtered {@link #pairs()}
-     * so its target set matches that source without duplicating each target once
-     * per unused decrypt endpoint.
+     * across the N² pair matrix. Derived from {@link #pairs()} so each target
+     * appears once rather than once per decrypt endpoint.
      */
     public static List<LanguageServerTarget> targets() {
         List<LanguageServerTarget> distinct = new ArrayList<>();
@@ -167,23 +120,6 @@ public final class DbeTestHelpers {
             }
         }
         return distinct;
-    }
-
-    /**
-     * The capabilities that mark a general-purpose DBE server: the core keyring
-     * families every full server supports. A pair is in the ungated
-     * {@link #pairs()} suite only when both endpoints support all of these.
-     */
-    private static final Set<String> BASELINE_FEATURES = Set.of("aws-kms", "raw-aes");
-
-    private static boolean supportsBaseline(FeatureDeclarations declarations, LanguageServerTarget target) {
-        for (String feature : BASELINE_FEATURES) {
-            if (!declarations.isSupported(
-                    target.language(), target.majorVersion(), target.repo(), feature)) {
-                return false;
-            }
-        }
-        return true;
     }
 
     // ------------------------------------------------------------------

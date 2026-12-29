@@ -90,6 +90,7 @@ class RawRsaKeyringInteropTests {
     @ParameterizedTest(name = "RawRsa keyring round-trip preserves plaintext {0}")
     @MethodSource("testPairs")
     void rawRsaKeyringRoundTripPreservesPlaintext(TargetPair pair) {
+        FeatureGate.require(Set.of("raw-rsa"), pair);
         FeatureGate.requireRawRsaPaddings(Set.of("OAEP_SHA256_MGF1"), pair);
         DBESDKTestServerClient encryptClient =
             DbeTestServerClients.forEndpoint(pair.encryptEndpoint());
@@ -107,6 +108,7 @@ class RawRsaKeyringInteropTests {
     @ParameterizedTest(name = "RawRsa-encrypted item is not decryptable by a plain KMS keyring {0}")
     @MethodSource("testPairs")
     void rawRsaEncryptedItemIsNotDecryptableByPlainKmsKeyring(TargetPair pair) {
+        FeatureGate.require(Set.of("raw-rsa", "aws-kms"), pair);
         FeatureGate.requireRawRsaPaddings(Set.of("OAEP_SHA256_MGF1"), pair);
         DBESDKTestServerClient encryptClient =
             DbeTestServerClients.forEndpoint(pair.encryptEndpoint());

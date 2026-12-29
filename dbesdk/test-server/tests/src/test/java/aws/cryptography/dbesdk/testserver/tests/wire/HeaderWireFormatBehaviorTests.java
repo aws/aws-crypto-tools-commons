@@ -17,10 +17,12 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import aws.cryptography.dbesdk.testserver.client.client.DBESDKTestServerClient;
+import aws.cryptography.testserver.tests.FeatureGate;
 import aws.cryptography.testserver.tests.LanguageServerTarget;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Stream;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -71,6 +73,7 @@ class HeaderWireFormatBehaviorTests {
     @ParameterizedTest(name = "message ID (bytes 2-33) is fresh per encrypt {0}")
     @MethodSource("targets")
     void messageIdIsFreshPerEncrypt(LanguageServerTarget target) {
+        FeatureGate.require(Set.of("item-encryptor"), target);
         DBESDKTestServerClient client = DbeTestServerClients.forEndpoint(target.endpoint());
         String clientId = newKmsClient(client, TABLE, PK, standardActions(), List.of());
         byte[] hdr1 = bytesOf(encryptOnce(client, clientId, canonicalPlaintext()).get(HEAD));
@@ -91,6 +94,7 @@ class HeaderWireFormatBehaviorTests {
     @ParameterizedTest(name = "flavor byte encodes ECDSA signing suite {0}")
     @MethodSource("targets")
     void flavorByteEncodesEcdsaSigningSuite(LanguageServerTarget target) {
+        FeatureGate.require(Set.of("item-encryptor"), target);
         byte[] header = encryptHeader(target);
         assertEquals(FLAVOR_ECDSA_SIGNING, header[1],
             "header byte 1 (flavor) must be 0x01 for the default ECDSA-signed algorithm suite ("
@@ -108,6 +112,7 @@ class HeaderWireFormatBehaviorTests {
     @ParameterizedTest(name = "header EC contains aws-crypto-public-key under ECDSA suite {0}")
     @MethodSource("targets")
     void headerEcContainsAwsCryptoPublicKeyUnderEcdsaSuite(LanguageServerTarget target) {
+        FeatureGate.require(Set.of("item-encryptor"), target);
         Map<String, String> ec = parseHeaderEncryptionContext(encryptHeader(target));
         assertTrue(ec.containsKey(AWS_CRYPTO_PUBLIC_KEY),
             "an ECDSA-signing algorithm suite must add an aws-crypto-public-key entry to the header "

@@ -28,12 +28,14 @@ import aws.cryptography.dbesdk.testserver.client.model.DBEAlgorithmSuiteId;
 import aws.cryptography.dbesdk.testserver.client.model.DBESDKClientError;
 import aws.cryptography.dbesdk.testserver.client.model.DecryptItemInput;
 import aws.cryptography.dbesdk.testserver.client.model.DecryptItemOutput;
+import aws.cryptography.testserver.tests.FeatureGate;
 import aws.cryptography.testserver.tests.KnownBugGate;
 import aws.cryptography.testserver.tests.TargetPair;
 import java.nio.ByteBuffer;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -83,6 +85,7 @@ class ItemIntegrityRejectionTests {
     @ParameterizedTest(name = "1. Version byte → invalid value 0xFF {0}")
     @MethodSource("testPairs")
     void versionByteInvalid(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         TestContext ctx = contextFor(pair);
         byte[] header = headerBytes(ctx);
         header[0] = (byte) 0xFF;
@@ -93,6 +96,7 @@ class ItemIntegrityRejectionTests {
     @ParameterizedTest(name = "2. Version byte → 0x01↔0x02 flipped between two legal values {0}")
     @MethodSource("testPairs")
     void versionByteFlippedLegal(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         TestContext ctx = contextFor(pair);
         byte[] header = headerBytes(ctx);
         header[0] = (byte) (header[0] == 0x01 ? 0x02 : 0x01);
@@ -103,6 +107,7 @@ class ItemIntegrityRejectionTests {
     @ParameterizedTest(name = "3. Format flavor byte → invalid value 0xFF {0}")
     @MethodSource("testPairs")
     void flavorByteInvalid(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         TestContext ctx = contextFor(pair);
         byte[] header = headerBytes(ctx);
         header[1] = (byte) 0xFF;
@@ -113,6 +118,7 @@ class ItemIntegrityRejectionTests {
     @ParameterizedTest(name = "4. Message ID byte (mid-field) {0}")
     @MethodSource("testPairs")
     void messageIdMidFieldFlip(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         TestContext ctx = contextFor(pair);
         byte[] header = headerBytes(ctx);
         header[16] ^= (byte) 0xFF;
@@ -123,6 +129,7 @@ class ItemIntegrityRejectionTests {
     @ParameterizedTest(name = "5. Encrypt Legend Length (big-endian UInt16 after message ID) {0}")
     @MethodSource("testPairs")
     void encryptLegendLengthFlip(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         TestContext ctx = contextFor(pair);
         byte[] header = headerBytes(ctx);
         header[34] ^= (byte) 0xFF;
@@ -133,6 +140,7 @@ class ItemIntegrityRejectionTests {
     @ParameterizedTest(name = "6. Encrypt Legend Bytes (first legend character) {0}")
     @MethodSource("testPairs")
     void encryptLegendByteFlip(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         TestContext ctx = contextFor(pair);
         byte[] header = headerBytes(ctx);
         header[36] ^= (byte) 0xFF;
@@ -143,6 +151,7 @@ class ItemIntegrityRejectionTests {
     @ParameterizedTest(name = "7. Encrypt Legend byte swapped to a different valid CryptoAction {0}")
     @MethodSource("testPairs")
     void encryptLegendActionSwap(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         TestContext ctx = contextFor(pair);
         byte[] header = headerBytes(ctx);
         header[36] = (header[36] == (byte) 0x73) ? (byte) 0x65 : (byte) 0x73;
@@ -153,6 +162,7 @@ class ItemIntegrityRejectionTests {
     @ParameterizedTest(name = "8. Encryption Context count (2 bytes after the legend) {0}")
     @MethodSource("testPairs")
     void encryptionContextCountFlip(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         TestContext ctx = contextFor(pair);
         byte[] header = headerBytes(ctx);
         int legendLen = ((header[34] & 0xFF) << 8) | (header[35] & 0xFF);
@@ -165,6 +175,7 @@ class ItemIntegrityRejectionTests {
     @ParameterizedTest(name = "9. Encryption Context entry bytes (inside first EC pair) {0}")
     @MethodSource("testPairs")
     void encryptionContextEntryFlip(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         TestContext ctx = contextFor(pair);
         byte[] header = headerBytes(ctx);
         int legendLen = ((header[34] & 0xFF) << 8) | (header[35] & 0xFF);
@@ -193,6 +204,7 @@ class ItemIntegrityRejectionTests {
     @ParameterizedTest(name = "10. Encrypted Data Key count {0}")
     @MethodSource("testPairs")
     void encryptedDataKeyCountZero(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         TestContext ctx = contextFor(pair);
         byte[] header = headerBytes(ctx);
         header[edkCountOffset(header)] = 0x00;
@@ -203,6 +215,7 @@ class ItemIntegrityRejectionTests {
     @ParameterizedTest(name = "11. Encrypted Data Key — Key Provider ID byte {0}")
     @MethodSource("testPairs")
     void edkKeyProviderIdFlip(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         TestContext ctx = contextFor(pair);
         byte[] header = headerBytes(ctx);
         header[firstEdkFieldOffsets(header)[0]] ^= (byte) 0xFF;
@@ -213,6 +226,7 @@ class ItemIntegrityRejectionTests {
     @ParameterizedTest(name = "12. Encrypted Data Key — Key Provider Information byte {0}")
     @MethodSource("testPairs")
     void edkKeyProviderInfoFlip(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         TestContext ctx = contextFor(pair);
         byte[] header = headerBytes(ctx);
         header[firstEdkFieldOffsets(header)[1]] ^= (byte) 0xFF;
@@ -223,6 +237,7 @@ class ItemIntegrityRejectionTests {
     @ParameterizedTest(name = "13. Encrypted Data Key — ciphertext byte {0}")
     @MethodSource("testPairs")
     void edkCiphertextFlip(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         TestContext ctx = contextFor(pair);
         byte[] header = headerBytes(ctx);
         header[firstEdkFieldOffsets(header)[2]] ^= (byte) 0xFF;
@@ -233,6 +248,7 @@ class ItemIntegrityRejectionTests {
     @ParameterizedTest(name = "14. Header Commitment (last 32 bytes of the header) {0}")
     @MethodSource("testPairs")
     void headerCommitmentFlip(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         TestContext ctx = contextFor(pair);
         byte[] header = headerBytes(ctx);
         header[header.length - 1] ^= (byte) 0xFF;
@@ -246,6 +262,7 @@ class ItemIntegrityRejectionTests {
     @ParameterizedTest(name = "1. Flip a byte inside a Recipient Tag {0}")
     @MethodSource("testPairs")
     void recipientTagByteFlip(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         TestContext ctx = contextFor(pair);
         byte[] footer = footerBytes(ctx);
         footer[10] ^= (byte) 0xFF;
@@ -255,6 +272,7 @@ class ItemIntegrityRejectionTests {
     @ParameterizedTest(name = "2. Zero the entire Recipient Tag block {0}")
     @MethodSource("testPairs")
     void recipientTagZeroed(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         TestContext ctx = contextFor(pair);
         byte[] footer = footerBytes(ctx);
         for (int i = 0; i < footer.length; i++) footer[i] = 0;
@@ -264,6 +282,7 @@ class ItemIntegrityRejectionTests {
     @ParameterizedTest(name = "3. Truncate the last byte of the Recipient Tag {0}")
     @MethodSource("testPairs")
     void recipientTagSingleByteTruncated(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         TestContext ctx = contextFor(pair);
         byte[] footer = footerBytes(ctx);
         byte[] trunc = new byte[footer.length - 1];
@@ -274,6 +293,7 @@ class ItemIntegrityRejectionTests {
     @ParameterizedTest(name = "4. Trailing byte on a non-signing (flavor 0x00) footer is rejected {0}")
     @MethodSource("testPairs")
     void spuriousSignatureOnNonSigningFooter(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         // Establish the premise the old test asserted only by its name: a NON-signing
         // (SYMSIG) suite, whose header flavor is 0x00 and whose footer is Recipient
         // Tags only. contextFor(...) uses the DEFAULT (ECDSA-signed) suite, so build
@@ -324,6 +344,7 @@ class ItemIntegrityRejectionTests {
     @ParameterizedTest(name = "signing footer signature length is spec-conformant (96 bytes) {0}")
     @MethodSource("testPairs")
     void signingFooterSignatureLengthMatchesSpec(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         // The DEFAULT suite is ECDSA-signed → header flavor 0x01, footer =
         // Recipient Tags (48/EDK) + one ECDSA-P384 signature.
         TestContext ctx = contextFor(pair);
@@ -348,6 +369,7 @@ class ItemIntegrityRejectionTests {
     @ParameterizedTest(name = "5. Empty footer (0 bytes) {0}")
     @MethodSource("testPairs")
     void emptyFooter(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         TestContext ctx = contextFor(pair);
         assertDecryptFails(ctx, withFooter(ctx, new byte[0]), "empty footer accepted");
     }
@@ -355,6 +377,7 @@ class ItemIntegrityRejectionTests {
     @ParameterizedTest(name = "6. Extra trailing byte after the Recipient Tag {0}")
     @MethodSource("testPairs")
     void extraTrailingByte(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         TestContext ctx = contextFor(pair);
         byte[] footer = footerBytes(ctx);
         byte[] extended = new byte[footer.length + 1];
@@ -370,6 +393,7 @@ class ItemIntegrityRejectionTests {
     @ParameterizedTest(name = "1. Flip a byte in the ciphertext of an encrypted attribute {0}")
     @MethodSource("testPairs")
     void ciphertextByteFlip(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         TestContext ctx = contextFor(pair);
         Map<String, AttributeValue> item = copy(ctx.encryptedItem());
         byte[] bytes = bytesOf(item.get(SECRET));
@@ -381,6 +405,7 @@ class ItemIntegrityRejectionTests {
     @ParameterizedTest(name = "2. Flip a byte in a sign-only plaintext attribute {0}")
     @MethodSource("testPairs")
     void signOnlyPlaintextFlip(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         TestContext ctx = contextFor(pair);
         Map<String, AttributeValue> item = copy(ctx.encryptedItem());
         item.put(PUBLIC, AttributeValue.builder().s(item.get(PUBLIC).getS() + "!").build());
@@ -390,6 +415,7 @@ class ItemIntegrityRejectionTests {
     @ParameterizedTest(name = "3. Delete a signed attribute {0}")
     @MethodSource("testPairs")
     void deleteSignedAttribute(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         TestContext ctx = contextFor(pair);
         Map<String, AttributeValue> item = copy(ctx.encryptedItem());
         item.remove(PUBLIC);
@@ -399,6 +425,7 @@ class ItemIntegrityRejectionTests {
     @ParameterizedTest(name = "4. Add an extra signed attribute not present at encrypt time {0}")
     @MethodSource("testPairs")
     void addExtraSignedAttribute(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         TestContext ctx = contextFor(pair);
         Map<String, AttributeValue> item = copy(ctx.encryptedItem());
         item.put("intruder", AttributeValue.builder().s("added").build());
@@ -408,6 +435,7 @@ class ItemIntegrityRejectionTests {
     @ParameterizedTest(name = "5. Rename an attribute (move a value to a different key) {0}")
     @MethodSource("testPairs")
     void renameAttribute(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         TestContext ctx = contextFor(pair);
         Map<String, AttributeValue> item = copy(ctx.encryptedItem());
         AttributeValue value = item.remove(PUBLIC);
@@ -418,6 +446,7 @@ class ItemIntegrityRejectionTests {
     @ParameterizedTest(name = "6. Swap two sign-only attribute VALUES (keep both keys) {0}")
     @MethodSource("testPairs")
     void swapSignOnlyValues(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         TestContext ctx = contextFor(pair);
         Map<String, AttributeValue> item = copy(ctx.encryptedItem());
         String pk = item.get(PK).getS();
@@ -430,6 +459,7 @@ class ItemIntegrityRejectionTests {
     @ParameterizedTest(name = "7. Change the 2-byte TypeID prefix on an encrypted attribute value {0}")
     @MethodSource("testPairs")
     void typeIdMutation(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         TestContext ctx = contextFor(pair);
         Map<String, AttributeValue> item = copy(ctx.encryptedItem());
         byte[] bytes = bytesOf(item.get(SECRET));
@@ -442,6 +472,7 @@ class ItemIntegrityRejectionTests {
     @ParameterizedTest(name = "8. Change the partition key value (sign-only) {0}")
     @MethodSource("testPairs")
     void partitionKeyMutation(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         TestContext ctx = contextFor(pair);
         Map<String, AttributeValue> item = copy(ctx.encryptedItem());
         item.put(PK, AttributeValue.builder().s("intruder-pk").build());
@@ -451,6 +482,7 @@ class ItemIntegrityRejectionTests {
     @ParameterizedTest(name = "9. Replace encrypted attribute with plaintext string {0}")
     @MethodSource("testPairs")
     void encryptedToPlaintextSwap(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         TestContext ctx = contextFor(pair);
         Map<String, AttributeValue> item = copy(ctx.encryptedItem());
         item.put(SECRET, AttributeValue.builder().s("hunter2").build());
@@ -464,6 +496,7 @@ class ItemIntegrityRejectionTests {
     @ParameterizedTest(name = "1. Splice: header from record1, attributes+footer from record2 {0}")
     @MethodSource("testPairs")
     void spliceHeaderFromRecord1(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         TestContext ctx = contextFor(pair);
         Map<String, AttributeValue> other = encryptOther(ctx);
         Map<String, AttributeValue> item = copy(other);
@@ -474,6 +507,7 @@ class ItemIntegrityRejectionTests {
     @ParameterizedTest(name = "2. Splice: footer from record1, header+attributes from record2 {0}")
     @MethodSource("testPairs")
     void spliceFooterFromRecord1(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         TestContext ctx = contextFor(pair);
         Map<String, AttributeValue> other = encryptOther(ctx);
         Map<String, AttributeValue> item = copy(other);
@@ -484,6 +518,7 @@ class ItemIntegrityRejectionTests {
     @ParameterizedTest(name = "3. Splice: header+footer from record1, attributes from record2 {0}")
     @MethodSource("testPairs")
     void spliceHeadAndFootFromRecord1(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         TestContext ctx = contextFor(pair);
         Map<String, AttributeValue> other = encryptOther(ctx);
         Map<String, AttributeValue> item = copy(other);
@@ -495,6 +530,7 @@ class ItemIntegrityRejectionTests {
     @ParameterizedTest(name = "4. Splice: single encrypted attribute from record2 into record1 {0}")
     @MethodSource("testPairs")
     void spliceEncryptedAttributeFromRecord2(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         TestContext ctx = contextFor(pair);
         Map<String, AttributeValue> other = encryptOther(ctx);
         Map<String, AttributeValue> item = copy(ctx.encryptedItem());
@@ -505,6 +541,7 @@ class ItemIntegrityRejectionTests {
     @ParameterizedTest(name = "5. Splice: header/footer from a different logical table {0}")
     @MethodSource("testPairs")
     void spliceFromDifferentTable(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         TestContext ctx = contextFor(pair);
         // A separate encrypt-side client whose logical table differs by name
         // only — same keyring, so its EDKs unwrap fine, but the canonical
@@ -526,6 +563,7 @@ class ItemIntegrityRejectionTests {
     @ParameterizedTest(name = "1. Header truncated mid-way (drop last 33 bytes = commitment + 1) {0}")
     @MethodSource("testPairs")
     void headerTruncatedMidCommitment(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         TestContext ctx = contextFor(pair);
         byte[] header = headerBytes(ctx);
         byte[] trunc = new byte[header.length - 33];
@@ -536,6 +574,7 @@ class ItemIntegrityRejectionTests {
     @ParameterizedTest(name = "2. Header truncated to the commitment boundary (last 32 bytes stripped) {0}")
     @MethodSource("testPairs")
     void headerTruncatedAtCommitmentBoundary(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         TestContext ctx = contextFor(pair);
         byte[] header = headerBytes(ctx);
         byte[] trunc = new byte[header.length - 32];
@@ -546,6 +585,7 @@ class ItemIntegrityRejectionTests {
     @ParameterizedTest(name = "3. Header missing entirely (aws_dbe_head attribute removed) {0}")
     @MethodSource("testPairs")
     void headerAttributeRemoved(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         TestContext ctx = contextFor(pair);
         Map<String, AttributeValue> item = copy(ctx.encryptedItem());
         item.remove(HEAD);
@@ -555,6 +595,7 @@ class ItemIntegrityRejectionTests {
     @ParameterizedTest(name = "4. Header truncated to a single byte {0}")
     @MethodSource("testPairs")
     void headerTruncatedToSingleByte(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         TestContext ctx = contextFor(pair);
         byte[] trunc = new byte[] { headerBytes(ctx)[0] };
         assertDecryptFails(ctx, withHeader(ctx, trunc), "1-byte header accepted");
@@ -563,6 +604,7 @@ class ItemIntegrityRejectionTests {
     @ParameterizedTest(name = "5. Header extended with 16 extra trailing bytes {0}")
     @MethodSource("testPairs")
     void headerExtendedWithTrailingBytes(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         TestContext ctx = contextFor(pair);
         byte[] header = headerBytes(ctx);
         byte[] extended = new byte[header.length + 16];
@@ -574,6 +616,7 @@ class ItemIntegrityRejectionTests {
     @ParameterizedTest(name = "6. Footer truncated to a single byte {0}")
     @MethodSource("testPairs")
     void footerTruncatedToSingleByte(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         TestContext ctx = contextFor(pair);
         byte[] footer = footerBytes(ctx);
         byte[] trunc = new byte[] { footer[0] };
@@ -583,6 +626,7 @@ class ItemIntegrityRejectionTests {
     @ParameterizedTest(name = "7. Footer missing entirely (aws_dbe_foot attribute removed) {0}")
     @MethodSource("testPairs")
     void footerAttributeRemoved(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         TestContext ctx = contextFor(pair);
         Map<String, AttributeValue> item = copy(ctx.encryptedItem());
         item.remove(FOOT);
@@ -592,6 +636,7 @@ class ItemIntegrityRejectionTests {
     @ParameterizedTest(name = "8. Both aws_dbe_head and aws_dbe_foot removed {0}")
     @MethodSource("testPairs")
     void bothHeadAndFootRemoved(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         TestContext ctx = contextFor(pair);
         Map<String, AttributeValue> item = copy(ctx.encryptedItem());
         item.remove(HEAD);
@@ -609,6 +654,7 @@ class ItemIntegrityRejectionTests {
     @ParameterizedTest(name = "1. Decrypt schema marks a formerly-signed attribute as unsigned {0}")
     @MethodSource("testPairs")
     void signedToUnsignedPromotion(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         TestContext ctx = contextFor(pair);
         // Encrypt used PUBLIC as SIGN_AND_INCLUDE_IN_ENCRYPTION_CONTEXT (v2);
         // decrypt now claims PUBLIC is unsigned via allowedUnsignedAttributes
@@ -626,6 +672,7 @@ class ItemIntegrityRejectionTests {
     @ParameterizedTest(name = "2. Decrypt uses a different partitionKeyName {0}")
     @MethodSource("testPairs")
     void differentPartitionKeyName(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         TestContext ctx = contextFor(pair);
         String otherClientId = newKmsClient(
             ctx.decryptClient(), TABLE, PUBLIC, standardActions(), List.of());
@@ -636,6 +683,7 @@ class ItemIntegrityRejectionTests {
     @ParameterizedTest(name = "3. Decrypt uses a different logicalTableName {0}")
     @MethodSource("testPairs")
     void differentLogicalTableName(TargetPair pair) {
+        FeatureGate.require(Set.of("item-encryptor"), pair);
         TestContext ctx = contextFor(pair);
         String otherClientId = newKmsClient(
             ctx.decryptClient(), "different-table-name", PK, standardActions(), List.of());
