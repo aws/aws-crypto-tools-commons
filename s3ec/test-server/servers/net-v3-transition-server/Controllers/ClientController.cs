@@ -48,6 +48,9 @@ public class ClientController(IClientCacheService clientCacheService, ILogger<Cl
             }
             else if (request.Config.KeyMaterial.AesKey != null)
             {
+                // The .NET S3EC has no public option for an AES Materials Description,
+                // so a KeyMaterial.materialsDescription in the request is not passed on,
+                // and every object stores an empty x-amz-matdesc.
                 var aesKeyBytes = request.Config.KeyMaterial.AesKey;
                 var aes = Aes.Create();
                 aes.Key = aesKeyBytes;
