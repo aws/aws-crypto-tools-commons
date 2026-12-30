@@ -27,6 +27,12 @@ class ClientManager
     key_count = [kms_key_id, rsa_key_blob, aes_key_blob].compact.count
     raise 'KeyMaterial must contain exactly one non-null key type' unless key_count == 1
 
+    # The Ruby S3EC has no option for additional AES decryption key material.
+    # Its only multi-key route is a key_provider the caller writes, which would
+    # put the key selection in this server instead of the S3EC.
+    additional_keys = config.dig('keyMaterial', 'additionalDecryptionKeyMaterial')
+    raise 'AdditionalDecryptionKeyMaterial not supported' if additional_keys && !additional_keys.empty?
+
     # Create S3 encryption client configuration
     encryption_config = {
       content_encryption_schema: :aes_gcm_no_padding,
