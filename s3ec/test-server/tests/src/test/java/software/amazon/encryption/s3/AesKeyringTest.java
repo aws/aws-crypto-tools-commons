@@ -10,6 +10,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static software.amazon.encryption.s3.TestUtils.BUCKET;
+import static software.amazon.encryption.s3.TestUtils.CPP_V2_TRANSITION;
+import static software.amazon.encryption.s3.TestUtils.CPP_V3;
 import static software.amazon.encryption.s3.TestUtils.ENCRYPTION_CONTEXT_ON_ENCRYPT_UNSUPPORTED;
 import static software.amazon.encryption.s3.TestUtils.IMPROVED_VERSIONS;
 import static software.amazon.encryption.s3.TestUtils.LANGUAGES_WITH_SECURITY_PROFILE;
@@ -86,14 +88,31 @@ public class AesKeyringTest {
     /** ENCRYPTION_CONTEXT as the JSON a keyring would add to the AES-GCM AAD if it used it. */
     private static final String ENCRYPTION_CONTEXT_JSON = "{\"ec-key\":\"ec-value\"}";
 
-    /** Ruby throws on a non-empty encryption context with an AES keyring, as the spec says it SHOULD. */
-    private static final Set<String> REJECTS_ENCRYPTION_CONTEXT_ON_ENCRYPT = Set.of(RUBY_V2_TRANSITION, RUBY_V3);
+    /** Ruby and C++ throw on a non-empty encryption context with an AES keyring, as the spec says they SHOULD. */
+    private static final Set<String> REJECTS_ENCRYPTION_CONTEXT_ON_ENCRYPT =
+        Set.of(RUBY_V2_TRANSITION, RUBY_V3, CPP_V2_TRANSITION, CPP_V3);
     /** Python, a new implementation, throws on a mismatched Materials Description, as the spec says it SHOULD. */
     private static final Set<String> REJECTS_MISMATCHED_MATERIALS_DESCRIPTION = Set.of(PYTHON_V4);
-    /** The .NET S3EC has no option for an AES Materials Description, which the spec makes a MAY. */
-    private static final Set<String> NO_MATERIALS_DESCRIPTION = Set.of(NET_V3_TRANSITION, NET_V4);
+    /**
+     * The spec makes an AES Materials Description a MAY.
+     * The .NET S3EC has no option for one. The C++ S3EC takes it only as a per-call map,
+     * which it rejects with AES/GCM.
+     */
+    private static final Set<String> NO_MATERIALS_DESCRIPTION = Set.of(NET_V3_TRANSITION, NET_V4, CPP_V2_TRANSITION, CPP_V3);
+    /** The Ruby and C++ S3EC have no option for additional AES decryption key material, which the spec makes a MAY. */
+    private static final Set<String> NO_ADDITIONAL_DECRYPTION_KEY_MATERIAL =
+        Set.of(RUBY_V2_TRANSITION, RUBY_V3, CPP_V2_TRANSITION, CPP_V3);
     /** Java takes an additional decryption key of any length. */
     private static final String ADDITIONAL_KEY_LENGTH_UNCHECKED = "s3ec-aes-additional-key-length-unchecked";
+    /** C++ fails to encrypt with a 128-bit or 192-bit wrapping key. */
+    private static final String SHORT_WRAPPING_KEYS_REJECTED = "s3ec-aes-keyring-rejects-128-and-192-bit-keys";
+    /** .NET and Ruby can't decrypt a data key wrapped with AESWrap. */
+    private static final String AESWRAP_DECRYPT_UNSUPPORTED = "s3ec-aes-keyring-aeswrap-decrypt-unsupported";
+    /** C++ can't decrypt an object whose data key is encrypted with AES in ECB mode. */
+    private static final String AES_DECRYPT_UNSUPPORTED = "s3ec-aes-keyring-aes-decrypt-unsupported";
+    /** C++ decrypts an encrypted data key whose AES-GCM authentication tag does not verify. */
+    private static final String KEY_UNWRAP_TAG_UNCHECKED = "s3ec-aes-keyring-gcm-tag-unchecked";
+    private static final int AES_256_KEY_LENGTH = 32;
 
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final AmazonS3 S3 = AmazonS3ClientBuilder.defaultClient();
@@ -162,34 +181,30 @@ public class AesKeyringTest {
             !NO_MATERIALS_DESCRIPTION.contains(((LanguageServerTarget) server.get()[0]).getLanguageName()));
     }
 
-    static Stream<Arguments> serversWithMaterialsDescriptionAndInvalidWrappingKeys() {
-        return serversWithMaterialsDescription().flatMap(server -> S3AesKeyringInputs.invalidWrappingKeys().stream()
+    /** The servers with a Materials Description and additional AES decryption key material. */
+    static Stream<Arguments> serversWithAdditionalDecryptionKeyMaterial() {
+        return serversWithMaterialsDescription().filter(server ->
+            !NO_ADDITIONAL_DECRYPTION_KEY_MATERIAL.contains(((LanguageServerTarget) server.get()[0]).getLanguageName()));
+    }
+
+    static Stream<Arguments> serversWithAdditionalDecryptionKeyMaterialAndInvalidWrappingKeys() {
+        return serversWithAdditionalDecryptionKeyMaterial().flatMap(server -> S3AesKeyringInputs.invalidWrappingKeys().stream()
             .map(key -> Arguments.of(server.get()[0], key)));
     }
 
-    /**
-     * The servers that take an encryption context on PutObject and pass it to the AES keyring.
-     * .NET takes no encryption context on encrypt, and the C++ server turns it into the Materials Description.
-     */
+    /** The servers that take an encryption context on PutObject: .NET takes none on encrypt. */
     static Stream<Arguments> serversThatTakeAnEncryptionContextOnEncrypt() {
-        return clientsRawAesForTest().filter(server -> {
-            String name = ((LanguageServerTarget) server.get()[0]).getLanguageName();
-            return !ENCRYPTION_CONTEXT_ON_ENCRYPT_UNSUPPORTED.contains(name) && !name.startsWith("CPP");
-        });
+        return clientsRawAesForTest().filter(server ->
+            !ENCRYPTION_CONTEXT_ON_ENCRYPT_UNSUPPORTED.contains(((LanguageServerTarget) server.get()[0]).getLanguageName()));
     }
 
     /**
      * The servers that encrypt an object whose PutObject call has an encryption context.
-     * .NET takes no encryption context on encrypt, and the C++ server turns it into the Materials Description.
-     * Ruby rejects an encryption context with an AES keyring, which the spec allows: OnEncrypt SHOULD throw.
+     * Ruby and C++ reject an encryption context with an AES keyring, which the spec allows: OnEncrypt SHOULD throw.
      */
     static Stream<Arguments> serversWithEncryptionContextOnEncrypt() {
-        return clientsRawAesForTest().filter(server -> {
-            String name = ((LanguageServerTarget) server.get()[0]).getLanguageName();
-            return !ENCRYPTION_CONTEXT_ON_ENCRYPT_UNSUPPORTED.contains(name)
-                && !name.startsWith("CPP")
-                && !name.startsWith("Ruby");
-        });
+        return serversThatTakeAnEncryptionContextOnEncrypt().filter(server ->
+            !REJECTS_ENCRYPTION_CONTEXT_ON_ENCRYPT.contains(((LanguageServerTarget) server.get()[0]).getLanguageName()));
     }
 
     @ParameterizedTest(name = "{displayName} {1} for {0}")
@@ -214,13 +229,16 @@ public class AesKeyringTest {
         //= reason=Every server makes the aesKey bytes an AES key, so no test can pass a key of another type.
         //# If the implementing language provides an AES-specific key type or algorithm identifier, the AesKeyring MUST reject a wrapping key that does not use that type or identifier.
         String objectKey = appendTestSuffix("aes-keyring-key-length-" + language);
-        AesKeyringClient client = AesKeyringClient.builder(language)
-            .wrappingKey(wrappingKey.value())
-            .create();
 
         // wrapping key contains 128, 192, or 256 bits of key material: succeeds
-        client.put(objectKey, BODY);
-        assertEquals(BODY, client.get(objectKey));
+        ServerCheck roundTrip = AesKeyringClient.builder(language)
+            .wrappingKey(wrappingKey.value())
+            .checkRoundTrips(objectKey, BODY);
+        if (wrappingKey.value().length < AES_256_KEY_LENGTH) {
+            roundTrip.unlessKnownBug(SHORT_WRAPPING_KEYS_REJECTED);
+        } else {
+            roundTrip.orFail();
+        }
     }
 
     @ParameterizedTest(name = "{displayName} {1} for {0}")
@@ -249,7 +267,7 @@ public class AesKeyringTest {
     }
 
     @ParameterizedTest(name = "{displayName} for {0}")
-    @MethodSource("servers")
+    @MethodSource("serversWithMaterialsDescription")
     void materialsDescriptionMayBeProvided(LanguageServerTarget language) {
         //= specification/s3-encryption/materials/s3-aes-keyring.md#initialization
         //= type=test
@@ -324,12 +342,13 @@ public class AesKeyringTest {
         //# When AESWrap is selected, OnDecrypt MUST unwrap the [encrypted data key ciphertext](../structures.md#ciphertext) using the AES Key Wrap algorithm defined in [RFC 3394](https://www.rfc-editor.org/rfc/rfc3394) with the selected decryption key.
 
         // AESWrap with legacy wrapping algorithms enabled: succeeds
-        AesKeyringClient enabled = AesKeyringClient.builder(language)
+        AesKeyringClient.builder(language)
             .wrappingKey(legacyWrappingKey)
             .legacyWrappingAlgorithms(true)
             .legacyUnauthenticatedModes(true)
-            .create();
-        assertEquals(BODY, enabled.get(aesWrapObject));
+            .create()
+            .checkGets(aesWrapObject, BODY)
+            .unlessKnownBug(AESWRAP_DECRYPT_UNSUPPORTED);
 
         // AESWrap with the option to enable legacy wrapping algorithms not provided: fails
         AesKeyringClient.builder(language)
@@ -359,12 +378,13 @@ public class AesKeyringTest {
         boolean oneSwitch = LANGUAGES_WITH_SECURITY_PROFILE.contains(language.getLanguageName());
 
         // AES with legacy wrapping algorithms enabled: succeeds
-        AesKeyringClient enabled = AesKeyringClient.builder(language)
+        AesKeyringClient.builder(language)
             .wrappingKey(legacyWrappingKey)
             .legacyWrappingAlgorithms(true)
             .legacyUnauthenticatedModes(true)
-            .create();
-        assertEquals(BODY, enabled.get(aesObject));
+            .create()
+            .checkGets(aesObject, BODY)
+            .unlessKnownBug(AES_DECRYPT_UNSUPPORTED);
 
         // AES with legacy wrapping algorithms not enabled: fails
         AesKeyringClient.builder(language)
@@ -649,7 +669,7 @@ public class AesKeyringTest {
     }
 
     @ParameterizedTest(name = "{displayName} for {0}")
-    @MethodSource("serversWithMaterialsDescription")
+    @MethodSource("serversWithAdditionalDecryptionKeyMaterial")
     void additionalDecryptionKeyMaterialMayBeSupported(LanguageServerTarget language) {
         //= specification/s3-encryption/materials/s3-aes-keyring.md#initialization
         //= type=test
@@ -675,7 +695,7 @@ public class AesKeyringTest {
     }
 
     @ParameterizedTest(name = "{displayName} for {0}")
-    @MethodSource("serversWithMaterialsDescription")
+    @MethodSource("serversWithAdditionalDecryptionKeyMaterial")
     void matchingMaterialsDescriptionMustSelectTheAdditionalKey(LanguageServerTarget language) {
         //= specification/s3-encryption/materials/s3-aes-keyring.md#decryption-key-selection
         //= type=test
@@ -706,7 +726,7 @@ public class AesKeyringTest {
     }
 
     @ParameterizedTest(name = "{displayName} for {0}")
-    @MethodSource("serversWithMaterialsDescription")
+    @MethodSource("serversWithAdditionalDecryptionKeyMaterial")
     void materialsDescriptionsMustMatchOnlyWithTheSameKeysAndValues(LanguageServerTarget language) {
         //= specification/s3-encryption/materials/s3-aes-keyring.md#decryption-key-selection
         //= type=test
@@ -746,7 +766,7 @@ public class AesKeyringTest {
     }
 
     @ParameterizedTest(name = "{displayName} {1} for {0}")
-    @MethodSource("serversWithMaterialsDescriptionAndInvalidWrappingKeys")
+    @MethodSource("serversWithAdditionalDecryptionKeyMaterialAndInvalidWrappingKeys")
     void additionalDecryptionKeyMustSatisfyTheWrappingKeyRequirements(
         LanguageServerTarget language, Example<byte[]> invalidKey) {
         //= specification/s3-encryption/materials/s3-aes-keyring.md#decryption-key-selection
@@ -771,7 +791,7 @@ public class AesKeyringTest {
         AesKeyringClient.builder(language)
             .wrappingKey(wrappingKey)
             .additionalDecryptionKey(OTHER_MATERIALS_DESCRIPTION, invalidKey.value())
-            .createOrGetFails(objectKey)
+            .checkCreateOrGetFails(objectKey)
             .unlessKnownBug(ADDITIONAL_KEY_LENGTH_UNCHECKED);
     }
 
@@ -793,7 +813,8 @@ public class AesKeyringTest {
 
         // AES-GCM authentication tag has its last byte changed: fails
         edk[edk.length - 1] ^= 1;
-        client.getFails(copyWithEncryptedDataKey(objectKey, "bad-tag", ALG_AES_256_GCM_IV12_TAG16_NO_KDF, edk));
+        client.checkGetFails(copyWithEncryptedDataKey(objectKey, "bad-tag", ALG_AES_256_GCM_IV12_TAG16_NO_KDF, edk))
+            .unlessKnownBug(KEY_UNWRAP_TAG_UNCHECKED);
     }
 
     @ParameterizedTest(name = "{displayName} for {0}")
@@ -871,7 +892,8 @@ public class AesKeyringTest {
 
         // AAD is the content-cipher identifier of the other algorithm suite: fails
         byte[] otherAad = wrap(wrappingKey, randomIv(), 128, aad(otherSuite(suite)), dataKey);
-        client.getFails(copyWithEncryptedDataKey(objectKey, "other-aad", suite, otherAad));
+        client.checkGetFails(copyWithEncryptedDataKey(objectKey, "other-aad", suite, otherAad))
+            .unlessKnownBug(KEY_UNWRAP_TAG_UNCHECKED);
     }
 
     @ParameterizedTest(name = "{displayName} {1} for {0}")
@@ -1068,7 +1090,7 @@ public class AesKeyringTest {
     }
 
     private static byte[] randomWrappingKey() {
-        byte[] key = new byte[32];
+        byte[] key = new byte[AES_256_KEY_LENGTH];
         RANDOM.nextBytes(key);
         return key;
     }

@@ -5,6 +5,7 @@
 
 package software.amazon.encryption.s3;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static software.amazon.encryption.s3.TestUtils.BUCKET;
 import static software.amazon.encryption.s3.TestUtils.metadataMapToList;
@@ -28,22 +29,17 @@ import software.amazon.encryption.s3.model.PutObjectInput;
 import software.amazon.encryption.s3.model.S3ECConfig;
 import software.amazon.encryption.s3.model.S3ECTestServerException;
 
-/**
- * An S3 Encryption Client with an AES keyring, on one language's server.
- *
- * <p>The C++ S3EC takes the Materials Description on each PutObject and GetObject call, not on the keyring.
- * For a C++ server, this client sends it with every call.
- */
+/** An S3 Encryption Client with an AES keyring, on one language's server. */
 final class AesKeyringClient {
 
     private final S3ECTestServerClient server;
+    private final LanguageServerTarget language;
     private final String clientId;
-    private final List<String> perCallMaterialsDescription;
 
-    private AesKeyringClient(S3ECTestServerClient server, String clientId, List<String> perCallMaterialsDescription) {
+    private AesKeyringClient(S3ECTestServerClient server, LanguageServerTarget language, String clientId) {
         this.server = server;
+        this.language = language;
         this.clientId = clientId;
-        this.perCallMaterialsDescription = perCallMaterialsDescription;
     }
 
     static Builder builder(LanguageServerTarget language) {
@@ -51,15 +47,12 @@ final class AesKeyringClient {
     }
 
     void put(String objectKey, String body) {
-        PutObjectInput.Builder input = PutObjectInput.builder()
+        server.putObject(PutObjectInput.builder()
             .clientID(clientId)
             .bucket(BUCKET)
             .key(objectKey)
-            .body(ByteBuffer.wrap(body.getBytes(StandardCharsets.UTF_8)));
-        if (perCallMaterialsDescription != null) {
-            input.metadata(perCallMaterialsDescription);
-        }
-        server.putObject(input.build());
+            .body(ByteBuffer.wrap(body.getBytes(StandardCharsets.UTF_8)))
+            .build());
     }
 
     void putWithEncryptionContext(String objectKey, String body, Map<String, String> encryptionContext) {
@@ -73,14 +66,12 @@ final class AesKeyringClient {
     }
 
     String get(String objectKey) {
-        GetObjectInput.Builder input = GetObjectInput.builder()
-            .clientID(clientId)
-            .bucket(BUCKET)
-            .key(objectKey);
-        if (perCallMaterialsDescription != null) {
-            input.metadata(perCallMaterialsDescription);
-        }
-        ByteBuffer body = server.getObject(input.build()).getBody();
+        ByteBuffer body = server.getObject(GetObjectInput.builder()
+                .clientID(clientId)
+                .bucket(BUCKET)
+                .key(objectKey)
+                .build())
+            .getBody();
         return StandardCharsets.UTF_8.decode(body).toString();
     }
 
@@ -90,6 +81,16 @@ final class AesKeyringClient {
      */
     void getFails(String objectKey) {
         assertThrows(S3ECTestServerException.class, () -> get(objectKey), "GetObject of " + objectKey);
+    }
+
+    /** Check that reading {@code objectKey} returns {@code body}, for a check that a known bug breaks. */
+    ServerCheck checkGets(String objectKey, String body) {
+        return ServerCheck.succeeds(language, () -> assertEquals(body, get(objectKey)), "GetObject of " + objectKey);
+    }
+
+    /** Check that reading {@code objectKey} fails, for a check that a known bug breaks. */
+    ServerCheck checkGetFails(String objectKey) {
+        return ServerCheck.fails(language, () -> get(objectKey), "GetObject of " + objectKey);
     }
 
     static final class Builder {
@@ -138,8 +139,17 @@ final class AesKeyringClient {
         }
 
         /** Check that creating this client, or reading {@code objectKey} with it, fails. */
-        FailureCheck createOrGetFails(String objectKey) {
-            return FailureCheck.run(language, () -> create().get(objectKey), "CreateClient or GetObject of " + objectKey);
+        ServerCheck checkCreateOrGetFails(String objectKey) {
+            return ServerCheck.fails(language, () -> create().get(objectKey), "CreateClient or GetObject of " + objectKey);
+        }
+
+        /** Check that this client can be created, and that it reads back the {@code body} it writes to {@code objectKey}. */
+        ServerCheck checkRoundTrips(String objectKey, String body) {
+            return ServerCheck.succeeds(language, () -> {
+                AesKeyringClient client = create();
+                client.put(objectKey, body);
+                assertEquals(body, client.get(objectKey));
+            }, "CreateClient, PutObject or GetObject of " + objectKey);
         }
 
         AesKeyringClient create() {
@@ -171,8 +181,7 @@ final class AesKeyringClient {
                         .build())
                     .build())
                 .getClientId();
-            boolean perCall = language.getLanguageName().startsWith("CPP") && materialsDescription != null;
-            return new AesKeyringClient(server, clientId, perCall ? metadataMapToList(materialsDescription) : null);
+            return new AesKeyringClient(server, language, clientId);
         }
     }
 }

@@ -10,6 +10,22 @@
     "s3ec-aes-additional-key-length-unchecked": {
       "description": "The AES keyring takes an additional decryption key of any length, though each additional decryption key MUST contain 128, 192, or 256 bits of key material.",
       "ticketId": null
+    },
+    "s3ec-aes-keyring-rejects-128-and-192-bit-keys": {
+      "description": "The AES keyring fails to encrypt with a 128-bit or 192-bit wrapping key, though the wrapping key MUST contain 128, 192, or 256 bits of key material.",
+      "ticketId": null
+    },
+    "s3ec-aes-keyring-aeswrap-decrypt-unsupported": {
+      "description": "The AES keyring can't decrypt a data key wrapped with AESWrap, though it MUST support decryption using AESWrap.",
+      "ticketId": null
+    },
+    "s3ec-aes-keyring-aes-decrypt-unsupported": {
+      "description": "The AES keyring can't decrypt an object whose data key is encrypted with AES in ECB mode, though it MUST support decryption using AES.",
+      "ticketId": null
+    },
+    "s3ec-aes-keyring-gcm-tag-unchecked": {
+      "description": "OnDecrypt takes an encrypted data key whose AES-GCM authentication tag does not verify, though it MUST verify the tag before setting the plaintext data key.",
+      "ticketId": null
     }
   }
 }

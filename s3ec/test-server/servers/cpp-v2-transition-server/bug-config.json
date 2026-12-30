@@ -1,1 +1,5 @@
-[]
+[
+  "s3ec-aes-keyring-rejects-128-and-192-bit-keys",
+  "s3ec-aes-keyring-aes-decrypt-unsupported",
+  "s3ec-aes-keyring-gcm-tag-unchecked"
+]
