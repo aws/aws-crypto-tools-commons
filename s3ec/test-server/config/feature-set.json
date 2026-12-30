@@ -8,6 +8,7 @@
   ],
   "product": "s3ec",
   "features": [
-    "aws-kms"
+    "aws-kms",
+    "raw-aes"
   ]
 }
