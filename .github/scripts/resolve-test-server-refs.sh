@@ -37,6 +37,20 @@ set -euo pipefail
 
 COMMONS=aws/aws-crypto-tools-commons
 
+# The branch at the bottom of a stack of pull requests: while an open pull request's head is the base
+# branch, take that pull request's base. A pull request into main-3.x stacked on another one then moves
+# the servers on main-3.x, like the pull request below it.
+root_base() {
+  local repo=$1 base=$2 parent i
+  for i in 1 2 3 4 5 6 7 8; do
+    [ -n "$base" ] || break
+    parent=$(gh api "repos/$repo/pulls?state=open&head=${repo%%/*}:$base" --jq '.[0].base.ref // ""' 2>/dev/null || true)
+    [ -n "$parent" ] || break
+    base=$parent
+  done
+  printf '%s' "$base"
+}
+
 resolve() {
   # The description is fetched fresh because a re-run replays the original
   # event, which carries the description as it was when the run was triggered.
@@ -56,6 +70,9 @@ resolve() {
   fi
 
   local dep_commons="" branches="" line repo number remote sha items
+  # This pull request's own base, at the bottom of its stack.
+  local own_base
+  own_base=$(root_base "$REPOSITORY" "${GITHUB_BASE_REF:-}")
   # The lines of the last fenced code block.
   body=$(awk '/^[[:space:]]*```/ { if (fenced) { last = block; fenced = 0 } else { block = ""; fenced = 1 } next }
               fenced { block = block $0 "\n" }
@@ -85,7 +102,14 @@ resolve() {
       echo "::error::Test-Server-Override: $repo#$number has no head commit."
       exit 1
     fi
-    if [ "$repo" = "$REPOSITORY" ]; then
+    # The base branch goes with the commit, so two pull requests into one
+    # repository's different branches (main and main-3.x) each move only the
+    # servers on their own branch.
+    base=$(root_base "$repo" "$(gh api "repos/$repo/pulls/$number" --jq '.base.ref' 2>/dev/null || true)")
+    # A pull request into this repository's own base branch is the checkout
+    # itself. One into another branch, such as main-3.x from a main pull
+    # request, moves the servers on that branch.
+    if [ "$repo" = "$REPOSITORY" ] && { [ -z "$base" ] || [ "$base" = "$own_base" ]; }; then
       echo "Test-Server-Override: $repo#$number ignored: $repo runs from this pull request's checkout."
       continue
     fi
@@ -96,8 +120,8 @@ resolve() {
     fi
     # The servers fetch this commit, so a later push to the pull request
     # cannot change what this run's later jobs build.
-    echo "Test-Server-Override: $repo#$number -> $sha"
-    branches+="$repo $sha"$'\n'
+    echo "Test-Server-Override: $repo#$number -> $sha${base:+ (base $base)}"
+    branches+="$repo $sha${base:+ $base}"$'\n'
   done
 
   # The pull request's own repository runs every server it hosts from the
@@ -109,7 +133,7 @@ resolve() {
   if [ "$REPOSITORY" != "$COMMONS" ] && [ -n "${HEAD_REF:-}" ]; then
     sha=${HEAD_SHA:-$(cd "${RUNNER_TEMP:-/tmp}" && git ls-remote "https://github.com/$REPOSITORY.git" "refs/heads/$HEAD_REF" | cut -f1)}
     if [ -n "$sha" ]; then
-      branches+="$REPOSITORY $sha${GITHUB_BASE_REF:+ $GITHUB_BASE_REF}"$'\n'
+      branches+="$REPOSITORY $sha${own_base:+ $own_base}"$'\n'
     fi
   fi
 
@@ -153,12 +177,12 @@ apply() {
   python3 - "$LANGUAGE_BRANCHES" */test-server/config/server-config.json <<'PY'
 import json, re, sys
 
-# "<owner>/<repo> <commit> [<base branch>]" -> (commit, base branch or None)
+# "<owner>/<repo> <commit> [<base branch>]" -> [(commit, base branch or None), ...]
 branches = {}
 for line in sys.argv[1].splitlines():
     parts = line.split()
     if parts:
-        branches[parts[0]] = (parts[1], parts[2] if len(parts) > 2 else None)
+        branches.setdefault(parts[0], []).append((parts[1], parts[2] if len(parts) > 2 else None))
 
 LOCATIONS = (("libraryRepository", "branch"), ("serverLocation", "ref"))
 
@@ -181,11 +205,18 @@ for path in sys.argv[2:]:
             repo = repo_of(location.get("url", ""))
             if repo not in branches:
                 continue
-            branch, base = branches[repo]
-            # Move only the entries on the base branch when the repository's
-            # entries use it, so a server on another branch keeps that branch.
-            if base and base in configured[repo] and location.get(field) != base:
-                print(f"{path}: {entry['language']} {key}.{field} stays {location.get(field)}")
+            # A commit whose base branch the repository's entries use moves only
+            # the entries on that branch. A commit with any other base (or none)
+            # moves the entries no such commit claims.
+            current = location.get(field)
+            on_branch = [commit for commit, base in branches[repo] if base == current]
+            loose = [commit for commit, base in branches[repo] if base not in configured[repo]]
+            if on_branch:
+                branch = on_branch[-1]
+            elif loose:
+                branch = loose[-1]
+            else:
+                print(f"{path}: {entry['language']} {key}.{field} stays {current}")
                 continue
             location[field] = branch
             changed = True
