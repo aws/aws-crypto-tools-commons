@@ -260,6 +260,18 @@ public class TestUtils {
         return focusServers.contains(server.getLanguageName());
     }
 
+    /**
+     * The orchestrator's target for {@code server}.
+     * Its language, major version and repository pick the server's bug-config.json entries.
+     */
+    static aws.cryptography.testserver.tests.LanguageServerTarget registryTarget(LanguageServerTarget server) {
+        String label = serverLabels.get(server.getLanguageName());
+        return LanguageServerRegistry.shared().allTargets().stream()
+            .filter(target -> target.label().equals(label))
+            .findFirst()
+            .orElseThrow(() -> new IllegalStateException("The orchestrator did not launch " + server));
+    }
+
     // A server in a test case that has no focus server. FocusExtension skips the
     // case before it runs. Skipping instead of leaving the case out keeps every test
     // with at least one case: JUnit fails a parameterized test that has none.

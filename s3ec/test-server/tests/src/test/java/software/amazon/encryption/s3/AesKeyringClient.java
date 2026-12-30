@@ -137,6 +137,11 @@ final class AesKeyringClient {
             return this;
         }
 
+        /** Check that creating this client, or reading {@code objectKey} with it, fails. */
+        FailureCheck createOrGetFails(String objectKey) {
+            return FailureCheck.run(language, () -> create().get(objectKey), "CreateClient or GetObject of " + objectKey);
+        }
+
         AesKeyringClient create() {
             S3ECTestServerClient server = testServerClientFor(language);
             KeyMaterial.Builder keyMaterial = KeyMaterial.builder()

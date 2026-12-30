@@ -92,6 +92,8 @@ public class AesKeyringTest {
     private static final Set<String> REJECTS_MISMATCHED_MATERIALS_DESCRIPTION = Set.of(PYTHON_V4);
     /** The .NET S3EC has no option for an AES Materials Description, which the spec makes a MAY. */
     private static final Set<String> NO_MATERIALS_DESCRIPTION = Set.of(NET_V3_TRANSITION, NET_V4);
+    /** Java takes an additional decryption key of any length. */
+    private static final String ADDITIONAL_KEY_LENGTH_UNCHECKED = "s3ec-aes-additional-key-length-unchecked";
 
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final AmazonS3 S3 = AmazonS3ClientBuilder.defaultClient();
@@ -766,11 +768,11 @@ public class AesKeyringTest {
 
         // additional decryption key has any other length: fails, when the client is created or when it decrypts.
         // Its entry matches no Materials Description, so only the length check can fail it.
-        assertThrows(S3ECTestServerException.class, () -> AesKeyringClient.builder(language)
+        AesKeyringClient.builder(language)
             .wrappingKey(wrappingKey)
             .additionalDecryptionKey(OTHER_MATERIALS_DESCRIPTION, invalidKey.value())
-            .create()
-            .get(objectKey));
+            .createOrGetFails(objectKey)
+            .unlessKnownBug(ADDITIONAL_KEY_LENGTH_UNCHECKED);
     }
 
     @ParameterizedTest(name = "{displayName} for {0}")
