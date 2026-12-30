@@ -21,6 +21,9 @@ public class ClientController(IClientCacheService clientCacheService, ILogger<Cl
             return StatusCode(501, new GenericServerError { Message = "EnableDelayedAuthenticationMode not supported" });
         if (request.Config.SetBufferSize.HasValue)
             return StatusCode(501, new GenericServerError { Message = "SetBufferSize not supported" });
+        // The .NET S3EC has no option for additional AES decryption key material.
+        if (request.Config.KeyMaterial.AdditionalDecryptionKeyMaterial is { Count: > 0 })
+            return StatusCode(501, new GenericServerError { Message = "AdditionalDecryptionKeyMaterial not supported" });
         
         try
         {
