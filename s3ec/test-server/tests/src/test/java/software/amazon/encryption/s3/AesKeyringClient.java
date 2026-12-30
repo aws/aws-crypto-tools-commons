@@ -18,6 +18,7 @@ import java.util.Map;
 
 import software.amazon.encryption.s3.TestUtils.LanguageServerTarget;
 import software.amazon.encryption.s3.client.S3ECTestServerClient;
+import software.amazon.encryption.s3.model.AdditionalDecryptionKeyMaterial;
 import software.amazon.encryption.s3.model.CommitmentPolicy;
 import software.amazon.encryption.s3.model.CreateClientInput;
 import software.amazon.encryption.s3.model.EncryptionAlgorithm;
@@ -137,15 +138,21 @@ final class AesKeyringClient {
         }
 
         AesKeyringClient create() {
-            if (!additionalDecryptionKeys.isEmpty()) {
-                // Remove this once the model's KeyMaterial can carry additional decryption keys.
-                throw new UnsupportedOperationException("KeyMaterial has no field for additional decryption keys");
-            }
             S3ECTestServerClient server = testServerClientFor(language);
             KeyMaterial.Builder keyMaterial = KeyMaterial.builder()
                 .aesKey(ByteBuffer.wrap(wrappingKey));
             if (materialsDescription != null) {
                 keyMaterial.materialsDescription(materialsDescription);
+            }
+            if (!additionalDecryptionKeys.isEmpty()) {
+                List<AdditionalDecryptionKeyMaterial> additional = new ArrayList<>();
+                for (Map.Entry<Map<String, String>, byte[]> entry : additionalDecryptionKeys) {
+                    additional.add(AdditionalDecryptionKeyMaterial.builder()
+                        .materialsDescription(entry.getKey())
+                        .aesKey(ByteBuffer.wrap(entry.getValue()))
+                        .build());
+                }
+                keyMaterial.additionalDecryptionKeyMaterial(additional);
             }
             String clientId = server.createClient(CreateClientInput.builder()
                     .config(S3ECConfig.builder()

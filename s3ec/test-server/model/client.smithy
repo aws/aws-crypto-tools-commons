@@ -29,6 +29,18 @@ structure KeyMaterial {
     /// Optional materials description for keyring differentiation
     /// Used to distinguish between different key materials for rotation enforcement
     materialsDescription: MaterialsDescriptionMap
+    /// AES keys that decrypt only, each selected when the Materials Description in the decryption materials matches its entry
+    additionalDecryptionKeyMaterial: AdditionalDecryptionKeyMaterialList
+}
+
+/// A list, not a map, because a Smithy map key must be a string
+list AdditionalDecryptionKeyMaterialList {
+    member: AdditionalDecryptionKeyMaterial
+}
+
+structure AdditionalDecryptionKeyMaterial {
+    materialsDescription: MaterialsDescriptionMap
+    aesKey: Blob
 }
 
 /// Map of materials description key-value pairs
