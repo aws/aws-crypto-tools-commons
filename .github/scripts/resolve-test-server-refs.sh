@@ -85,7 +85,14 @@ resolve() {
       echo "::error::Test-Server-Override: $repo#$number has no head commit."
       exit 1
     fi
-    if [ "$repo" = "$REPOSITORY" ]; then
+    # The base branch goes with the commit, so two pull requests into one
+    # repository's different branches (main and main-3.x) each move only the
+    # servers on their own branch.
+    base=$(gh api "repos/$repo/pulls/$number" --jq '.base.ref' 2>/dev/null || true)
+    # A pull request into this repository's own base branch is the checkout
+    # itself. One into another branch, such as main-3.x from a main pull
+    # request, moves the servers on that branch.
+    if [ "$repo" = "$REPOSITORY" ] && { [ -z "$base" ] || [ "$base" = "${GITHUB_BASE_REF:-}" ]; }; then
       echo "Test-Server-Override: $repo#$number ignored: $repo runs from this pull request's checkout."
       continue
     fi
@@ -96,10 +103,6 @@ resolve() {
     fi
     # The servers fetch this commit, so a later push to the pull request
     # cannot change what this run's later jobs build.
-    # The base branch goes with the commit, so two pull requests into one
-    # repository's different branches (main and main-3.x) each move only the
-    # servers on their own branch.
-    base=$(gh api "repos/$repo/pulls/$number" --jq '.base.ref' 2>/dev/null || true)
     echo "Test-Server-Override: $repo#$number -> $sha${base:+ (base $base)}"
     branches+="$repo $sha${base:+ $base}"$'\n'
   done
