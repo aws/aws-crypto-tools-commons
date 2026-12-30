@@ -4,6 +4,7 @@ require 'aws-sdk-s3'
 require 'aws-sdk-kms'
 require 'openssl'
 require 'base64'
+require 'json'
 require_relative 'logger'
 
 # Manages S3 Encryption Client instances
@@ -58,6 +59,9 @@ class ClientManager
       key_bytes = Base64.decode64(aes_key_blob)
       encryption_config[:encryption_key] = key_bytes
       encryption_config[:key_wrap_schema] = :aes_gcm
+      # The Ruby S3EC takes the Materials Description as a JSON document string.
+      materials_description = config.dig('keyMaterial', 'materialsDescription')
+      encryption_config[:materials_description] = JSON.dump(materials_description) if materials_description
     end
 
     # Apply additional configuration
