@@ -37,6 +37,20 @@ set -euo pipefail
 
 COMMONS=aws/aws-crypto-tools-commons
 
+# The branch at the bottom of a stack of pull requests: while an open pull request's head is the base
+# branch, take that pull request's base. A pull request into main-3.x stacked on another one then moves
+# the servers on main-3.x, like the pull request below it.
+root_base() {
+  local repo=$1 base=$2 parent i
+  for i in 1 2 3 4 5 6 7 8; do
+    [ -n "$base" ] || break
+    parent=$(gh api "repos/$repo/pulls?state=open&head=${repo%%/*}:$base" --jq '.[0].base.ref // ""' 2>/dev/null || true)
+    [ -n "$parent" ] || break
+    base=$parent
+  done
+  printf '%s' "$base"
+}
+
 resolve() {
   # The description is fetched fresh because a re-run replays the original
   # event, which carries the description as it was when the run was triggered.
@@ -56,6 +70,9 @@ resolve() {
   fi
 
   local dep_commons="" branches="" line repo number remote sha items
+  # This pull request's own base, at the bottom of its stack.
+  local own_base
+  own_base=$(root_base "$REPOSITORY" "${GITHUB_BASE_REF:-}")
   # The lines of the last fenced code block.
   body=$(awk '/^[[:space:]]*```/ { if (fenced) { last = block; fenced = 0 } else { block = ""; fenced = 1 } next }
               fenced { block = block $0 "\n" }
@@ -88,11 +105,11 @@ resolve() {
     # The base branch goes with the commit, so two pull requests into one
     # repository's different branches (main and main-3.x) each move only the
     # servers on their own branch.
-    base=$(gh api "repos/$repo/pulls/$number" --jq '.base.ref' 2>/dev/null || true)
+    base=$(root_base "$repo" "$(gh api "repos/$repo/pulls/$number" --jq '.base.ref' 2>/dev/null || true)")
     # A pull request into this repository's own base branch is the checkout
     # itself. One into another branch, such as main-3.x from a main pull
     # request, moves the servers on that branch.
-    if [ "$repo" = "$REPOSITORY" ] && { [ -z "$base" ] || [ "$base" = "${GITHUB_BASE_REF:-}" ]; }; then
+    if [ "$repo" = "$REPOSITORY" ] && { [ -z "$base" ] || [ "$base" = "$own_base" ]; }; then
       echo "Test-Server-Override: $repo#$number ignored: $repo runs from this pull request's checkout."
       continue
     fi
@@ -116,7 +133,7 @@ resolve() {
   if [ "$REPOSITORY" != "$COMMONS" ] && [ -n "${HEAD_REF:-}" ]; then
     sha=${HEAD_SHA:-$(cd "${RUNNER_TEMP:-/tmp}" && git ls-remote "https://github.com/$REPOSITORY.git" "refs/heads/$HEAD_REF" | cut -f1)}
     if [ -n "$sha" ]; then
-      branches+="$REPOSITORY $sha${GITHUB_BASE_REF:+ $GITHUB_BASE_REF}"$'\n'
+      branches+="$REPOSITORY $sha${own_base:+ $own_base}"$'\n'
     fi
   fi
 
