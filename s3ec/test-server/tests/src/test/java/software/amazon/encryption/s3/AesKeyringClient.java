@@ -12,6 +12,7 @@ import static software.amazon.encryption.s3.TestUtils.testServerClientFor;
 
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -94,6 +95,7 @@ final class AesKeyringClient {
         private final LanguageServerTarget language;
         private byte[] wrappingKey;
         private Map<String, String> materialsDescription;
+        private final List<Map.Entry<Map<String, String>, byte[]>> additionalDecryptionKeys = new ArrayList<>();
         private boolean legacyWrappingAlgorithms;
         private boolean legacyUnauthenticatedModes;
         private EncryptionAlgorithm encryptionAlgorithm = EncryptionAlgorithm.ALG_AES_256_GCM_IV12_TAG16_NO_KDF;
@@ -109,6 +111,12 @@ final class AesKeyringClient {
 
         Builder materialsDescription(Map<String, String> materialsDescription) {
             this.materialsDescription = materialsDescription;
+            return this;
+        }
+
+        /** An AES key that OnDecrypt selects when the Materials Description in the decryption materials matches. */
+        Builder additionalDecryptionKey(Map<String, String> materialsDescription, byte[] wrappingKey) {
+            this.additionalDecryptionKeys.add(Map.entry(materialsDescription, wrappingKey));
             return this;
         }
 
@@ -129,6 +137,10 @@ final class AesKeyringClient {
         }
 
         AesKeyringClient create() {
+            if (!additionalDecryptionKeys.isEmpty()) {
+                // Remove this once the model's KeyMaterial can carry additional decryption keys.
+                throw new UnsupportedOperationException("KeyMaterial has no field for additional decryption keys");
+            }
             S3ECTestServerClient server = testServerClientFor(language);
             KeyMaterial.Builder keyMaterial = KeyMaterial.builder()
                 .aesKey(ByteBuffer.wrap(wrappingKey));
