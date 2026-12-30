@@ -96,8 +96,12 @@ resolve() {
     fi
     # The servers fetch this commit, so a later push to the pull request
     # cannot change what this run's later jobs build.
-    echo "Test-Server-Override: $repo#$number -> $sha"
-    branches+="$repo $sha"$'\n'
+    # The base branch goes with the commit, so two pull requests into one
+    # repository's different branches (main and main-3.x) each move only the
+    # servers on their own branch.
+    base=$(gh api "repos/$repo/pulls/$number" --jq '.base.ref' 2>/dev/null || true)
+    echo "Test-Server-Override: $repo#$number -> $sha${base:+ (base $base)}"
+    branches+="$repo $sha${base:+ $base}"$'\n'
   done
 
   # The pull request's own repository runs every server it hosts from the
@@ -153,12 +157,12 @@ apply() {
   python3 - "$LANGUAGE_BRANCHES" */test-server/config/server-config.json <<'PY'
 import json, re, sys
 
-# "<owner>/<repo> <commit> [<base branch>]" -> (commit, base branch or None)
+# "<owner>/<repo> <commit> [<base branch>]" -> [(commit, base branch or None), ...]
 branches = {}
 for line in sys.argv[1].splitlines():
     parts = line.split()
     if parts:
-        branches[parts[0]] = (parts[1], parts[2] if len(parts) > 2 else None)
+        branches.setdefault(parts[0], []).append((parts[1], parts[2] if len(parts) > 2 else None))
 
 LOCATIONS = (("libraryRepository", "branch"), ("serverLocation", "ref"))
 
@@ -181,11 +185,18 @@ for path in sys.argv[2:]:
             repo = repo_of(location.get("url", ""))
             if repo not in branches:
                 continue
-            branch, base = branches[repo]
-            # Move only the entries on the base branch when the repository's
-            # entries use it, so a server on another branch keeps that branch.
-            if base and base in configured[repo] and location.get(field) != base:
-                print(f"{path}: {entry['language']} {key}.{field} stays {location.get(field)}")
+            # A commit whose base branch the repository's entries use moves only
+            # the entries on that branch. A commit with any other base (or none)
+            # moves the entries no such commit claims.
+            current = location.get(field)
+            on_branch = [commit for commit, base in branches[repo] if base == current]
+            loose = [commit for commit, base in branches[repo] if base not in configured[repo]]
+            if on_branch:
+                branch = on_branch[-1]
+            elif loose:
+                branch = loose[-1]
+            else:
+                print(f"{path}: {entry['language']} {key}.{field} stays {current}")
                 continue
             location[field] = branch
             changed = True
