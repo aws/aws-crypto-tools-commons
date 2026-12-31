@@ -29,6 +29,13 @@ public class KeyMaterial
     public byte[]? RsaKey { get; set; }
     public byte[]? AesKey { get; set; }
     public string? KmsKeyId { get; set; }
+    public List<AdditionalDecryptionKeyMaterial>? AdditionalDecryptionKeyMaterial { get; set; }
+}
+
+public class AdditionalDecryptionKeyMaterial
+{
+    public Dictionary<string, string>? MaterialsDescription { get; set; }
+    public byte[]? AesKey { get; set; }
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]

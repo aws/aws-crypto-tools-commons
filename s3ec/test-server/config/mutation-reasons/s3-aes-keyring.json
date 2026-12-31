@@ -1,0 +1,31 @@
+{
+  "component": "s3-aes-keyring",
+  "name": "s3-aes-keyring",
+  "reasons": [
+    {
+      "title": "The server always passes an AES key",
+      "why": "The Java server makes the wrapping key with new SecretKeySpec(aesKey, \"AES\"), so the key is never null and its algorithm is always AES.",
+      "mutants": [
+        {"file": "src/main/java/software/amazon/encryption/s3/materials/AesKeyring.java", "line": 212, "change": "removed conditional - replaced equality check with false", "method": "wrappingKey"},
+        {"file": "src/main/java/software/amazon/encryption/s3/materials/AesKeyring.java", "line": 215, "change": "removed conditional - replaced equality check with false", "method": "wrappingKey"}
+      ]
+    },
+    {
+      "title": "Servers return no log lines",
+      "why": "This code only logs a warning about the encryption context, and a server's reply carries no log lines.",
+      "mutants": [
+        {"file": "src/main/java/software/amazon/encryption/s3/materials/RawKeyring.java", "line": 60, "change": "removed call to software/amazon/encryption/s3/materials/RawKeyring::warnIfEncryptionContextIsPresent", "method": "modifyMaterialsForRawKeyring"},
+        {"file": "src/main/java/software/amazon/encryption/s3/materials/RawKeyring.java", "line": 90, "change": "removed call to java/util/Optional::ifPresent", "method": "warnIfEncryptionContextIsPresent"},
+        {"file": "src/main/java/software/amazon/encryption/s3/materials/RawKeyring.java", "line": 86, "change": "replaced return value with Optional.empty for software/amazon/encryption/s3/materials/RawKeyring::lambda$warnIfEncryptionContextIsPresent$0", "method": "lambda$warnIfEncryptionContextIsPresent$0"}
+      ]
+    },
+    {
+      "title": "The server drops the builder's return value",
+      "why": "The Java server calls materialsDescription and additionalDecryptionKeyMaterial on its builder variable as plain statements, so a null return changes nothing.",
+      "mutants": [
+        {"file": "src/main/java/software/amazon/encryption/s3/materials/RawKeyring.java", "line": 136, "change": "replaced return value with null for software/amazon/encryption/s3/materials/RawKeyring$Builder::materialsDescription", "method": "materialsDescription"},
+        {"file": "src/main/java/software/amazon/encryption/s3/materials/RawKeyring.java", "line": 150, "change": "replaced return value with null for software/amazon/encryption/s3/materials/RawKeyring$Builder::additionalDecryptionKeyMaterial", "method": "additionalDecryptionKeyMaterial"}
+      ]
+    }
+  ]
+}

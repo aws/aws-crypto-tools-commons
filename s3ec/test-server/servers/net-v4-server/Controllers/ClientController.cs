@@ -20,6 +20,9 @@ public class ClientController(IClientCacheService clientCacheService, ILogger<Cl
             return StatusCode(501, new GenericServerError { Message = "[NET-V4] EnableDelayedAuthenticationMode not supported" });
         if (request.Config.SetBufferSize.HasValue)
             return StatusCode(501, new GenericServerError { Message = "[NET-V4] SetBufferSize not supported" });
+        // The .NET S3EC has no option for additional AES decryption key material.
+        if (request.Config.KeyMaterial.AdditionalDecryptionKeyMaterial is { Count: > 0 })
+            return StatusCode(501, new GenericServerError { Message = "[NET-V4] AdditionalDecryptionKeyMaterial not supported" });
         
         try
         {
@@ -47,6 +50,9 @@ public class ClientController(IClientCacheService clientCacheService, ILogger<Cl
             }
             else if (request.Config.KeyMaterial.AesKey != null)
             {
+                // The .NET S3EC has no public option for an AES Materials Description,
+                // so a KeyMaterial.materialsDescription in the request is not passed on,
+                // and every object stores an empty x-amz-matdesc.
                 var aesKeyBytes = request.Config.KeyMaterial.AesKey;
                 var aes = Aes.Create();
                 aes.Key = aesKeyBytes;

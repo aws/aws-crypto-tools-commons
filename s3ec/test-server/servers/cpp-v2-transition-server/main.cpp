@@ -235,6 +235,15 @@ MHD_Result handle_create_client(struct MHD_Connection *connection,
       return send_response(connection, 501,
           "{\"error\":\"RSA key wrapping is not supported in C++ S3 Encryption Client\"}");
     }
+
+    // The C++ S3EC has no option for additional AES decryption key material.
+    const json &key_material = request["config"]["keyMaterial"];
+    if (key_material.contains("additionalDecryptionKeyMaterial") &&
+        key_material["additionalDecryptionKeyMaterial"].is_array() &&
+        !key_material["additionalDecryptionKeyMaterial"].empty()) {
+      return send_response(connection, 501,
+          "{\"error\":\"AdditionalDecryptionKeyMaterial is not supported in C++ S3 Encryption Client\"}");
+    }
     
     bool legacy1 = request["config"]["enableLegacyWrappingAlgorithms"];
     bool legacy2 = request["config"]["enableLegacyUnauthenticatedModes"];
