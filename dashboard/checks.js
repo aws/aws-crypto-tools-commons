@@ -90,6 +90,8 @@ const IMPLEMENTATIONS = [
   { lib: "S3EC", lang: "net", repo: "aws/amazon-s3-encryption-client-dotnet", coverage: [], mutation: [], reach: [] },
   { lib: "S3EC", lang: "python", repo: "aws/amazon-s3-encryption-client-python", coverage: [], mutation: [], reach: [],
     duvetCi: "duvet.yml", linesCi: "python-integ.yml" },
+  { lib: "S3EC", lang: "cpp", repo: "aws/aws-sdk-cpp", coverage: [], mutation: [], reach: [] },
+  { lib: "S3EC", lang: "ruby", repo: "aws/aws-sdk-ruby", coverage: [], mutation: [], reach: [] },
 ].sort((a, b) => a.lang.localeCompare(b.lang));
 
 // One library's code, by language.
