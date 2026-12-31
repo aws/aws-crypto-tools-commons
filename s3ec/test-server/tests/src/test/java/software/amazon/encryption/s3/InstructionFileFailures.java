@@ -21,8 +21,11 @@ import javax.crypto.SecretKey;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.ClassOrderer;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Order;
+import org.junit.jupiter.api.TestClassOrder;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -48,6 +51,9 @@ import software.amazon.encryption.s3.model.*;
 * and DecryptTests awaits before proceeding.
 *
 */
+// Per-test coverage runs the tests one at a time, so the encrypt phase must come first or the
+// decrypt phase waits for it forever.
+@TestClassOrder(ClassOrderer.OrderAnnotation.class)
 public class InstructionFileFailures {
     // Synchronization latch - released when encrypt phase completes
     private static final CountDownLatch encryptPhaseComplete = new CountDownLatch(1);
@@ -74,6 +80,7 @@ public class InstructionFileFailures {
      * The encrypted objects are stored in thread-safe lists for use by DecryptTests.
      */
     @Nested
+    @Order(1)
     @DisplayName("InstructionFileFailures - Encrypt")
     class EncryptTests {
         private static final String sharedObjectKeyBaseMetaDataMode = "test-instruction-files-cases";
@@ -574,6 +581,7 @@ public class InstructionFileFailures {
      * They depend on EncryptTests completing first.
      */
     @Nested
+    @Order(2)
     @DisplayName("InstructionFileFailures - Decrypt")
     class DecryptTests {
         private static List<String> crossLanguageObjectsKms;
