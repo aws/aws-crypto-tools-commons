@@ -89,9 +89,9 @@ public class AesKeyringTest {
     /** ENCRYPTION_CONTEXT as the JSON a keyring would add to the AES-GCM AAD if it used it. */
     private static final String ENCRYPTION_CONTEXT_JSON = "{\"ec-key\":\"ec-value\"}";
 
-    /** Ruby and C++ throw on a non-empty encryption context with an AES keyring, as the spec says they SHOULD. */
+    /** Ruby, C++ and Python throw on a non-empty encryption context with an AES keyring, as the spec says they SHOULD. */
     private static final Set<String> REJECTS_ENCRYPTION_CONTEXT_ON_ENCRYPT =
-        Set.of(RUBY_V2_TRANSITION, RUBY_V3, CPP_V2_TRANSITION, CPP_V3);
+        Set.of(RUBY_V2_TRANSITION, RUBY_V3, CPP_V2_TRANSITION, CPP_V3, PYTHON_V4);
     /** Python, a new implementation, throws on a mismatched Materials Description, as the spec says it SHOULD. */
     private static final Set<String> REJECTS_MISMATCHED_MATERIALS_DESCRIPTION = Set.of(PYTHON_V4);
     /**
@@ -204,7 +204,7 @@ public class AesKeyringTest {
 
     /**
      * The servers that encrypt an object whose PutObject call has an encryption context.
-     * Ruby and C++ reject an encryption context with an AES keyring, which the spec allows: OnEncrypt SHOULD throw.
+     * Ruby, C++ and Python reject an encryption context with an AES keyring, which the spec allows: OnEncrypt SHOULD throw.
      */
     static Stream<Arguments> serversWithEncryptionContextOnEncrypt() {
         return serversThatTakeAnEncryptionContextOnEncrypt().filter(server ->
