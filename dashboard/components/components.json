@@ -96,6 +96,68 @@
           "noTestServer": "The ESDK for C has no MPL test server. Its own tests' coverage is shown."
         }
       ]
+    },
+    {
+      "id": "s3-aes-keyring",
+      "name": "S3EC AES keyring",
+      "feature": "raw-aes",
+      "spec": "s3-encryption/materials/s3-aes-keyring.md",
+      "implementations": [
+        {
+          "lib": "S3EC",
+          "lang": "java",
+          "label": "java (v4)",
+          "files": [
+            "src/main/java/software/amazon/encryption/s3/materials/AesKeyring.java",
+            "src/main/java/software/amazon/encryption/s3/materials/RawKeyring.java"
+          ]
+        },
+        {
+          "lib": "S3EC",
+          "lang": "java-transition",
+          "label": "java (v3 transition)",
+          "files": [
+            "src/main/java/software/amazon/encryption/s3/materials/AesKeyring.java",
+            "src/main/java/software/amazon/encryption/s3/materials/RawKeyring.java"
+          ]
+        },
+        {
+          "lib": "S3EC",
+          "lang": "net",
+          "label": "net (v4)",
+          "unscoped": "The .NET S3EC's code is not read here yet, so its AES keyring files are not named."
+        },
+        {
+          "lib": "S3EC",
+          "lang": "net-transition",
+          "label": "net (v3 transition)",
+          "unscoped": "The .NET S3EC's code is not read here yet, so its AES keyring files are not named."
+        },
+        {
+          "lib": "S3EC",
+          "lang": "ruby",
+          "label": "ruby (v3)",
+          "unscoped": "The Ruby S3EC's code is not read here yet, so its AES keyring files are not named."
+        },
+        {
+          "lib": "S3EC",
+          "lang": "ruby-transition",
+          "label": "ruby (v2 transition)",
+          "unscoped": "The Ruby S3EC's code is not read here yet, so its AES keyring files are not named."
+        },
+        {
+          "lib": "S3EC",
+          "lang": "cpp",
+          "label": "cpp (v3)",
+          "unscoped": "The C++ S3EC's code is not read here yet, so its AES keyring files are not named."
+        },
+        {
+          "lib": "S3EC",
+          "lang": "cpp-transition",
+          "label": "cpp (v2 transition)",
+          "unscoped": "The C++ S3EC's code is not read here yet, so its AES keyring files are not named."
+        }
+      ]
     }
   ]
 }
