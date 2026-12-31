@@ -18,6 +18,7 @@ import static software.amazon.encryption.s3.TestUtils.LANGUAGES_WITH_SECURITY_PR
 import static software.amazon.encryption.s3.TestUtils.NET_V3_TRANSITION;
 import static software.amazon.encryption.s3.TestUtils.NET_V4;
 import static software.amazon.encryption.s3.TestUtils.PYTHON_V4;
+import static software.amazon.encryption.s3.TestUtils.RANGED_GETS_SUPPORTED;
 import static software.amazon.encryption.s3.TestUtils.RUBY_V2_TRANSITION;
 import static software.amazon.encryption.s3.TestUtils.RUBY_V3;
 import static software.amazon.encryption.s3.TestUtils.appendTestSuffix;
@@ -113,6 +114,9 @@ public class AesKeyringTest {
     /** C++ decrypts an encrypted data key whose AES-GCM authentication tag does not verify. */
     private static final String KEY_UNWRAP_TAG_UNCHECKED = "s3ec-aes-keyring-gcm-tag-unchecked";
     private static final int AES_256_KEY_LENGTH = 32;
+    /** The first RANGE_LENGTH bytes of an object. */
+    private static final String RANGE = "bytes=0-4";
+    private static final int RANGE_LENGTH = 5;
 
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final AmazonS3 S3 = AmazonS3ClientBuilder.defaultClient();
@@ -205,6 +209,14 @@ public class AesKeyringTest {
     static Stream<Arguments> serversWithEncryptionContextOnEncrypt() {
         return serversThatTakeAnEncryptionContextOnEncrypt().filter(server ->
             !REJECTS_ENCRYPTION_CONTEXT_ON_ENCRYPT.contains(((LanguageServerTarget) server.get()[0]).getLanguageName()));
+    }
+
+    /** The servers that encrypt with the committing suite and support ranged gets. */
+    static Stream<Arguments> serversWithRangedGets() {
+        return clientsRawAesForTest().filter(server -> {
+            String name = ((LanguageServerTarget) server.get()[0]).getLanguageName();
+            return IMPROVED_VERSIONS.contains(name) && RANGED_GETS_SUPPORTED.contains(name);
+        });
     }
 
     @ParameterizedTest(name = "{displayName} {1} for {0}")
@@ -1071,6 +1083,32 @@ public class AesKeyringTest {
             client.putWithEncryptionContext(withContext, BODY, ENCRYPTION_CONTEXT);
             assertEquals(BODY, client.get(withContext));
         }
+    }
+
+    @ParameterizedTest(name = "{displayName} for {0}")
+    @MethodSource("serversWithRangedGets")
+    void rangedGetOfACommittingObjectUsesTheCommittingSuiteAad(LanguageServerTarget language)
+        throws GeneralSecurityException {
+        // A ranged get of a committing object decrypts with ALG_AES_256_CTR_HKDF_SHA512_COMMIT_KEY.
+        // No spec rule names that suite's AAD. Java uses "115", the AAD of the suite that encrypted the object.
+        EncryptionAlgorithm suite = ALG_AES_256_GCM_HKDF_SHA512_COMMIT_KEY;
+        byte[] wrappingKey = randomWrappingKey();
+        String objectKey = appendTestSuffix("aes-keyring-ranged-get-" + language);
+        AesKeyringClient client = AesKeyringClient.builder(language)
+            .wrappingKey(wrappingKey)
+            .encryptionAlgorithm(suite)
+            .legacyUnauthenticatedModes(true)
+            .create();
+        client.put(objectKey, BODY);
+        byte[] dataKey = unwrap(wrappingKey, storedEncryptedDataKey(objectKey, suite), aad(suite));
+
+        // ranged get, data key encrypted with "115" as the AAD: succeeds
+        assertEquals(BODY.substring(0, RANGE_LENGTH), client.getRange(objectKey, RANGE));
+
+        // ranged get, data key encrypted with the non-committing suite's AAD: fails
+        byte[] otherAad = wrap(wrappingKey, randomIv(), 128, aad(otherSuite(suite)), dataKey);
+        client.checkGetRangeFails(copyWithEncryptedDataKey(objectKey, "ranged-other-aad", suite, otherAad), RANGE)
+            .unlessKnownBug(KEY_UNWRAP_TAG_UNCHECKED);
     }
 
     /** The content-cipher identifier that the AES keyring uses as the AES-GCM AAD. */

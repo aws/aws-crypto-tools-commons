@@ -69,6 +69,10 @@ tasks.withType<Test>().configureEach {
     // Reserve 3 cores for the servers.
     systemProperty("junit.jupiter.execution.parallel.config.fixed.parallelism",
         Math.max(1, Runtime.getRuntime().availableProcessors() - 3).toString())
+    // Per-test coverage zeroes each server's counters between tests, so the tests must run one at a time.
+    if (System.getenv("TESTSERVER_PER_TEST_COVERAGE") != null) {
+        systemProperty("junit.jupiter.execution.parallel.enabled", "false")
+    }
     // Limits the Tests to the servers whose names contain one of these values.
     System.getProperty("test.filter.servers")?.let { systemProperty("test.filter.servers", it) }
     // Pass through the shared runner-emitted runtime configuration

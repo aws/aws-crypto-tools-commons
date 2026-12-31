@@ -75,6 +75,23 @@ final class AesKeyringClient {
         return StandardCharsets.UTF_8.decode(body).toString();
     }
 
+    /** A ranged get of {@code objectKey}, with {@code range} in the HTTP Range header's form, such as "bytes=0-4". */
+    String getRange(String objectKey, String range) {
+        ByteBuffer body = server.getObject(GetObjectInput.builder()
+                .clientID(clientId)
+                .bucket(BUCKET)
+                .key(objectKey)
+                .range(range)
+                .build())
+            .getBody();
+        return StandardCharsets.UTF_8.decode(body).toString();
+    }
+
+    /** Check that a ranged get of {@code objectKey} fails, for a check that a known bug breaks. */
+    ServerCheck checkGetRangeFails(String objectKey, String range) {
+        return ServerCheck.fails(language, () -> getRange(objectKey, range), "GetObject of " + range + " of " + objectKey);
+    }
+
     /**
      * Every server here proves only that a call failed, not which error it failed with,
      * and some report a library failure as a GenericServerError.
