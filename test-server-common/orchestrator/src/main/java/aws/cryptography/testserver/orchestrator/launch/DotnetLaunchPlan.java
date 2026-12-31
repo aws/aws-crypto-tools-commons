@@ -294,12 +294,17 @@ public final class DotnetLaunchPlan implements Launcher {
     }
 
     /**
-     * {@code dotnet build <csproj> -c Release
+     * {@code dotnet build <csproj> -c Release -nodeReuse:false
      * [-p:TestServerLibraryDir=<library dir>]} (server directory). A project
      * that does not use the property ignores it.
+     *
+     * <p>{@code -nodeReuse:false}: an MSBuild node left over from an earlier
+     * build, for example one whose run was killed, can fail every later build
+     * that reuses it with MSB4223.
      */
     static List<String> buildCommand(String dotnet, String csprojName, Optional<Path> libraryDir) {
-        List<String> command = new ArrayList<>(List.of(dotnet, "build", csprojName, "-c", "Release"));
+        List<String> command = new ArrayList<>(
+            List.of(dotnet, "build", csprojName, "-c", "Release", "-nodeReuse:false"));
         libraryDir.ifPresent(dir -> command.add(
             "-p:TestServerLibraryDir=" + dir.toAbsolutePath().normalize()));
         return List.copyOf(command);
