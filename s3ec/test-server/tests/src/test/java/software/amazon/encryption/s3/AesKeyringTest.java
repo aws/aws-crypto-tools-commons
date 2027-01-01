@@ -591,13 +591,16 @@ public class AesKeyringTest {
 
     @ParameterizedTest(name = "{displayName} {1} for {0}")
     @MethodSource("serversAndUnknownKeyProviderInfos")
-    void unknownKeyProviderInfoMustFail(LanguageServerTarget language, Example<String> keyProviderInfo) {
+    void unknownKeyProviderInfoMustFail(LanguageServerTarget language, Example<String> keyProviderInfo)
+        throws GeneralSecurityException {
         //= specification/s3-encryption/materials/s3-aes-keyring.md#ondecrypt
         //= type=test
         //# If the Key Provider Info is not "AES/GCM", "AESWrap", or "AES", OnDecrypt MUST throw an exception.
+        EncryptionAlgorithm suite = ALG_AES_256_GCM_IV12_TAG16_NO_KDF;
+        byte[] wrappingKey = randomWrappingKey();
         String objectKey = appendTestSuffix("aes-keyring-unknown-wrap-alg-" + language);
         AesKeyringClient client = AesKeyringClient.builder(language)
-            .wrappingKey(randomWrappingKey())
+            .wrappingKey(wrappingKey)
             .create();
         client.put(objectKey, BODY);
 
@@ -606,6 +609,12 @@ public class AesKeyringTest {
 
         // Key Provider Info is not "AES/GCM", "AESWrap", or "AES": fails
         client.getFails(copyWithMetadata(objectKey, "unknown", "x-amz-wrap-alg", keyProviderInfo.value()));
+
+        // Key Provider Info is not "AES/GCM", "AESWrap", or "AES", encrypted data key ciphertext made with AES: fails
+        // A keyring that falls through to AES would decrypt this data key.
+        byte[] dataKey = unwrap(wrappingKey, storedEncryptedDataKey(objectKey, suite), aad(suite));
+        String aesCiphertext = copyWithEncryptedDataKey(objectKey, "aes-ciphertext", suite, aesEcb(wrappingKey, dataKey));
+        client.getFails(copyWithMetadata(aesCiphertext, "unknown", "x-amz-wrap-alg", keyProviderInfo.value()));
     }
 
     @ParameterizedTest(name = "{displayName} for {0}")
@@ -1149,6 +1158,13 @@ public class AesKeyringTest {
         byte[] edk = Arrays.copyOf(iv, iv.length + ciphertext.length);
         System.arraycopy(ciphertext, 0, edk, iv.length, ciphertext.length);
         return edk;
+    }
+
+    /** The data key encrypted with AES in ECB mode and PKCS #7 padding, as the SDK for Java v1 EncryptionOnly mode does. */
+    private static byte[] aesEcb(byte[] wrappingKey, byte[] dataKey) throws GeneralSecurityException {
+        Cipher cipher = Cipher.getInstance("AES/ECB/PKCS5Padding");
+        cipher.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(wrappingKey, "AES"));
+        return cipher.doFinal(dataKey);
     }
 
     private static byte[] aesWrap(byte[] wrappingKey, byte[] dataKey) throws GeneralSecurityException {
