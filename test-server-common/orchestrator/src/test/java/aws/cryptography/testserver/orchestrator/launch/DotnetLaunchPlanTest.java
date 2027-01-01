@@ -54,10 +54,10 @@ class DotnetLaunchPlanTest {
     }
 
     @Test
-    @DisplayName("the server builds with dotnet build EsdkTestServer.csproj -c Release, like build-server")
+    @DisplayName("the server builds with dotnet build EsdkTestServer.csproj -c Release, like build-server, reusing no MSBuild node")
     void build() {
         assertEquals(
-            List.of("dotnet", "build", "EsdkTestServer.csproj", "-c", "Release"),
+            List.of("dotnet", "build", "EsdkTestServer.csproj", "-c", "Release", "-nodeReuse:false"),
             DotnetLaunchPlan.buildCommand("dotnet", "EsdkTestServer.csproj", Optional.empty()));
     }
 
@@ -65,7 +65,7 @@ class DotnetLaunchPlanTest {
     @DisplayName("a library in another clone is passed to the build as -p:TestServerLibraryDir")
     void buildWithSeparateLibrary() {
         assertEquals(
-            List.of("dotnet", "build", "S3ecTestServer.csproj", "-c", "Release",
+            List.of("dotnet", "build", "S3ecTestServer.csproj", "-c", "Release", "-nodeReuse:false",
                 "-p:TestServerLibraryDir=/scratch/clones/amazon-s3-encryption-client-dotnet"),
             DotnetLaunchPlan.buildCommand("dotnet", "S3ecTestServer.csproj",
                 Optional.of(Path.of("/scratch/clones/amazon-s3-encryption-client-dotnet"))));

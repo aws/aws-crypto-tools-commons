@@ -27,8 +27,11 @@ import javax.crypto.SecretKey;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.ClassOrderer;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Order;
+import org.junit.jupiter.api.TestClassOrder;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -128,6 +131,9 @@ import software.amazon.encryption.s3.model.S3EncryptionClientError;
  * method requires RawKeyring instances (AES or RSA) which provide direct access to key material.
  * 
  */
+// Per-test coverage runs the tests one at a time, so the encrypt phase must come first or the
+// decrypt phase waits for it forever.
+@TestClassOrder(ClassOrderer.OrderAnnotation.class)
 public class ReEncryptTests {
     // Synchronization latches for three-phase coordination
     private static final CountDownLatch encryptPhaseComplete = new CountDownLatch(1);
@@ -141,6 +147,7 @@ public class ReEncryptTests {
     private static final List<String> reEncryptedAesToRsaDefault = Collections.synchronizedList(new ArrayList<>());
 
     @Nested
+    @Order(1)
     @DisplayName("ReEncryptTests - Encrypt")
     class EncryptTests {
         private static final String sharedObjectKeyBase = "test-reencrypt";
@@ -322,6 +329,7 @@ public class ReEncryptTests {
     }
 
     @Nested
+    @Order(2)
     @DisplayName("ReEncryptTests - ReEncrypt")
     class ReEncryptTestsNested {
         private static List<String> kcGcmObjectsAesToAes, kcGcmObjectsAesToRsaCustom, kcGcmObjectsAesToRsaDefault;
@@ -489,6 +497,7 @@ public class ReEncryptTests {
     }
 
     @Nested
+    @Order(3)
     @DisplayName("ReEncryptTests - DecryptReEncrypted")
     class DecryptReEncryptedTests {
         private static KeyMaterial aesKeyMaterial1, aesKeyMaterial2, rsaKeyMaterial1, rsaKeyMaterial2;

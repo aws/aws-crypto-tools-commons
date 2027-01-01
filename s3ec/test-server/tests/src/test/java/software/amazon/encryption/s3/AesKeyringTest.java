@@ -19,6 +19,7 @@ import static software.amazon.encryption.s3.TestUtils.NET_V3_TRANSITION;
 import static software.amazon.encryption.s3.TestUtils.NET_V4;
 import static software.amazon.encryption.s3.TestUtils.PYTHON_V4;
 import static software.amazon.encryption.s3.TestUtils.RANGED_GETS_SUPPORTED;
+import static software.amazon.encryption.s3.TestUtils.orSkip;
 import static software.amazon.encryption.s3.TestUtils.RUBY_V2_TRANSITION;
 import static software.amazon.encryption.s3.TestUtils.RUBY_V3;
 import static software.amazon.encryption.s3.TestUtils.appendTestSuffix;
@@ -89,9 +90,9 @@ public class AesKeyringTest {
     /** ENCRYPTION_CONTEXT as the JSON a keyring would add to the AES-GCM AAD if it used it. */
     private static final String ENCRYPTION_CONTEXT_JSON = "{\"ec-key\":\"ec-value\"}";
 
-    /** Ruby and C++ throw on a non-empty encryption context with an AES keyring, as the spec says they SHOULD. */
+    /** Ruby, C++ and Python throw on a non-empty encryption context with an AES keyring, as the spec says they SHOULD. */
     private static final Set<String> REJECTS_ENCRYPTION_CONTEXT_ON_ENCRYPT =
-        Set.of(RUBY_V2_TRANSITION, RUBY_V3, CPP_V2_TRANSITION, CPP_V3);
+        Set.of(RUBY_V2_TRANSITION, RUBY_V3, CPP_V2_TRANSITION, CPP_V3, PYTHON_V4);
     /** Python, a new implementation, throws on a mismatched Materials Description, as the spec says it SHOULD. */
     private static final Set<String> REJECTS_MISMATCHED_MATERIALS_DESCRIPTION = Set.of(PYTHON_V4);
     /**
@@ -204,19 +205,20 @@ public class AesKeyringTest {
 
     /**
      * The servers that encrypt an object whose PutObject call has an encryption context.
-     * Ruby and C++ reject an encryption context with an AES keyring, which the spec allows: OnEncrypt SHOULD throw.
+     * Ruby, C++ and Python reject an encryption context with an AES keyring, which the spec allows: OnEncrypt SHOULD throw.
      */
     static Stream<Arguments> serversWithEncryptionContextOnEncrypt() {
-        return serversThatTakeAnEncryptionContextOnEncrypt().filter(server ->
-            !REJECTS_ENCRYPTION_CONTEXT_ON_ENCRYPT.contains(((LanguageServerTarget) server.get()[0]).getLanguageName()));
+        return orSkip(serversThatTakeAnEncryptionContextOnEncrypt().filter(server ->
+            !REJECTS_ENCRYPTION_CONTEXT_ON_ENCRYPT.contains(((LanguageServerTarget) server.get()[0]).getLanguageName())),
+            "encrypts with an encryption context and an AES keyring");
     }
 
     /** The servers that encrypt with the committing suite and support ranged gets. */
     static Stream<Arguments> serversWithRangedGets() {
-        return clientsRawAesForTest().filter(server -> {
+        return orSkip(clientsRawAesForTest().filter(server -> {
             String name = ((LanguageServerTarget) server.get()[0]).getLanguageName();
             return IMPROVED_VERSIONS.contains(name) && RANGED_GETS_SUPPORTED.contains(name);
-        });
+        }), "encrypts with the committing suite and supports ranged gets");
     }
 
     @ParameterizedTest(name = "{displayName} {1} for {0}")
@@ -591,13 +593,16 @@ public class AesKeyringTest {
 
     @ParameterizedTest(name = "{displayName} {1} for {0}")
     @MethodSource("serversAndUnknownKeyProviderInfos")
-    void unknownKeyProviderInfoMustFail(LanguageServerTarget language, Example<String> keyProviderInfo) {
+    void unknownKeyProviderInfoMustFail(LanguageServerTarget language, Example<String> keyProviderInfo)
+        throws GeneralSecurityException {
         //= specification/s3-encryption/materials/s3-aes-keyring.md#ondecrypt
         //= type=test
         //# If the Key Provider Info is not "AES/GCM", "AESWrap", or "AES", OnDecrypt MUST throw an exception.
+        EncryptionAlgorithm suite = ALG_AES_256_GCM_IV12_TAG16_NO_KDF;
+        byte[] wrappingKey = randomWrappingKey();
         String objectKey = appendTestSuffix("aes-keyring-unknown-wrap-alg-" + language);
         AesKeyringClient client = AesKeyringClient.builder(language)
-            .wrappingKey(randomWrappingKey())
+            .wrappingKey(wrappingKey)
             .create();
         client.put(objectKey, BODY);
 
@@ -606,6 +611,12 @@ public class AesKeyringTest {
 
         // Key Provider Info is not "AES/GCM", "AESWrap", or "AES": fails
         client.getFails(copyWithMetadata(objectKey, "unknown", "x-amz-wrap-alg", keyProviderInfo.value()));
+
+        // Key Provider Info is not "AES/GCM", "AESWrap", or "AES", encrypted data key ciphertext made with AES: fails
+        // A keyring that falls through to AES would decrypt this data key.
+        byte[] dataKey = unwrap(wrappingKey, storedEncryptedDataKey(objectKey, suite), aad(suite));
+        String aesCiphertext = copyWithEncryptedDataKey(objectKey, "aes-ciphertext", suite, aesEcb(wrappingKey, dataKey));
+        client.getFails(copyWithMetadata(aesCiphertext, "unknown", "x-amz-wrap-alg", keyProviderInfo.value()));
     }
 
     @ParameterizedTest(name = "{displayName} for {0}")
@@ -1149,6 +1160,13 @@ public class AesKeyringTest {
         byte[] edk = Arrays.copyOf(iv, iv.length + ciphertext.length);
         System.arraycopy(ciphertext, 0, edk, iv.length, ciphertext.length);
         return edk;
+    }
+
+    /** The data key encrypted with AES in ECB mode and PKCS #7 padding, as the SDK for Java v1 EncryptionOnly mode does. */
+    private static byte[] aesEcb(byte[] wrappingKey, byte[] dataKey) throws GeneralSecurityException {
+        Cipher cipher = Cipher.getInstance("AES/ECB/PKCS5Padding");
+        cipher.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(wrappingKey, "AES"));
+        return cipher.doFinal(dataKey);
     }
 
     private static byte[] aesWrap(byte[] wrappingKey, byte[] dataKey) throws GeneralSecurityException {

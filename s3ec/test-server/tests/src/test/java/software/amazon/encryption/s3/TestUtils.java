@@ -117,7 +117,7 @@ public class TestUtils {
 
     // Cpp only supports Raw AES
     public static final Set<String> RAW_AES_SUPPORTED =
-      Set.of(JAVA_V3_TRANSITION, JAVA_V4, NET_V3_TRANSITION, NET_V4, RUBY_V2_TRANSITION, RUBY_V3, CPP_V2_TRANSITION, CPP_V3);
+      Set.of(JAVA_V3_TRANSITION, JAVA_V4, NET_V3_TRANSITION, NET_V4, RUBY_V2_TRANSITION, RUBY_V3, CPP_V2_TRANSITION, CPP_V3, PYTHON_V4);
 
     public static final Set<String> RAW_RSA_SUPPORTED =
       Set.of(JAVA_V3_TRANSITION, JAVA_V4, NET_V3_TRANSITION, NET_V4, RUBY_V2_TRANSITION, RUBY_V3);
@@ -281,9 +281,32 @@ public class TestUtils {
         }
     }
 
+    // The one case of a test that no server in the run can take, such as a test of an
+    // option that none of the launched servers has. FocusExtension skips it.
+    private static final class NoServer extends LanguageServerTarget {
+        private final String why;
+
+        NoServer(String why) {
+            super("none", URI.create("http://none"));
+            this.why = why;
+        }
+    }
+
+    /**
+     * {@code cases}, or one case that FocusExtension skips when there are none, so a
+     * run whose servers all lack what the test needs skips the test instead of failing it.
+     */
+    public static Stream<Arguments> orSkip(Stream<Arguments> cases, String why) {
+        List<Arguments> list = cases.collect(Collectors.toList());
+        return list.isEmpty() ? Stream.of(Arguments.of(new NoServer(why))) : list.stream();
+    }
+
     /** @return why to skip a test case with these arguments, or null to run it. */
     static String outsideFocus(List<Object> arguments) {
         for (Object argument : arguments) {
+            if (argument instanceof NoServer) {
+                return "no server in " + serverMap.keySet() + " " + ((NoServer) argument).why;
+            }
             if (argument instanceof OutsideFocus) {
                 return "not testing " + argument + ": the focus is " + focusServers;
             }
