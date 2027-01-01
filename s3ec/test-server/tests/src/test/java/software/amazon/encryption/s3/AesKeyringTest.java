@@ -19,6 +19,7 @@ import static software.amazon.encryption.s3.TestUtils.NET_V3_TRANSITION;
 import static software.amazon.encryption.s3.TestUtils.NET_V4;
 import static software.amazon.encryption.s3.TestUtils.PYTHON_V4;
 import static software.amazon.encryption.s3.TestUtils.RANGED_GETS_SUPPORTED;
+import static software.amazon.encryption.s3.TestUtils.orSkip;
 import static software.amazon.encryption.s3.TestUtils.RUBY_V2_TRANSITION;
 import static software.amazon.encryption.s3.TestUtils.RUBY_V3;
 import static software.amazon.encryption.s3.TestUtils.appendTestSuffix;
@@ -207,16 +208,17 @@ public class AesKeyringTest {
      * Ruby, C++ and Python reject an encryption context with an AES keyring, which the spec allows: OnEncrypt SHOULD throw.
      */
     static Stream<Arguments> serversWithEncryptionContextOnEncrypt() {
-        return serversThatTakeAnEncryptionContextOnEncrypt().filter(server ->
-            !REJECTS_ENCRYPTION_CONTEXT_ON_ENCRYPT.contains(((LanguageServerTarget) server.get()[0]).getLanguageName()));
+        return orSkip(serversThatTakeAnEncryptionContextOnEncrypt().filter(server ->
+            !REJECTS_ENCRYPTION_CONTEXT_ON_ENCRYPT.contains(((LanguageServerTarget) server.get()[0]).getLanguageName())),
+            "encrypts with an encryption context and an AES keyring");
     }
 
     /** The servers that encrypt with the committing suite and support ranged gets. */
     static Stream<Arguments> serversWithRangedGets() {
-        return clientsRawAesForTest().filter(server -> {
+        return orSkip(clientsRawAesForTest().filter(server -> {
             String name = ((LanguageServerTarget) server.get()[0]).getLanguageName();
             return IMPROVED_VERSIONS.contains(name) && RANGED_GETS_SUPPORTED.contains(name);
-        });
+        }), "encrypts with the committing suite and supports ranged gets");
     }
 
     @ParameterizedTest(name = "{displayName} {1} for {0}")
