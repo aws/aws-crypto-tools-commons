@@ -372,11 +372,13 @@ jobs:
           set -euo pipefail
           # find <key>: the newest unexpired artifact named <key>, as
           # "<repository> <artifact id>", looked up in this repository then commons.
+          # Only artifacts from that repository's own runs, or from this run, count: a
+          # fork's pull request run can store artifacts in this repository too.
           find() {
             local repo id
             for repo in "$GITHUB_REPOSITORY" aws/aws-crypto-tools-commons; do
               id=$(GH_TOKEN=$RUN_TOKEN gh api "repos/$repo/actions/artifacts?name=$1&per_page=20" \
-                -q '[.artifacts[] | select(.expired | not)] | sort_by(.created_at) | last | .id // empty' \
+                -q '[.artifacts[] | select((.expired | not) and (.workflow_run.head_repository_id == .workflow_run.repository_id or (.workflow_run.id | tostring) == env.GITHUB_RUN_ID))] | sort_by(.created_at) | last | .id // empty' \
                 2>/dev/null) || id=""
               if [ -n "$id" ]; then echo "$repo $id"; return; fi
             done
@@ -836,11 +838,13 @@ jobs:
           set -euo pipefail
           # find <key>: the newest unexpired artifact named <key>, as
           # "<repository> <artifact id>", looked up in this repository then commons.
+          # Only artifacts from that repository's own runs, or from this run, count: a
+          # fork's pull request run can store artifacts in this repository too.
           find() {
             local repo id
             for repo in "$GITHUB_REPOSITORY" aws/aws-crypto-tools-commons; do
               id=$(GH_TOKEN=$RUN_TOKEN gh api "repos/$repo/actions/artifacts?name=$1&per_page=20" \
-                -q '[.artifacts[] | select(.expired | not)] | sort_by(.created_at) | last | .id // empty' \
+                -q '[.artifacts[] | select((.expired | not) and (.workflow_run.head_repository_id == .workflow_run.repository_id or (.workflow_run.id | tostring) == env.GITHUB_RUN_ID))] | sort_by(.created_at) | last | .id // empty' \
                 2>/dev/null) || id=""
               if [ -n "$id" ]; then echo "$repo $id"; return; fi
             done
