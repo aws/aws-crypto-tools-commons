@@ -17,6 +17,21 @@
   .list tr.reason td:first-child { white-space:nowrap; }
   .list tr.in > td { padding:4px 0 10px 22px; }
   .tw { display:inline-block; width:14px; color:var(--dim); }
+  p.sum { margin:2px 0 10px; }
+  /* The table of every language is as wide as the page. Its last column is empty and takes the width
+     that the others leave, so the counts sit next to their reasons. A count's mutants under its row add
+     no width to the table (.fit): they wrap to the page's width, and the columns don't move. */
+  .list.across td.reason { width:440px; }
+  .list.across td.reason small { display:block; font-size:12px; line-height:1.4; }
+  .list.across th.n, .list.across td.n { width:1%; text-align:center; white-space:nowrap; padding:4px 14px; }
+  .list.across th small { display:block; font-weight:400; }
+  .list.across td[data-across] { cursor:pointer; }
+  .list.across td.n[data-across] { color:var(--blue); }
+  .list.across td.n[data-across]:hover, .list.across td.open { background:rgba(56,139,253,.14); }
+  .list.across tr.total td { font-weight:600; }
+  .list.across tr.in .fit { width:0; min-width:100%; }
+  /* Generated code has long names with no space to wrap at, like Go's CompanionStruct_Default___ ones. */
+  .list.across tr.in td.code, .list.across tr.in td.mono { overflow-wrap:anywhere; }
 </style>
 </head>
 <body>
@@ -39,6 +54,7 @@
 <script src="../howto.js" data-page="mutation"></script>
 <script src="../summaries/coverage.js"></script>
 <script src="../summaries/mutation.js"></script>
+<script src="../components/compare.js"></script>
 <script src="../summaries/duvet.js"></script>
 <script src="../summaries/proofs.js"></script>
 <script src="../code/tree.js"></script>
@@ -48,7 +64,8 @@
 // The Mutation testing page: All checks' Mutation testing row, one layer down. ../summaries/mutation.js
 // reads each library's results and makes the grid's cells, the same ones All checks shows. With both
 // boxes set, the detail under the grid lists the mutants of that one library and language that no test
-// caught. A PR shows only the code it is about (Checks.scopeFor), the same rows and columns as All checks.
+// caught. With no language picked, it shows each component's not caught mutants in every language.
+// A PR shows only the code it is about (Checks.scopeFor), the same rows and columns as All checks.
 // A mutant's line, or a file's row, opens that file in the code pane (../code/pane.js), as on the Code
 // page: a mark per check on each line, and a mutant's line opens with its details.
 
@@ -61,7 +78,8 @@ const runUrl = (repo, art) => `https://github.com/${repo}/actions/runs/${art.wor
 
 // all: the toggle's pick on a PR, every mutant of the PR's runs (true) or only those on the lines it changes.
 // sort: the order of the Not caught reasons, "count" or "reason". open: the reasons whose mutants show.
-const ui = { lib: "", lang: "", source: readSource(), all: Checks.readAll(), sort: "count", open: new Set() };
+// across: the counts in the tables of every language whose mutants show (acrossKey).
+const ui = { lib: "", lang: "", source: readSource(), all: Checks.readAll(), sort: "count", open: new Set(), across: new Set() };
 // A link from another page (Checks.openCheck) can name a file and line with ?file=&line=. The detail
 // then lists every mutant of that file, whatever its result, with the ones on the line marked and
 // scrolled to, until the reader clicks anything or changes a box. The linked line can be one the PR
@@ -93,6 +111,9 @@ async function load() {
   datas = {};
   prLines = {};
   covs = {};
+  shown = null;
+  shownError = null;
+  compData = {};
   problem = null;
   scope = mine ? undefined : null;
   scopeError = null;
@@ -302,6 +323,135 @@ function partHtml(repo, { art, results }) {
   return h;
 }
 
+// ---------- every language at once ----------
+// With no language picked, the page ends with a table per component of the mutants that no test catches:
+// a row per reason and a column per language (Compare.reasonTable). It counts every mutant of the
+// component's own mutation runs, the ones that the Components page reads, whichever button the toggle
+// has on. A commons PR changes a component's tests and reasons but none of its lines, so the toggle's
+// changed lines would leave the tables empty.
+
+// config is components.json once read. shown is the components the tables are for: the ones a commons PR
+// is about (Compare.componentsOf), else every one. It is null until a draw asks for it and undefined
+// while it is read. compData[id] is what Compare.load read of each.
+let config = null, shown = null, shownError = null, compData = {};
+function componentsShown() {
+  if (shown !== null) return shown;
+  shown = undefined;
+  const mine = ui.source;
+  (async () => {
+    if (!config) {
+      const r = await fetch("../components/components.json", { cache: "no-store" });
+      if (!r.ok) throw new Error(`components.json: HTTP ${r.status}`);
+      config = await r.json();
+    }
+    const about = mine ? await window.Compare.componentsOf(config, mine) : [];
+    return about.length ? about : config.components;
+  })().then(list => {
+    if (ui.source !== mine) return;
+    shown = list;
+    for (const comp of list) {
+      const update = d => { if (ui.source === mine) { compData[comp.id] = d; later(); } };
+      window.Compare.load(comp, mine, update, { mutationOnly: true }).then(update);
+    }
+    later();
+  }, e => { if (ui.source === mine) { shownError = e.message || String(e); shown = []; later(); } });
+  return shown;
+}
+
+const nameOf = impl => impl.label || impl.lang;
+// "a", "a and b", "a, b and c".
+const and = words => words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}` : words.join("");
+// The key in ui.across of one count: its component, its row and the first language of its column.
+const acrossKey = (comp, row, impl) => JSON.stringify([comp.id, row, impl.lib, impl.lang]);
+// acrossKey's row for the stale entries, which no reason's title can match.
+const STALE_ROW = "\u0000stale";
+
+// The words under a component's heading: how many mutants have no reason yet, and where, then the
+// languages whose tests catch every mutant.
+function acrossSummary(t) {
+  const out = [];
+  if (t.cols.length) {
+    const none = t.noReason.reduce((n, x) => n + x.n, 0);
+    const cols = t.cols.map((c, k) => ({ c, n: t.rows[0].cells[k] })).filter(x => x.n);
+    const where = cols.length === 1 && cols[0].c.length === 1 ? `, all in ${nameOf(cols[0].c[0])}`
+      : ": " + and(cols.map(x => `${Checks.fmt(x.n)} in ${x.c.length > 1 ? "each of " : ""}${and(x.c.map(nameOf))}`));
+    const rest = t.totals.some((n, k) => n > t.rows[0].cells[k]);
+    out.push(!none ? "Each one has a reason."
+      : `${Checks.plural(none, "mutant")} ${none === 1 ? "has" : "have"} no reason yet${where}.` + (rest ? " The rest have a reason." : ""));
+  }
+  if (t.allCaught.length) out.push(`The tests catch every mutant in ${and(t.allCaught.map(x => nameOf(x.impl)))}.`);
+  return out.join(" ");
+}
+
+// Under a count, the mutants of the column's first language. Its other languages have the same counts.
+function acrossMutantsHtml(data, col, row) {
+  const impl = col[0], repo = (Checks.implementationOf(impl.lib, impl.lang) || {}).repo;
+  const r = data.mutation[impl.lib + "|" + impl.lang];
+  const others = col.slice(1).map(nameOf);
+  let h = `<div class="note"><b>${esc(nameOf(impl))}</b>${others.length ? `. ${esc(and(others))} ${others.length === 1 ? "has" : "have"} the same counts.` : ""}</div>`;
+  for (const p of r.parts) {
+    const commit = (p.results.summary || {}).commit || p.art.workflow_run.head_sha;
+    if (row === STALE_ROW) {
+      const stale = (p.results.reasons || {}).stale || [];
+      if (stale.length) h += staleTable(stale, repo, commit);
+      continue;
+    }
+    const got = window.Compare.rowMutants({ parts: [p] }, row);
+    if (!got.length) continue;
+    for (const [file, text] of Object.entries(p.results.sources || {})) window.CodePane.addText(repo, commit, file, text);
+    h += mutantTable("", got[0].mutants, repo, commit, true);
+  }
+  return h;
+}
+
+// One component's heading, the words over its table, and the table: No reason yet first, then the
+// reasons with the most mutants first, the stale entries when there are some, and each column's total.
+function componentHtml(comp) {
+  const data = compData[comp.id];
+  let h = `<h2>${esc(comp.name)}: the mutants that no test catches, and why</h2>`;
+  if (!data) return h + `<div class="note"><i class="spin"></i>Reading the mutation results…</div>`;
+  const t = window.Compare.reasonTable(comp, data, ui.lib);
+  const sum = acrossSummary(t);
+  if (sum) h += `<p class="sum">${esc(sum)}</p>`;
+  // The grid above counts only the lines that the PR changes, so its cells can say "no changes".
+  if (ui.source && !ui.all && t.cols.length) h += `<div class="note">This counts every mutant of the ${esc(comp.name)}, not only those on the lines that this PR changes.</div>`;
+  if (t.reading.length) h += `<div class="note"><i class="spin"></i>Reading ${esc(and(t.reading.map(nameOf)))}…</div>`;
+  for (const e of t.errors) h += `<div class="errors">${Checks.unreadHtml(`Couldn't read ${nameOf(e.impl)}`, e.error)}</div>`;
+  if (t.none.length) h += `<div class="note">No mutation results ${ui.source ? "for this PR" : "on main"} in ${esc(and(t.none.map(nameOf)))}.</div>`;
+  if (!t.cols.length) return h;
+  const span = t.cols.length + 2;
+  // A row, and under it the mutants of each of its counts that the reader opened.
+  const row = (key, title, why, counts, cell) => {
+    let r = `<tr><td class="reason">${esc(title)}${why ? `<small>${esc(why)}</small>` : ""}</td>`, under = "";
+    counts.forEach((n, c) => {
+      const k = acrossKey(comp, key, t.cols[c][0]), open = n && ui.across.has(k);
+      r += cell(n, n ? `data-across="${esc(k)}"${open ? ` class="open"` : ""}` : "");
+      if (open) under += `<tr class="in"><td colspan="${span}"><div class="fit">${acrossMutantsHtml(data, t.cols[c], key)}</div></td></tr>`;
+    });
+    return r + "<td></td></tr>" + under;
+  };
+  const count = (n, at) => `<td class="n"${at ? " " + at : ""}>${n ? Checks.fmt(n) : ""}</td>`;
+  const file = Object.values(data.mutation).flatMap(r => r.parts || []).map(p => M.reasonsFile(p.results)).find(Boolean);
+  h += `<table class="list across"><thead><tr><th>Reason</th>`
+    + t.cols.map(c => `<th class="n">${esc(c.map(nameOf).join(" · "))}${c.length > 1 ? "<small>the same in each</small>" : ""}</th>`).join("")
+    + `<th></th></tr></thead><tbody>`;
+  t.rows.forEach((r, k) => {
+    // No reason yet shows each count, 0 too, as a cell: it is the row that asks for work.
+    h += k ? row(r.title, r.title, r.why, r.cells, count)
+      : row(r.title, r.title, `Each one needs a test that catches it, or a reason in ${file ? file.split("/").pop() : "the reasons file"}.`,
+        r.cells, (n, at) => Checks.cellHtml({ state: n ? "fail" : "pass", text: Checks.fmt(n) }, at));
+  });
+  if (t.stale.some(n => n)) h += row(STALE_ROW, "Listed, but now caught or gone", "The reasons file lists these mutants, but the run caught them or no longer makes them.", t.stale, count);
+  h += `<tr class="total"><td>Not caught</td>${t.totals.map(n => `<td class="n">${Checks.fmt(n)}</td>`).join("")}<td></td></tr>`;
+  return h + `</tbody></table>`;
+}
+
+function acrossHtml() {
+  const list = componentsShown();
+  if (shownError) return `<div class="errors">${Checks.unreadHtml("Couldn't read the components", shownError)}</div>`;
+  return (list || []).filter(comp => !ui.lib || comp.implementations.some(i => i.lib === ui.lib)).map(componentHtml).join("");
+}
+
 // Where the detail's numbers come from: each run.
 function sourcesOf(r) {
   const runs = new Map();
@@ -333,9 +483,10 @@ function draw() {
   $("toggle").innerHTML = !problem && ui.source ? Checks.allToggleHtml(ui.all, scope === undefined ? "" : toggleNone()) : "";
   if (problem) { $("grid").innerHTML = `<div class="note">${esc(problem)}</div>`; $("detail").innerHTML = ""; return; }
   if (scope === undefined) { $("grid").innerHTML = `<div class="note"><i class="spin"></i>Reading what the PR changes…</div>`; $("detail").innerHTML = ""; return; }
-  $("grid").innerHTML = (scopeError ? `<div class="errors">Couldn't read what the PR changes: ${esc(scopeError)}</div>` : "") + gridHtml();
+  $("grid").innerHTML = (scopeError ? `<div class="errors">${Checks.unreadHtml("Couldn't read what the PR changes", scopeError)}</div>` : "") + gridHtml();
   const { libs, langs } = grid();
-  $("detail").innerHTML = ui.lib && ui.lang && libs.includes(ui.lib) && langs.includes(ui.lang) ? detailHtml(ui.lib, ui.lang) : "";
+  $("detail").innerHTML = !ui.lang ? acrossHtml()
+    : ui.lib && libs.includes(ui.lib) && langs.includes(ui.lang) ? detailHtml(ui.lib, ui.lang) : "";
   // The linked line's first mutant scrolls into the middle of the page once; later draws keep the scroll.
   const row = deep && !deep.scrolled && document.querySelector && document.querySelector("#detail tr.sel");
   if (row) { deep.scrolled = true; row.scrollIntoView({ block: "center" }); }
@@ -360,8 +511,16 @@ Checks.gridClicks($("grid"), {
   // A cell of the check's row sets both boxes, so the grid shows that one cell and its detail.
   cell: td => pick(td.dataset.lib, td.dataset.lang),
 });
-// A reason's row shows or hides its mutants, and a sortable head sorts the reasons.
+// A reason's row shows or hides its mutants, and a sortable head sorts the reasons. In the tables of
+// every language, a count shows or hides its mutants.
 $("detail").addEventListener("click", e => {
+  const across = e.target.closest("[data-across]");
+  if (across) {
+    const key = across.dataset.across;
+    ui.across.has(key) ? ui.across.delete(key) : ui.across.add(key);
+    draw();
+    return;
+  }
   const th = e.target.closest("th[data-sort]");
   if (th) { ui.sort = th.dataset.sort; draw(); return; }
   const tr = e.target.closest("tr[data-reason]");

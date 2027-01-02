@@ -1,6 +1,8 @@
 package aws.cryptography.testserver.orchestrator.config;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * The {@code commons configuration} stored in the Commons_Repository: one
@@ -24,6 +26,7 @@ public final class CommonsConfiguration {
     private final List<ConfigurationEntry> entries;
     private final List<String> requiredKmsScenarios;
     private final List<String> bugLedgerIds;
+    private final Map<String, List<String>> unsupportedOn;
 
     /** {@link #CommonsConfiguration(String, List, List, List)} with no KMS coverage-floor list configured. */
     public CommonsConfiguration(String product, List<String> features, List<ConfigurationEntry> entries) {
@@ -63,7 +66,19 @@ public final class CommonsConfiguration {
     public CommonsConfiguration(String product, List<String> features,
             List<ConfigurationEntry> entries, List<String> requiredKmsScenarios,
             List<String> bugLedgerIds) {
+        this(product, features, entries, requiredKmsScenarios, bugLedgerIds, null);
+    }
+
+    /**
+     * Full constructor including {@code unsupportedOn}: for each Feature, the
+     * languages whose servers do not serve it, declared in commons because
+     * those servers' repositories do not change for it. {@code null} when absent.
+     */
+    public CommonsConfiguration(String product, List<String> features,
+            List<ConfigurationEntry> entries, List<String> requiredKmsScenarios,
+            List<String> bugLedgerIds, Map<String, List<String>> unsupportedOn) {
         this.product = product;
+        this.unsupportedOn = unsupportedOn == null ? Map.of() : Map.copyOf(unsupportedOn);
         // A null Feature_Catalog means "absent from the JSON"; duplicates are
         // preserved for the duplicate-name check.
         this.features = features == null ? null : List.copyOf(features);
@@ -113,6 +128,23 @@ public final class CommonsConfiguration {
      */
     public List<String> bugLedgerIds() {
         return bugLedgerIds;
+    }
+
+    /**
+     * The Features that commons declares unsupported for {@code language}.
+     * The orchestrator adds them to the unsupported half of that language's
+     * Feature_Declaration, so a server that also declares one of them is a
+     * conflict or duplicate error.
+     */
+    public List<String> unsupportedOn(String language) {
+        List<String> features = new ArrayList<>();
+        unsupportedOn.forEach((feature, languages) -> {
+            if (languages.contains(language)) {
+                features.add(feature);
+            }
+        });
+        features.sort(null);
+        return features;
     }
 
     /** @return the entry for {@code language}, or {@code null} if absent. */

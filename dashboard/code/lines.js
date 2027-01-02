@@ -161,9 +161,8 @@ const BLAME = `query($owner: String!, $name: String!, $sha: String!, $path: Stri
 function blame(c) {
   return read(`blame:${c.repo}@${c.sha}:${c.file}`, async () => {
     const [owner, name] = c.repo.split("/");
-    const res = await fetch("https://api.github.com/graphql", { method: "POST", headers: { Authorization: `Bearer ${token()}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ query: BLAME, variables: { owner, name, sha: c.sha, path: c.file } }) });
-    if (!res.ok) throw new Error(`GitHub ${res.status}`);
+    const res = await C.ghFetch("https://api.github.com/graphql", { method: "POST", headers: { Authorization: `Bearer ${token()}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ query: BLAME, variables: { owner, name, sha: c.sha, path: c.file } }) }, "GraphQL");
     const j = await res.json();
     if (j.errors) throw new Error(j.errors[0].message);
     const commit = j.data.repository && j.data.repository.object;
@@ -238,7 +237,7 @@ function list(items) {
 // extra(t) is shown after a test's name.
 function testsHtml(index, c, n, what, link, empty = "none", { keep = () => true, extra } = {}) {
   if (index === undefined) return reading;
-  if (index.error) return `<span class="errors">Couldn't read them: ${esc(index.error)}</span>`;
+  if (index.error) return `<span class="errors">${C.unreadHtml("Couldn't read them", index.error)}</span>`;
   if (index.none) return noData(index.none);
   const tests = testsOn(index, c.file, n).filter(keep);
   if (!tests.length) return empty || "none";
@@ -316,7 +315,7 @@ function groupedHtml(tests, link, extra = () => "") {
 
 function blameHtml(ranges, c, n) {
   if (ranges === undefined) return reading;
-  if (ranges.error) return `<span class="errors">Couldn't read it: ${esc(ranges.error)}</span>`;
+  if (ranges.error) return `<span class="errors">${C.unreadHtml("Couldn't read it", ranges.error)}</span>`;
   const r = blameAt(ranges, n);
   if (!r) return noData("GitHub's blame has no commit for this line");
   const k = r.commit, pr = k.associatedPullRequests.nodes[0];
@@ -374,7 +373,7 @@ function rows(c, n, state = {}) {
     go("branch-coverage", here, "Open Branch coverage at this line")]);
   if (c.onPr) {
     const fs = state.findings;
-    out.push(["PR finding", fs === undefined ? reading : fs.error ? `<span class="errors">Couldn't read them: ${esc(fs.error)}</span>`
+    out.push(["PR finding", fs === undefined ? reading : fs.error ? `<span class="errors">${C.unreadHtml("Couldn't read them", fs.error)}</span>`
       : fs.none ? noData(fs.none) : (() => {
         const here = fs.filter(f => f.file === c.file && f.line && n >= f.line && n <= (f.end_line || f.line));
         return here.length ? list(here.map(f => `<li><b>${esc(f.title)}</b> ${esc(f.what || "").replace(/`([^`]+)`/g, "<code>$1</code>")}</li>`)) : "none";
@@ -459,7 +458,7 @@ function missedHtml(c, bad, what) {
 // The tests that ran the files, by class, each with how many lines it ran.
 function testsOverHtml(index, c, what, link) {
   if (index === undefined) return reading;
-  if (index.error) return `<span class="errors">Couldn't read them: ${esc(index.error)}</span>`;
+  if (index.error) return `<span class="errors">${C.unreadHtml("Couldn't read them", index.error)}</span>`;
   if (index.none) return noData(index.none);
   const tests = testsOver(index, c.files, c.only);
   if (!tests.length) return "none";

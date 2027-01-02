@@ -219,6 +219,53 @@ class PickerTest(unittest.TestCase):
         self.assertIn("//= type=exception\n//= reason=this keyring may skip it\n//# The keyring MAY skip this.", out)
         self.assertNotIn("Every keyring MUST pass.", out)
 
+    def test_credits_a_nested_model_class_to_the_tests_that_create_it(self):
+        tests = '''package x;
+
+class StatefulTests {
+
+    @ParameterizedTest(name = "runs {0}")
+    @MethodSource("targets")
+    void runs(LanguageServerTarget target) {
+        Checker.check(new ChildModel(2), history(target));
+    }
+
+    @Test
+    void skipped() {
+        Checker.check(new OtherModel(), history(target));
+    }
+
+    static class BaseModel {
+        boolean rule(int x) {
+            //= spec/doc.md#sec
+            //= type=test
+            //# The thing MUST be blue.
+            return x > 0;
+        }
+    }
+
+    static class ChildModel extends BaseModel {
+        ChildModel(int x) {
+        }
+    }
+
+    static class OtherModel {
+        boolean otherRule(int x) {
+            //= spec/doc.md#sec
+            //= type=test
+            //# The box MUST be red.
+            return x > 0;
+        }
+    }
+}
+'''
+        code, out = self.run_picker(
+            files={"StatefulTests.java": tests},
+            gate_lines=[gate_line("runs", cls="StatefulTests"), gate_line("skipped", "skipped", cls="StatefulTests")])
+        self.assertEqual(0, code)
+        self.assertIn("// StatefulTests#runs\n//= spec/doc.md#sec\n//= type=test\n//# The thing MUST be blue.", out)
+        self.assertNotIn("The box MUST be red.", out)
+
     def test_refuses_an_implementation_annotation(self):
         tests = TESTS.replace("//= type=test\n        //# The thing MUST be blue.",
                               "//# The thing MUST be blue.", 1)

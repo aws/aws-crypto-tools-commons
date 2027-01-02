@@ -72,6 +72,13 @@ tasks.withType<Test>().configureEach {
         "testserver.fuzzLog",
         layout.buildDirectory.file("test-results/fuzz-log.jsonl").get().asFile.path,
     )
+    // TestRunLog writes each test's calls to its servers here, for the dashboard's run pages.
+    // JUnit finds TestRunLog, the extension that writes them, by autodetection.
+    systemProperty(
+        "testserver.testRuns",
+        layout.buildDirectory.dir("test-results/test-runs").get().asFile.path,
+    )
+    systemProperty("junit.jupiter.extensions.autodetection.enabled", "true")
     useJUnitPlatform {
         // jqwik registers its own JUnit Platform engine; include it explicitly.
         includeEngines("jqwik", "junit-jupiter")

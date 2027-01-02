@@ -146,7 +146,7 @@ function gridHtml() {
   if (!hasToken()) return `<div class="note">Add a GitHub token on the dashboard's Settings page.</div>`;
   if (ui.source && !Checks.parsePR(ui.source)) return `<div class="note">That is not a pull request: use a URL, owner/repo#N, or #N for commons.</div>`;
   if (scope === undefined) return `<div class="note"><i class="spin"></i>Reading what the PR changes…</div>`;
-  const err = scopeError ? `<div class="errors">Couldn't read what the PR changes: ${esc(scopeError)}</div>` : "";
+  const err = scopeError ? `<div class="errors">${Checks.unreadHtml("Couldn't read what the PR changes", scopeError)}</div>` : "";
   const { libs, langs } = grid();
   if (!libs.length) return err + `<div class="note">${ui.source ? "This PR changes none of the libraries' code." : "No code of this library in this language."}</div>`;
   // Each block's row is All checks' row of this check, from the same Checks.cellOf call.

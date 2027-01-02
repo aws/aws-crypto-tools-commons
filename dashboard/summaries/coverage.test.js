@@ -34,6 +34,54 @@ test("mergeFiles keeps the library's folder and the test server's own code, and 
   assert.deepStrictEqual(t, { total: 4, s: 2, l: 2, b: 3, bt: 4, bs: 1, bl: 1, bb: 2 });
 });
 
+// The MPL's Rust (Dafny) crate holds the Primitives' code too, and its local tests build it from another folder.
+test("a crate shared by two libraries splits by onlyIn, and local files from another folder count with the server's", () => {
+  const C = require("../checks.js");
+  const prim = C.implementationOf("Primitives", "rust-dafny"), mpl = C.implementationOf("MPL", "rust-dafny");
+  const c = { server: lines({ "releases/rust/mpl/src/hmac.rs": { 1: 1, 2: 0 }, "releases/rust/mpl/src/deps/aws_cryptography_primitives/a.rs": { 1: 0 },
+      "releases/rust/mpl/src/kms.rs": { 1: 0, 2: 0 } }), serverBranches: new Map(),
+    local: { files: lines({ "AwsCryptographicMaterialProviders/runtimes/rust/src/kms.rs": { 1: 3 } }), branches: new Map() } };
+  assert.deepStrictEqual(S.mergeFiles(c, "releases/rust/mpl", [], null, prim.onlyIn).map(x => x.f).sort(),
+    ["releases/rust/mpl/src/deps/aws_cryptography_primitives/a.rs", "releases/rust/mpl/src/hmac.rs"]);
+  S.moveLocal(c.local, mpl.localFrom, "releases/rust/mpl");
+  const m = S.mergeFiles(c, "releases/rust/mpl", mpl.notIn.map(p => "releases/rust/mpl/" + p));
+  assert.deepStrictEqual(m.map(x => [x.f, x.total, x.l]), [["releases/rust/mpl/src/kms.rs", 2, 1]]);
+});
+
+// MPL Rust (Dafny) as loadLibrary merges it: its local tests' kms.rs is the server's, line for line, so it counts
+// with it. Their build of the generated file has more lines (its test modules), so only the server's counts. The
+// Primitives' parts and the AWS SDK clients' code are left out, and the Primitives count only their parts.
+test("mergeFor moves a local file that matches the server's, keeps a generated file that doesn't apart, and splits the crate", () => {
+  const C = require("../checks.js");
+  const R = "releases/rust/mpl", L = "AwsCryptographicMaterialProviders/runtimes/rust";
+  const server = () => lines({ [`${R}/src/kms.rs`]: { 1: 0, 2: 0 }, [`${R}/src/implementation_from_dafny.rs`]: { 1: 1, 2: 0 },
+    [`${R}/src/hmac.rs`]: { 1: 1 }, [`${R}/src/deps/aws_cryptography_primitives.rs`]: { 1: 0 }, [`${R}/src/deps/com_amazonaws_kms/client.rs`]: { 1: 1 },
+    [`${R}/src/deps/aws_cryptography_keyStore/a.rs`]: { 1: 1 } });
+  const local = () => ({ files: lines({ [`${L}/src/kms.rs`]: { 1: 3, 2: 0 }, [`${L}/src/implementation_from_dafny.rs`]: { 1: 0, 2: 5, 3: 5 } }),
+    branches: branches({ [`${L}/src/kms.rs`]: { 1: [1, 0] } }) });
+  const mpl = { server: server(), serverBranches: new Map(), local: local(), libPath: R };
+  S.mergeFor(mpl, C.implementationOf("MPL", "rust-dafny"));
+  assert.deepStrictEqual(mpl.files.map(x => [x.f, x.total, x.b]).sort(), [
+    [`${R}/src/deps/aws_cryptography_keyStore/a.rs`, 1, 1], [`${R}/src/implementation_from_dafny.rs`, 2, 1], [`${R}/src/kms.rs`, 2, 1]]);
+  assert.strictEqual(S.totals(mpl.files).bt, 2);
+  // A second merge, as each later read makes, doesn't move the files again.
+  S.mergeFor(mpl, C.implementationOf("MPL", "rust-dafny"));
+  assert.strictEqual(S.totals(mpl.files).b, 3);
+  const prim = { server: server(), serverBranches: new Map(), local: local(), libPath: R };
+  S.mergeFor(prim, C.implementationOf("Primitives", "rust-dafny"));
+  assert.deepStrictEqual(prim.files.map(x => x.f).sort(), [`${R}/src/deps/aws_cryptography_primitives.rs`, `${R}/src/hmac.rs`]);
+});
+
+test("ESDK and DB-ESDK Rust (Dafny) leave out the generated code of the libraries they use, in src/deps", () => {
+  const C = require("../checks.js");
+  for (const [lib, lang, R] of [["ESDK", "rust-dafny", "AwsEncryptionSDK/runtimes/rust"], ["DB-ESDK", "rust", "DynamoDbEncryption/runtimes/rust"]]) {
+    const c = { server: lines({ [`${R}/src/client.rs`]: { 1: 1, 2: 0 }, [`${R}/src/deps/aws_cryptography_materialProviders/k.rs`]: { 1: 0, 2: 0, 3: 0 } }),
+      serverBranches: new Map(), local: null, libPath: R };
+    S.mergeFor(c, C.implementationOf(lib, lang));
+    assert.deepStrictEqual(c.files.map(x => x.f), [`${R}/src/client.rs`], lib);
+  }
+});
+
 test("lines count the library lines either side ran, with the split in the title; the server's code is left out", () => {
   const c = S.cells(data([cov()]), "rust");
   assert.strictEqual(c.lines.state, "part");
@@ -49,8 +97,11 @@ test("coverage with no branch counts has no branches cell, and says why", () => 
   c.files = S.mergeFiles(c, "esdk", ["esdk/shims/aws-esdk-cpp"]);
   const got = S.cells(data([c]), "go");
   assert.strictEqual(got.lines.text, "75%");
-  assert.strictEqual(got.branches.state, "none");
-  assert.match(got.branches.title, /^no branch counts: Go's coverage counts blocks/);
+  assert.deepStrictEqual([got.branches.state, got.branches.text], ["cant", "–"]);
+  assert.match(got.branches.title, /^Go's coverage counts blocks/);
+  // .NET's dotnet-coverage counts no branches either; another language's report with none says only that.
+  assert.match(S.cells(data([cov({ language: "net", serverBranches: new Map() })].map(x => (x.local.branches = new Map(), x.files = S.mergeFiles(x, "esdk", []), x))), "net").branches.title, /^dotnet-coverage counts blocks/);
+  assert.strictEqual(S.noBranchTip("python"), "This run's coverage report has no branch records.");
 });
 
 test("a language with no test server counts its own tests alone", () => {
@@ -74,7 +125,7 @@ test("cells while loading, after a failed load, with no run, and with no code", 
   assert.deepStrictEqual(S.cells(loading, "rust").lines, { state: "load", text: "" });
   assert.deepStrictEqual(S.cells(undefined, "rust").branches, { state: "load", text: "" });
   const failed = data([], { servers: [], error: "HTTP 500", serverPhase: "error" });
-  assert.deepStrictEqual(S.cells(failed, "rust").lines, { state: "err", text: "couldn't read", title: "HTTP 500" });
+  assert.deepStrictEqual(S.cells(failed, "rust").lines, { state: "err", text: "couldn't read", title: "HTTP 500", error: "HTTP 500" });
   const norun = data([], { servers: [], error: "no finished run with esdk-test-server-reports", serverPhase: "norun" });
   assert.strictEqual(S.cells(norun, "rust").branches.title, "no run yet: no finished run with esdk-test-server-reports");
   // ESDK has no python test server here, and ESDK python is in Checks.IMPLEMENTATIONS; MPL has no c code.
@@ -82,6 +133,12 @@ test("cells while loading, after a failed load, with no run, and with no code", 
   assert.deepStrictEqual(S.cells({ ...data([]), lib: "MPL", servers: [] }, "c").lines, { state: "empty" });
   // A server that wrote no coverage.
   assert.strictEqual(S.cells(data([]), "rust-cpp").lines.title, "not set up: this server wrote no coverage in this run");
+});
+
+test("a language whose local coverage couldn't be read says why, not that it has no artifact", () => {
+  const got = S.cells(data([], { lib: "MPL", servers: [], localOnlyErrors: { "java-native": "GitHub 502 for the artifact" } }), "java-native");
+  assert.deepStrictEqual([got.lines.state, got.lines.title], ["err", "GitHub 502 for the artifact"]);
+  assert.match(S.cells(data([], { lib: "MPL", servers: [] }), "java-native").lines.title, /no local-coverage-mpl artifact/);
 });
 
 test("a run that covered none of the library's files is not set up", () => {
@@ -122,4 +179,22 @@ test("tooltips write shares as whole percent rounded down, like the cells", () =
   c.files = S.mergeFiles(c, "esdk", []);
   assert.strictEqual(S.cells(data([c]), "rust").lines.title, "2 of 3 lines\ntest server 66% · local tests 0%\nno local test coverage at abcdef1");
   assert.strictEqual(S.pctText(998, 1000), "99%");
+});
+
+test("a commit's local coverage artifacts come from the commit's one read of the repository's artifacts", async () => {
+  const repo = "aws/aws-crypto-tools-rust", sha = "9".repeat(40), asked = [];
+  const art = (id, name, run, day) => ({ id, name, expired: false, created_at: `2026-12-${day}T01:00:00Z`, workflow_run: { id: run } });
+  const was = global.ghJson;
+  global.ghJson = async path => {
+    asked.push(path);
+    if (path === `repos/${repo}/actions/runs?head_sha=${sha}&per_page=100&page=1`) return { workflow_runs: [90, 91, 92, 93, 94, 95, 96].map(id => ({ id, created_at: "2026-12-10T00:00:00Z" })) };
+    if (path === `repos/${repo}/actions/artifacts?per_page=100&page=1`)
+      return { artifacts: [art(3, "local-coverage-mpl", 91, 12), art(2, "local-coverage-mpl", 90, 11), art(1, "other", 90, 11), ...Array.from({ length: 97 }, (_, i) => art(100 + i, "x", 1, "09"))] };
+    throw new Error("no reply for " + path);
+  };
+  try {
+    const got = await S.localArtifacts(repo, sha, null);
+    assert.deepStrictEqual([...got].map(([n, a]) => [n, a.id, a.runUrl]), [["local-coverage-mpl", 3, `https://github.com/${repo}/actions/runs/91`]]);
+    assert.ok(asked.every(p => !/\/runs\/\d+\/artifacts/.test(p)), asked.join("\n"));
+  } finally { global.ghJson = was; }
 });

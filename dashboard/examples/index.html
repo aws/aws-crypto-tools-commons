@@ -85,7 +85,7 @@ function draw() {
   if (ui.source && !Checks.parsePR(ui.source)) return void ($("body").innerHTML = `<div class="note">That is not a pull request: use a URL, owner/repo#N, or #N for commons.</div>`);
   const toggle = ui.source ? Checks.allToggleHtml(ui.all) : "";
   if (scope === undefined) return void ($("body").innerHTML = toggle + `<div class="note"><i class="spin"></i>Reading what the PR changes…</div>`);
-  $("body").innerHTML = toggle + (scopeError ? `<div class="errors">Couldn't read what the PR changes: ${escHtml(scopeError)}</div>` : "") + gridHtml();
+  $("body").innerHTML = toggle + (scopeError ? `<div class="errors">${Checks.unreadHtml("Couldn't read what the PR changes", scopeError)}</div>` : "") + gridHtml();
 }
 
 // One keyring's cell in one language: ✓ with the example to open, or ✗. A keyring the PR adds with no
@@ -93,8 +93,8 @@ function draw() {
 function exampleCell(data, lib, lang, k) {
   if (!Checks.implementationOf(lib, lang)) return { cell: { state: "empty" } };
   const col = data && data.cols && data.cols[lang];
-  if (data && data.error) return { cell: { state: "err", text: "couldn't read", title: data.error } };
-  if (col && col.error) return { cell: { state: "err", text: "couldn't read", title: col.error } };
+  if (data && data.error) return { cell: { state: "err", text: "couldn't read", title: data.error, error: data.error } };
+  if (col && col.error) return { cell: { state: "err", text: "couldn't read", title: col.error, error: col.error } };
   if (!col || !col.found) return { cell: { state: "load", text: "" } };
   const files = col.found[k.feature];
   if (!files.length) {
@@ -112,7 +112,7 @@ function gridHtml() {
   const blocks = libs.map(lib => {
     const data = datas[lib];
     const keyrings = data && data.keyrings && data.keyrings.length ? data.keyrings : [];
-    if (!keyrings.length) return { lib, rows: [{ label: "Keyrings", cells: langs.map(lang => ({ cell: Checks.implementationOf(lib, lang) ? { state: data && data.error ? "err" : "load", text: data && data.error ? "couldn't read" : "", title: data && data.error } : { state: "empty" } })) }] };
+    if (!keyrings.length) return { lib, rows: [{ label: "Keyrings", cells: langs.map(lang => ({ cell: Checks.implementationOf(lib, lang) ? { state: data && data.error ? "err" : "load", text: data && data.error ? "couldn't read" : "", title: data && data.error, error: data && data.error } : { state: "empty" } })) }] };
     const row = k => ({ label: k.name, title: k.feature, cells: langs.map(lang => exampleCell(data, lib, lang, k)) });
     // On a PR, the keyrings it adds in any language shown come first.
     const added = new Set(langs.flatMap(lang => (data.cols[lang] && data.cols[lang].added) || []));

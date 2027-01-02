@@ -4,6 +4,22 @@
   --bg:#0f1115; --panel:#171a21; --raised:#1d212b; --line:#2a2f3a; --text:#e6e8ee; --dim:#8b93a7; --faint:#5b6273;
   --green:#2ea043; --red:#da3633; --amber:#d29922; --blue:#388bfd; --purple:#a371f7;
 }
+:root[data-theme="light"] {
+  --bg:#ffffff; --panel:#f6f8fa; --raised:#eef1f4; --line:#d0d7de; --text:#1f2328; --dim:#59636e; --faint:#818b98;
+  --green:#1a7f37; --red:#cf222e; --amber:#9a6700; --blue:#0969da; --purple:#8250df;
+}
+/* The light theme's text colors, where the dark theme's would be too pale on white. */
+:root[data-theme="light"] .status.good, :root[data-theme="light"] .card .ok, :root[data-theme="light"] .m-ok, :root[data-theme="light"] .m-proof.p-proven, :root[data-theme="light"] .conformance-page .cf-ok { color:#1a7f37; }
+:root[data-theme="light"] .status.bad, :root[data-theme="light"] .card .fail-group h3, :root[data-theme="light"] .m-bad, :root[data-theme="light"] .conformance-page .cf-h.fail { color:#cf222e; }
+:root[data-theme="light"] .errors, :root[data-theme="light"] .card .fail-group.warn h3, :root[data-theme="light"] .m-br, :root[data-theme="light"] .v-err, :root[data-theme="light"] .conformance-page .cf-h.warn { color:#9a6700; }
+:root[data-theme="light"] .m-duvet, :root[data-theme="light"] .m-loc, :root[data-theme="light"] .conformance-page .cf-h.doc { color:#0969da; }
+:root[data-theme="light"] .m-proof, :root[data-theme="light"] .m-srv { color:#8250df; }
+:root[data-theme="light"] .v-na { background:#f0f2f4; }
+:root[data-theme="light"] .v-none { background:#eaeef2; }
+:root[data-theme="light"] .v-empty { box-shadow:inset 0 0 0 1px #d0d7de; }
+:root[data-theme="light"] .list td, :root[data-theme="light"] .conformance-page .cf-group { border-bottom-color:#d8dee4; }
+:root[data-theme="light"] .bar-n { background:#d8dee4; }
+:root[data-theme="light"] .tabs button.on { color:var(--text); }
 * { box-sizing:border-box; }
 /* A page's rules give some elements a display, like .filters' flex; hidden still hides them. */
 [hidden] { display:none !important; }
@@ -78,6 +94,8 @@ a, button, select, summary, label:has(input[type=checkbox]), input[type=checkbox
 .cell { display:flex; flex-direction:column; justify-content:center; height:100%; width:100px; min-height:30px; padding:5px 5px;
   border-radius:6px; text-align:center; font-size:12px; line-height:18px; white-space:nowrap; overflow:hidden; }
 .grid tr.two .cell { min-height:46px; }
+/* A cell's words wrap rather than being cut, like "113 new runs pass" in a narrow column. */
+table.grid .cell { white-space:normal; overflow-wrap:anywhere; }
 /* A PR's result that main has too: there, but not what to look at. */
 .cell.same { opacity:.45; }
 .cell.same:hover { opacity:1; }
@@ -102,6 +120,7 @@ a, button, select, summary, label:has(input[type=checkbox]), input[type=checkbox
 .v-pass { background:rgba(46,160,67,.72); color:#fff; }
 .v-part { background:rgba(46,160,67,calc(.12 + .5 * var(--f, 0))); color:#fff; }
 .v-zero { background:var(--raised); }
+.v-cant { color:var(--dim); background:var(--raised); }
 .v-fail { background:rgba(218,54,51,.62); color:#fff; }
 .v-warn { background:rgba(210,153,34,.42); color:#fff; }
 .v-blue { background:rgba(56,139,253,.35); color:#fff; }
@@ -313,6 +332,7 @@ aside.code-pane { cursor:auto; }
 .code-pane .line-info a.go { margin-left:4px; font-size:12px; text-transform:none; }
 /* The ⚠ after a language's name in a grid's head: what it was built from is not on main. */
 .grid thead .mark { color:var(--amber); cursor:help; }
+.grid thead .score { display:block; font-weight:400; font-size:11px; color:var(--faint); }
 /* Code page: a cell's details */
 /* A folder's row opens it only from its name, so the rule above for [data-toggle] doesn't hold for the row. */
 .tree tr[data-toggle] { cursor:auto; }
@@ -451,3 +471,71 @@ button.sg-doc:hover { border-color:var(--blue); }
 .v-deferred { background:rgba(163,113,247,.30); color:#fff; }
 .conformance-page .cf-h.deferred { color:#d2a8ff; }
 .conformance-page .cf-chip.deferred { background:rgba(163,113,247,.30); }
+
+/* ---------- the change view (../change/view.js) ---------- */
+.change-view { margin:0 0 14px; max-width:760px; }
+.change-view .verdict { font-size:18px; font-weight:600; padding:8px 0 10px; display:flex; gap:10px; align-items:baseline; flex-wrap:wrap; }
+.change-view .verdict.ready { color:var(--green); }
+.change-view .verdict.not { color:var(--text); }
+.change-view .verdict small { font-weight:400; font-size:13px; }
+.pgroup { margin:4px 0 12px; }
+.pgroup h3, .tsec h3 { font-size:13px; font-weight:600; margin:10px 0 4px; color:var(--text); }
+.pgroup h3 small, .tsec h3 small { color:var(--dim); font-weight:400; margin-left:4px; }
+.tsec h3 small.bad { color:var(--red); }
+ul.pbs, ul.its { list-style:none; margin:0; padding:0; }
+ul.pbs li.pb { display:flex; gap:8px; align-items:baseline; padding:3px 0 3px 10px; border-left:3px solid var(--red); margin:2px 0; }
+ul.pbs li.pb.warn { border-left-color:var(--amber); }
+ul.pbs li.pb.old { border-left-color:var(--line); color:var(--dim); }
+ul.pbs li.pb.old a { color:var(--dim); }
+.pgroup.dim h3, .pgroup.old h3 { color:var(--dim); }
+/* Ask Kiro shows on the line the pointer is on, so a list of lines has no column of buttons. */
+li .ask { visibility:hidden; }
+li:hover > .ask, li:hover > details > summary > .ask, li .ask:focus { visibility:visible; }
+/* The side column stays in sight while the page scrolls, so a click anywhere shows its answer. */
+.with-side > .side { position:sticky; top:0; max-height:100vh; overflow:auto; }
+.thing blockquote.spec { margin:4px 0 8px; padding:4px 10px; border-left:3px solid var(--line); color:var(--text); }
+.thing p.status { font-size:13px; color:var(--dim); }
+.thing p.status.fine { color:var(--green); }
+li.it.tree > details > summary { list-style:none; cursor:pointer; display:flex; gap:6px; align-items:baseline; flex-wrap:wrap; }
+li.it.tree > details > ul.its { padding-left:16px; }
+ul.pbs li.pb a { color:var(--text); flex:1; }
+ul.pbs li.pb a:hover { color:var(--blue); }
+ul.its li.it { padding:2px 0; display:flex; gap:6px; align-items:baseline; flex-wrap:wrap; }
+ul.its li.it .mk { width:12px; flex:none; text-align:center; color:var(--dim); }
+ul.its li.it.bad .mk { color:var(--red); } ul.its li.it.warn .mk { color:var(--amber); } ul.its li.it.ok .mk { color:var(--green); }
+ul.its li.it > span:not(.mk) { color:var(--text); }
+button.ask { background:none; border:1px solid var(--line); color:var(--purple); border-radius:5px; font:inherit; font-size:11px; padding:1px 6px; cursor:pointer; white-space:nowrap; }
+button.ask:hover { border-color:var(--purple); }
+details.cfold { border-top:1px solid var(--line); padding:6px 0; }
+details.cfold > summary { cursor:pointer; color:var(--dim); font-size:13px; }
+details.cfold[open] > summary { color:var(--text); margin-bottom:6px; }
+details.cfold h4 { font-size:12px; color:var(--dim); margin:10px 0 2px; font-weight:600; }
+details.more > summary { cursor:pointer; color:var(--dim); font-size:12px; padding:2px 0 2px 18px; }
+details.ftree > summary { cursor:pointer; font-size:13px; margin:6px 0 2px; }
+.fdir { color:var(--dim); font-size:12px; margin:4px 0 0 4px; font-family:ui-monospace, monospace; }
+ul.cnotes { color:var(--dim); font-size:12px; margin:0 0 8px; padding-left:18px; }
+.prbtns { margin:8px 0 2px; }
+.thing { padding:4px 2px; }
+.thing .tkind { color:var(--dim); font-size:11px; text-transform:uppercase; letter-spacing:.05em; margin-top:6px; }
+.thing h2 { font-size:15px; margin:2px 0 6px; font-weight:600; }
+.thing .back { font-size:12px; }
+.thing p.ok { color:var(--green); font-size:13px; }
+.toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%); background:var(--raised); border:1px solid var(--line); padding:8px 14px; border-radius:6px; z-index:99; font-size:13px; }
+/* The change's view of the picked rule or test, at the top of the Duvet and Test servers pages' side pane (change/panel.js). */
+.change-panel { margin:0 0 14px; padding:8px 10px; border:1px solid var(--line); border-radius:6px; }
+.change-panel-head { font-size:12px; }
+/* A grey old gap in a thing's view, and a line of what the change decides or what CI checked. */
+ul.its li.it.old, ul.its li.it.old a { color:var(--dim); }
+ul.pbs li.pb.info, ul.pbs li.pb.ok { border-left-color:var(--line); }
+
+/* The change's PR list (change/view.js prListHtml) and the grids in a thing's view: pills, as in Kiro's tabs. */
+.change-view table.prs { border-collapse:collapse; width:100%; font-size:12px; margin:6px 0; }
+.change-view table.prs th { text-align:left; color:var(--dim); font-weight:500; padding:4px 8px 4px 0; border-bottom:1px solid var(--line); }
+.change-view table.prs td { padding:6px 8px 6px 0; vertical-align:top; border-bottom:1px solid var(--line); }
+.change-view .why { display:block; color:var(--dim); margin-top:2px; }
+.prsum { margin:4px 0; color:var(--dim); }
+.pill { display:inline-block; padding:1px 8px; border-radius:10px; font-size:11px; font-weight:600; white-space:nowrap; color:#fff; }
+.pill.ok { background:var(--green); } .pill.bad { background:var(--red); } .pill.wait { background:var(--amber); } .pill.done { background:var(--purple); }
+.pill.na { background:transparent; color:var(--dim); border:1px solid var(--line); }
+table.grid-in td.ok { color:var(--green); } table.grid-in td.bad { color:var(--red); } table.grid-in td.warn { color:var(--amber); }
+table.grid-in td.none { color:var(--dim); }

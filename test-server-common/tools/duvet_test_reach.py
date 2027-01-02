@@ -446,6 +446,8 @@ def java_tests(root, tests_dir, prefixes, errors, repository="aws/aws-crypto-too
                 continue
             block = Annotation(rel, raw.line, rewrite(raw.target, prefixes))
             block.meta, block.quote = dict(raw.meta), raw.quote
+            # The block's last line, so an edit of its quote is a change of the annotation.
+            block.end = raw.line + len(raw.meta) + len(raw.quote)
             method = shared_tests.enclosing(methods, raw.line)
             if method is None:
                 errors.append((side, rel, raw.line, raw.line + len(raw.meta) + len(raw.quote), "test annotation is not inside a method"))
@@ -659,16 +661,28 @@ def main(argv=None):
     errors = [f"{path}:{line}: {message}" for _, path, line, _, message in errors]
 
     commits = {args.repository: args.commit, "aws/aws-crypto-tools-commons": args.commons_commit}
-    findings, skipped = [], defaultdict(int)
+    findings, skipped, skipped_annotations = [], defaultdict(int), []
     selected = {"test-server": set(), "local": set()}
     for test in tests:
         impls_all = matching(test.annotation, by_target)
         impls = [i for i in impls_all if i.annotation.kind not in SKIPPED_TYPES]
+        test_side = "commons" if test.source == "test-server" else "library"
         if not impls:
-            skipped["implication or exception only" if impls_all else "no implementation annotation"] += 1
+            # With --changed-since, only the changed test annotations count, as the findings do.
+            if changed is not None and not touched(test.annotation, changed.get(test_side, {})):
+                continue
+            # A test the change adds or edits is recorded even with no code to check, so the lines it runs are
+            # known.
+            if args.select_tests:
+                selected[test.source].update(name for name, _ in test.tests)
+                continue
+            reason = "implication or exception only" if impls_all else "no implementation annotation"
+            skipped[reason] += 1
+            skipped_annotations.append({"reason": reason, "target": test.annotation.target,
+                                        "repository": test.repository, "path": test.annotation.path,
+                                        "line": test.annotation.line})
             continue
         if changed is not None:
-            test_side = "commons" if test.source == "test-server" else "library"
             if not (touched(test.annotation, changed.get(test_side, {})) or
                     any(touched(i.annotation, changed.get("library", {}), i.region) for i in impls)):
                 continue
@@ -695,6 +709,7 @@ def main(argv=None):
               "commit": args.commit, "commons_commit": args.commons_commit,
               "mode": "changed" if changed is not None else "all",
               "coverage": bool(coverage_files), "counts": counts, "skipped": dict(skipped),
+              "skipped_annotations": skipped_annotations,
               "errors": errors, "findings": findings}
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(report, indent=1) + "\n", encoding="utf-8")

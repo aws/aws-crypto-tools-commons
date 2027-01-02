@@ -10,15 +10,46 @@
 // reload only refetches when a newer green run exists.
 
 const COMMONS = "aws/aws-crypto-tools-commons";
+// A library's test server folder in commons: Checks.LIBRARY's product, which Checks.productsReady finds for a library
+// the list doesn't name. PRODUCTS is for a page that loads without checks.js.
 const PRODUCTS = { "ESDK":"esdk", "MPL":"mpl", "DB-ESDK":"dbesdk", "Primitives":"primitives" };
+const productOf = label => ((typeof window !== "undefined" && window.Checks && window.Checks.LIBRARY[label]) || {}).product || PRODUCTS[label];
 
 // ---------- GitHub ----------
 const token = () => localStorage.getItem("github-dashboard-token") || "";
 
+// GitHub allows 5,000 calls an hour per user, and one page can make hundreds. So gh keeps each answer in
+// IndexedDB with its ETag, and asks again with If-None-Match. When nothing changed, GitHub answers 304 Not
+// Modified, which doesn't count against the limit, and gh returns the kept answer.
+// An answer about one commit, like a file at a commit SHA, never changes, so gh doesn't ask again.
+// An artifact's zip is left out: cachedArtifact keeps what is read from it.
+const AT_COMMIT = /[?&]ref=[0-9a-f]{40}(&|$)|\/git\/trees\/[0-9a-f]{40}|\/commits\/[0-9a-f]{40}$/;
+// GitHub's refusal as an Error. A used-up rate limit says so and carries resetAt, when it resets, in ms.
+async function ghError(res, path) {
+  // On a page, checks.js's readError says why in plain words.
+  if (typeof window !== "undefined" && window.Checks && window.Checks.readError) return window.Checks.readError(res, path);
+  const head = name => res.headers && res.headers.get ? res.headers.get(name) : null;
+  if ((res.status === 403 || res.status === 429) && head("x-ratelimit-remaining") === "0")
+    return Object.assign(new Error(`GitHub's rate limit ran out (GitHub ${res.status} for ${path})`), { status: res.status, rate: true, resetAt: +(head("x-ratelimit-reset") || 0) * 1000 });
+  return Object.assign(new Error(`GitHub ${res.status} for ${path}: ${(await res.text()).slice(0, 200)}`), { status: res.status });
+}
 async function gh(path, accept = "application/vnd.github+json") {
-  const res = await fetch("https://api.github.com/" + path, {
-    headers: { Accept: accept, Authorization: "Bearer " + token() } });
-  if (!res.ok) throw new Error(`GitHub ${res.status} for ${path}: ${(await res.text()).slice(0, 200)}`);
+  const key = `gh1:${accept} ${path}`, zip = /\/zip$/.test(path);
+  const kept = zip ? undefined : await cacheGet(key).catch(() => undefined);
+  const again = () => new Response(kept.body, { status: 200, headers: { "content-type": kept.type } });
+  if (kept && AT_COMMIT.test(path)) return again();
+  const headers = { Accept: accept, Authorization: "Bearer " + token() };
+  if (kept && kept.etag) headers["If-None-Match"] = kept.etag;
+  let res;
+  try { res = await fetch("https://api.github.com/" + path, { headers }); }
+  catch (e) { throw typeof window !== "undefined" && window.Checks && window.Checks.networkError ? window.Checks.networkError(e) : e; }
+  if (res.status === 304 && kept) return again();
+  if (!res.ok) throw await ghError(res, path);
+  const etag = res.headers && res.headers.get("etag");
+  if (!zip && res.clone && (etag || AT_COMMIT.test(path))) {
+    const body = await res.clone().text();
+    cachePut(key, { etag, body, type: res.headers.get("content-type") || "" }).catch(() => {});
+  }
   return res;
 }
 const ghJson = async path => (await gh(path)).json();
@@ -32,6 +63,9 @@ async function fetchDeclarations(product, run) {
     ghRaw(COMMONS, `${product}/test-server/config/feature-set.json`, commonsRef).then(JSON.parse),
     ghRaw(COMMONS, `${product}/test-server/config/server-config.json`, commonsRef).then(JSON.parse),
   ]);
+  // A server of a language Checks doesn't name yet is that library's code too, under its raw name.
+  const C = typeof window !== "undefined" ? window.Checks : null, lib = C && C.LIBRARIES.find(l => l.product === product);
+  if (lib) C.discoverLanguages(lib.name, servers.entries);
   const bugList = await ghRaw(COMMONS, `${product}/test-server/config/bug-list.json`, commonsRef)
     .then(JSON.parse).catch(() => ({ bugs:{} }));
   const entries = await Promise.all(servers.entries.map(async e => {
@@ -63,8 +97,10 @@ async function latestGreenRun(product) {
   const [green, newest] = await Promise.all([ghJson(runs + "&status=success"), ghJson(runs + "&status=completed")]);
   const run = green.workflow_runs[0] && runInfo(COMMONS, green.workflow_runs[0]);
   const last = newest.workflow_runs[0];
-  if (run && last && last.id !== run.databaseId)
+  if (run && last && last.id !== run.databaseId) {
     run.note = `newest main run: ${last.conclusion} (${last.head_sha.slice(0, 7)}), so this is the last passing one`;
+    run.newer = { url: last.html_url, conclusion: last.conclusion, sha: last.head_sha.slice(0, 7) };
+  }
   return run;
 }
 
@@ -105,10 +141,24 @@ function runLine(r) {
 // A run can upload one report artifact per job under the same name: the Rust
 // repository runs the ESDK test server once with focus rust and once with
 // focus rust-cpp. Every one of them is part of the run's results.
+// The repository's newest 100 artifacts of the name say which runs uploaded it, read once for every run.
+// When those 100 aren't all there are, a run they leave out reads its own list.
+const namedLists = new Map();
+const artifactsNamed = (repo, name) => {
+  const k = repo + " " + name;
+  if (!namedLists.has(k)) {
+    const read = ghJson(`repos/${repo}/actions/artifacts?name=${encodeURIComponent(name)}&per_page=100`).then(j => j.artifacts);
+    namedLists.set(k, read);
+    read.catch(() => namedLists.delete(k));
+  }
+  return namedLists.get(k);
+};
 async function reportArtifacts(repo, runId, product) {
-  const arts = await ghJson(`repos/${repo}/actions/runs/${runId}/artifacts?per_page=100`);
-  return arts.artifacts.filter(a => a.name === `${product}-test-server-reports` && !a.expired)
-    .sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const name = `${product}-test-server-reports`;
+  const all = await artifactsNamed(repo, name).catch(() => null);
+  let arts = all && all.filter(a => a.workflow_run && a.workflow_run.id === runId);
+  if (!arts || (!arts.length && all.length >= 100)) arts = (await ghJson(`repos/${repo}/actions/runs/${runId}/artifacts?per_page=100`)).artifacts;
+  return arts.filter(a => a.name === name && !a.expired).sort((a, b) => b.created_at.localeCompare(a.created_at));
 }
 const reportArtifact = async (repo, runId, product) => (await reportArtifacts(repo, runId, product))[0];
 
@@ -119,8 +169,21 @@ const reportArtifact = async (repo, runId, product) => (await reportArtifacts(re
 //   a run: https://github.com/<owner>/<repo>/actions/runs/<id>, or <id> (commons)
 //     -> that run if it is this product's; otherwise this product's run on the same commit
 //   a commit SHA or a branch name (commons)
+// How a finished run that wrote no reports ended, in words, by its conclusion.
+const ENDED = { startup_failure: "failed to start", failure: "failed before it wrote its reports", cancelled: "was cancelled",
+  timed_out: "timed out", action_required: "is waiting for a maintainer to approve it", skipped: "was skipped" };
+
 // Each product's TestServer is its own workflow run, so one PR or commit gives
-// every product its own run.
+// every product its own run. A run is this product's when its workflow file is <product>-test-server*.yml
+// or its name is "<product> TestServer". In a language's repository, it is also the workflow that its
+// implementations name in Checks' testServerRun, like rust's ci.yml. Mutation, fuzz and duvet runs, and other
+// products' runs, are not.
+const testServerRuns = (product, repo) => ((window.Checks || {}).IMPLEMENTATIONS || [])
+  .filter(i => i.testServerRun && i.repo === repo && (window.Checks.LIBRARY[i.lib] || {}).product === product).map(i => i.testServerRun);
+const ownRun = (product, run, repo = "") => new RegExp(`(^|/)${product}-test-server[\\w-]*\\.ya?ml$`).test(run.path || "")
+  || (run.name || "").toLowerCase().replace(/[^a-z]/g, "") === `${product}testserver`
+  || testServerRuns(product, repo).some(f => String(run.path || "").split("/").pop() === f);
+
 async function resolveRun(product, text) {
   text = text.trim();
   let m, repo = COMMONS, sha = null, branch = null;
@@ -138,13 +201,25 @@ async function resolveRun(product, text) {
   } else {
     branch = text;
   }
+  // The finished test server runs that wrote no reports, newest first, so the error can say how the newest ended.
+  const empty = [];
   const newest = async query => {
     const runs = (await ghJson(`repos/${repo}/actions/runs?${query}&status=completed&per_page=50`)).workflow_runs;
-    for (const run of runs) if (await reportArtifact(repo, run.id, product)) return runInfo(repo, run);
+    for (const run of runs) {
+      if (await reportArtifact(repo, run.id, product)) return runInfo(repo, run);
+      if (ownRun(product, run, repo)) empty.push(run);
+    }
     return null;
   };
   const found = (sha && await newest("head_sha=" + sha)) || (branch && await newest("branch=" + encodeURIComponent(branch)));
-  if (!found) throw new Error(`no finished run with ${product}-test-server-reports for "${text}" in ${repo}`);
+  if (!found) {
+    const last = empty[0];
+    const e = new Error(last ? `the test server run for "${text}" in ${repo} ${ENDED[last.conclusion] || `ended as ${last.conclusion}`}, so it wrote no ${product}-test-server-reports`
+      : `no finished run with ${product}-test-server-reports for "${text}" in ${repo}`);
+    // none says that no run wrote reports, which is not a read that failed; ended says how the newest test server run ended.
+    Object.assign(e, { none: true, ended: last ? { conclusion: last.conclusion, words: ENDED[last.conclusion] || `ended as ${last.conclusion}`, url: last.html_url } : null });
+    throw e;
+  }
   // When the shown run is from an older commit on the branch, say why in plain words: CI is still running
   // on the latest commit, or it has no test server run.
   if (sha && found.headSha !== sha) {
@@ -156,8 +231,10 @@ async function resolveRun(product, text) {
 }
 
 // ---------- cache ----------
+// The database is opened once a page: gh reads it before every call to GitHub.
+let dbOnce = null;
 function idb() {
-  return new Promise((ok, bad) => {
+  return dbOnce ||= new Promise((ok, bad) => {
     const req = indexedDB.open("test-server-dashboard", 1);
     req.onupgradeneeded = () => req.result.createObjectStore("results");
     req.onsuccess = () => ok(req.result);
@@ -221,6 +298,9 @@ function reasonOf(msg) {
   if (msg.startsWith("feature-gated skip")) return "feature-gated: " + featuresIn(msg).join(", ");
   const bug = msg.match(/^KNOWN BUG (\S+?)(?::|\s|$)/);
   if (bug) return "KNOWN BUG " + bug[1];
+  // A contract test that a component's override turns off, with the reason it gives.
+  // Older runs wrote "keyring contract exception: <reason>". The reason is kept whole: the page shows it.
+  if (/^(?:CONTRACT EXCEPTION|[\w -]*\bcontract exception): /i.test(msg)) return msg;
   if (msg.startsWith("padding-gated skip")) return "padding-gated: " + [...msg.matchAll(/rawRsaPadding=(\S+)/g)].map(m => m[1]).join(", ");
   // Drop what varies per run (server labels, pairs, counts) so one cause is one row.
   return msg.replace(/^Assumption failed: /, "")
@@ -283,7 +363,8 @@ function addTestcase(cases, attrs, body, gateLog) {
   // A padding gate skip is a missing capability too, like a feature gate skip.
   const gated = msg.startsWith("feature-gated") || msg.startsWith("padding-gated");
   if (msg.startsWith("feature-gated")) featuresIn(msg).forEach(f => c.f.add(f));
-  for (const lab of labels.length ? labels : ["(none)"]) {
+  // A run of one language against itself, like rust-v1->rust-v1, is one run of that language, not two.
+  for (const lab of labels.length ? [...new Set(labels)] : ["(none)"]) {
     const l = langOf(lab), r = c.langs[l] ??= [0, 0, 0, 0, 0];
     const idx = status !== 2 ? status : blamed.size && !blamed.has(lab) ? 3 : gated ? 2 : 4;
     r[idx]++;
@@ -339,12 +420,27 @@ async function scanTestcases(stream, each) {
 }
 const scanXml = (stream, cases, gateLog) => scanTestcases(stream, (attrs, body) => addTestcase(cases, attrs, body, gateLog));
 
+// The downloads and parses of reports that are on their way, by cache key. In Kiro the side bar and the
+// checks page it draws run in two sandboxes that share this map (window.ctReads), so a report both ask for
+// at once is read once. A read leaves the map when it ends, and its result is in the cache by then. When
+// another sandbox's read fails, as when that page stops, this one reads it itself.
+const readsOnTheirWay = (typeof window !== "undefined" && window.ctReads) || new Map();
+function readOnce(key, read) {
+  if (readsOnTheirWay.has(key)) return readsOnTheirWay.get(key).catch(() => readOnce(key, read));
+  const mine = read().finally(() => readsOnTheirWay.delete(key));
+  readsOnTheirWay.set(key, mine);
+  return mine;
+}
+
 async function fetchResults(product, run, progress) {
   // Bump the prefix when the stored shape changes, so old caches are ignored.
   const key = `v6:${run.repo}:${product}:${run.databaseId}`;
   const hit = await cacheGet(key);
   // The cached run would carry the note from when it was cached.
   if (hit) return { ...hit, run };
+  return { ...await readOnce(key, () => readResults(product, run, progress, key)), run };
+}
+async function readResults(product, run, progress, key) {
   const arts = await reportArtifacts(run.repo, run.databaseId, product);
   if (!arts.length) throw new Error(`run ${run.databaseId} has no ${product}-test-server-reports artifact`);
   const cases = new Map();
@@ -458,11 +554,13 @@ async function cachedArtifact(repo, art, progress, parse, prefix = "cov2") {
   const key = `${prefix}:${repo}:${art.id}`;
   const hit = await cacheGet(key);
   if (hit) return hit;
-  progress(`Downloading ${art.name} (${(art.size_in_bytes / 1e6).toFixed(1)} MB)…`);
-  const zip = await (await gh(`repos/${repo}/actions/artifacts/${art.id}/zip`)).arrayBuffer();
-  const value = await parse(zip, zipEntries(zip));
-  await cachePut(key, value);
-  return value;
+  return readOnce(key, async () => {
+    progress(`Downloading ${art.name} (${(art.size_in_bytes / 1e6).toFixed(1)} MB)…`);
+    const zip = await (await gh(`repos/${repo}/actions/artifacts/${art.id}/zip`)).arrayBuffer();
+    const value = await parse(zip, zipEntries(zip));
+    await cachePut(key, value);
+    return value;
+  });
 }
 
 // Local coverage for a commit: the given run's own artifacts (a test server
@@ -472,10 +570,15 @@ async function cachedArtifact(repo, art, progress, parse, prefix = "cov2") {
 async function localCoverage(repo, commit, run, progress) {
   const named = async runId => (await ghJson(`repos/${repo}/actions/runs/${runId}/artifacts?per_page=100`))
     .artifacts.filter(a => a.name.startsWith("local-coverage-") && !a.expired);
-  const runs = (await ghJson(`repos/${repo}/actions/runs?head_sha=${commit}&per_page=100`)).workflow_runs;
+  const C = typeof window !== "undefined" ? window.Checks : null;
+  const runs = C ? await C.runsOnCommit(repo, commit) : (await ghJson(`repos/${repo}/actions/runs?head_sha=${commit}&per_page=100`)).workflow_runs;
   const ids = [...new Set([...(run.repo === repo ? [run.databaseId] : []), ...runs.map(r => r.id)])];
   const newest = new Map();
-  const lists = await Promise.all(ids.map(async id => [id, await named(id)]));
+  // The commit's artifacts come from Checks' one read of them, which the other checks share. A run that isn't
+  // on the commit reads its own list.
+  const onCommit = C ? await C.artifactsOnCommit(repo, commit) : null;
+  const lists = await Promise.all(ids.map(async id => [id, onCommit && runs.some(r => r.id === id)
+    ? onCommit.filter(a => a.run === id && a.name.startsWith("local-coverage-")) : await named(id)]));
   for (const [id, arts] of lists) for (const a of arts) {
     const seen = newest.get(a.name);
     if (!seen || a.created_at > seen.created_at) newest.set(a.name, { ...a, runUrl:`https://github.com/${repo}/actions/runs/${id}` });
@@ -520,7 +623,10 @@ async function reportCoverage(zip, entries) {
 async function fetchCoverage(product, run, progress, update = () => {}) {
   const arts = await reportArtifacts(run.repo, run.databaseId, product);
   if (!arts.length) throw new Error(`run ${run.databaseId} has no ${product}-test-server-reports artifact`);
-  const parts = await Promise.all(arts.map(art => cachedArtifact(run.repo, art, progress, reportCoverage, "cov3")));
+  // An older attempt's artifact that doesn't read is passed over, as perTestCoverage does.
+  const settled = await Promise.allSettled(arts.map(art => cachedArtifact(run.repo, art, progress, reportCoverage, "cov3")));
+  if (settled.every(p => p.status !== "fulfilled")) throw settled[0].reason;
+  const parts = settled.filter(p => p.status === "fulfilled").map(p => p.value);
   // The newest artifact comes first, so it wins when two report one language.
   const reports = [];
   for (const part of parts) for (const r of part) if (!reports.some(x => x.meta.language === r.meta.language)) reports.push(r);
@@ -542,23 +648,59 @@ async function fetchCoverage(product, run, progress, update = () => {}) {
 // it: one JSON per line, {test, junit_id, source, language, repository, commit, status, files}, where
 // files maps a path in repository to the lines that one test ran at commit. -> every line of every
 // such file in the run's report artifacts, as written. A run with none gives [].
+// A run that ran twice has a report artifact per attempt. The newest that reads gives each language's rows,
+// so an older attempt's artifact that GitHub can't serve is passed over; rows.unread lists the artifacts that
+// didn't read, and the call throws only when none did.
 async function perTestCoverage(product, run) {
   const arts = await reportArtifacts(run.repo, run.databaseId, product);
-  const parts = await Promise.all(arts.map(art => cachedArtifact(run.repo, art, () => {}, async (zip, entries) => {
+  const parts = await Promise.allSettled(arts.map(art => cachedArtifact(run.repo, art, () => {}, async (zip, entries) => {
     const out = [];
     for (const e of entries.filter(x => /(^|\/)per-test-coverage\/[^/]+\.jsonl$/.test(x.name)))
       for (const row of (await zipText(zip, e)).split("\n")) if (row.trim()) out.push(JSON.parse(row));
     return out;
   }, "ptrec1")));
-  return parts.flat();
+  const rows = [], langs = new Set(), unread = [];
+  parts.forEach((p, i) => {
+    if (p.status !== "fulfilled") return void unread.push({ artifact: arts[i].name, id: arts[i].id, why: (p.reason && p.reason.message) || String(p.reason) });
+    const mine = new Set(p.value.map(r => r.language));
+    rows.push(...p.value.filter(r => !langs.has(r.language)));
+    mine.forEach(l => langs.add(l));
+  });
+  if (arts.length && unread.length === arts.length) throw new Error(unread[0].why);
+  rows.unread = unread;
+  return rows;
+}
+
+// The lines a run's line coverage counts, code or not run, by language: {language: {path: [line]}}, from the newest
+// report artifact that has the language. A line it doesn't count is no code to its coverage tool: a comment, or code
+// the tool can't see, like the body of a Rust #[async_trait] method. only(language, path) keeps a file when given.
+async function countedLines(product, run, only = () => true) {
+  const arts = await reportArtifacts(run.repo, run.databaseId, product);
+  const settled = await Promise.allSettled(arts.map(art => cachedArtifact(run.repo, art, () => {}, reportCoverage, "cov3")));
+  const out = {};
+  for (const p of settled) if (p.status === "fulfilled") for (const r of p.value) {
+    const lang = r.meta.language;
+    if (out[lang]) continue;
+    out[lang] = {};
+    for (const [path, lines] of r.server) if (only(lang, path)) out[lang][path] = [...lines.keys()].sort((a, b) => a - b);
+  }
+  return out;
+}
+
+// The test server folders Checks.productsReady found that PRODUCTS doesn't name, like s3ec's, for the library box.
+async function discoverProducts() {
+  const C = typeof window !== "undefined" ? window.Checks : null;
+  if (!C) return [];
+  await C.productsReady("");
+  return C.LIBRARIES.filter(l => l.product && !PRODUCTS[l.name]).map(l => l.product);
 }
 
 // source: "" for the newest green run on commons main, else anything resolveRun takes.
 async function loadProduct(label, progress, source = "") {
-  const product = PRODUCTS[label];
+  const product = productOf(label);
   progress(`Finding the ${label} run…`);
   const run = source ? await resolveRun(product, source) : await latestGreenRun(product);
-  if (!run) throw new Error(`no successful ${product}-test-server.yml run on main`);
+  if (!run) throw Object.assign(new Error(`no successful ${product}-test-server.yml run on main`), { none: true });
   progress(`Reading ${label} declarations…`);
   // A server built from the run's own repo is read at the run's commit, so a
   // feature-config.json change on a branch shows up with that branch's run.

@@ -1,6 +1,8 @@
 package aws.cryptography.dbesdk.testserver.tests;
 
 import aws.cryptography.dbesdk.testserver.client.client.DBESDKTestServerClient;
+import aws.cryptography.testserver.tests.TestClock;
+import aws.cryptography.testserver.tests.TestRunLog;
 import aws.cryptography.testserver.tests.TestServerClientCache;
 import java.net.URI;
 import java.util.function.Supplier;
@@ -39,6 +41,8 @@ public final class DbeTestServerClients {
         return DBESDKTestServerClient.builder()
             .endpoint(endpoint.toString())
             .transport(new JavaHttpClientTransport())
+            .addInterceptor(TestClock.interceptor())
+            .addInterceptor(TestRunLog.interceptor(endpoint))
             .build();
     }
 }

@@ -126,6 +126,11 @@ async function noneWhy(impl, source) {
   return source ? "no run yet" : "not set up";
 }
 
+// A component's name from its mutation artifact's, like "raw AES keyring" from mutation-results-mpl-java-raw-aes-keyring.
+const componentOf = (name, impl) => name.replace(/^mutation-results-[^-]+-/, "")
+  .replace(new RegExp(`^${impl.lang.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}-`), "")
+  .split("-").map(w => /^(aes|rsa|kms|ecdh|hmac|cmm|aws)$/.test(w) ? w.toUpperCase() : w).join(" ");
+
 function load(lib, source, onUpdate = () => {}) {
   const key = lib + "|" + source;
   if (loads.has(key)) return loads.get(key);
@@ -135,15 +140,21 @@ function load(lib, source, onUpdate = () => {}) {
   const done = (async () => {
     await Promise.all(impls.map(async impl => {
       try {
+        await C.discoverFor(impl, source);
         const read = names => Promise.all(names.map(name => C.artifactFor(impl.repo, name, source)));
-        let arts = (await read(impl.mutation)).filter(Boolean);
+        let arts = (await read(impl.mutation)).filter(Boolean), only = [];
         // A run of the whole library mutates every component too, so the components' runs count only without one.
-        if (!arts.length) arts = (await read(impl.componentMutation || [])).filter(Boolean);
+        // Then the cell says which components it counts, so one keyring's score isn't read as the library's.
+        if (!arts.length) {
+          const names = impl.componentMutation || [], found = await read(names);
+          only = names.filter((n, k) => found[k]).map(n => componentOf(n, impl));
+          arts = found.filter(Boolean);
+        }
         const parts = await withReasons((await Promise.all(arts.map(async art => ({ art, results: await readResults(impl.repo, art) }))))
           .filter(p => p.results), source);
         data.langs[impl.lang] = parts.length
           ? { status: "done", repo: impl.repo, parts, counts: tally(parts),
-            scope: parts.some(p => scopeOf(p.results.summary || {}) === "changed") ? "changed" : "full" }
+            scope: parts.some(p => scopeOf(p.results.summary || {}) === "changed") ? "changed" : "full", ...(only.length ? { only } : {}) }
           : { status: "none", why: await noneWhy(impl, source) };
       } catch (e) {
         data.langs[impl.lang] = { status: "err", error: e.message || String(e) };
@@ -165,17 +176,21 @@ function cells(data, lang) {
   if (impl.mutation === undefined) return { mutants: { state: "na", text: "—", title: "doesn't apply" } };
   const r = data.langs && data.langs[lang];
   if (!r || r.status === "load") return { mutants: data.loading === false ? { state: "none", text: "", title: "not set up" } : { state: "load", text: "" } };
-  if (r.status === "err") return { mutants: { state: "err", text: "couldn't read", title: r.error } };
+  if (r.status === "err") return { mutants: { state: "err", text: "couldn't read", title: r.error, error: r.error } };
   if (r.status === "none") return { mutants: { state: "none", text: "", title: r.why || "not set up" } };
   const n = r.counts;
   const killed = (n.killed || 0) + (n.timed_out || 0), survived = n.survived || 0, uncovered = n.not_covered || 0;
-  const title = `${C.fmt(killed)} caught, ${C.fmt(survived)} survive, ${C.fmt(uncovered)} not covered`;
+  const only = !r.only ? "" : r.only.length === 1 ? `Only the ${r.only[0]}'s mutants: there is no run of the whole library yet.`
+    : `Only these components' mutants: ${r.only.join(", ")}. There is no run of the whole library yet.`;
+  const title = `${only ? `${only} ` : ""}${C.fmt(killed)} caught, ${C.fmt(survived)} survive, ${C.fmt(uncovered)} not covered`;
+  // only is a fact of its own too, so a page that draws the counts its own way still says what they count.
+  const facts = { caught: killed, notCaught: survived, notCovered: uncovered, reasons: [], ...(only ? { only } : {}) };
   if (r.scope === "changed") {
-    if (survived + uncovered) return { mutants: { state: "fail", text: `${C.fmt(survived + uncovered)} survive`, title } };
-    if (killed) return { mutants: { state: "pass", text: "all caught", title } };
-    return { mutants: { state: "zero", text: "no changes", title } };
+    if (survived + uncovered) return { mutants: C.valued({ state: "fail", text: `${C.fmt(survived + uncovered)} survive`, title, facts }, survived + uncovered, "survive") };
+    if (killed) return { mutants: { state: "pass", text: "all caught", title, facts } };
+    return { mutants: { state: "zero", text: "no changes", title, facts } };
   }
-  return { mutants: C.shareCell(killed, killed + survived + uncovered, title) };
+  return { mutants: (c => ({ ...c, facts: { ...c.facts, ...facts } }))(C.shareCell(killed, killed + survived + uncovered, title)) };
 }
 
 // Whether the data has a run of the whole library for lang: false when the run mutated only a PR's
@@ -212,6 +227,6 @@ function byReason(results, sort = "count") {
 }
 
 const summary = { load, cells, tally, scopeOf, wholeRun, word, byReason, NO_REASON, reasonsFile, joinReasons, withReasons };
-if (typeof module !== "undefined") module.exports = summary;
+if (typeof module !== "undefined") module.exports = Object.assign(summary, { componentOf });
 else Checks.summaries.mutation = summary;
 })();

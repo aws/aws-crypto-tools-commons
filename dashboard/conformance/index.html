@@ -139,7 +139,7 @@ function drawPage() {
   if (!token()) return void ($("body").innerHTML = `<div class="note">Add a GitHub token on the dashboard's Settings page.</div>`);
   if (bad) return void ($("body").innerHTML = `<div class="note">That is not a pull request: use a URL, owner/repo#N, or #N for commons.</div>`);
   if (scope === undefined) return void ($("body").innerHTML = `<div class="note"><i class="spin"></i>Reading what the PR changes…</div>`);
-  $("body").innerHTML = (scopeError ? `<div class="errors">Couldn't read what the PR changes: ${esc(scopeError)}</div>` : "")
+  $("body").innerHTML = (scopeError ? `<div class="errors">${Checks.unreadHtml("Couldn't read what the PR changes", scopeError)}</div>` : "")
     + `<div id="grid">${gridHtml()}</div>` + detailHtml();
 }
 
@@ -175,7 +175,7 @@ function shownCrates() {
 function detailHtml() {
   if (!ui.lib || !ui.lang || !grid().libs.includes(ui.lib)) return "";
   const data = datas[ui.lib], crates = data && data.crates[ui.lang];
-  return crates && !crates.length && data.error ? `<div class="detail"><div class="errors">Couldn't read: ${esc(data.error)}</div></div>` : "";
+  return crates && !crates.length && data.error ? `<div class="detail"><div class="errors">${Checks.unreadHtml("Couldn't read it", data.error)}</div></div>` : "";
 }
 
 // ---------- a difference as a card ----------

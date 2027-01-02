@@ -23,7 +23,7 @@ test("a failing crate, or one with an open finding, fails the cell", () => {
 
 test("a report with no result line can't be read, unless another crate fails", () => {
   assert.deepStrictEqual(S.cells({ crates: { rust: [crate("esdk", "PASS"), crate("mpl", null)] } }, "rust").conformance,
-    { state: "err", text: "couldn't read", title: "esdk: pass\nmpl: couldn't read" });
+    { state: "err", text: "couldn't read", title: "esdk: pass\nmpl: couldn't read", error: "esdk: pass\nmpl: couldn't read" });
   assert.strictEqual(S.cells({ crates: { rust: [crate("prim", "FAIL"), crate("mpl", null)] } }, "rust").conformance.state, "fail");
 });
 
@@ -38,7 +38,7 @@ test("loading, no report, a failed read, and code with no check", () => {
   assert.deepStrictEqual(S.cells({ crates: { rust: null } }, "rust").conformance, { state: "load", text: "" });
   assert.deepStrictEqual(S.cells({ crates: { rust: [] } }, "rust").conformance, { state: "none", text: "", title: "not set up" });
   assert.deepStrictEqual(S.cells({ error: "GitHub 500", crates: { rust: [] } }, "rust").conformance,
-    { state: "err", text: "couldn't read", title: "GitHub 500" });
+    { state: "err", text: "couldn't read", title: "GitHub 500", error: "GitHub 500" });
   assert.strictEqual(S.cells({ lib: "ESDK", crates: { rust: [] } }, "java").conformance.state, "none");
 });
 
@@ -161,8 +161,9 @@ test("the find box matches a shape or a Rust name, ignoring case", () => {
 
 test("a group's cell shows its worst status", () => {
   const { findings } = S.parseArtifact(REPORT, FINDINGS);
-  assert.deepStrictEqual(S.groupCell(findings), { state: "fail", text: "1 open" });
-  assert.deepStrictEqual(S.groupCell(findings.slice(3)), { state: "review", text: "1 proposed" });
+  // A count carries its number as data, for Kiro's side bar.
+  assert.deepStrictEqual(S.groupCell(findings), { state: "fail", text: "1 open", facts: { value: { n: 1, unit: "open", pct: false } } });
+  assert.deepStrictEqual(S.groupCell(findings.slice(3)), { state: "review", text: "1 proposed", facts: { value: { n: 1, unit: "proposed", pct: false } } });
   assert.deepStrictEqual(S.groupCell(findings.slice(0, 2)), { state: "blue", text: "all accepted" });
   assert.deepStrictEqual(S.statusCell(findings[0]), { state: "blue", text: "accepted", title: "Counts are usize; they can't be negative." });
 });

@@ -934,7 +934,7 @@ jobs:
           # This pass rewrites the JUnit results and the resolution record, and the
           # uploaded reports must show the full run above, so they are put back after.
           saved="$RUNNER_TEMP/full-run"
-          kept=(tests/build/test-results build/resolution-record.json ../../test-server-common/orchestrator/build/resolution-record.json)
+          kept=(tests/build/test-results build/resolution-record.json build/launch-timings.json ../../test-server-common/orchestrator/build/resolution-record.json)
           mkdir -p "$saved"
           for i in "${!kept[@]}"; do
             if [ -e "${kept[$i]}" ]; then cp -r "${kept[$i]}" "$saved/$i"; fi
@@ -965,9 +965,11 @@ jobs:
           name: ${{ inputs.report-artifact }}
           path: |
             primitives/test-server/build/resolution-record.json
+            primitives/test-server/build/launch-timings.json
             primitives/test-server/build/coverage
             primitives/test-server/build/per-test-coverage
             test-server-common/orchestrator/build/resolution-record.json
+            test-server-common/orchestrator/build/launch-timings.json
             primitives/test-server/build/launch/*/*.log
             primitives/test-server/tests/build/reports/tests
             primitives/test-server/tests/build/test-results

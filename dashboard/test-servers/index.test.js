@@ -33,7 +33,8 @@ const replies = {
   "repos/aws/aws-crypto-tools-rust/pulls/7/files?per_page=100&page=1": [{ filename: "mpl/src/k.rs" }],
 };
 
-async function open(runs, query) {
+// change, when given, is what read.js reads for a PR's change; else the read never ends.
+async function open(runs, query, change = null) {
   const fetch = async url => {
     const reply = replies[url.replace("https://api.github.com/", "")];
     return { ok: reply !== undefined, status: reply === undefined ? 404 : 200, json: async () => structuredClone(reply), text: async () => JSON.stringify(reply) || "" };
@@ -51,7 +52,12 @@ async function open(runs, query) {
     };
     perTestCoverage = async () => structuredClone(RUNS.perTest || []);
     Checks.summaries.tests.readCitations = async () => ({ classes: RUNS.classes || {} });`;
-  const code = read("loader.js") + "\n" + read("../checks.js") + "\nconst Checks = window.Checks;\n" + read("../summaries/tests.js") + "\n" + load + "\n" + inline;
+  const code = read("loader.js") + "\n" + read("../checks.js") + "\nconst Checks = window.Checks;\n" + read("../summaries/tests.js") + "\n"
+    + read("../summaries/duvet.js") + "\n" + read("../summaries/fuzz.js") + "\n"
+    + ["links", "read", "kinds", "problems", "things", "cases", "ask", "view", "panel"].map(f => read(`../change/${f}.js`)).join("\n")
+    // change.test.js tests read.js on a stand-in GitHub; here it answers change, or never.
+    + `\nwindow.ChangeRead = { ...window.ChangeRead, read: async () => (${change ? JSON.stringify(change) : "new Promise(() => {})"}) };`
+    + "\nconst { ChangePanel } = window;\n" + load + "\n" + inline;
   new Function("window", "document", "fetch", "location", "localStorage", "sessionStorage", "history", "requestAnimationFrame", code)(
     { parent: { postMessage() {} }, postMessage() {} }, { getElementById: el }, fetch, { search: query, origin: "http://x" },
     storage(), storage(), { replaceState() {} }, f => setTimeout(f, 0));
@@ -155,11 +161,13 @@ test("on one server, the tests show problems first, a chip each, and a known bug
   const kase = n => ({ c: "C", m: n, n, f: ["aws-kms-keyring"], why: { ["KNOWN BUG " + bug]: { rust: 1 } }, err: {}, r: [[0, 0, 0, 0, 1]] });
   r.results.cases.push(kase("s1"), kase("s2"));
   const { els, click } = await open({ main: r }, "?lib=MPL&run=&lang=rust");
+  // The known bug's cell names the bug, which Kiro opens as its tab.
+  assert.match(els.skips.innerHTML, /<td data-reason="KNOWN BUG kms-bug" data-bug="kms-bug" data-rs="rust">/);
   click({ "td[data-lib]": { lib: "MPL", lang: "rust", open: "feature", f: "aws-kms-keyring" } }, "TD");
   const pane = els.pane.innerHTML;
   // The title, the feature's one cell, which a click does nothing on, and the tests.
   assert.match(pane, /<h3>aws-kms-keyring on rust<\/h3><table class="grid"><tbody><tr><td ><span class="cell v-warn"[^>]*>1 passed<small>1 known bug<\/small>/);
-  assert.match(pane, /<div class="sect"><span>Not tied to a spec rule<\/span><span class="warn">2 tests with a known bug<\/span><\/div>/);
+  assert.match(pane, /<div class="sect"><span>Not tied to a spec requirement<\/span><span class="warn">2 tests with a known bug<\/span><\/div>/);
   assert.deepStrictEqual([...pane.matchAll(/title="C · (\w+)">\w+<\/span><span class="pill st-(\w+)">/g)].map(m => m[1] + " " + m[2]), ["s1 bug", "s2 bug", "m2 pass"]);
   // No language squares, no runs list, no folds of other servers' columns.
   assert.doesNotMatch(pane, /langhead|runsHead|Every server|Feature combinations|Runs once|Required per server|feature-gate/);
@@ -168,6 +176,27 @@ test("on one server, the tests show problems first, a chip each, and a known bug
   // A second click closes it.
   click({ "data-case": { case: "3", row: "t3" } }, "DIV", "pane");
   assert.doesNotMatch(els.pane.innerHTML, /testinfo/);
+});
+
+test("on a PR, an opened test shows the change's view of it first, and on main it doesn't", async () => {
+  const r = run([1, 1, 1]);
+  const kase = { c: "C", m: "s1", n: "s1", f: ["aws-kms-keyring"], why: {}, err: { rust: "boom" }, r: [[0, 1, 0, 0, 0]] };
+  r.results.cases.push(kase);
+  const pr = { repo: "aws/aws-crypto-tools-rust", n: 7, title: "t", url: "u", state: "open", draft: false, mergeableState: "clean", base: "main", head: "h", sha: "s",
+    defaultBranch: "main", waitsOn: null, findings: [], ci: { failed: [], running: 0, total: 1 }, wait: { done: true, waiting: 0, never: "" }, files: [] };
+  const change = { source: "aws/aws-crypto-tools-rust#7", prs: [pr], stale: [], codebases: [], sources: [], fuzz: {}, coverage: {},
+    runs: { MPL: { state: "done", url: "u", repo: "aws/aws-crypto-tools-commons", sha: "c", langs: ["rust"], bugCatalog: {}, servers: [], cases: [{ c: "C", n: "s1", r: [[0, 1, 0, 0, 0]], why: {}, err: { rust: "boom" } }] } } };
+  const { els, click } = await open({ main: r, pr: r }, "?lib=MPL&lang=rust&run=" + encodeURIComponent("aws/aws-crypto-tools-rust#7"), change);
+  await wait();
+  click({ "td[data-lib]": { lib: "MPL", lang: "rust", open: "feature", f: "aws-kms-keyring" } }, "TD");
+  assert.doesNotMatch(els.pane.innerHTML, /change-panel/);
+  click({ "data-case": { case: "3", row: "t3" } }, "DIV", "pane");
+  assert.match(els.pane.innerHTML, /<div class="change-panel"><div class="dim change-panel-head">In the change aws\/aws-crypto-tools-rust#7<\/div><div class="thing">/);
+  assert.match(els.pane.innerHTML, /<h2>C: s1<\/h2>/);
+  const main = await open({ main: r }, "?lib=MPL&lang=rust&run=", change);
+  main.click({ "td[data-lib]": { lib: "MPL", lang: "rust", open: "feature", f: "aws-kms-keyring" } }, "TD");
+  main.click({ "data-case": { case: "3", row: "t3" } }, "DIV", "pane");
+  assert.doesNotMatch(main.els.pane.innerHTML, /change-panel/);
 });
 
 test("the library's Test servers cell opens every feature on its language, about that language first", async () => {
@@ -229,4 +258,100 @@ test("with Duvet annotation only, a test that cites nothing is left out, and one
   els.onlyCited.onchange({ target: { checked: true } });
   assert.doesNotMatch(els.pane.innerHTML, /data-case="0"/);
   assert.match(els.pane.innerHTML, /<div class="note">No tests.<\/div>/);
+});
+
+test("gh asks again with the kept answer's ETag and keeps it on a 304, and asks once about one commit", async () => {
+  const sent = [];
+  const fetch = async (url, { headers }) => {
+    sent.push([url.replace("https://api.github.com/", ""), headers["If-None-Match"] || ""]);
+    if (headers["If-None-Match"] === 'W/"1"') return new Response(null, { status: 304 });
+    return new Response('{"n":1}', { status: 200, headers: { etag: 'W/"1"', "content-type": "application/json" } });
+  };
+  // IndexedDB in memory, enough for loader.js's cacheGet and cachePut.
+  const store = new Map();
+  const later = f => setTimeout(f, 0);
+  const indexedDB = { open() {
+    const req = {}, db = { createObjectStore() {}, transaction() {
+      const t = {};
+      t.objectStore = () => ({ get(k) { const q = {}; later(() => { q.result = store.get(k); q.onsuccess(); }); return q; },
+        put(v, k) { store.set(k, v); later(() => t.oncomplete && t.oncomplete()); } });
+      return t;
+    } };
+    later(() => { req.result = db; req.onsuccess(); });
+    return req;
+  } };
+  const L = new Function("fetch", "indexedDB", "localStorage", read("loader.js") + "\nreturn { ghJson, ghRaw };")(fetch, indexedDB, { getItem: () => "t" });
+  const settle = () => new Promise(r => setTimeout(r, 10));
+  assert.deepStrictEqual(await L.ghJson("repos/a/b/pulls/1"), { n: 1 });
+  await settle();
+  assert.deepStrictEqual(await L.ghJson("repos/a/b/pulls/1"), { n: 1 });
+  const sha = "c".repeat(40);
+  assert.strictEqual(await L.ghRaw("a/b", "f.json", sha), '{"n":1}');
+  await settle();
+  assert.strictEqual(await L.ghRaw("a/b", "f.json", sha), '{"n":1}');
+  assert.deepStrictEqual(sent, [["repos/a/b/pulls/1", ""], ["repos/a/b/pulls/1", 'W/"1"'], [`repos/a/b/contents/f.json?ref=${sha}`, ""]]);
+});
+
+test("a run's test server reports come from one list of the name, shared by every run, and a run it leaves out reads its own", async () => {
+  const sent = [];
+  const art = (id, run, name = "mpl-test-server-reports") => ({ id, name, expired: false, created_at: `2026-12-0${id % 9 + 1}T00:00:00Z`, workflow_run: { id: run } });
+  const named = Array.from({ length: 100 }, (_, i) => art(100 + i, 1000 + i));
+  const fetch = async url => {
+    const path = url.replace("https://api.github.com/", "");
+    sent.push(path);
+    const body = path.includes("artifacts?name=") ? { artifacts: named } : { artifacts: [art(7, 7), art(8, 7, "other")] };
+    return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  const indexedDB = { open() { const req = {}; setTimeout(() => { req.error = new Error("no db"); req.onerror && req.onerror(); }, 0); return req; } };
+  const L = new Function("fetch", "indexedDB", "localStorage", read("loader.js") + "\nreturn { reportArtifacts };")(fetch, indexedDB, { getItem: () => "t" });
+  assert.deepStrictEqual((await L.reportArtifacts("a/b", 1003, "mpl")).map(a => a.id), [103]);
+  assert.deepStrictEqual((await L.reportArtifacts("a/b", 1050, "mpl")).map(a => a.id), [150]);
+  // Run 7 is older than the newest 100, so it reads its own list.
+  assert.deepStrictEqual((await L.reportArtifacts("a/b", 7, "mpl")).map(a => a.id), [7]);
+  assert.deepStrictEqual(sent, ["repos/a/b/actions/artifacts?name=mpl-test-server-reports&per_page=100", "repos/a/b/actions/runs/7/artifacts?per_page=100"]);
+});
+
+test("two pages in Kiro that want one report at once read it once, and a page whose read stops leaves the other to read it", async () => {
+  const ctReads = new Map();
+  const loader = () => new Function("window", "fetch", "indexedDB", "localStorage", read("loader.js") + "\nreturn { readOnce };")({ ctReads }, null, null, { getItem: () => "" });
+  const side = loader(), page = loader();
+  let reads = 0;
+  const report = async () => { reads++; await new Promise(r => setTimeout(r, 20)); return "parsed"; };
+  assert.deepStrictEqual(await Promise.all([side.readOnce("k", report), page.readOnce("k", report)]), ["parsed", "parsed"]);
+  assert.strictEqual(reads, 1);
+  // The page stops partway, so its read fails; the side bar then reads the report itself.
+  const stopped = page.readOnce("j", async () => { await new Promise(r => setTimeout(r, 10)); throw new Error("The read was stopped."); });
+  const kept = side.readOnce("j", report);
+  await assert.rejects(stopped, /stopped/);
+  assert.strictEqual(await kept, "parsed");
+  assert.strictEqual(ctReads.size, 0);
+});
+
+test("a read GitHub answers 404 off a page is not found by its status, not by its words", async () => {
+  const fetch = async () => new Response("Not Found", { status: 404 });
+  const indexedDB = { open() { const req = {}; setTimeout(() => { req.error = new Error("no db"); req.onerror && req.onerror(); }, 0); return req; } };
+  const L = new Function("fetch", "indexedDB", "localStorage", read("loader.js") + "\nreturn { ghJson };")(fetch, indexedDB, { getItem: () => "t" });
+  const e = await L.ghJson("repos/a/b/contents/x.json").then(() => null, x => x);
+  assert.strictEqual(e.status, 404);
+  assert.ok(require("../checks.js").notFound(e));
+  assert.ok(!require("../checks.js").notFound(new Error("GitHub 404 for x")), "words alone aren't a 404");
+});
+
+test("a contract exception's skip message is kept whole, in either spelling", () => {
+  const { reasonOf } = new Function("fetch", "indexedDB", "localStorage", read("loader.js") + "\nreturn { reasonOf };")(null, null, { getItem: () => "" });
+  const why = "the multi keyring's children already include a plaintext data key, so the shared test's materials can't be built: " + "x".repeat(120);
+  assert.strictEqual(reasonOf(`keyring contract exception: ${why}`), `keyring contract exception: ${why}`);
+  assert.strictEqual(reasonOf(`CONTRACT EXCEPTION: ${why}`), `CONTRACT EXCEPTION: ${why}`);
+});
+
+test("when main's newest finished run failed, the last passing run says so, with a link to the one that failed", async () => {
+  const run = (id, conclusion, sha) => ({ id, conclusion, head_sha: sha, html_url: `https://github.com/r/${id}`, created_at: "", head_branch: "main", name: "n" });
+  const indexedDB = { open() { const req = {}; setTimeout(() => { req.error = new Error("no db"); req.onerror && req.onerror(); }, 0); return req; } };
+  const L = (green, newest) => new Function("fetch", "indexedDB", "localStorage", read("loader.js") + "\nreturn { latestGreenRun };")(
+    async url => new Response(JSON.stringify({ workflow_runs: [/status=success/.test(url) ? green : newest] }), { status: 200, headers: { "content-type": "application/json" } }),
+    indexedDB, { getItem: () => "t" });
+  const older = await L(run(1, "success", "a".repeat(40)), run(2, "failure", "b".repeat(40))).latestGreenRun("mpl");
+  assert.deepStrictEqual(older.newer, { url: "https://github.com/r/2", conclusion: "failure", sha: "bbbbbbb" });
+  const same = await L(run(1, "success", "a".repeat(40)), run(1, "success", "a".repeat(40))).latestGreenRun("mpl");
+  assert.strictEqual(same.newer, undefined);
 });

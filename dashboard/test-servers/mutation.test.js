@@ -10,7 +10,10 @@ const path = require("node:path");
 
 const read = f => fs.readFileSync(path.join(__dirname, f), "utf8");
 const inline = read("mutation.html").split("<script>")[1].split("</script>")[0];
-const wait = () => new Promise(r => setTimeout(r, 50));
+const { settled } = require("../testing.js");
+// The page open() opened last, which wait() waits on.
+let last = {};
+const wait = () => settled(last);
 
 // The PR rust#7 changes line 3 of mpl/src/k.rs. Its run of the MPL's rust code has a mutant that
 // survives on line 3 and one on line 9, and mutated the scope given.
@@ -32,8 +35,12 @@ const stubs = (scope, more = "{}") => `
   Checks.prsFor = async () => [{ repo: "aws/aws-crypto-tools-rust", n: 7 }];
   Checks.prChanges = async () => new Map([["mpl/src/k.rs", new Set([3])]]);`;
 
-async function open(scope, query, more) {
+// The components.json that the page reads for its tables of every language. across is more stubs, as JS
+// source, like the K keyring's results that ACROSS gives.
+const CONFIG = { components: [{ id: "k", name: "K keyring", implementations: ["go", "net", "java"].map(lang => ({ lib: "MPL", lang, mutation: ["m"] })) }] };
+async function open(scope, query, more, across = "") {
   const els = {};
+  last = els;
   const el = id => els[id] || (els[id] = { innerHTML: "", value: "", dataset: {}, on: {},
     addEventListener(type, f) { (this.on[type] ??= []).push(f); } });
   const storage = () => { const m = new Map([["github-dashboard-token", "t"]]); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: k => m.delete(k) }; };
@@ -45,11 +52,12 @@ async function open(scope, query, more) {
   const history = { replaceState: (s, t, url) => { urls.push(url); location.search = url.split("#")[0]; } };
   const document = { getElementById: el,
     querySelector: s => s === "#detail tr.sel" && /<tr class="sel">/.test(els.detail.innerHTML) ? { scrollIntoView: o => scrolls.push(o) } : null };
-  const code = read("loader.js") + "\n" + read("../checks.js") + "\nconst Checks = window.Checks;\n" + ["../summaries/coverage.js", "../summaries/mutation.js", "../summaries/duvet.js", "../summaries/proofs.js", "../code/tree.js", "../code/pane.js", "../code/lines.js"].map(read).join("\n")
-    + "\n" + stubs(scope, more) + "\n" + inline + "\nwindow.paneCtx = paneCtx;";
+  const code = read("loader.js") + "\n" + read("../checks.js") + "\nconst Checks = window.Checks;\n" + ["../summaries/coverage.js", "../summaries/mutation.js", "../components/compare.js", "../summaries/duvet.js", "../summaries/proofs.js", "../code/tree.js", "../code/pane.js", "../code/lines.js"].map(read).join("\n")
+    + "\n" + stubs(scope, more) + "\n" + across + "\n" + inline + "\nwindow.paneCtx = paneCtx;";
   const win = { parent: { postMessage() {} }, postMessage() {} };
+  const fetch = async url => String(url).endsWith("/components.json") ? { ok: true, json: async () => CONFIG } : { ok: false, status: 404 };
   new Function("window", "document", "fetch", "location", "localStorage", "sessionStorage", "history", "requestAnimationFrame", "addEventListener", code)(
-    win, document, async () => ({ ok: false, status: 404 }),
+    win, document, fetch,
     location, storage(), session, history, f => setTimeout(f, 0), (type, f) => { if (type === "click") winClicks.push(f); });
   await wait();
   // A click on the toggle, which then reaches the window, as in a browser.
@@ -199,3 +207,65 @@ test("the Reason and Mutants heads sort the reasons", async () => {
   assert.match(els.detail.innerHTML, /<th data-sort="reason" class="on" title="Sort">Reason ▾<\/th>/);
 });
 
+
+// The K keyring's own mutation runs, which Compare.load reads for the tables of every language. go and
+// net have the same counts: one mutant with a reason and one with none. java has two with a reason.
+const ACROSS = `
+  const kmut = (line, reason, status = "survived") => ({ file: "k.go", line, status, reason, kind: "k", description: "d" + line, source_line: "x", function: "f" });
+  const kpart = mutants => ({ art: { workflow_run: { id: 2, head_sha: "${"b".repeat(40)}" } },
+    results: { summary: {}, mutants, reasons: { list: [{ title: "Cannot fail", why: "An earlier check rules it out." }], stale: [] } } });
+  const kdone = mutants => ({ status: "done", parts: [kpart(mutants)], counts: Checks.summaries.mutation.tally([kpart(mutants)]) });
+  window.Compare.componentsOf = async () => [];
+  window.Compare.load = async (comp, source, update) => {
+    const d = { tests: {}, coverage: {}, mutation: {
+      "MPL|go": kdone([kmut(1, "Cannot fail"), kmut(2, "")]),
+      "MPL|net": kdone([kmut(1, "Cannot fail"), kmut(2, "")]),
+      "MPL|java": kdone([kmut(1, "Cannot fail"), kmut(5, "Cannot fail"), kmut(6, "", "killed")]),
+    } };
+    update(d);
+    return d;
+  };`;
+// The table's column heads, and each row's name with its counts.
+const acrossHeads = html => [...html.matchAll(/<th class="n">([^<]*)/g)].map(m => m[1].replace(/&#39;/g, "'"));
+const acrossRows = html => [...html.split("<tbody>")[1].matchAll(/<tr( class="total")?><td( class="reason")?>([^<]*)(.*?)<\/tr>/g)]
+  .map(m => [m[3], [...m[4].matchAll(/<td[^>]*>(?:<span[^>]*>)?([\d,]*)/g)].map(c => c[1]).filter(Boolean)]);
+const clickCount = (els, row, lang) => click(els, s => s === "[data-across]" ? { dataset: { across: JSON.stringify(["k", row, "MPL", lang]) } } : null);
+
+test("with no language picked, the page ends with each component's not caught mutants in every language", async () => {
+  const { els } = await open("full", "?run=" + encodeURIComponent(PR), undefined, ACROSS);
+  await wait();
+  const html = els.detail.innerHTML;
+  assert.match(html, /<h2>K keyring: the mutants that no test catches, and why<\/h2>/);
+  assert.match(html, /<p class="sum">2 mutants have no reason yet: 1 in each of go and net\. The rest have a reason\.<\/p>/);
+  // The grid counts only the PR's changed lines, so a line says that the table counts every mutant.
+  assert.match(html, /This counts every mutant of the K keyring, not only those on the lines that this PR changes\./);
+  // go and net have the same counts, so they share a column.
+  assert.deepStrictEqual(acrossHeads(html), ["go · net", "java"]);
+  assert.deepStrictEqual(acrossRows(html), [["No reason yet", ["1", "0"]], ["Cannot fail", ["1", "2"]], ["Not caught", ["2", "2"]]]);
+});
+
+test("a count in a table of every language shows its mutants under its row, and a second click hides them", async () => {
+  const { els } = await open("full", "?run=", undefined, ACROSS);
+  await wait();
+  assert.doesNotMatch(els.detail.innerHTML, /This counts every mutant/);
+  clickCount(els, "Cannot fail", "java");
+  assert.deepStrictEqual(mutantLines(els.detail.innerHTML), [1, 5]);
+  assert.match(els.detail.innerHTML, /<div class="note"><b>java<\/b><\/div>/);
+  // A shared column shows its first language's mutants, and names the others.
+  clickCount(els, "No reason yet", "go");
+  assert.match(els.detail.innerHTML, /<b>go<\/b>\. net has the same counts\./);
+  assert.deepStrictEqual(mutantLines(els.detail.innerHTML), [2, 1, 5]);
+  clickCount(els, "Cannot fail", "java");
+  clickCount(els, "No reason yet", "go");
+  assert.deepStrictEqual(mutantLines(els.detail.innerHTML), []);
+});
+
+test("a table of every language shows only for a library that has the component's code, and not for one language", async () => {
+  const other = await open("full", "?lib=Primitives&run=", undefined, ACROSS);
+  await wait();
+  assert.doesNotMatch(other.els.detail.innerHTML, /K keyring/);
+  const one = await open("full", "?lib=MPL&lang=rust&run=", undefined, ACROSS);
+  await wait();
+  assert.doesNotMatch(one.els.detail.innerHTML, /K keyring/);
+  assert.match(one.els.detail.innerHTML, /<h2>Survive \(2\)<\/h2>/);
+});

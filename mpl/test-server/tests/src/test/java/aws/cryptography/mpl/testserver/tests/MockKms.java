@@ -1,5 +1,6 @@
 package aws.cryptography.mpl.testserver.tests;
 
+import aws.cryptography.testserver.tests.TestRunLog;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpExchange;
@@ -117,6 +118,8 @@ final class MockKms implements AutoCloseable {
     private final HttpServer server;
     private final Map<String, Queue<Reply>> replies = new HashMap<>();
     private final List<Request> requests = new ArrayList<>();
+    // The test that made this MockKms, whose run file gets each request and reply.
+    private final TestRunLog.Run testRun = TestRunLog.current();
 
     MockKms() {
         try {
@@ -281,21 +284,25 @@ final class MockKms implements AutoCloseable {
     }
 
     private void handle(HttpExchange exchange) throws IOException {
+        long start = System.nanoTime();
         byte[] requestBody = exchange.getRequestBody().readAllBytes();
         String target = exchange.getRequestHeaders().getFirst("X-Amz-Target");
         String operation = target != null && target.startsWith(TARGET_PREFIX)
             ? target.substring(TARGET_PREFIX.length())
             : String.valueOf(target);
         Reply reply;
+        JsonNode request = JSON.readTree(requestBody.length == 0 ? "{}".getBytes(StandardCharsets.UTF_8) : requestBody);
         synchronized (this) {
-            requests.add(new Request(operation, JSON.readTree(requestBody.length == 0 ? "{}".getBytes(
-                StandardCharsets.UTF_8) : requestBody)));
+            requests.add(new Request(operation, request));
             Queue<Reply> queue = replies.get(operation);
             reply = queue == null ? null : queue.poll();
         }
         if (reply == null) {
             reply = new Reply(400, Map.of("__type", "ValidationException",
                 "message", "MockKms has no reply scripted for " + operation));
+        }
+        if (testRun != null) {
+            testRun.service("MockKms", operation, request, reply.body(), reply.status() != 200, start);
         }
         byte[] response = JSON.writeValueAsBytes(reply.body());
         exchange.getResponseHeaders().set("Content-Type", "application/x-amz-json-1.1");

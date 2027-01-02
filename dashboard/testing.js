@@ -30,4 +30,20 @@ function zipOf(files) {
   return all.buffer.slice(all.byteOffset, all.byteOffset + all.length);
 }
 
-module.exports = { zipOf };
+// Waits until a page has drawn what it will: the elements' HTML stays the same for 60 ms, after at least one
+// turn of the event loop. A fixed wait fails when the machine is busy and the page is still reading. The cap,
+// 10 s, is for a page that never stops drawing; the test's own check then says what it shows.
+async function settled(els, { quiet = 60, cap = 10e3 } = {}) {
+  const now = () => Object.values(els).map(e => e && e.innerHTML).join("\u0000");
+  const end = Date.now() + cap;
+  let seen = null, since = Date.now();
+  await new Promise(r => setTimeout(r, 0));
+  while (Date.now() < end) {
+    const h = now();
+    if (h !== seen) { seen = h; since = Date.now(); }
+    else if (Date.now() - since >= quiet) return;
+    await new Promise(r => setTimeout(r, 10));
+  }
+}
+
+module.exports = { zipOf, settled };

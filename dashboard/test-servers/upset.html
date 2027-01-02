@@ -182,7 +182,7 @@ async function show() {
   note(`<i class="spin"></i>Reading the test server run…`);
   const data = await Checks.summaries.tests.load(name, ui.source, d => { if (d.state === "load" && d.step) note(`<i class="spin"></i>${esc(d.step)}`); });
   if (my !== gen) return;
-  if (data.state !== "done") return note("Couldn't read the run: " + esc(data.error || data.reason));
+  if (data.state !== "done") return note(Checks.unreadHtml("Couldn't read the run", data.error || data.reason));
   D = build(data.decl, data.results);
   ui.filter.clear(); ui.open = null;
   render();

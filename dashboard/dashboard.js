@@ -6,6 +6,7 @@ const CHECK_FRAMES = {
     'code': ['codeFrame', 'code/index.html'],
     'test-servers': ['testServersFrame', 'test-servers/index.html'],
     'fuzz': ['fuzzFrame', 'test-servers/fuzz.html'],
+    'stateful-runs': ['statefulRunsFrame', 'test-servers/stateful.html'],
     'duvet': ['duvetFrame', 'duvet/index.html'],
     'duvet-test-reach': ['duvetTestReachFrame', 'duvet/index.html', 'reach'],
     'line-coverage': ['lineCoverageFrame', 'test-servers/coverage.html'],
@@ -16,6 +17,7 @@ const CHECK_FRAMES = {
     'examples': ['examplesFrame', 'examples/index.html'],
     'components': ['componentsFrame', 'components/index.html'],
     'api-types': ['apiTypesFrame', 'api-examples/types.html'],
+    'health': ['healthFrame', 'health/index.html'],
 };
 // Links made before the pages were renamed or split.
 const RENAMED_SECTIONS = { 'verification': 'proofs', 'api-examples': 'api-types', 'coverage': 'line-coverage', 'pr-review': 'all-checks' };

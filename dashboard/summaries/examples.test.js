@@ -58,8 +58,8 @@ const MPL_SERVERS = { entries: [{ language: "rust", configPath: "mpl/test-server
 const cfg = features => JSON.stringify({ supportedFeatures: features });
 // replies: API path -> JSON; raws: "repo|path|ref" -> text. Any other read is a 404.
 function github(replies, raws) {
-  global.ghJson = async p => { if (!(p in replies)) throw new Error(`GitHub 404 for ${p}`); return structuredClone(replies[p]); };
-  global.ghRaw = async (repo, p, ref) => { const k = `${repo}|${p}|${ref}`; if (!(k in raws)) throw new Error(`GitHub 404 for ${k}`); return raws[k]; };
+  global.ghJson = async p => { if (!(p in replies)) throw Object.assign(new Error(`GitHub 404 for ${p}`), { status: 404 }); return structuredClone(replies[p]); };
+  global.ghRaw = async (repo, p, ref) => { const k = `${repo}|${p}|${ref}`; if (!(k in raws)) throw Object.assign(new Error(`GitHub 404 for ${k}`), { status: 404 }); return raws[k]; };
 }
 // Every repository's default branch is main, and only esdk/examples in aws-crypto-tools-rust has files.
 const mainRepos = Object.fromEntries([...new Set(Object.values(CATALOG.places).map(p => p.repo))].map(r => [`repos/${r}`, { default_branch: "main" }]));
@@ -70,6 +70,8 @@ test("on main, a language's cell counts the keyrings that have an example", asyn
   assert.strictEqual(data.state, "done");
   const cell = E.cells(data, "rust").examples;
   assert.deepStrictEqual([cell.state, cell.text], ["part", "2 of 13"]);
+  // The share, so Kiro's All checks fills "2 of 13" like 15%.
+  assert.deepStrictEqual(cell.facts.share, { n: 2, of: 13 });
   assert.deepStrictEqual(data.cols.rust.found["raw-aes"], ["esdk/examples/raw_aes_keyring.rs"]);
   assert.deepStrictEqual([E.cells(data, "java-native").examples.state, E.cells(data, "java-native").examples.text], ["zero", "0 of 13"]);
 });
