@@ -1,5 +1,14 @@
 {
   "product": "esdk",
+  "_comment": [
+    "caching-stateful: parallel encrypts through Caching CMMs that share a named",
+    "cache (sharedCacheName) on one server.",
+    "test-clock: the server gives its caching CMM's cache a clock that reads the",
+    "Test-Server-Now header, so a test can move time.",
+    "unsupportedOn: the servers that do not serve a Feature, declared here because",
+    "their repositories do not change for it. The orchestrator adds each one to",
+    "that server's unsupportedFeatures."
+  ],
   "features": [
     "streaming",
     "hierarchical",
@@ -17,6 +26,12 @@
     "aws-kms-ecdh",
     "required-encryption-context",
     "default-cmm-reproduced-encryption-context",
-    "caching"
-  ]
+    "caching",
+    "caching-stateful",
+    "test-clock"
+  ],
+  "unsupportedOn": {
+    "caching-stateful": ["java", "python", "rust", "rust-cpp", "c", "net", "rust-dafny", "go"],
+    "test-clock": ["java", "python", "rust", "rust-cpp", "c", "net", "rust-dafny", "go"]
+  }
 }

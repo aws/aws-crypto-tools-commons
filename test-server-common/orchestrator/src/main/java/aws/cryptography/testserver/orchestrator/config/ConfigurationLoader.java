@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -104,7 +105,8 @@ public final class ConfigurationLoader {
             entries,
             server.get("requiredKmsScenarios") == null
                 ? null : stringList(server.get("requiredKmsScenarios")),
-            bugLedgerIds);
+            bugLedgerIds,
+            unsupportedOn(feature.get("unsupportedOn"), featurePath));
     }
 
     // ------------------------------------------------------------------
@@ -417,6 +419,32 @@ public final class ConfigurationLoader {
      * checks can see them. Absent or non-array values parse as {@code null} ("no
      * such array"), for validation to reject.
      */
+    /**
+     * feature-set.json's optional {@code unsupportedOn}: an object from Feature
+     * name to the list of languages that do not serve it.
+     */
+    private static Map<String, List<String>> unsupportedOn(JsonNode node, Path path) {
+        if (node == null) {
+            return null;
+        }
+        if (!node.isObject()) {
+            throw new ConfigurationLoadException(
+                "feature-set.json unsupportedOn must be an object of Feature name to language list", path);
+        }
+        Map<String, List<String>> byFeature = new LinkedHashMap<>();
+        Iterator<Map.Entry<String, JsonNode>> fields = node.fields();
+        while (fields.hasNext()) {
+            Map.Entry<String, JsonNode> field = fields.next();
+            List<String> languages = stringList(field.getValue());
+            if (languages == null) {
+                throw new ConfigurationLoadException("feature-set.json unsupportedOn." + field.getKey()
+                    + " must be a list of languages", path);
+            }
+            byFeature.put(field.getKey(), languages);
+        }
+        return byFeature;
+    }
+
     private static List<String> stringList(JsonNode node) {
         if (node == null || !node.isArray()) {
             return null;

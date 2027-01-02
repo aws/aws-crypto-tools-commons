@@ -31,15 +31,24 @@
     "    GetActiveBranchKey, GetBranchKeyVersion, GetBeaconKey, GetKeyStoreInfo):",
     "    the hierarchical keyring tests read pre-provisioned branch keys; the key",
     "    store's own operations are not modeled.",
-    "  - Materials cache types other than Default, and the keyring's own cache",
-    "    configuration: a keyring uses either its default cache or a Shared",
-    "    Default cache passed by handle."
+    "  - The keyring's own cache configuration: a keyring uses either its default",
+    "    cache or a cache passed by handle.",
+    "",
+    "cmc-types: CreateCryptographicMaterialsCache takes each cache type.",
+    "cmc-operations: PutCacheEntry, GetCacheEntry, DeleteCacheEntry and",
+    "UpdateUsageMetadata on a created cache.",
+    "",
+    "Every server gives its MPL a clock that reads the Test-Server-Now header,",
+    "so a test can move time. A server whose MPL reads the real clock declares",
+    "the known bug custom-clock-not-supported (bug-list.json)."
   ],
   "product": "mpl",
   "features": [
     "raw-aes",
     "hierarchical",
     "default-cmm",
-    "static-keyring"
+    "static-keyring",
+    "cmc-types",
+    "cmc-operations"
   ]
 }

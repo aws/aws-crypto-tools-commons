@@ -435,28 +435,32 @@ public final class TestServerOrchestrator {
                 return PipelineOutcome.aborted(FeatureValidation.carryingFileError(
                     context.ownLanguage(), expected.toString(), e.getMessage()).message());
             }
+            List<String> ownUnsupported = withCommonsUnsupported(
+                commonsConfiguration, context.ownLanguage(), own.unsupportedFeatures());
             onHand = onHand
                 .and(FeatureValidation.validateDeclaration(catalog, context.ownLanguage(),
-                    own.supportedFeatures(), own.unsupportedFeatures()))
+                    own.supportedFeatures(), ownUnsupported))
                 .and(FeatureValidation.validateRawRsaPaddingSchemes(context.ownLanguage(),
                     own.rawRsaPaddingSchemes(), own.supportedFeatures()))
                 .and(FeatureValidation.validateProductMatch(context.invokingRepositoryName(),
                     own.product(), commonsConfiguration.product()));
             declarations.put(context.ownLanguage(),
-                new Declaration(own.supportedFeatures(), own.unsupportedFeatures(),
+                new Declaration(own.supportedFeatures(), ownUnsupported,
                     own.rawRsaPaddingSchemes(), own.bugIds(), own.errorChecks()));
         }
         for (ConfigurationEntry entry : effectiveEntries) {
             if (isOwnLanguage(entry) || !entry.hasFeatureDeclaration()) {
                 continue;
             }
+            List<String> entryUnsupported = withCommonsUnsupported(
+                commonsConfiguration, entry.language(), entry.unsupportedFeatures());
             onHand = onHand
                 .and(FeatureValidation.validateDeclaration(catalog,
-                    entry.language(), entry.supportedFeatures(), entry.unsupportedFeatures()))
+                    entry.language(), entry.supportedFeatures(), entryUnsupported))
                 .and(FeatureValidation.validateRawRsaPaddingSchemes(entry.language(),
                     entry.rawRsaPaddingSchemes(), entry.supportedFeatures()));
             declarations.put(entry.language(),
-                new Declaration(entry.supportedFeatures(), entry.unsupportedFeatures(),
+                new Declaration(entry.supportedFeatures(), entryUnsupported,
                     entry.rawRsaPaddingSchemes(), List.of(), null));
         }
         if (!onHand.valid()) {
@@ -559,9 +563,11 @@ public final class TestServerOrchestrator {
             String languageRepository = entry.serverLocation() != null
                 && entry.serverLocation().repository() != null
                 ? entry.serverLocation().repository() : language;
+            List<String> carriedUnsupported = withCommonsUnsupported(
+                commonsConfiguration, language, carried.unsupportedFeatures());
             FeatureValidation.Result crossRepo = FeatureValidation
                 .validateDeclaration(catalog, language,
-                    carried.supportedFeatures(), carried.unsupportedFeatures())
+                    carried.supportedFeatures(), carriedUnsupported)
                 .and(FeatureValidation.validateRawRsaPaddingSchemes(language,
                     carried.rawRsaPaddingSchemes(), carried.supportedFeatures()))
                 .and(FeatureValidation.validateProductMatch(languageRepository,
@@ -571,7 +577,7 @@ public final class TestServerOrchestrator {
                     "invalid Feature_Declaration(s): " + crossRepo.message());
             }
             declarations.put(language,
-                new Declaration(carried.supportedFeatures(), carried.unsupportedFeatures(),
+                new Declaration(carried.supportedFeatures(), carriedUnsupported,
                     carried.rawRsaPaddingSchemes(), carried.bugIds(), carried.errorChecks()));
         }
 
@@ -769,6 +775,21 @@ public final class TestServerOrchestrator {
         }
         return new TestRunInput(targets, features, catalog, rawRsaPaddingSchemes,
             referenceImplementation, knownBugs, dryRunInput, errorChecks);
+    }
+
+    /**
+     * {@code unsupported} plus the Features that feature-set.json's {@code unsupportedOn}
+     * declares unsupported for {@code language}.
+     */
+    private static List<String> withCommonsUnsupported(CommonsConfiguration commons, String language,
+            List<String> unsupported) {
+        List<String> declared = commons.unsupportedOn(language);
+        if (declared.isEmpty()) {
+            return unsupported;
+        }
+        List<String> merged = new ArrayList<>(unsupported == null ? List.of() : unsupported);
+        merged.addAll(declared);
+        return merged;
     }
 
     private boolean isOwnLanguage(ConfigurationEntry entry) {
