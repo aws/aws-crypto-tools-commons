@@ -22,6 +22,11 @@ final class MplErrors {
         .retryable(false)
         .build();
 
+    /** The error of a storm tracking get that waited longer than the in-flight TTL for another caller's fetch. */
+    static final ExpectedError IN_FLIGHT_TTL_EXCEEDED_ERROR = ExpectedError.builder()
+        .kind("Throttling")
+        .build();
+
     /** The error for decryption materials that already hold a data key. */
     static final ExpectedError INVALID_MATERIALS_ERROR = ExpectedError.builder()
         .kind("InvalidMaterials")

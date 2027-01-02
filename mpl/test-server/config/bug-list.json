@@ -4,8 +4,25 @@
     "authoritative ledger of known bugs across the MPL Language_Servers, a 'bugs'",
     "object keyed by bug id, each { description, ticketId }. A server declares",
     "the ids it currently exhibits in its own bug-config.json (a flat array);",
-    "every such id MUST be defined here. Empty: no known bugs."
+    "every such id MUST be defined here."
   ],
   "product": "mpl",
-  "bugs": {}
+  "bugs": {
+    "net-clock-not-unix-time": {
+      "description": "The .NET MPL clock counts from year 1 (DateTime.MinValue), not from 1970, so a cache entry put with a Unix creation and expiry time has already expired and every get misses.",
+      "ticketId": null
+    },
+    "custom-clock-not-supported": {
+      "description": "The Dafny MPL caches and hierarchical keyring read the real clock, and take no custom clock.",
+      "ticketId": null
+    },
+    "go-storm-sleep-nanoseconds": {
+      "description": "The Dafny Go storm tracking cache sleeps SleepMilli nanoseconds, not milliseconds, so a blocked get spins the CPU.",
+      "ticketId": null
+    },
+    "rust-storm-abandoned-fetch": {
+      "description": "The native Rust storm tracking cache fails a get at once when its key went in flight more than the in-flight TTL ago, so after a fetch that never puts, every get of that key fails until a get of another key prunes it.",
+      "ticketId": null
+    }
+  }
 }

@@ -1,0 +1,13 @@
+{
+  "component": "storm-tracking-cmc",
+  "name": "Storm tracking CMC",
+  "library": "mpl",
+  "languages": {
+    "rust": {"reasons": []},
+    "java": {"reasons": []},
+    "rust-dafny": {"reasons": []},
+    "go": {"reasons": []},
+    "python": {"reasons": []},
+    "net": {"reasons": []}
+  }
+}
